@@ -15,8 +15,9 @@
 //          RS 70+ · volume drying up. Also, when known: within 25% of the 52-week high, no
 //          lower high (a bounce that failed under the recent peak), no heavy-volume selling today, industry group top third, QQQ above its 200-day
 //   RED    below the 50 (or Stage 3/4) · under the 21 with the 10 below it or the 21 falling ·
-//          RS under 50 · more than 3 ADRs above the 21 EMA · earnings within 3 days · QQQ
-//          below its 200-day
+//          RS under 50 · more than 3 ADRs above the 21 EMA · earnings within 3 days
+//          (QQQ below its 200-day was red until 30 Nov 2026; it now only blocks green — the owner
+//          was missing entries, and the 24 Sep portfolio test found the risk-on filter hurt)
 //   YELLOW anything else: in an uptrend with one thing off, or not enough data to say
 // DAY (Stocks in Play, Daily Setups, EP9M, Top Movers, Early Movers — 26 Oct 2026: back on the
 // day cards; the swing checklist painted every in-play name red on a bounce day):
@@ -183,7 +184,7 @@ export function swingCheck(r: Row | null | undefined, ruleRed = false, today?: s
   if (rs != null && rs < 50) reds.push(`RS ${Math.round(rs)} — lagging the market`);
   if (stretch != null && stretch > 3) reds.push(`${stretch.toFixed(1)} ADRs above the 21 EMA — blow-off`);
   if (dte != null && dte >= 0 && dte <= 3) reds.push(`earnings in ${dte} day${dte === 1 ? '' : 's'}${em ? ` (${em.split(';')[0]})` : ''}`);
-  if (mkt === false) reds.push('QQQ below its 200-day');
+  /* QQQ below its 200-day blocks green (`clear` below) but no longer paints red (30 Nov 2026). */
 
   /* Green needs the core checks actually PASSED (15 Oct 2026) — trend, 10 over 21, holding
      the 21, RS, volume drying up. A check that could not be run used to count as a pass, so
@@ -298,7 +299,7 @@ export const CHECKLIST_TIP: Record<Mode, Record<EdgeTier, string>> = {
   swing: {
     green: 'GO (swing, 3-5 days, let runners run): uptrend — above a rising 21 EMA and the 50 — with the 10 EMA above the 21, price holding the 21 and within 1 ADR of the 10 or 21 (a pullback, not a chase, not a breakdown), RS 70+, volume drying up, within 25% of the 52-week high, no lower high (the last bounce did not fail under the recent peak), no heavy selling today, industry group in the top third, QQQ above its 200-day, no earnings within 3 days. Every core check must actually pass — a row missing the data stays yellow. A checklist traders use, not a tested edge. Hover a row for its ✔ / ✖.',
     yellow: 'LOOK (swing): in an uptrend but something is off — stretched 1-3 ADRs above the 21 EMA, dipped under the 21 while the 10 still leads, RS 50-69, more than 25% off the high, a lower high under the recent peak, volume still heavy, a lagging industry group — or not enough data to check. Wait for it to set up.',
-    red: "STAY AWAY (swing): below the 50-day, under the 21 with the 10 below it or the 21 falling (short-term downtrend), RS under 50, more than 3 ADRs above the 21 EMA (blow-off), earnings within 3 days, QQQ below its 200-day — or this scan's own red rule.",
+    red: "STAY AWAY (swing): below the 50-day, under the 21 with the 10 below it or the 21 falling (short-term downtrend), RS under 50, more than 3 ADRs above the 21 EMA (blow-off), earnings within 3 days — or this scan's own red rule. QQQ below its 200-day holds a row at yellow, not red.",
   },
   day: {
     green: 'GO (day trade): up today on 1.5x+ its usual volume pace for this time of day, holding the top half of today\'s range and above the open, ADR 4%+ and $20M+ traded. News and whether it had run before today are shown in the hover but not required. A checklist traders use, not a tested edge. Hover a row for its ✔ / ✖.',

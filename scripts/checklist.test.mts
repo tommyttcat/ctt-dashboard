@@ -56,7 +56,7 @@ ok('swing: lower high named in the tip', /✖ No lower high \(last bounce failed
   eq('lowerHighOf: bounce within half an ADR of the peak = 0', lowerHighOf([...base, B(110), B(120, 118), B(116, 114), B(119.9, 117), B(116, 114), B(115, 113), B(114, 112)]), 0);
 }
 setMarketUp(false);
-eq('swing: QQQ below its 200-day = red', sw({}), 'red');
+eq('swing: QQQ below its 200-day caps at yellow', sw({}), 'yellow');
 setMarketUp(null);
 eq('swing: market unknown does not block green', sw({}), 'green');
 
