@@ -2505,7 +2505,15 @@ const withInteractive = (paras: string[]): string[] => {
     const i = out.findIndex(p => p.startsWith('Liquid Leaders:'));
     if (i >= 0) out.splice(i + 1, 0, 'Oversold Bounce: interactive');
   }
-  return out;
+  /* Owner's order (30 Nov 2026): Top Movers, then $Vol Summary, Oversold Bounce, Liquid Leaders —
+     applied here too so a briefing built before the change shows the same order. */
+  const FOLLOW = ['$Vol Summary:', 'Oversold Bounce:', 'Liquid Leaders:'];
+  const moved = FOLLOW.map(pre => out.find(p => p.startsWith(pre))).filter((p): p is string => p != null);
+  const rest = out.filter(p => !moved.includes(p));
+  const tm = rest.findIndex(p => p.startsWith('Top Movers:'));
+  if (tm < 0) return out;
+  rest.splice(tm + 1, 0, ...moved);
+  return rest;
 };
 
 const splitBriefingSection = (para: string): { label: string | null; color: string; blurb: string; body: string } => {
