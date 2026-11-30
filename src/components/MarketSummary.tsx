@@ -403,8 +403,9 @@ const FLOW_GROUP = new Set(['Sector Performance', 'Sector Concentration', 'ETF F
 const FLOW_KEY = 'flowGroup';
 
 /* Thesis cards removed from the dashboard 25 Nov 2026 (the Scanners page has
-   those tables). Dropped here too in case an older briefing still carries them. */
-const REMOVED_THESIS = ['SIPs Thesis:', '$Vol Summary:', 'Daily Setups Thesis:', 'Reversal Swing Thesis:', '10/21 Thesis:', 'VCP Thesis:', 'EP9M Thesis:', '100-Bagger Thesis:'];
+   those tables). Dropped here too in case an older briefing still carries them.
+   $Vol Summary came back 30 Nov 2026. */
+const REMOVED_THESIS = ['SIPs Thesis:', 'Daily Setups Thesis:', 'Reversal Swing Thesis:', '10/21 Thesis:', 'VCP Thesis:', 'EP9M Thesis:', '100-Bagger Thesis:'];
 
 const ALIGNED_SECTIONS = new Set([
   'Top Movers', 'SIPs Thesis', '$Vol Summary',

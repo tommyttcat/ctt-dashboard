@@ -1065,9 +1065,10 @@ export const buildLocalInsights = (
      EP9M, 100-Bagger) left the dashboard on 25 Nov 2026 — the Scanners page
      carries every one of those tables. Their paragraphs are still built (cheap,
      client-side) so a card comes back by adding it to this list again. */
-  void [sipsFinal, dvolPara, dailyPara, swingThesisPara, ema1021Para, vcpPara, ep9mFinal, mbFinal];
+  /* $Vol Summary back 30 Nov 2026 at the owner's request. */
+  void [sipsFinal, dailyPara, swingThesisPara, ema1021Para, vcpPara, ep9mFinal, mbFinal];
   const orderedParas = [
-    setupsPara, moversPara, 'Liquid Leaders: interactive', 'Oversold Bounce: interactive', 'Social Sentiment: interactive',   /* Momentum Leaders removed 12 Oct 2026 */
+    setupsPara, moversPara, 'Liquid Leaders: interactive', 'Oversold Bounce: interactive', 'Social Sentiment: interactive',   /* Momentum Leaders removed 12 Oct 2026 */ dvolPara,
     sectorBarsPara, heatPara, etfPara, moneyPara, keyEventsPara,
   ];
 
