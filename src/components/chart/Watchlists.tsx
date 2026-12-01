@@ -96,6 +96,34 @@ function ArticleBlurb({ s, url, fixture }: { s: string; url: string; fixture: bo
   );
 }
 
+/* A watchlist row's hover: the ticker's catalyst — headline, summary, source — the side panel's
+   (owner, 1 Dec 2026: "GOOG moved today on news"). Asked for only after the pointer rests ~⅓ s, so
+   sweeping down a list doesn't fetch every row; one cached answer per ticker (route cached 10 min). */
+type Cat = { text: string; url: string | null; grade: string | null; from: string; summary?: string | null } | null;
+const catCache = new Map<string, Promise<Cat>>();
+function CatalystBlurb({ s, fixture }: { s: string; fixture: boolean }) {
+  const [c, setC] = useState<Cat | undefined>(undefined);
+  useEffect(() => {
+    if (fixture) { setC({ text: `Sample headline for ${s}`, url: null, grade: null, from: 'sample', summary: 'Sample summary of the news behind the move.' }); return; }
+    let on = true;
+    const id = setTimeout(() => {
+      if (!catCache.has(s)) catCache.set(s, fetch(`/api/admin/chart/context?s=${encodeURIComponent(s)}&lite=1`).then(r => (r.ok ? r.json() : null)).then(j => (j?.catalyst ?? null) as Cat).catch(() => null));
+      catCache.get(s)!.then(v => { if (on) setC(v); });
+    }, 350);
+    return () => { on = false; clearTimeout(id); };
+  }, [s, fixture]);
+  if (c === undefined) return <div className="mt-2 text-slate-500">Looking for news…</div>;
+  if (!c) return <div className="mt-2 text-slate-500">No news found for {s}.</div>;
+  return (
+    <div className="mt-2 pt-2 border-t border-white/10">
+      <div className="flex gap-2 text-slate-500"><span>News</span>{c.grade && <span className="text-indigo-300">{c.grade}</span>}<span className="ml-auto">{c.from}</span></div>
+      <div className="mt-1 font-semibold text-slate-200">{c.text}</div>
+      {c.summary && <div className="mt-1 text-slate-300">{c.summary}</div>}
+      {c.url && <div className="mt-1 text-slate-500">Click the row to chart it · the news opens from the side panel.</div>}
+    </div>
+  );
+}
+
 export function CardsHarvester() {
   return (
     <div className="hidden" aria-hidden>
@@ -491,7 +519,13 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                       const on = t === current;
                       const tier = l.tiers[t];
                       return (
-                        <button key={t} data-wl-current={on ? '1' : undefined} onClick={ev => { onPick(t); ev.currentTarget.blur(); }} title={tier ? `${tier[0].toUpperCase()}${tier.slice(1)} on the ${l.label} checklist` : undefined}
+                        <InfoDot key={t} block content={
+                          <div className="max-w-[300px]">
+                            <div className="font-semibold text-slate-100">{t}{tier ? <span className="ml-2 font-normal text-slate-400">{tier[0].toUpperCase()}{tier.slice(1)} on the {l.label} checklist</span> : null}</div>
+                            <CatalystBlurb s={t} fixture={fixture} />
+                          </div>
+                        }>
+                        <button data-wl-current={on ? '1' : undefined} onClick={ev => { onPick(t); ev.currentTarget.blur(); }}
                           style={{ background: on ? 'var(--accent-soft)' : tier ? TINT[tier] : undefined }}
                           className={`group/row w-full grid ${ROW_COLS} items-center gap-1.5 px-3 h-[26px] text-left outline-none text-[11px] tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
                           {l.label === FAV ? (
@@ -518,6 +552,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                           <span className="text-right text-[var(--muted)]">{fmtBig(metric(t, 'dvol'))}</span>
                           <span className="text-right" style={{ color: rvolColor(metric(t, 'rvol')) }}>{metric(t, 'rvol') != null ? `${(metric(t, 'rvol') as number).toFixed(1)}x` : '—'}</span>
                         </button>
+                        </InfoDot>
                       );
                     })}
                   </div>

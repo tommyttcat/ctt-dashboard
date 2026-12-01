@@ -43,9 +43,11 @@ export async function GET(req: NextRequest) {
   const s = (req.nextUrl.searchParams.get('s') || '').trim().toUpperCase();
   if (!TICKER.test(s)) return NextResponse.json({ error: 'ticker looks wrong' }, { status: 400 });
 
+  // ?lite=1 (the watchlist hover): the catalyst only — skips the RS map, the route's big read.
+  const lite = req.nextUrl.searchParams.get('lite') === '1';
   const [vals, rs] = await Promise.all([
     kv.mget<unknown[]>(...SOURCES.map(x => x[0]), EXPOSURE_KEY, SYSTEM_SCORES_KEY, CATALYSTS_KEY),   // catalysts: same mget, no extra KV command (1 Dec 2026)
-    loadRsRatings(),
+    lite ? Promise.resolve(null) : loadRsRatings(),
   ]);
   const ex = vals[SOURCES.length] as { qqq?: number; sma200?: number } | null;
   const sc = vals[SOURCES.length + 1] as { group?: Record<string, number> } | null;
@@ -121,7 +123,7 @@ export async function GET(req: NextRequest) {
   }
 
   return NextResponse.json(
-    { s, hits, catalyst, rs: rs.get(s), rsAsOf: rs.asOf, rsReason: rs.reason },
-    { headers: { 'Cache-Control': 'private, max-age=60' } },
+    lite ? { s, catalyst } : { s, hits, catalyst, rs: rs!.get(s), rsAsOf: rs!.asOf, rsReason: rs!.reason },
+    { headers: { 'Cache-Control': `private, max-age=${lite ? 600 : 60}` } },
   );
 }
