@@ -507,8 +507,6 @@ export default function CttChart() {
          from e.code because Option turns e.key into symbols (⌥T → †). */
       if (e.altKey && !e.metaKey && !e.ctrlKey) {
         const k = e.code.replace(/^Key/, '');
-        // ⌥⇧B buy · ⌥⇧S sell · ⌥⇧F flatten — TradeStation, the active chart's ticker (TradeBar).
-        if (e.shiftKey && (k === 'B' || k === 'S' || k === 'F')) { e.preventDefault(); tradeRef.current?.send(k === 'B' ? 'buy' : k === 'S' ? 'sell' : 'flatten'); return; }
         const draw: Record<string, [Tool, string]> = { T: ['trend', 'Trend line'], H: ['h', 'Horizontal line'], V: ['v', 'Vertical line'], F: ['fib', 'Fib retracement'] };
         if (draw[k]) { e.preventDefault(); setTool(draw[k][0]); setFlash(`${draw[k][1]} — click the chart`); return; }
         if (k === 'A') { e.preventDefault(); setTool('alert'); setFlash('Alert — click a price'); return; }
@@ -526,6 +524,9 @@ export default function CttChart() {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // ⇧B buy · ⇧S sell · ⇧F flatten (owner, 1 Dec 2026) — TradeStation, the active chart's ticker
+      // (TradeBar). Checked before the type-a-ticker shortcut, so Shift + those letters never opens search.
+      if (e.shiftKey && /^[bsfBSF]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); const c = e.key.toUpperCase(); tradeRef.current?.send(c === 'B' ? 'buy' : c === 'S' ? 'sell' : 'flatten'); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && piRef.current?.selected) { e.preventDefault(); h?.deleteSelected(); return; }
       if (e.key === 'Escape') { setTfType(''); setTool('none'); piRef.current?.selectDrawing(null); setMenu(null); setLayersOpen(false); setSearchOpen(false); setDrawer(false); return; }
       if (drawer) return;
@@ -986,7 +987,7 @@ export default function CttChart() {
             <button key={r.label} onClick={() => activeHandle()?.pickRange(r)} className="px-1.5 h-5 rounded text-[11px] text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]">{r.label}</button>
           ))}
         </span>
-        <span className="ml-auto hidden xl:inline text-[var(--faint)]">65 ⏎ timeframe · ⌘↑↓ zoom · ⌘←→ scroll · ⇧↑↓ tabs · ⌥T/H/V/F draw · ⌥W favorite · / indicators</span>
+        <span className="ml-auto hidden xl:inline text-[var(--faint)]">65 ⏎ timeframe · ⌘↑↓ zoom · ⌘←→ scroll · ⇧↑↓ tabs · ⇧B/S/F trade · ⌥T/H/V/F draw · ⌥W favorite · / indicators</span>
         <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="text-[10px] text-[var(--faint)] hover:text-[var(--muted)] ml-3 xl:ml-3">Chart engine by TradingView</a>
         <span className="flex items-center gap-0.5 ml-auto xl:ml-3">
           {intraday(tf) && <FootBtn on={ext} onClick={() => setExt(e => !e)} label="Pre- and post-market bars">Ext hours</FootBtn>}

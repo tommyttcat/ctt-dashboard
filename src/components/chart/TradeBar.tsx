@@ -5,8 +5,8 @@
  * TradeStation (lib/broker/tradestation): buys limit at the ask, sells at the bid, a fixed share count
  * per press (set here, remembered in this browser); flatten exits the whole position with a
  * marketable limit after cancelling the symbol's working orders. SIM unless the server runs TS_ENV=live
- * (the badge says which). Hotkeys ⌥⇧B / ⌥⇧S / ⌥⇧F fire at once — no confirm — on the active chart's
- * ticker; Option+Shift so typing a ticker with Shift held can never send an order.
+ * (the badge says which). Hotkeys ⇧B / ⇧S / ⇧F (owner's choice) fire at once — no confirm — on the
+ * active chart's ticker. Every order uses TradeStation's Intelligent routing.
  *
  * Position: polled every 10 s in market hours (60 s otherwise) while connected — owner-only.
  */
@@ -75,9 +75,9 @@ const TradeBar = forwardRef<TradeHandle, { sym: string; fixture: boolean; onNote
       <input aria-label="Shares per order" title="Shares per buy / sell" type="number" min={1} value={qty}
         onChange={e => { const v = Math.max(1, Math.floor(Number(e.target.value) || 1)); setQty(v); localStorage.setItem(QTY_KEY, String(v)); }}
         className="w-16 h-7 rounded-lg bg-[var(--raise)] px-2 text-right outline-none focus:ring-1 focus:ring-[var(--accent)]" />
-      <button disabled={busy} onClick={() => send('buy')} title={`Buy ${qty} at the ask  ·  ⌥⇧B`} className="px-2.5 h-7 rounded-lg font-medium text-white bg-[#2b5bf9] hover:brightness-110 disabled:opacity-50">Buy</button>
-      <button disabled={busy} onClick={() => send('sell')} title={`Sell / short ${qty} at the bid  ·  ⌥⇧S`} className="px-2.5 h-7 rounded-lg font-medium text-white bg-[var(--down)] hover:brightness-110 disabled:opacity-50">Sell</button>
-      <button disabled={busy} onClick={() => send('flatten')} title="Close the whole position  ·  ⌥⇧F" className="px-2.5 h-7 rounded-lg font-medium bg-[var(--raise)] hover:text-[var(--accent)] disabled:opacity-50">Flat</button>
+      <button disabled={busy} onClick={() => send('buy')} title={`Buy ${qty} at the ask  ·  ⇧B`} className="px-2.5 h-7 rounded-lg font-medium text-white bg-[#2b5bf9] hover:brightness-110 disabled:opacity-50">Buy</button>
+      <button disabled={busy} onClick={() => send('sell')} title={`Sell / short ${qty} at the bid  ·  ⇧S`} className="px-2.5 h-7 rounded-lg font-medium text-white bg-[var(--down)] hover:brightness-110 disabled:opacity-50">Sell</button>
+      <button disabled={busy} onClick={() => send('flatten')} title="Close the whole position  ·  ⇧F" className="px-2.5 h-7 rounded-lg font-medium bg-[var(--raise)] hover:text-[var(--accent)] disabled:opacity-50">Flat</button>
       <span className="ml-1 min-w-[96px]" title={st.error ?? undefined}>
         {st.error ? <span className="text-[var(--warn)]">TS error</span>
           : !p || p.qty === 0 ? <span className="text-[var(--faint)]">Flat</span>
