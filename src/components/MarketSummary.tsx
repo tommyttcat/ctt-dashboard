@@ -2416,6 +2416,20 @@ const ScanLegend = ({ activeFilter, onFilterChange }: { activeFilter?: ScanFilte
   );
 };
 
+/* The CTT chart's Top Movers watchlists (owner, 1 Dec 2026): the dashboard card's three views as three
+   lists — gainers ("Leading the tape"; the Early list before the bell, as the card shows), the heaviest
+   red, and the ETF movers both ways — each row with its RVOL. lib/cardsBus is a no-op unless the chart is open. */
+function moverRows(para: string | undefined, head: string) {
+  const chunk = (para ?? '').replace(/^Top Movers:\s*/, '').split('|||').find(c => c.trim().startsWith(head));
+  return chunk ? chunk.split('\n').map(l => parseStdLine(l)).filter((r): r is NonNullable<ReturnType<typeof parseStdLine>> => !!r) : [];
+}
+function publishMovers(stocks: string, etf: string | undefined, early: string[] | null, tiers: Record<string, EdgeTier | null | undefined> | undefined) {
+  const pub = (name: string, rows: ReturnType<typeof moverRows>) => publishCard(name, rows.map(r => r.ticker), tiers, Object.fromEntries(rows.map(r => [r.ticker, r.rvol])));
+  if (early) publishCard('Top Movers', early, tiers); else pub('Top Movers', moverRows(stocks, 'Leading the tape'));
+  pub('Top Movers · Losers', moverRows(stocks, 'Heaviest red'));
+  pub('Top Movers · ETF', [...moverRows(etf, 'Leading ETFs'), ...moverRows(etf, 'Weakest ETFs')]);
+}
+
 const BRIEFING_SECTIONS: { label: string; color: string; blurb: string }[] = [
   /* Market Regime lives on the /analyst briefing page only — removed from the
      dashboard to avoid duplicating a dense prose block that reads better in
@@ -3199,7 +3213,8 @@ export default function MarketSummary() {
                             : secCounts.green > 0 ? 'green' : null;
                           const edgeOk = (t: string) => !activeEdge || secEdge?.[t] === activeEdge;
                           const rowEdgeMap = secEdge ?? modelEdgeMap;
-                          if (label && !['Liquid Leaders', 'Oversold Bounce', 'Social Sentiment', 'Sector Performance', 'Sector Concentration', 'Key Events', 'Sector Flow'].includes(label)) publishCard(label, bodyTickers, rowEdgeMap ?? undefined, Object.fromEntries(body.replace(/\|\|\|/g, '\n').split('\n').map(l => parseStdLine(l)).filter(Boolean).map(p => [p!.ticker, p!.rvol])));   // the chart's watchlists (lib/cardsBus), with each row's RVOL
+                          if (label === 'Top Movers') publishMovers(rawBody, macroInsights?.etfMoversPara, moverView === 'early' ? bodyTickers : null, rowEdgeMap ?? undefined);
+                          else if (label && !['Liquid Leaders', 'Oversold Bounce', 'Social Sentiment', 'Sector Performance', 'Sector Concentration', 'Key Events', 'Sector Flow'].includes(label)) publishCard(label, bodyTickers, rowEdgeMap ?? undefined, Object.fromEntries(body.replace(/\|\|\|/g, '\n').split('\n').map(l => parseStdLine(l)).filter(Boolean).map(p => [p!.ticker, p!.rvol])));   // the chart's watchlists (lib/cardsBus), with each row's RVOL
                           const neutralScore = label === 'EP9M Thesis' || label === 'Reversal Swing Thesis';
                           const copyTickers = activeEdge ? bodyTickers.filter(edgeOk) : bodyTickers;
                           const sectionAligns = !!label && ALIGNED_SECTIONS.has(label);

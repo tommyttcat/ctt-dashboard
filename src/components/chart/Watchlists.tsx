@@ -349,9 +349,19 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   const ROW_COLS = showExt ? ROW_COLS_EXT : ROW_COLS_RTH;
   const [opened, setOpened] = useState<Set<string>>(new Set());   // every list starts collapsed (owner, 1 Dec 2026)
   /* Default order (owner, 1 Dec 2026): highest dollar volume first — except Top Movers, which opens
-     like the dashboard card: biggest % gainers on top, the heaviest red at the bottom. */
-  const defaultSort = (label: string): Sort => (label === 'Top Movers' ? { key: 'chg', dir: -1 } : { key: 'dvol', dir: -1 });
+     like the dashboard card: biggest % gainers on top; its Losers list opens with the heaviest red first. */
+  const defaultSort = (label: string): Sort => (label === 'Top Movers' || label === 'Top Movers · ETF' ? { key: 'chg', dir: -1 } : label === 'Top Movers · Losers' ? { key: 'chg', dir: 1 } : { key: 'dvol', dir: -1 });
   const [sorts, setSorts] = useState<Record<string, Sort>>({});
+  /* Colour filter per list (owner, 1 Dec 2026): click the green / yellow / red count in a list's header
+     to show only those rows; click it again for all. Remembered in this browser. */
+  const [tierOnly, setTierOnly] = useState<Record<string, Tier>>({});
+  useEffect(() => { try { const v = JSON.parse(localStorage.getItem('ctt_chart_wl_tier') || '{}'); if (v && typeof v === 'object') setTierOnly(v); } catch { /* none */ } }, []);
+  const pickTier = (label: string, k: Tier) => setTierOnly(prev => {
+    const next = { ...prev };
+    if (next[label] === k) delete next[label]; else next[label] = k;
+    localStorage.setItem('ctt_chart_wl_tier', JSON.stringify(next));
+    return next;
+  });
   const cycle = (label: string, key: SortKey) => setSorts(prev => {
     const cur = label in prev ? prev[label] : defaultSort(label);
     // First click: the natural direction (A→Z, high→low, green first); second flips; third resets.
@@ -374,14 +384,17 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   const ordered = (l: CardList): string[] => {
     // Default (owner, 1 Dec 2026): highest dollar volume first. A header click overrides it; the
     // third click returns to the card's own order.
+    const only = tierOnly[l.label];
+    const picked = only ? l.tickers.filter(t => l.tiers[t] === only) : l.tickers;
+    const base = picked.length ? picked : l.tickers;   // a colour with no rows left shows them all
     const so = l.label in sorts ? sorts[l.label] : defaultSort(l.label);
-    if (!so) return l.tickers;
+    if (!so) return base;
     const val = (t: string): number | string | null => {
       if (so.key === 'ticker') return t;
       if (so.key === 'tier') { const tr = l.tiers[t]; return tr ? TIER_RANK[tr] : null; }
       return metric(t, so.key);
     };
-    return [...l.tickers].sort((a, b) => {
+    return [...base].sort((a, b) => {
       const va = val(a), vb = val(b);
       if (va == null || vb == null) return va == null ? (vb == null ? 0 : 1) : -1;   // blanks last
       return (typeof va === 'string' ? va.localeCompare(vb as string) : (va as number) - (vb as number)) * so.dir;
@@ -503,7 +516,12 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ background: lead ? C[lead] : cardColor(l.label) }} />
                       <span className="font-medium text-[13px] truncate">{l.label}</span>
                       <span className="ml-auto flex items-center gap-1.5 text-[11px] tabular-nums whitespace-nowrap shrink-0 opacity-75">
-                        {(['green', 'yellow', 'red'] as Tier[]).map(k => n[k] > 0 && <span key={k} style={{ color: C[k] }}>{n[k]}</span>)}
+                        {(['green', 'yellow', 'red'] as Tier[]).map(k => n[k] > 0 && (
+                          <span key={k} role="button" title={tierOnly[l.label] === k ? 'Show every row' : `Show only ${k}`}
+                            onClick={e => { e.stopPropagation(); pickTier(l.label, k); if (!open) toggle(l.label); }}
+                            style={{ color: C[k], opacity: tierOnly[l.label] && tierOnly[l.label] !== k ? 0.35 : 1 }}
+                            className={`px-1 -mx-0.5 rounded hover:bg-white/10 cursor-pointer ${tierOnly[l.label] === k ? 'underline underline-offset-2 font-semibold' : ''}`}>{n[k]}</span>
+                        ))}
                         <span className="text-[var(--faint)]">/ {l.tickers.length}</span>
                       </span>
                       <span className={`text-[10px] text-[var(--faint)] transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
