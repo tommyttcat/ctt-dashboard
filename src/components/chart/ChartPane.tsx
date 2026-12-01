@@ -43,7 +43,8 @@ import { cleanDrawings, TOOL_POINTS, defaultTarget, type Drawing, type DrawKind,
 import { DrawLayer } from './drawLayer';
 import { drawStudy, computeInst, instLabel, lastValues, type StudyInst } from './studiesUi';
 import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/lib/chart/fixture';
-import { RESAMPLED, resampleIntraday } from '@/lib/chart/resample';
+import { RESAMPLED, resampleIntraday, bucketStart } from '@/lib/chart/resample';
+import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { bdrdZones } from '@/lib/chart/bdrdZones';
 import { ShapesPrimitive, type Shape } from './primitives';
 
@@ -604,7 +605,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const lastBarDate = bars.length ? etClock(bars[bars.length - 1].t).date : etClock(last.t).date;
     return etClock(last.t).date === lastBarDate ? daily[daily.length - 2].c : last.c;
   }, [daily, bars]);
-  const last = bars.length ? bars[bars.length - 1] : null;
+  /* The stock panes' live last price (lib/chart/liveTicks, once a second in regular hours) — the header and
+     legend read it; the candle itself is patched straight on the series below. */
+  const [live, setLive] = useState<{ s: string; p: number } | null>(null);
+  const lastBar = bars.length ? bars[bars.length - 1] : null;
+  const last = lastBar && live && live.s === sym ? { ...lastBar, c: live.p, h: Math.max(lastBar.h, live.p), l: Math.min(lastBar.l, live.p) } : lastBar;
   /* Crypto trades round the clock: its change is the rolling 24 hours, as the market strip and every
      crypto quote reads (owner, 1 Dec 2026 — "ETH is up 2.26%" while the UTC-day change read −0.01%).
      The close 24 h back from this chart's own bars, when they reach that far. */
@@ -1210,6 +1215,38 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     };
     open();
     return () => { closed = true; ws?.close(); if (raf) cancelAnimationFrame(raf); if (retry) clearTimeout(retry); };
+  }, [sym, tf, chartType, fixture, isDaily]);
+
+  /* Stocks tick in real time too (owner, 1 Dec 2026: "charts need to be real time"): FMP's last price once a
+     second (lib/chart/liveTicks — one shared request for every pane), regular hours only. Each tick patches the
+     forming candle (or opens the next, session-anchored like the 3 / 45 / 65m bars) through update(), one paint
+     per frame; the 15 s / 60 s bar reloads keep history, volume and indicators in step. */
+  useEffect(() => {
+    setLive(null);
+    if (CRYPTO.test(sym) || fixture || tf === 'W' || chartType === 'ha') return;
+    const n = TF_MIN[tf];
+    let raf = 0, pending: Tick | null = null;
+    const flush = () => {
+      raf = 0;
+      const tk = pending, candle = candleRef.current, bars = barsRef.current;
+      pending = null;
+      if (!tk || !candle || !bars.length) return;
+      const { mins } = etClock(tk.t);
+      if (mins < 570 || mins >= 960) return;
+      const bucketMs = isDaily ? tk.t : Math.floor(tk.t / 60000) * 60000 - (mins - bucketStart(mins, n)) * 60000;
+      const time = toChartTime(bucketMs, isDaily) as number;
+      const last = bars[bars.length - 1];
+      if (time < last.t) return;
+      const b = time === last.t ? { ...last, h: Math.max(last.h, tk.p), l: Math.min(last.l, tk.p), c: tk.p } : { t: time, o: tk.p, h: tk.p, l: tk.p, c: tk.p, v: 0 };
+      if (time === last.t) bars[bars.length - 1] = b; else bars.push(b);
+      try {
+        if (chartType === 'line' || chartType === 'area' || chartType === 'baseline') candle.update({ time: time as UTCTimestamp, value: b.c } as never);
+        else candle.update({ time: time as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c } as never);
+      } catch { /* series rebuilt meanwhile — the next reload catches up */ }
+      setLive(prev => (prev && prev.s === sym && prev.p === tk.p ? prev : { s: sym, p: tk.p }));
+    };
+    const unsub = subscribeTick(sym, tk => { pending = tk; if (!raf) raf = requestAnimationFrame(flush); });
+    return () => { unsub(); if (raf) cancelAnimationFrame(raf); };
   }, [sym, tf, chartType, fixture, isDaily]);
 
   // Scroll-back: one older page at a time, until the feed has no more.
