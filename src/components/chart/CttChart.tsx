@@ -35,6 +35,8 @@ import { subscribeData } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { bdrdZones, type Zone } from '@/lib/chart/bdrdZones';
 import { cttRead } from '@/lib/chart/rating';
+import type { StreetItem } from '@/lib/news/street';
+import { TAG_META } from '@/lib/newsView';
 import BreadthPane, { isBreadthSym } from './BreadthPane';
 import TradeBar, { type TradeHandle } from './TradeBar';
 import DashPanel from './DashPanel';
@@ -354,6 +356,16 @@ export default function CttChart() {
     return () => { stale = true; };
   }, [sym, fixture]);
   const mcapNow = coInfo && coInfo.s === sym ? (coInfo.shares && pi?.last ? coInfo.shares * pi.last : coInfo.mcap) : null;
+  /* The charted ticker's news (owner, 1 Dec 2026): headlines, press releases and analyst moves from FMP
+     (api/admin/chart/news) — fetched when the ticker changes, browser-cached 5 minutes. */
+  const [tkNews, setTkNews] = useState<{ s: string; items: StreetItem[] } | null>(null);
+  useEffect(() => {
+    if (fixture || isBreadthSym(sym) || /^(BTC|ETH)USD$/.test(sym)) { setTkNews(null); return; }
+    let stale = false;
+    fetch(`/api/admin/chart/news?s=${encodeURIComponent(sym)}`).then(r => (r.ok ? r.json() : null))
+      .then(j => { if (!stale && j && Array.isArray(j.items)) setTkNews({ s: sym, items: j.items }); }).catch(() => {});
+    return () => { stale = true; };
+  }, [sym, fixture]);
   const wsRef = useRef(ws);
   useEffect(() => { wsRef.current = ws; }, [ws]);
   const activeHandle = useCallback(() => handles.current.get(wsRef.current.active) ?? null, []);
@@ -1000,6 +1012,32 @@ export default function CttChart() {
                   </div>
                 )}
             </Section>
+
+            {tkNews && tkNews.s === sym && (
+              <Section title={`News · ${sym}`}>
+                {tkNews.items.length === 0 ? <p className="text-[var(--muted)]">No recent headlines, press releases or analyst moves.</p> : (
+                  <div className="space-y-2">
+                    {tkNews.items.slice(0, 8).map(it => {
+                      const mins = Math.max(0, Math.round((Date.now() - Date.parse(it.publishedUtc)) / 60000));
+                      const age = mins < 60 ? `${mins}m` : mins < 1440 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`;
+                      return (
+                        <div key={it.id} className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-[10px] text-[var(--faint)]">
+                            <span className={`px-1 rounded border ${TAG_META[it.tag].cls}`}>{TAG_META[it.tag].label}</span>
+                            <span className="truncate">{it.publisher}</span>
+                            <span className="ml-auto tabular-nums shrink-0">{age}</span>
+                          </div>
+                          {it.url
+                            ? <a href={it.url} target="_blank" rel="noopener noreferrer" className="mt-0.5 block text-[12px] leading-[1.45] line-clamp-2 hover:text-[var(--accent)]">{it.title}</a>
+                            : <p className="mt-0.5 text-[12px] leading-[1.45] line-clamp-2">{it.title}</p>}
+                          {it.detail && <p className="text-[11px] text-[var(--muted)] tabular-nums">{it.detail}</p>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </Section>
+            )}
 
             <Section title="Volatility & stretch">
               <Meter label="RMV" value={lastRmv ?? null} min={0} max={100}

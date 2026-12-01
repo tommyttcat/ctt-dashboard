@@ -41,6 +41,7 @@ import DashNav from './DashNav';
 import HelpModal from './HelpModal';
 import InfoDot from './InfoDot';
 import CatalystList from './CatalystList';
+import type { StreetItem } from '@/lib/news/street';
 import { type EdgeTier } from '@/lib/scans/edge';
 import { catalystTooltip, headlineOf, decodeEntities, type CatalystRow } from '@/lib/catalyst';
 import { rvolColor } from '@/lib/indicators/columnColors';
@@ -376,6 +377,9 @@ export default function NewsPage({ embedded = false }: { embedded?: boolean } = 
   // Actionable by default: only stories that state a real reason (★★).
   const [causalOnly, setCausalOnly] = React.useState(true);
   const [wireScope, setWireScope] = React.useState<'pool' | 'all'>('pool');
+  /* Analyst moves + press releases (FMP, /api/news/street — owner, 1 Dec 2026). */
+  const [street, setStreet] = React.useState<StreetItem[]>([]);
+  const [streetScope, setStreetScope] = React.useState<'pool' | 'all'>('pool');
   const [tagKey, setTagKey] = React.useState<NewsTag | null>(null);
   const [helpOpen, setHelpOpen] = React.useState(false);
   /* Ages are measured against the moment the data arrived, so every card on
@@ -385,15 +389,17 @@ export default function NewsPage({ embedded = false }: { embedded?: boolean } = 
   const load = React.useCallback(async () => {
     setStatus('loading');
     try {
-      const [p, w] = await Promise.all([
+      const [p, w, st] = await Promise.all([
         fetch('/api/news/pool').then(r => r.json()).catch(() => null),
         fetch('/api/news').then(r => r.json()).catch(() => null),
+        fetch('/api/news/street').then(r => r.json()).catch(() => null),
       ]);
       const items: PoolItem[] = p?.items ?? [];
       setPool(items);
       setStats(p?.stats ?? {});
       setPoolCount(p?.poolCount ?? 0);
       setWire(w?.results ?? []);
+      setStreet(Array.isArray(st?.items) ? st.items : []);
       setLoadedAt(Date.now());
       setStatus(items.length || (w?.results?.length ?? 0) ? 'ready' : 'error');
     } catch {
@@ -577,6 +583,43 @@ export default function NewsPage({ embedded = false }: { embedded?: boolean } = 
                     <Grid>{wireShown.map(a => <WireCard key={a.id} it={a} stats={stats} now={loadedAt} />)}</Grid>
                   )}
                 </Section>
+
+                {(() => {
+                  /* Analyst moves & press releases (owner, 1 Dec 2026): FMP's upgrades / downgrades, price targets and
+                     company press releases — a source the wire above doesn't carry. ON BOARD = names on a scan. */
+                  const onBoardStreet = street.filter(it => !!stats[it.ticker]);
+                  const shownStreet = (streetScope === 'pool' ? onBoardStreet : street).filter(it => !tagKey || it.tag === tagKey).slice(0, 40);
+                  return (
+                    <Section
+                      title="Analyst moves & press releases"
+                      count={status === 'loading' ? '' : `${shownStreet.length} of ${street.length}`}
+                      info={"Upgrades, downgrades and price-target changes (TheFly, StreetInsider) and companies' own press releases (Business Wire, PR Newswire, GlobeNewswire), from FMP — the newest first, lawsuit-firm spam filtered out.\n\nON BOARD shows the names on one of your scans; ALL shows every name."}
+                      controls={
+                        <div className="flex items-center gap-1.5">
+                          {(['pool', 'all'] as const).map(k => (
+                            <button key={k} onClick={() => setStreetScope(k)}
+                              className={`${PILL} transition-colors ${streetScope === k ? 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20' : PILL_OFF}`}>
+                              {k === 'pool' ? `On board ${onBoardStreet.length}` : `All ${street.length}`}
+                            </button>
+                          ))}
+                        </div>
+                      }
+                    >
+                      {status === 'loading' ? <Note>Loading…</Note>
+                        : shownStreet.length === 0 ? <Note>{street.length === 0 ? 'Nothing from the analyst / press-release feeds right now.' : 'Nothing here touches a scanned name — switch to ALL for the rest.'}</Note>
+                        : <Grid>{shownStreet.map(it => {
+                            const s = stats[it.ticker];
+                            return (
+                              <NewsCard key={it.id} tag={it.tag} headline={decodeEntities(it.title)} summary={it.detail} url={it.url}
+                                move={s?.changePct ?? null}
+                                tickers={[{ t: it.ticker, cnf: s?.cnf ?? null, name: s?.name ?? null, move: s?.changePct ?? null, tier: s?.tier ?? null }]}
+                                meta={[it.publisher, relTime(minutesSince(it.publishedUtc, loadedAt))].filter(Boolean).join(' · ')}
+                                stale={(minutesSince(it.publishedUtc, loadedAt) ?? 0) > STALE_MIN} stats={s} tier={s?.tier ?? null} />
+                            );
+                          })}</Grid>}
+                    </Section>
+                  );
+                })()}
 
                 <div className="flex items-center gap-3 flex-wrap">
                   <button onClick={load} className={`${PILL} ${PILL_OFF} transition-colors`}>
