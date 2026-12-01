@@ -191,9 +191,11 @@ function MarketCard({ fixture }: { fixture: boolean }) {
         <span className="font-semibold text-[13px]">Market</span>
       </div>
       {st && st.tiles.length > 0 && (
-        <div className="grid grid-cols-4 gap-1 mb-2.5">
-          {st.tiles.map(t => (
-            <div key={t.label} className="rounded-md bg-[var(--panel)] px-1.5 py-1 text-center min-w-0" title={`${t.label}: ${t.value}${t.sub ? ' · ' + t.sub : ''}`}>
+        <div className="grid grid-cols-12 gap-1 mb-3">
+          {st.tiles.map((t, i) => (
+            /* Four across, the rest of the tiles stretched to fill the second row (owner, 1 Dec 2026: "balance out this space"). */
+            <div key={t.label} className="rounded-md bg-[var(--panel)] px-1.5 py-1 text-center min-w-0"
+              style={{ gridColumn: `span ${i < 4 || st.tiles.length <= 4 ? 3 : 12 / Math.min(4, Math.max(1, st.tiles.length - 4)) | 0}` }} title={`${t.label}: ${t.value}${t.sub ? ' · ' + t.sub : ''}`}>
               <div className="text-[8px] uppercase tracking-[0.08em] text-[var(--faint)] truncate">{TILE_SHORT[t.label] ?? t.label}</div>
               <div className="text-[12px] font-semibold tabular-nums truncate" style={{ color: TONE_COLOR[t.color] }}>{t.value}</div>
               {t.sub && <div className="text-[9px] tabular-nums truncate" style={{ color: t.subColor ? TONE_COLOR[t.subColor] : 'var(--muted)' }}>{t.sub}</div>}
@@ -202,13 +204,13 @@ function MarketCard({ fixture }: { fixture: boolean }) {
         </div>
       )}
       {st && (st.adv != null || st.nh != null) && (
-        <div className="space-y-1.5 mb-2.5">
-          {([['Up / down', st.adv, st.dec], ['Highs / lows', st.nh, st.nl]] as [string, number | null, number | null][]).filter(([, a, b]) => a != null && b != null && a + b > 0).map(([label, a, b]) => {
+        <div className="space-y-3 mb-3">
+          {([['Up/down', st.adv, st.dec], ['Highs/lows', st.nh, st.nl]] as [string, number | null, number | null][]).filter(([, a, b]) => a != null && b != null && a + b > 0).map(([label, a, b]) => {
             const pct = (a! / (a! + b!)) * 100;
             return (
               <div key={label} title={`${label}: ${a!.toLocaleString()} / ${b!.toLocaleString()} · ratio ${b! > 0 ? (a! / b!).toFixed(2) : '∞'}`}>
                 <div className="flex items-baseline gap-2 text-[11px] tabular-nums">
-                  <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[74px]">{label}</span>
+                  <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[86px] whitespace-nowrap">{label}</span>
                   <span className="text-[var(--up)] font-semibold">{a!.toLocaleString()}</span>
                   <span className="text-[var(--faint)]">/</span>
                   <span className="text-[var(--down)] font-semibold">{b!.toLocaleString()}</span>
@@ -228,7 +230,7 @@ function MarketCard({ fixture }: { fixture: boolean }) {
           {/* Market momentum (MKM) row removed (owner, 1 Dec 2026): its TradingView history is gone, so it read "—". */}
           <InfoDot block content={<div className="whitespace-pre-line">{m.tip || 'Choppiness composite'}</div>}>
             <div className="flex items-baseline gap-2">
-              <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[74px]">Chop</span>
+              <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[86px]">Chop</span>
               <span className="text-[15px] font-semibold tabular-nums" style={{ color: m.chopTone ? TONE_COLOR[m.chopTone] : 'var(--faint)' }}>{m.chop == null ? '—' : m.chop.toFixed(0)}</span>
               <span className="text-[11px] text-[var(--muted)] truncate">{m.chopZone ?? ''}{m.chopTrend !== 'flat' ? ` ${m.chopTrend === 'up' ? '↑' : '↓'}` : ''}</span>
               <span className="ml-auto text-[10px] text-[var(--faint)]">{m.bandsLabel}</span>
