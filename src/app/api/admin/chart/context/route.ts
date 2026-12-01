@@ -22,6 +22,7 @@ import { SYSTEM_SCORES_KEY } from '@/lib/system';
 import { loadRsRatings } from '@/lib/indicators/rs';
 import { CATALYSTS_KEY, type CatalystsPayload } from '@/lib/catalysts';
 import { pickBestNews, polygonNewsPath } from '@/lib/indicators/news';
+import { fetchFmpNewsIndex } from '@/lib/indicators/newsAlt';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 20;
@@ -56,9 +57,10 @@ export async function GET(req: NextRequest) {
   const cp = vals[SOURCES.length + 2] as CatalystsPayload | null;
   const fresh = cp?.runAt && Date.now() - new Date(cp.runAt).getTime() < 20 * 3600_000;   // this morning's read, still shown that night
   const ci = fresh ? [...(cp!.ranked ?? []), ...(cp!.passed ?? [])].find(x => x.ticker?.toUpperCase() === s) : undefined;
-  let catalyst: { text: string; url: string | null; grade: string | null; from: string } | null =
+  let catalyst: { text: string; url: string | null; grade: string | null; from: string; summary?: string | null } | null =
     ci ? { text: ci.summary, url: ci.url ?? null, grade: ci.grade ?? null, from: `Catalyst read ${new Date(cp!.runAt).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} ET` } : null;
 
+  let rowUrl: string | null = null, rowFrom = '';
   const hits: { src: string; label: string; tier: string | null; checks: [string, boolean | null][]; reds: string[]; rs: number | null; stage: string | null }[] = [];
   for (let i = 0; i < SOURCES.length; i++) {
     const v = vals[i] as unknown;
@@ -74,6 +76,8 @@ export async function GET(req: NextRequest) {
       const generic = !tag || /^technical/i.test(tag) || /^(recent )?news$/i.test(tag) || /^news behind the move$/i.test(tag);
       const text = headline || (generic ? '' : tag);
       if (text) catalyst = { text, url: typeof row.catalystUrl === 'string' ? row.catalystUrl : null, grade: null, from: SOURCES[i][1] };
+      // A generic tag can still carry the article it came from (BE: "News" → the SpaceX deal) — keep it.
+      else if (!rowUrl && typeof row.catalystUrl === 'string' && /^https?:\/\//.test(row.catalystUrl)) { rowUrl = row.catalystUrl; rowFrom = SOURCES[i][1]; }
     }
     hits.push({
       src: SOURCES[i][2], label: SOURCES[i][1], tier: c?.tier ?? null,
@@ -82,13 +86,36 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  /* Neither had words for it: the ticker's best recent headline (the scanners' own picker over
-     Polygon news). One Polygon call, only for a ticker with no catalyst text; browser-cached 60 s. */
+  /* Neither had words for it: the ticker's best recent article — FMP first (the dashboard's news
+     source since 26 Oct; its items carry the article's own summary), then Polygon, each through the
+     scanners' picker (it rejects Motley Fool / Zacks filler — all Polygon had for BE on 1 Dec).
+     At most one FMP + one Polygon call, only for a ticker with no catalyst text; browser-cached 60 s. */
+  type Raw = { title?: string; description?: string; article_url?: string };
+  const fromFeed = (raws: Raw[], who: string) => {
+    const best = pickBestNews(raws as never, s);
+    if (!best) return null;
+    const raw = raws.find(r => r.title === best.title);
+    return { text: best.title, url: best.url, grade: null, from: `${best.publisher || who} · ${best.ageLabel}`, summary: clip(raw?.description) };
+  };
+  const fmpKey = (process.env.FMP_API_KEY || '').trim();
+  let fmpRaws: Raw[] = [];
+  if (!catalyst && fmpKey) {
+    try { const { index } = await fetchFmpNewsIndex([s], fmpKey, 6000); fmpRaws = (index.get(s) ?? []) as Raw[]; } catch { /* none */ }
+  }
+  // The scan's own article first: its FMP entry (headline + summary), else the page's own title / description.
+  if (!catalyst && rowUrl) {
+    const hit = fmpRaws.find(r => r.article_url === rowUrl);
+    if (hit?.title) catalyst = { text: hit.title, url: rowUrl, grade: null, from: rowFrom, summary: clip(hit.description) };
+    else {
+      const meta = await pageMeta(rowUrl);
+      catalyst = { text: meta.title || 'News', url: rowUrl, grade: null, from: rowFrom, summary: clip(meta.description) };
+    }
+  }
+  if (!catalyst && fmpRaws.length) catalyst = fromFeed(fmpRaws, 'FMP');
   if (!catalyst && process.env.POLYGON_API_KEY) {
     try {
       const res = await fetch(`https://api.polygon.io${polygonNewsPath(s, 20)}&apiKey=${process.env.POLYGON_API_KEY}`, { cache: 'no-store', signal: AbortSignal.timeout(6000) });
-      const best = res.ok ? pickBestNews(((await res.json()) as { results?: [] }).results ?? [], s) : null;
-      if (best) catalyst = { text: best.title, url: best.url, grade: null, from: `${best.publisher} · ${best.ageLabel}` };
+      if (res.ok) catalyst = fromFeed((((await res.json()) as { results?: Raw[] }).results ?? []), 'Polygon');
     } catch { /* no headline */ }
   }
 
@@ -96,4 +123,25 @@ export async function GET(req: NextRequest) {
     { s, hits, catalyst, rs: rs.get(s), rsAsOf: rs.asOf, rsReason: rs.reason },
     { headers: { 'Cache-Control': 'private, max-age=60' } },
   );
+}
+
+/** Up to 280 characters of a summary, cut on a word. */
+function clip(t: string | null | undefined): string | null {
+  const x = (t ?? '').replace(/\s+/g, ' ').trim();
+  return x ? (x.length > 280 ? `${x.slice(0, 277).replace(/\s\S*$/, '')}…` : x) : null;
+}
+
+/** The article page's own headline and description (og: / <title>), for a scan catalyst that is
+ *  only a link. One fetch, 5 s, the first 200 KB; nothing about the owner is sent. */
+async function pageMeta(url: string): Promise<{ title: string | null; description: string | null }> {
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ctt-chart)' }, cache: 'no-store', signal: AbortSignal.timeout(5000), redirect: 'follow' });
+    if (!res.ok) return { title: null, description: null };
+    const html = (await res.text()).slice(0, 200_000);
+    const meta = (prop: string) => html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]*content=["']([^"']+)["']`, 'i'))?.[1]
+      ?? html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']${prop}["']`, 'i'))?.[1] ?? null;
+    const decode = (x: string | null) => x?.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim() || null;
+    const title = decode(meta('og:title') ?? html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] ?? null);
+    return { title, description: decode(meta('og:description') ?? meta('description')) };
+  } catch { return { title: null, description: null }; }
 }

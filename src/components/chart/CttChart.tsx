@@ -871,6 +871,7 @@ export default function CttChart() {
                   {ctx.catalyst.url
                     ? <a href={ctx.catalyst.url} target="_blank" rel="noopener noreferrer" className="text-[12px] leading-[1.5] hover:text-[var(--accent)]">{ctx.catalyst.text} <span className="text-[var(--faint)]">↗</span></a>
                     : <p className="text-[12px] leading-[1.5]">{ctx.catalyst.text}</p>}
+                  {ctx.catalyst.summary && <p className="mt-1.5 text-[11px] leading-[1.55] text-[var(--muted)]">{ctx.catalyst.summary}</p>}
                 </div>
               )}
               {!ctx ? <p className="text-[var(--muted)]">Loading scan data…</p>

@@ -107,7 +107,7 @@ export const PALETTE = {
 } as const;
 export type Pal = (typeof PALETTE)[keyof typeof PALETTE];
 
-export interface CtxResp { hits: { src: string; label: string; tier: string | null; checks: [string, boolean | null][]; reds: string[]; rs: number | null; stage: string | null }[]; catalyst?: { text: string; url: string | null; grade: string | null; from: string } | null; rs: number | null; rsAsOf: string | null; rsReason: string | null }
+export interface CtxResp { hits: { src: string; label: string; tier: string | null; checks: [string, boolean | null][]; reds: string[]; rs: number | null; stage: string | null }[]; catalyst?: { text: string; url: string | null; grade: string | null; from: string; summary?: string | null } | null; rs: number | null; rsAsOf: string | null; rsReason: string | null }
 interface BarsResp { bars: number[][]; source: string; delayed: boolean; exact: ExactLevels | null }
 
 export const fmt = (v: number | null | undefined) => (v == null ? '—' : v >= 1000 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : v.toFixed(4));
