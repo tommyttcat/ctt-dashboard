@@ -1,7 +1,8 @@
 'use client';
 
 /* components/chart/BreadthPane.tsx — the "ATHI" chart: our own count of stocks at today's high (ATHI,
- * blue) and at today's low (ATLO, grey), with MKM (market momentum) under it (owner, 1 Dec 2026).
+ * blue) and at today's low (ATLO, grey), with the owner's Adv Breadth Mom ("Market Breadth Analyzer"
+ * [Highs vs Lows], lib/breadth/athi breadthMomentum) under it (owner, 1 Dec 2026).
  *
  * Type ATHI as a symbol in any pane. Counted every minute 9:30-16:00 ET from Webull real-time quotes
  * of the Liquid Leaders stocks (~920) — api/breadth/athi/tick, lib/breadth/athi. TradingView's
@@ -13,10 +14,10 @@
  */
 
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { createChart, createTextWatermark, LineSeries, LineStyle, type IChartApi, type ISeriesApi, type UTCTimestamp, type MouseEventParams, type Time } from 'lightweight-charts';
+import { createChart, createTextWatermark, createSeriesMarkers, LineSeries, HistogramSeries, LineStyle, type IChartApi, type ISeriesApi, type ISeriesMarkersPluginApi, type UTCTimestamp, type MouseEventParams, type Time } from 'lightweight-charts';
 import { poll, pollMs } from '@/lib/poll';
 import { isTradingDay } from '@/lib/marketCalendar';
-import { bucketSamples, weeklyOf, mkmSeries, type Sample, type DailyPoint, type BreadthBar } from '@/lib/breadth/athi';
+import { bucketSamples, weeklyOf, breadthMomentum, BREADTH_MOM, BREADTH_MOM_COLORS, type Sample, type DailyPoint, type BreadthBar } from '@/lib/breadth/athi';
 import { TF_MIN, intraday, type Tf, type Pal, type PaneHandle } from './ChartPane';
 
 export const BREADTH_SYMS = ['ATHI', 'ATLO', 'MKM'];
@@ -53,7 +54,7 @@ interface Props {
 const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym, tf, active, multi, onActivate, pal, fixture }, ref) {
   const boxRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
-  const sRef = useRef<{ hi: ISeriesApi<'Line'>; lo: ISeriesApi<'Line'>; mkm: ISeriesApi<'Line'>; sig: ISeriesApi<'Line'> } | null>(null);
+  const sRef = useRef<{ hi: ISeriesApi<'Line'>; lo: ISeriesApi<'Line'>; mom: ISeriesApi<'Histogram'>; sig: ISeriesApi<'Line'>; dots: ISeriesMarkersPluginApi<Time> } | null>(null);
   const [days, setDays] = useState<Record<string, Sample[]>>({});
   const [daily, setDaily] = useState<DailyPoint[]>([]);
   const [hover, setHover] = useState<number | null>(null);
@@ -94,7 +95,7 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
     }
     return Object.keys(days).sort().flatMap(d => bucketSamples(d, days[d], TF_MIN[tf]));
   }, [isIntra, daily, days, tf]);
-  const mk = useMemo(() => mkmSeries(bars), [bars]);
+  const mk = useMemo(() => breadthMomentum(bars), [bars]);   // Adv Breadth Mom (the owner's Market Breadth Analyzer)
 
   // ---- chart ----
   useEffect(() => {
@@ -110,18 +111,22 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
     });
     const hi = chart.addSeries(LineSeries, { color: c.candleUp, lineWidth: 2, priceLineVisible: false, title: 'ATHI' });
     const lo = chart.addSeries(LineSeries, { color: c.candleDown, lineWidth: 2, priceLineVisible: false, title: 'ATLO' });
-    const mkm = chart.addSeries(LineSeries, { color: pal.vars['--accent'], lineWidth: 2, priceLineVisible: false, title: 'MKM' }, 1);
-    const sig = chart.addSeries(LineSeries, { color: pal.vars['--warn'], lineWidth: 1, priceLineVisible: false, lastValueVisible: false }, 1);
-    for (const [p, st] of [[50, LineStyle.Solid], [80, LineStyle.Dashed], [20, LineStyle.Dashed]] as const) mkm.createPriceLine({ price: p, color: c.border, lineStyle: st, lineWidth: 1, axisLabelVisible: false });
+    // Lower pane: Adv Breadth Mom — columns, orange signal, dashed zero, dotted ±50 (the Pine's hlines).
+    const mom = chart.addSeries(HistogramSeries, { priceLineVisible: false, title: 'Breadth Mom', base: 0 }, 1);
+    const sig = chart.addSeries(LineSeries, { color: BREADTH_MOM_COLORS.signal, lineWidth: 2, priceLineVisible: false, lastValueVisible: false }, 1);
+    mom.createPriceLine({ price: 0, color: '#787B86', lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: false });
+    mom.createPriceLine({ price: BREADTH_MOM.ob, color: '#B71C1C', lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: false });
+    mom.createPriceLine({ price: BREADTH_MOM.os, color: '#089981', lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: false });
+    const dots = createSeriesMarkers(mom, []);
     chart.panes()[0]?.setStretchFactor(2.2);
     chart.panes()[1]?.setStretchFactor(1);
     const wm = chart.panes()[0] ? createTextWatermark(chart.panes()[0], {
       horzAlign: 'center', vertAlign: 'center',
-      lines: [{ text: `${sym.toUpperCase()}, ${tf.replace('m', '')}`, color: 'rgba(148,163,184,0.10)', fontSize: 64 }, { text: 'Stocks at today’s high / low · MKM', color: 'rgba(148,163,184,0.10)', fontSize: 26 }],
+      lines: [{ text: `${sym.toUpperCase()}, ${tf.replace('m', '')}`, color: 'rgba(148,163,184,0.10)', fontSize: 64 }, { text: 'Stocks at today’s high / low · Adv Breadth Mom', color: 'rgba(148,163,184,0.10)', fontSize: 26 }],
     }) : null;
     const onMove = (p: MouseEventParams<Time>) => setHover(p.time == null ? null : (p.time as number));
     chart.subscribeCrosshairMove(onMove);
-    chartRef.current = chart; sRef.current = { hi, lo, mkm, sig };
+    chartRef.current = chart; sRef.current = { hi, lo, mom, sig, dots };
     return () => { chart.unsubscribeCrosshairMove(onMove); wm?.detach(); chart.remove(); chartRef.current = null; sRef.current = null; };
   }, [pal, sym, tf]);
 
@@ -131,8 +136,12 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
     const T = (t: number) => t as UTCTimestamp;
     s.hi.setData(bars.map(b => ({ time: T(b.t), value: b.h })));
     s.lo.setData(bars.map(b => ({ time: T(b.t), value: b.l })));
-    s.mkm.setData(bars.flatMap((b, i) => (mk.mkm[i] == null ? [] : [{ time: T(b.t), value: mk.mkm[i] as number }])));
-    s.sig.setData(bars.flatMap((b, i) => (mk.signal[i] == null ? [] : [{ time: T(b.t), value: mk.signal[i] as number }])));
+    s.mom.setData(bars.map((b, i) => ({ time: T(b.t), value: mk.val[i], color: mk.color[i] })));
+    s.sig.setData(bars.map((b, i) => ({ time: T(b.t), value: mk.signal[i] })));
+    s.dots.setMarkers([
+      ...mk.ob.map(i => ({ time: T(bars[i].t), position: 'atPriceMiddle' as const, price: mk.val[i], shape: 'circle' as const, color: BREADTH_MOM_COLORS.obDot, size: 0.6 })),
+      ...mk.os.map(i => ({ time: T(bars[i].t), position: 'atPriceMiddle' as const, price: mk.val[i], shape: 'circle' as const, color: BREADTH_MOM_COLORS.osDot, size: 0.6 })),
+    ].sort((a, b) => a.time - b.time));
   }, [bars, mk]);
 
   useImperativeHandle(ref, () => ({
@@ -151,8 +160,8 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
   }), []);
 
   const i = hover != null ? bars.findIndex(b => b.t === hover) : bars.length - 1;
-  const hb = i >= 0 ? bars[i] : null, mv = i >= 0 ? mk.mkm[i] : null, sv = i >= 0 ? mk.signal[i] : null;
-  const rising = i > 0 && mv != null && mk.mkm[i - 1] != null && mv > (mk.mkm[i - 1] as number);
+  const hb = i >= 0 ? bars[i] : null, mv = i >= 0 ? mk.val[i] : null, sv = i >= 0 ? mk.signal[i] : null;
+  const rising = i > 0 && mv != null && mv > mk.val[i - 1];
   const empty = status === 'ready' && bars.length === 0;
 
   return (
@@ -172,7 +181,7 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
             {hb && <>
               <span>At high <b className="font-medium" style={{ color: pal.chart.candleUp }}>{hb.h}</b></span>
               <span>At low <b className="font-medium text-[var(--text)]">{hb.l}</b></span>
-              {mv != null && <span>MKM <b className="font-medium" style={{ color: sv != null && mv >= sv && rising ? 'var(--up)' : sv != null && mv < sv && !rising ? 'var(--down)' : 'var(--text)' }}>{Math.round(mv)} {rising ? '↑' : '↓'}</b>{sv != null && <span className="text-[var(--faint)]"> · sig {Math.round(sv)}</span>}</span>}
+              {mv != null && <span>Breadth mom <b className="font-medium" style={{ color: mk.color[i] }}>{mv.toFixed(1)} {rising ? '↑' : '↓'}</b>{sv != null && <span style={{ color: BREADTH_MOM_COLORS.signal }}> · sig {sv.toFixed(1)}</span>}</span>}
             </>}
           </div>
           <div className="text-[10px] text-[var(--faint)]">Liquid Leaders stocks (~920), Webull real time · TradingView counts all US stocks</div>

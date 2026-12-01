@@ -38,3 +38,15 @@ assert.equal(m.mkm[20], null); assert.ok(m.mkm[21] != null);
 assert.ok(m.mkm.every(v => v == null || (v >= 0 && v <= 100)));
 assert.ok((m.mkm[79] as number) > 50, 'highs pulling away from lows: MKM high');
 console.log('athi ok');
+
+// Adv Breadth Mom (the owner's "Market Breadth Analyzer"): Net mode, EMA 10 − 21, signal 9, dots at ±50.
+import { breadthMomentum, BREADTH_MOM_COLORS } from '../src/lib/breadth/athi';
+const flat = breadthMomentum(Array.from({ length: 30 }, () => ({ h: 10, l: 10 })));
+assert.ok(flat.val.every(v => Math.abs(v) < 1e-9), 'no spread, no momentum');
+const surge = breadthMomentum([...Array.from({ length: 30 }, () => ({ h: 10, l: 10 })), ...Array.from({ length: 10 }, () => ({ h: 400, l: 10 })), ...Array.from({ length: 40 }, () => ({ h: 10, l: 10 }))]);
+assert.ok(surge.val[34] > 0 && surge.color[34] === BREADTH_MOM_COLORS.upRising, 'highs surging: dark blue column');
+assert.ok(surge.ob.length === 1 && surge.ob[0] > 39, 'red dot once, as it rolls back under +50');
+assert.ok(surge.val[79] < 0 && surge.color[79] === BREADTH_MOM_COLORS.dnRising, 'after: below zero, recovering');
+// First EMA value is the first raw value (Pine seeding): momentum starts at 0, not blank.
+assert.equal(breadthMomentum([{ h: 5, l: 1 }]).val[0], 0);
+console.log('breadth momentum ok');

@@ -101,3 +101,28 @@ export function mkmSeries(bars: { h: number; l: number }[]): { mkm: (number | nu
   const r1 = (v: number) => Math.round(v * 10) / 10;   // one decimal, as the scorecard
   return { mkm: scaled.map((v, i) => (i < 21 ? null : r1(v))), signal: sig.map((v, i) => (i < 21 ? null : r1(v))) };
 }
+
+/* ---- Advanced Market Breadth Momentum ("Adv Breadth Mom", the owner's Pine script "Market Breadth
+   Analyzer [Highs vs Lows]", ported 1 Dec 2026 with its defaults) ----
+   raw = highs − lows ("Net"); momentum = EMA fast − EMA slow of raw (McClellan style); signal = EMA of
+   that. Pine's ta.ema seeds on the first value, so it reads from the first bar. Columns: dark blue above
+   zero and rising, blue above and falling, light grey below and rising, dark grey below and falling.
+   Dots: overbought (red) when it rolls back DOWN through +50, oversold (blue) when it climbs back UP
+   through −50. The ±50 levels were set for TradingView's all-US counts; ours are smaller. */
+export const BREADTH_MOM = { fast: 10, slow: 21, signal: 9, ob: 50, os: -50 } as const;
+export const BREADTH_MOM_COLORS = { upRising: '#0033CC', upFalling: '#2962FF', dnRising: '#B2B5BE', dnFalling: '#5D606B', signal: '#FF9800', obDot: '#ef5350', osDot: '#2962FF' } as const;
+export type BreadthMode = 'net' | 'ratio' | 'bound';
+
+export function breadthMomentum(bars: { h: number; l: number }[], mode: BreadthMode = 'net', o = BREADTH_MOM) {
+  const raw = bars.map(b => { const tot = b.h + b.l + 1e-10; return mode === 'net' ? b.h - b.l : mode === 'ratio' ? ((b.h - b.l) / tot) * 1000 : b.h / tot; });
+  const f = ema(raw, o.fast), s = ema(raw, o.slow);
+  const val = f.map((v, i) => v - s[i]);
+  const signal = ema(val, o.signal);
+  const color = val.map((v, i) => { const rising = i > 0 && v > val[i - 1]; return v >= 0 ? (rising ? BREADTH_MOM_COLORS.upRising : BREADTH_MOM_COLORS.upFalling) : (rising ? BREADTH_MOM_COLORS.dnRising : BREADTH_MOM_COLORS.dnFalling); });
+  const ob: number[] = [], os: number[] = [];   // bar indexes of the dots
+  for (let i = 1; i < val.length; i++) {
+    if (val[i - 1] >= o.ob && val[i] < o.ob) ob.push(i);
+    if (val[i - 1] <= o.os && val[i] > o.os) os.push(i);
+  }
+  return { val, signal, color, ob, os };
+}
