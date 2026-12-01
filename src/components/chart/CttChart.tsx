@@ -113,8 +113,18 @@ interface SavedLayout {
 
 /** A stored workspace, checked; null when missing or malformed. */
 function readWorkspace(): Workspace | null {
+  try { return checkWorkspace(JSON.parse(localStorage.getItem(WS_KEY) || 'null')); } catch { return null; }
+}
+
+/* Chart tabs (owner, 1 Dec 2026): each tab is its own workspace — layout, panes, links — like
+   browser tabs. Kept in this browser only (localStorage), no KV. The active tab's workspace is the
+   live `ws`; the others sit here until switched to. */
+interface ChartTab { id: string; name: string; ws: Workspace }
+const TABS_KEY = 'ctt_chart_tabs_v1';
+
+function checkWorkspace(raw: unknown): Workspace | null {
   try {
-    const w = JSON.parse(localStorage.getItem(WS_KEY) || 'null') as Partial<Workspace> | null;
+    const w = raw as Partial<Workspace> | null;
     if (!w || !GRIDS.includes(w.grid as Grid) || !Array.isArray(w.panes)) return null;
     const grid = w.grid as Grid;
     const panes = w.panes.filter(p => p && typeof p.id === 'string' && TICKER.test(String(p.sym)) && TFS.includes(p.tf)).slice(0, GRID_N[grid]);
@@ -178,6 +188,50 @@ export default function CttChart() {
   const handles = useRef(new Map<string, PaneHandle>());
 
   const activePane = ws.panes.find(p => p.id === ws.active) ?? ws.panes[0];
+
+  // ---- chart tabs ----
+  const [tabs, setTabs] = useState<ChartTab[]>([]);
+  const [tabId, setTabId] = useState('');
+  useEffect(() => {
+    if (!ready || tabId) return;
+    try {
+      const raw = JSON.parse(localStorage.getItem(TABS_KEY) || 'null') as { tabs?: ChartTab[]; active?: string } | null;
+      const list = (raw?.tabs ?? []).flatMap(t => { const w = checkWorkspace(t?.ws); return w && typeof t.id === 'string' ? [{ id: t.id, name: String(t.name || 'Chart').slice(0, 24), ws: w }] : []; });
+      if (list.length && raw?.active && list.some(t => t.id === raw.active)) { setTabs(list); setTabId(raw.active); return; }
+    } catch { /* start fresh */ }
+    const id = rid();
+    setTabs([{ id, name: 'Chart 1', ws }]); setTabId(id);
+  }, [ready, tabId, ws]);
+  useEffect(() => {
+    if (!ready || !tabId) return;
+    localStorage.setItem(TABS_KEY, JSON.stringify({ tabs: tabs.map(t => (t.id === tabId ? { ...t, ws } : t)), active: tabId }));
+  }, [tabs, tabId, ws, ready]);
+  const switchTab = (id: string) => {
+    if (id === tabId) return;
+    const target = tabs.find(t => t.id === id);
+    if (!target) return;
+    setTabs(ts => ts.map(t => (t.id === tabId ? { ...t, ws } : t)));
+    setTabId(id); setWs(target.ws);
+  };
+  const addTab = () => {
+    const id = rid(), pid = rid();
+    const fresh: Workspace = { grid: '1', panes: [{ id: pid, sym: activePane.sym, tf: activePane.tf }], active: pid, linkSym: true, linkTf: false, syncCross: true };
+    const n = tabs.reduce((m, t) => Math.max(m, Number(/^Chart (\d+)$/.exec(t.name)?.[1] ?? 0)), 0) + 1;
+    setTabs(ts => [...ts.map(t => (t.id === tabId ? { ...t, ws } : t)), { id, name: `Chart ${n}`, ws: fresh }]);
+    setTabId(id); setWs(fresh);
+  };
+  const closeTab = (id: string) => {
+    if (tabs.length < 2) return;
+    const i = tabs.findIndex(t => t.id === id);
+    const rest = tabs.filter(t => t.id !== id);
+    if (id === tabId) { const next = rest[Math.max(0, i - 1)]; setTabs(rest); setTabId(next.id); setWs(next.ws); }
+    else setTabs(rest);
+  };
+  const renameTab = (id: string) => {
+    const t = tabs.find(x => x.id === id);
+    const name = window.prompt('Tab name', t?.name ?? '');
+    if (name && name.trim()) setTabs(ts => ts.map(x => (x.id === id ? { ...x, name: name.trim().slice(0, 24) } : x)));
+  };
   const sym = activePane.sym, tf = activePane.tf;
   const pi = info && info.id === activePane.id ? info : null;   // the active pane's report
   const wsRef = useRef(ws);
@@ -496,6 +550,24 @@ export default function CttChart() {
           )}
           <span className="w-px h-5 bg-[var(--line)] mx-1" />
           <button onClick={() => setLayersOpen(true)} title="Indicators" className={`flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[12px] font-medium transition-colors ${layersOpen ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}><IconLayers /> Indicators</button>
+        </div>
+
+        {/* Chart tabs */}
+        <div className="flex items-center gap-1 min-w-0 ml-1 pl-2 border-l border-[var(--line)]">
+          {tabs.map(t => (
+            <div key={t.id} onDoubleClick={() => renameTab(t.id)} title="Double-click to rename"
+              className={`group flex items-center h-8 rounded-lg text-[12px] font-medium transition-colors ${t.id === tabId ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
+              <button onClick={() => switchTab(t.id)} className="flex items-center gap-1.5 pl-3 pr-2 h-full max-w-[160px]">
+                {t.id === tabId && <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] shrink-0" />}
+                <span className="truncate">{t.name}</span>
+              </button>
+              {tabs.length > 1 && (
+                <button onClick={() => closeTab(t.id)} aria-label={`Close ${t.name}`}
+                  className="w-5 h-5 mr-1 grid place-items-center rounded-md text-[var(--faint)] opacity-0 group-hover:opacity-100 hover:text-[var(--down)] hover:bg-[var(--panel)]">×</button>
+              )}
+            </div>
+          ))}
+          <button onClick={addTab} title="New chart tab" aria-label="New chart tab" className="w-8 h-8 grid place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)] text-[16px] leading-none">+</button>
         </div>
 
         <div className="ml-auto flex items-center gap-1">
