@@ -317,6 +317,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   /* BDRD's timeframe cluster (2, 3, 5, 15, 45, 65 min) is built from 1-minute and 5-minute bars.
      Fetched only while BDRD is on; the active pane refreshes them every 60 s, others load once
      (Webull's 60 calls a minute are shared). A chart already on 1m / 5m reuses its own bars. */
+  const [pane0H, setPane0H] = useState<number | null>(null);   // the price pane's height: VPCI's tables sit at its foot
   const [m1, setM1] = useState<Bar[]>([]);
   const [m5, setM5] = useState<Bar[]>([]);
   useEffect(() => {
@@ -683,11 +684,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       extraRef.current.push(ls);
     });
 
+    // Volume in its own pane under the price (owner, 1 Dec 2026), candle colours, with its 20-bar average.
     if (toggles.vol) {
-      const vol = chart.addSeries(HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
-      vol.priceScale().applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
-      vol.setData(shown.map(b => ({ time: b.t as UTCTimestamp, value: b.v, color: b.c >= b.o ? c.volUp : c.volDn })));
-      extraRef.current.push(vol);
+      const vol = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, lastValueVisible: true, priceLineVisible: false }, 1);
+      vol.setData(shown.map(b => ({ time: b.t as UTCTimestamp, value: b.v, color: b.c >= b.o ? c.candleUp : c.candleDown })));
+      const va = chart.addSeries(LineSeries, { color: 'rgba(34,197,94,0.85)', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: { type: 'volume' } }, 1);
+      const vs: number[] = [];
+      va.setData(shown.flatMap((b, i) => { vs.push(b.v); if (vs.length > 20) vs.shift(); return i < 19 ? [] : [{ time: b.t as UTCTimestamp, value: vs.reduce((x, y) => x + y, 0) / 20 }]; }));
+      extraRef.current.push(vol, va);
     }
 
     const shapes: Shape[] = [];
@@ -750,7 +754,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       }
 
       // RMVE pane.
-      let pane = 1;
+      let pane = toggles.vol ? 2 : 1;
       if (toggles.rmve) {
         const rme = chart.addSeries(LineSeries, { lineWidth: 2, priceLineVisible: false, lastValueVisible: true, priceFormat: { type: 'price', precision: 1, minMove: 0.1 } }, pane);
         rme.setData(shown.flatMap((b, i) => {
@@ -795,11 +799,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       for (const { st, out } of studyOut) {
         if (!out) continue;
         const r = drawStudy(chart, st, out, times, pane, light);
+        for (const tp of r.tips) addMarkTip(tp.t, tp.tip);
         extraRef.current.push(...r.series);
         for (const s of r.series) studyBySeries.current.set(s, st.uid);
         if (r.usedPane) pane++;
       }
-      chart.panes().forEach((p, i) => p.setStretchFactor(i === 0 ? 4 : 1));
+      chart.panes().forEach((p, i) => p.setStretchFactor(i === 0 ? 4 : toggles.vol && i === 1 ? 1.1 : 1));
+      requestAnimationFrame(() => { const h = chart.panes()[0]?.getHeight(); if (h) setPane0H(prev => (prev === h ? prev : h)); });
     }
 
     // BDRD: dots as markers, levels as lines (active ones with an axis label), the weekly green line.
@@ -1230,26 +1236,29 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           const hi = hover.bar ? view.findIndex(b => toChartTime(b.t, isDaily) === hover.bar!.t) : -1;
           const per: Record<string, { text: string; tone: keyof typeof VPCI_TONE_COLOR } | undefined> = hi >= 0
             ? { MST: vpciOut.perBar.mst[hi], TRD: vpciOut.perBar.trd[hi], VM: vpciOut.perBar.vm[hi], CNF: vpciOut.perBar.cnf[hi] } : {};
+          /* As on TradingView (owner's screenshot): no boxes — muted labels over larger values with a
+             dotted rule between; CHG% VTR MF bottom left, RVOL … RHY bottom right of the price pane. */
           const table = (which: 'volume' | 'metrics') => (
-            <div className="flex rounded-md overflow-hidden border border-[var(--line)] bg-[var(--panel)]/90 backdrop-blur-sm">
+            <div className="flex select-none">
               {vpciOut.cells.filter(c => c.table === which).map(c => {
                 const cur = per[c.key] ?? c;
                 return (
                   <InfoDot key={c.key} content={<div className="whitespace-pre-line">{c.tip}</div>}>
-                    <div className="px-1.5 py-0.5 text-center min-w-[34px] border-r border-[var(--line)] last:border-r-0">
-                      <div className="text-[8px] uppercase tracking-[0.08em] text-[var(--faint)]">{c.key}</div>
-                      <div className="text-[11px] font-semibold tabular-nums whitespace-nowrap" style={{ color: VPCI_TONE_COLOR[cur.tone] }}>{cur.text}</div>
+                    <div className="px-2 text-center">
+                      <div className="text-[11px] uppercase tracking-[0.04em] text-[var(--muted)] pb-1 border-b border-dotted border-[var(--line2)]">{c.key}</div>
+                      <div className="pt-1 text-[14px] font-semibold tabular-nums whitespace-nowrap" style={{ color: VPCI_TONE_COLOR[cur.tone] }}>{cur.text}</div>
                     </div>
                   </InfoDot>
                 );
               })}
             </div>
           );
+          const top = pane0H != null ? pane0H - 58 : undefined;
           return (
-            <div className="absolute right-[72px] bottom-[34px] z-20 flex flex-col items-end gap-1 select-none">
-              {table('volume')}
-              {table('metrics')}
-            </div>
+            <>
+              <div className="absolute left-3 z-20" style={top != null ? { top } : { bottom: 40 }}>{table('metrics')}</div>
+              <div className="absolute right-[72px] z-20" style={top != null ? { top } : { bottom: 40 }}>{table('volume')}</div>
+            </>
           );
         })()}
         {err && <div className="absolute inset-x-0 top-1/3 z-10 text-center text-[13px] text-[var(--down)]">{err}</div>}

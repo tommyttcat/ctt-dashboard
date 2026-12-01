@@ -31,6 +31,7 @@
  * NOTICE: TradingView Lightweight Charts™ Copyright (c) 2025 TradingView, Inc. https://www.tradingview.com/
  */
 
+import { subscribeData } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import type { RmveBar } from '@/lib/chart/indicators';
@@ -572,6 +573,8 @@ export default function CttChart() {
           <button onClick={addTab} title="New chart tab" aria-label="New chart tab" className="w-8 h-8 grid place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)] text-[16px] leading-none">+</button>
         </div>
 
+        <MarketStrip fixture={fixture} onPick={go} />
+
         <div className="ml-auto flex items-center gap-1">
           <HeadBtn onClick={() => activeHandle()?.screenshot()} label="Download a picture of the chart"><IconCamera /></HeadBtn>
           <button onClick={() => setDrawer(true)} className="flex items-center gap-2 h-8 px-3 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] text-[12px] font-semibold hover:brightness-110 transition">
@@ -821,6 +824,47 @@ const IconList = () => (
     <path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1" fill="currentColor" /><circle cx="4.5" cy="12" r="1" fill="currentColor" /><circle cx="4.5" cy="18" r="1" fill="currentColor" />
   </svg>
 );
+
+/* The market at a glance in the header (owner, 1 Dec 2026: VPCI's "Market" profile cells up top):
+   SPY QQQ IWM VIX BTC ETH from the dashboard scorecard's quotes, and Market Momentum (MKM).
+   Read from lib/cardsBus — the hidden scorecard publishes them; nothing extra is fetched. */
+type MQ = Record<string, { price: number; pct: number }>;
+type MKT = { mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null };
+const MQ_FIXTURE: MQ = { SPY: { price: 731.8, pct: 0.42 }, QQQ: { price: 656.8, pct: 0.65 }, IWM: { price: 241.2, pct: 0.22 }, VIX: { price: 16.4, pct: -3.1 }, BTC: { price: 96420, pct: 1.8 }, ETH: { price: 3410, pct: 2.4 } };
+const MQ_CHART: Record<string, string> = { SPY: 'SPY', QQQ: 'QQQ', IWM: 'IWM', VIX: 'VIXY', BTC: 'IBIT', ETH: 'ETHA' };
+function MarketStrip({ fixture, onPick }: { fixture: boolean; onPick: (s: string) => void }) {
+  const [q, setQ] = useState<MQ | null>(fixture ? MQ_FIXTURE : null);
+  const [m, setM] = useState<MKT | null>(null);
+  useEffect(() => {
+    if (fixture) { setQ(MQ_FIXTURE); setM({ mkm: 42, mkmSignal: 31, mkmRising: true, mkmTone: 'green' }); return; }
+    const a = subscribeData<MQ>('marketQuotes', setQ), b = subscribeData<MKT>('market', setM);
+    return () => { a(); b(); };
+  }, [fixture]);
+  const keys = ['SPY', 'QQQ', 'IWM', 'VIX', 'BTC', 'ETH'];
+  const fmtP = (k: string, v: number) => (k === 'BTC' || k === 'ETH' ? Math.round(v).toLocaleString('en-US') : v.toFixed(2));
+  return (
+    <div className="hidden xl:flex items-center gap-4 ml-4 pl-4 border-l border-[var(--line)] min-w-0 overflow-hidden text-[12px] tabular-nums">
+      {keys.map(k => {
+        const x = q?.[k];
+        // VIX up is risk off: colour it the other way round.
+        const good = x ? (k === 'VIX' ? x.pct <= 0 : x.pct >= 0) : true;
+        return (
+          <button key={k} onClick={() => onPick(MQ_CHART[k])} title={`Chart ${MQ_CHART[k]}`} className="flex items-baseline gap-1.5 shrink-0 hover:opacity-80">
+            <span className="text-[var(--muted)] font-medium">{k}</span>
+            <span className="text-[var(--text)]">{x ? fmtP(k, x.price) : '—'}</span>
+            <span style={{ color: x ? (good ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>{x ? `${x.pct >= 0 ? '+' : ''}${x.pct.toFixed(2)}%` : ''}</span>
+          </button>
+        );
+      })}
+      {m?.mkm != null && (
+        <span className="flex items-baseline gap-1.5 shrink-0" title={`Market momentum (new highs vs lows, McClellan): ${m.mkm} vs signal ${m.mkmSignal.toFixed(0)}, ${m.mkmRising ? 'rising' : 'falling'}`}>
+          <span className="text-[var(--muted)] font-medium">MKM</span>
+          <span style={{ color: m.mkmTone === 'green' ? 'var(--up)' : m.mkmTone === 'red' ? 'var(--down)' : 'var(--warn)' }}>{Number(m.mkm).toFixed(0)} {m.mkmRising ? '↑' : '↓'}</span>
+        </span>
+      )}
+    </div>
+  );
+}
 
 function HeadBtn({ children, onClick, active, label }: { children: React.ReactNode; onClick: () => void; active?: boolean; label: string }) {
   return (

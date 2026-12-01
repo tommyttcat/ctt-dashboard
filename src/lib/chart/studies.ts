@@ -33,7 +33,7 @@ export interface StudyDef {
   id: string;
   name: string;
   short: string;
-  category: 'Moving averages' | 'Trend' | 'Momentum' | 'Volatility' | 'Volume';
+  category: 'CTT' | 'Moving averages' | 'Trend' | 'Momentum' | 'Volatility' | 'Volume';
   overlay: boolean;
   inputs: InputDef[];
   plots: PlotDef[];
@@ -46,6 +46,8 @@ export interface StudyOutput {
   colors?: Record<string, (string | null)[]>;
   profile?: { lo: number; hi: number; vol: number; upVol: number }[];
   poc?: number | null;
+  /** Signal marks on the study's own pane (bar index, up / down, hover text). */
+  marks?: { i: number; dir: 'up' | 'down'; tip: string }[];
 }
 
 type P = Record<string, number | string | boolean>;
@@ -480,6 +482,45 @@ const RAW: RawDef[] = [
     compute: (bars, p) => {
       const src = source(bars, srcIn(p)), len = int(p, 'len', 9);
       return { series: { roc: src.map((v, i) => (i < len || src[i - len] === 0 ? null : (100 * (v - src[i - len])) / src[i - len])) } };
+    },
+  },
+
+  // -- CTT --
+  /* CTT - 3/10 Oscillator V1.2 (pinescripts/CTT_LBR310_V1.2.pine), owner, 1 Dec 2026.
+     fast = SMA3 - SMA10 of the source, slow = SMA16 of fast; histogram in the VPCI colours;
+     Anti: slow rising (falling), fast fell (rose) pullBars bars in a row ending on the prior bar,
+     then turns back in the slow line's direction. Marks on closed bars only (the last bar is skipped). */
+  {
+    id: 'ctt-310', name: 'CTT 3/10 Oscillator V1.2', short: '3/10', category: 'CTT', overlay: false,
+    inputs: [iSrc('close'), iInt('fast', 'Short average', 3), iInt('slow', 'Long average', 10), iInt('sig', 'Slow line length', 16), iInt('pull', 'Anti pullback bars', 2)],
+    plots: [
+      { key: 'hist', label: 'Histogram', kind: 'histogram', color: 'rgba(120,123,134,0.45)' },
+      { key: 'slow', label: 'Slow', kind: 'line', color: 'rgba(120,123,134,0.9)', width: 1 },
+      { key: 'fast', label: 'Fast', kind: 'line', color: '#22c55e', width: 2 },
+    ],
+    levels: [{ value: 0 }],
+    compute: (bars, p) => {
+      const src = source(bars, srcIn(p));
+      const a = sma(src, int(p, 'fast', 3)), b = sma(src, int(p, 'slow', 10));
+      const fast: Num[] = src.map((_, i) => (a[i] == null || b[i] == null ? null : (a[i] as number) - (b[i] as number)));
+      const slow = sma(fast, int(p, 'sig', 16));
+      const pull = int(p, 'pull', 2);
+      const hc: (string | null)[] = [], fc: (string | null)[] = [];
+      const marks: NonNullable<StudyOutput['marks']> = [];
+      // ta.falling(x, n): x fell on each of the last n bars.
+      const fell = (i: number) => { for (let k = 0; k < pull; k++) { const x = fast[i - k], y = fast[i - k - 1]; if (x == null || y == null || !(x < y)) return false; } return true; };
+      const rose = (i: number) => { for (let k = 0; k < pull; k++) { const x = fast[i - k], y = fast[i - k - 1]; if (x == null || y == null || !(x > y)) return false; } return true; };
+      for (let i = 0; i < src.length; i++) {
+        const f = fast[i], fp = i > 0 ? fast[i - 1] : null, sl = slow[i], slp = i > 0 ? slow[i - 1] : null;
+        const rising = f != null && fp != null && f > fp;
+        hc.push(f == null ? null : f >= 0 ? (rising ? 'rgba(34,197,94,0.45)' : 'rgba(41,98,255,0.45)') : (rising ? 'rgba(234,179,8,0.45)' : 'rgba(239,68,68,0.45)'));
+        fc.push(f == null || sl == null ? null : f >= sl ? '#22c55e' : '#ef4444');
+        if (i === src.length - 1 || f == null || fp == null || sl == null || slp == null) continue;   // closed bars only
+        const read = `\nFast ${f.toFixed(3)} (prior ${fp.toFixed(3)})\nSlow ${sl.toFixed(3)} ${sl > slp ? 'rising' : sl < slp ? 'falling' : 'flat'}`;
+        if (sl > slp && fell(i - 1) && f > fp) marks.push({ i, dir: 'up', tip: `Buy Anti: slow line rising, fast line pulled back ${pull}+ bars and hooked up${read}` });
+        if (sl < slp && rose(i - 1) && f < fp) marks.push({ i, dir: 'down', tip: `Sell Anti: slow line falling, fast line rallied ${pull}+ bars and hooked down${read}` });
+      }
+      return { series: { hist: fast, slow, fast }, colors: { hist: hc, fast: fc }, marks };
     },
   },
 

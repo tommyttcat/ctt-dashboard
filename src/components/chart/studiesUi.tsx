@@ -9,7 +9,7 @@
 
 import React, { useMemo, useState } from 'react';
 import {
-  HistogramSeries, LineSeries, LineStyle,
+  HistogramSeries, LineSeries, LineStyle, createSeriesMarkers,
   type IChartApi, type ISeriesApi, type UTCTimestamp,
 } from 'lightweight-charts';
 import { STUDIES, studyById, defaultInputs, type StudyDef, type StudyOutput } from '@/lib/chart/studies';
@@ -39,7 +39,7 @@ export function computeInst(inst: StudyInst, bars: Bar[]): StudyOutput | null {
 export function drawStudy(
   chart: IChartApi, inst: StudyInst, out: StudyOutput, times: number[], pane: number,
   light: boolean,
-): { series: ISeriesApi<'Line' | 'Histogram'>[]; usedPane: boolean } {
+): { series: ISeriesApi<'Line' | 'Histogram'>[]; usedPane: boolean; tips: { t: number; tip: string }[] } {
   const def = studyById(inst.id)!;
   const p = def.overlay ? 0 : pane;
   const series: ISeriesApi<'Line' | 'Histogram'>[] = [];
@@ -83,7 +83,18 @@ export function drawStudy(
       }));
     }
   }
-  return { series, usedPane: !def.overlay };
+  // Signal marks (e.g. the 3/10's Anti triangles) on the study's own series, with their hovers.
+  const tips: { t: number; tip: string }[] = [];
+  const markHost = series[series.length - 1] ?? host;
+  if (out.marks?.length && markHost) {
+    const vals = out.series[def.plots[def.plots.length - 1].key];
+    createSeriesMarkers(markHost, out.marks.filter(m => times[m.i] != null && vals?.[m.i] != null).map(m => ({
+      time: times[m.i] as UTCTimestamp, position: 'atPriceMiddle' as const, price: vals![m.i] as number,
+      shape: m.dir === 'up' ? 'arrowUp' as const : 'arrowDown' as const, color: m.dir === 'up' ? '#22c55e' : '#ef4444', size: 0.8,
+    })));
+    for (const m of out.marks) if (times[m.i] != null) tips.push({ t: times[m.i], tip: m.tip });
+  }
+  return { series, usedPane: !def.overlay, tips };
 }
 
 /** The last value of each plot, for the legend. */
@@ -108,7 +119,7 @@ export function IndicatorDialog({ onClose, onAdd, ctt, onToggleCtt }: {
 }) {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState<string>('CTT');
-  const cats = useMemo(() => ['CTT', ...Array.from(new Set(STUDIES.map(s => s.category)))], []);
+  const cats = useMemo(() => ['CTT', ...Array.from(new Set(STUDIES.map(s => s.category))).filter(c => c !== 'CTT')], []);
   const list = STUDIES.filter(s => (q ? (s.name + ' ' + s.short).toLowerCase().includes(q.toLowerCase()) : s.category === cat));
   return (
     <div className={shell} onClick={onClose}>
@@ -128,6 +139,15 @@ export function IndicatorDialog({ onClose, onAdd, ctt, onToggleCtt }: {
             </div>
           )}
           <div className="flex-1 overflow-y-auto py-2">
+            {!q && cat === 'CTT' && STUDIES.filter(s => s.category === 'CTT').map(s => (
+              <button key={s.id} onClick={() => onAdd(s)} className="w-full flex items-center gap-3 px-5 py-2.5 text-left hover:bg-[var(--raise)] group">
+                <span className="flex-1 min-w-0">
+                  <span className="block text-[13px] font-medium">{s.name}</span>
+                  <span className="block text-[11px] text-[var(--muted)]">{s.short} · {s.overlay ? 'on price' : 'own pane'} · click to add</span>
+                </span>
+                <span className="text-[12px] text-[var(--accent)] opacity-0 group-hover:opacity-100">Add</span>
+              </button>
+            ))}
             {!q && cat === 'CTT' ? ctt.map(l => (
               <button key={l.key} onClick={() => onToggleCtt(l.key)} className="w-full flex items-center gap-3 px-5 py-2.5 text-left hover:bg-[var(--raise)]">
                 <span className="flex-1 min-w-0">
