@@ -501,8 +501,8 @@ export default function CttChart() {
       // TradingView's zoom: ⌘↑ in, ⌘↓ out (Ctrl elsewhere).
       if ((e.metaKey || e.ctrlKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); h?.zoom(e.key === 'ArrowUp' ? 1 : -1); return; }
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); tabNav.current(e.key === 'ArrowUp' ? 1 : -1); return; }
-      // ⌘← / ⌘→ scroll the chart back / forward (owner, 1 Dec 2026).
-      if ((e.metaKey || e.ctrlKey) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); h?.pan(e.key === 'ArrowLeft' ? -1 : 1); return; }
+      // ⌘← / ⌘→ move the chart (owner, 1 Dec 2026: flipped — ⌘← moves it left, toward the latest bars).
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); h?.pan(e.key === 'ArrowLeft' ? 1 : -1); return; }
       /* TradingView's chart hotkeys (owner, 30 Nov 2026). ⌥ = Option on a Mac / Alt elsewhere; read
          from e.code because Option turns e.key into symbols (⌥T → †). */
       if (e.altKey && !e.metaKey && !e.ctrlKey) {
