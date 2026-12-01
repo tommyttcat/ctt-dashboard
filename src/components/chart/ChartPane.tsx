@@ -57,6 +57,10 @@ export const tfOf = (t: unknown): Tf | null => (TFS.includes(t as Tf) ? (t as Tf
 /** Sample bars for a timeframe (dev fixture mode), resampled the same way the server does. */
 export const fixtureBars = (s: string, t: Tf): Bar[] =>
   t === 'D' || t === 'W' ? fixtureDaily(s) : RESAMPLED[t] ? resampleIntraday(fixtureIntraday(s, parseInt(RESAMPLED[t].base, 10)), RESAMPLED[t].n) : fixtureIntraday(s, TF_MIN[t]);
+const PANE_SIZES_KEY = 'ctt_chart_pane_sizes_v1';
+function readPaneSizes(): Record<string, number[]> {
+  try { const v = JSON.parse(localStorage.getItem(PANE_SIZES_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
+}
 export const intraday = (tf: Tf) => tf !== 'D' && tf !== 'W';
 
 export type ChartType = 'candles' | 'hollow' | 'ha' | 'bars' | 'line' | 'area' | 'baseline';
@@ -356,6 +360,20 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   }, [fixture]);
   useEffect(() => { setLegendOpen(localStorage.getItem('ctt_chart_legend_open') !== '0'); }, []);
   const paneKeyRef = useRef('');
+  /* Pane sizes stay where the owner leaves them (30 Nov 2026): after a divider drag the heights are
+     saved per set of panes (same indicators → same sizes, on every chart, across reloads) and put
+     back on every rebuild. Saved as fractions of the chart's height. */
+  const savePaneSizes = useCallback(() => {
+    const c = chartRef.current, key = paneKeyRef.current;
+    if (!c || !key) return;
+    const hs = c.panes().map(p => p.getHeight()), sum = hs.reduce((a, b) => a + b, 0);
+    if (hs.length < 2 || sum <= 0 || key.split('|')[0] !== String(hs.length)) return;
+    const fr = hs.map(h => Math.round((h / sum) * 1000) / 1000);
+    const all = readPaneSizes();
+    if (JSON.stringify(all[key]) === JSON.stringify(fr)) return;
+    all[key] = fr;
+    try { localStorage.setItem(PANE_SIZES_KEY, JSON.stringify(all)); } catch { /* storage full or off */ }
+  }, []);
   const measurePane0 = useCallback(() => {
     requestAnimationFrame(() => {
       const c = chartRef.current;
@@ -371,10 +389,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!el) return;
     const ro = new ResizeObserver(() => measurePane0());
     ro.observe(el);
-    const up = () => { measurePane0(); setTimeout(measurePane0, 50); };
+    const up = () => { measurePane0(); setTimeout(() => { measurePane0(); savePaneSizes(); }, 50); };
     el.addEventListener('pointerup', up);
     return () => { ro.disconnect(); el.removeEventListener('pointerup', up); };
-  }, [measurePane0]);
+  }, [measurePane0, savePaneSizes]);
   /* VPCI's Day Trader profile reads RS against QQQ (14-day RSI of the daily close ratio): QQQ's
      daily bars, fetched once per ticker while VPCI is on (no polling; the RS uses the last
      completed day). */
@@ -714,9 +732,6 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!chart || !candle) return;
     const c = pal.chart;
     // Series from a chart that has since been torn down (dev double-mount, pane remount) are gone already.
-    // Pane sizes before the rebuild: removing every series empties the lower panes, and the library
-    // drops and recreates them at default size — so a divider the owner dragged would spring back.
-    const prevStretch = chart.panes().map(p => p.getStretchFactor());
     for (const s of extraRef.current) { try { chart.removeSeries(s); } catch { /* not on this chart */ } }
     extraRef.current = [];
     studyBySeries.current = new Map();
@@ -877,15 +892,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         for (const s of r.series) studyBySeries.current.set(s, st.uid);
         if (r.usedPane) pane++;
       }
-      /* Default pane sizes only when the set of panes changes — a redraw (every refresh) must not
-         undo a divider the owner dragged. */
+      /* Every rebuild re-applies the owner's saved sizes for this set of panes (savePaneSizes), else
+         the default: a tall price pane, each pane under it a fifth of it (owner, 30 Nov 2026: the
+         lower panes took too much room at a quarter). */
       const paneKey = `${chart.panes().length}|${toggles.vol}|${toggles.rmve}|${toggles.rmv}|${studies.map(x => x.id).join(',')}`;
-      // Keep the owner's dragged sizes across a rebuild — unless the price pane has ended up smaller
-      // than the panes under it combined, which is never wanted: then back to the default split.
-      const restSum = prevStretch.slice(1).reduce((a, b) => a + b, 0);
-      const same = paneKeyRef.current === paneKey && prevStretch.length === chart.panes().length && prevStretch[0] >= restSum;
       paneKeyRef.current = paneKey;
-      chart.panes().forEach((p, i) => p.setStretchFactor(same ? prevStretch[i] : i === 0 ? 3.6 : 1));   // default: tall price pane, the rest a quarter of it each (owner, 1 Dec 2026)
+      const saved = readPaneSizes()[paneKey];
+      const fit = Array.isArray(saved) && saved.length === chart.panes().length && saved.every(x => typeof x === 'number' && x > 0);
+      chart.panes().forEach((p, i) => p.setStretchFactor(fit ? saved[i] * 100 : i === 0 ? 5 : 1));
       measurePane0();
     }
 

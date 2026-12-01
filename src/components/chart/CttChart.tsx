@@ -95,6 +95,10 @@ const GRID_CSS: Record<Grid, React.CSSProperties> = {
   '2+4': { gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1.25fr) minmax(0,1fr)' },
   '6': { gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gridTemplateRows: 'repeat(2,minmax(0,1fr))' },
 };
+/** Layouts with a top and a bottom row: these get the draggable line between them. */
+const TWO_ROWS = new Set<Grid>(['2v', '3', '4', '2+4', '6']);
+const DEFAULT_SPLIT: Partial<Record<Grid, number>> = { '2+4': 0.556 };
+const ROW_SPLIT_KEY = 'ctt_chart_row_split_v1';
 /** The little layout pictures: rectangles in a 20×14 box. */
 const GRID_ICON: Record<Grid, [number, number, number, number][]> = {
   '1': [[1, 1, 18, 12]],
@@ -427,6 +431,21 @@ export default function CttChart() {
   const shown = narrow ? [activePane] : ws.panes;
   const multi = shown.length > 1;
   const grid: Grid = narrow ? '1' : ws.grid;
+  /* Row split for the two-row layouts, per layout, remembered in this browser (owner, 30 Nov 2026). */
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const [splits, setSplits] = useState<Record<string, number>>({});
+  useEffect(() => { try { const v = JSON.parse(localStorage.getItem(ROW_SPLIT_KEY) || '{}'); if (v && typeof v === 'object') setSplits(v); } catch { /* none saved */ } }, []);
+  const rowSplit = typeof splits[grid] === 'number' ? splits[grid] : DEFAULT_SPLIT[grid] ?? 0.5;
+  const rowSplitRef = useRef(rowSplit);
+  rowSplitRef.current = rowSplit;
+  const setRowSplitFor = useCallback((g: Grid, f: number, save = true) => {
+    rowSplitRef.current = f;
+    setSplits(prev => {
+      const next = { ...prev, [g]: f };
+      if (save) { try { localStorage.setItem(ROW_SPLIT_KEY, JSON.stringify(next)); } catch { /* storage off */ } }
+      return next;
+    });
+  }, []);
 
   return (
     <div className="ctt-chart fixed inset-0 flex flex-col bg-[var(--bg)] text-[var(--text)] font-sans antialiased" style={pal.vars as React.CSSProperties}>
@@ -627,7 +646,25 @@ export default function CttChart() {
           </nav>
 
           {ready && (
-            <div className={`relative flex-1 min-w-0 grid ${multi ? 'gap-1 p-1' : ''}`} style={GRID_CSS[grid]}>
+            <div ref={gridRef} className={`relative flex-1 min-w-0 grid ${multi ? 'gap-1 p-1' : ''}`}
+              style={TWO_ROWS.has(grid) ? { ...GRID_CSS[grid], gridTemplateRows: `minmax(0,${rowSplit}fr) minmax(0,${1 - rowSplit}fr)` } : GRID_CSS[grid]}>
+              {TWO_ROWS.has(grid) && (
+                /* The one line between the top and bottom rows: drag to resize, double-click resets. */
+                <div role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"
+                  className="absolute left-0 right-0 z-20 h-[7px] cursor-row-resize group"
+                  style={{ top: `calc(4px + ${rowSplit} * (100% - 12px) - 1.5px)` }}
+                  onDoubleClick={() => setRowSplitFor(grid, DEFAULT_SPLIT[grid] ?? 0.5)}
+                  onPointerDown={e => {
+                    e.preventDefault();
+                    const el = e.currentTarget; el.setPointerCapture(e.pointerId);
+                    const box = gridRef.current!.getBoundingClientRect();
+                    const move = (ev: PointerEvent) => setRowSplitFor(grid, Math.min(0.85, Math.max(0.15, (ev.clientY - box.top - 4) / (box.height - 12))), false);
+                    const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); setRowSplitFor(grid, rowSplitRef.current); };
+                    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
+                  }}>
+                  <div className="mx-auto mt-[3px] h-px w-full bg-transparent group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
+                </div>
+              )}
               {shown.map((p, i) => (
                 <div key={p.id} className="min-w-0 min-h-0 flex flex-col" style={grid === '3' && i === 0 ? { gridRow: 'span 2' } : grid === '2+4' && i < 2 ? { gridColumn: 'span 2' } : undefined}>
                   <ChartPane
@@ -805,7 +842,7 @@ export default function CttChart() {
             <button key={r.label} onClick={() => activeHandle()?.pickRange(r)} className="px-1.5 h-5 rounded text-[11px] text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]">{r.label}</button>
           ))}
         </span>
-        <span className="ml-auto hidden xl:inline text-[var(--faint)]">Type a ticker · 1–6 timeframes · ⌘Z undo · Esc cancels</span>
+        <span className="ml-auto hidden xl:inline text-[var(--faint)]">Type a ticker · 1–7 timeframes · ⌘Z undo · Esc cancels</span>
         <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="text-[10px] text-[var(--faint)] hover:text-[var(--muted)] ml-3 xl:ml-3">Chart engine by TradingView</a>
         <span className="flex items-center gap-0.5 ml-auto xl:ml-3">
           {intraday(tf) && <FootBtn on={ext} onClick={() => setExt(e => !e)} label="Pre- and post-market bars">Ext hours</FootBtn>}
