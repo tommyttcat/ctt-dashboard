@@ -30,6 +30,16 @@ const etDay = (ms: number) => new Date(ms).toLocaleDateString('en-CA', { timeZon
 type Got = { quotes: Px[]; dataMs: number; source: 'fmp' | 'polygon'; info: Record<string, unknown> } | { error: string; info: Record<string, unknown> };
 
 let fmpRefusedUntil = 0;   // per warm instance: FMP said "Restricted" (plan not upgraded yet)
+/* The universe: Polygon's US ticker list (~13,000), refreshed hourly per warm instance. FMP's exchange lists
+   (~23,600 rows) add mutual funds, SPAC units / rights and warrants: counted raw they read 2,120 / 2,104
+   (1 Dec 12:52 ET); on Polygon's list 913 / 797, TradingView's scale (~1,000 / ~590). */
+let universe: { set: Set<string>; at: number } | null = null;
+async function polygonUniverse(): Promise<Set<string> | null> {
+  if (universe && Date.now() - universe.at < 3600_000) return universe.set;
+  const got = await fromPolygon();
+  if ('error' in got) return universe?.set ?? null;
+  return universe!.set;
+}
 const FMP_EXCHANGES = ['NASDAQ', 'NYSE', 'AMEX'];
 
 /** FMP Exchange Stock Quotes, the three US exchanges. null = not available (no key / refused / failed) → Polygon. */
@@ -45,7 +55,9 @@ async function fromFmp(): Promise<Got | null> {
     try { const j = JSON.parse(text); return Array.isArray(j) ? (j as Record<string, unknown>[]) : null; } catch { return null; }
   }));
   if (lists.includes('refused')) { fmpRefusedUntil = Date.now() + 30 * 60_000; return null; }
-  const rows = lists.flatMap(l => (Array.isArray(l) ? l : []));
+  const uni = await polygonUniverse();
+  const all = lists.flatMap(l => (Array.isArray(l) ? l : []));
+  const rows = uni ? all.filter(q => uni.has(String(q.symbol))) : all.filter(q => /^[A-Z]{1,5}$/.test(String(q.symbol)));
   if (rows.length < 3000) return null;   // short or failed: Polygon this minute
   let newest = 0;
   const quotes: Px[] = rows.map(q => {
@@ -53,7 +65,7 @@ async function fromFmp(): Promise<Got | null> {
     if (ts > newest) newest = ts;
     return { price: Number(q.price) || 0, high: Number(q.dayHigh) || 0, low: Number(q.dayLow) || 0, volume: Number(q.volume) || 0 };
   });
-  return { quotes, dataMs: newest * 1000, source: 'fmp', info: { rows: rows.length, fmpBytes: bytes } };
+  return { quotes, dataMs: newest * 1000, source: 'fmp', info: { rows: rows.length, fmpRows: all.length, universe: uni?.size ?? null, fmpBytes: bytes } };
 }
 
 /** Polygon's snapshot of every US ticker (15 min delayed on Starter). */
@@ -67,6 +79,7 @@ async function fromPolygon(): Promise<Got> {
   // The data's time: the newest row update (nanoseconds). Delayed plan ≈ 15 min behind the clock.
   let newest = 0;
   const quotes: Px[] = [];
+  universe = { set: new Set(rows.map(r => String(r.ticker))), at: Date.now() };   // also the FMP universe
   for (const r of rows) {
     if (r.updated && r.updated > newest) newest = r.updated;
     const d = r.day ?? {};
@@ -82,6 +95,9 @@ export async function GET(req: Request) {
   const now = Date.now(), wall = etMinute(now);
   if (wall < PRE || wall > CLOSE + 25) return NextResponse.json({ success: true, skipped: 'outside 7:00-16:25 ET', etMinute: wall });
   if (!isTradingDay(new Date(now))) return NextResponse.json({ success: true, skipped: 'not a trading day' });
+  // Bandwidth (FMP Ultimate: 150 GB / 30 days; a pull is 1.98 MB compressed, 10.5 MB raw): every minute in
+  // regular hours, every 5 minutes before the open.
+  if (wall < 570 && wall % 5 !== 0) return NextResponse.json({ success: true, skipped: 'pre-market: every 5 minutes', etMinute: wall });
   const got = (await fromFmp()) ?? (await fromPolygon());
   if ('error' in got) return NextResponse.json({ success: false, skipped: `${got.error} — sample not saved`, ...got.info }, { status: 502 });
   const { quotes, dataMs: dm, source, info } = got;
