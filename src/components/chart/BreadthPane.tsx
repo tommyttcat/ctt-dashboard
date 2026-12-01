@@ -190,7 +190,7 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
               {mv != null && <span>Breadth mom <b className="font-medium" style={{ color: mk.color[i] }}>{mv.toFixed(1)} {rising ? '↑' : '↓'}</b>{sv != null && <span style={{ color: BREADTH_MOM_COLORS.signal }}> · sig {sv.toFixed(1)}</span>}</span>}
             </>}
           </div>
-          <div className="text-[10px] text-[var(--faint)]">All US stocks (Polygon){lag != null && lag > 5 ? ` · data ${lag} min behind` : ''}</div>
+          <div className="text-[10px] text-[var(--faint)]">All US stocks{lag != null && lag > 5 ? ` · data ${lag} min behind` : ''}</div>
         </div>
         {(status !== 'ready' || empty) && (
           <div className="absolute inset-0 z-10 grid place-items-center pointer-events-none text-[12px] text-[var(--muted)] text-center px-6">
