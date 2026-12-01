@@ -87,6 +87,8 @@ function loadLocal<T>(k: string, d: T): T {
 
 type Grid = '1' | '2h' | '2v' | '3c' | '4c' | '2+1' | '2+2' | '2+3' | '2+4';
 const GRIDS: Grid[] = ['1', '2h', '2v', '3c', '4c', '2+1', '2+2', '2+3', '2+4'];   // 'one big + two' and 3×2 dropped, three side by side added (owner, 1 Dec 2026)
+/** The top row's right chart in the 2+n layouts: our ATHI / ATLO breadth (owner, 1 Dec 2026; was SPY). */
+const TOP_RIGHT = 'ATHI';
 /* "2+n" (owner, 30 Nov 2026): QQQ and SPY side by side on top, n charts side by side below. The old
    2×2 ('4') is the same picture as 2+2, so it became 2+2. */
 const TOP_BOTTOM: Partial<Record<Grid, number>> = { '2+1': 1, '2+2': 2, '2+3': 3, '2+4': 4 };
@@ -97,7 +99,7 @@ const GRID_N: Record<Grid, number> = { '1': 1, '2h': 2, '2v': 2, '3c': 3, '4c': 
 const below = (n: number) => (n === 1 ? 'one below' : `${['', '', 'two', 'three', 'four'][n]} side by side below`);
 const GRID_LABEL: Record<Grid, string> = {
   '1': 'One chart', '2h': 'Two side by side', '2v': 'Two stacked', '3c': 'Three side by side', '4c': 'Four side by side',
-  '2+1': `QQQ and SPY on top, ${below(1)}`, '2+2': `QQQ and SPY on top, ${below(2)}`, '2+3': `QQQ and SPY on top, ${below(3)}`, '2+4': `QQQ and SPY on top, ${below(4)}`,
+  '2+1': `QQQ and ATHI on top, ${below(1)}`, '2+2': `QQQ and ATHI on top, ${below(2)}`, '2+3': `QQQ and ATHI on top, ${below(3)}`, '2+4': `QQQ and ATHI on top, ${below(4)}`,
 };
 const lcm2 = (n: number) => (n % 2 ? n * 2 : n);   // columns that both 2 and n divide
 const GRID_CSS: Record<Grid, React.CSSProperties> = {
@@ -193,6 +195,16 @@ export default function CttChart() {
     const id = 'p1';
     return { grid: '1', panes: [{ id, sym: 'SPY', tf: '5m' }], active: id, linkSym: false, linkTf: false, syncCross: false };
   });
+  /* Locked (owner, 1 Dec 2026): in the 2+n layouts the top row is ALWAYS QQQ left, ATHI right —
+     whatever set the workspace (a saved layout, a chart tab, a link toggle, a typed ticker). The
+     timeframes stay the owner's to change. */
+  useEffect(() => {
+    if (!TOP_BOTTOM[ws.grid] || ws.panes.length < 2) return;
+    if (ws.panes[0].sym === 'QQQ' && ws.panes[1].sym === TOP_RIGHT) return;
+    setWs(w => (!TOP_BOTTOM[w.grid] || w.panes.length < 2 ? w : {
+      ...w, panes: w.panes.map((p, i) => (i === 0 ? { ...p, sym: 'QQQ' } : i === 1 && p.sym !== TOP_RIGHT ? { ...p, sym: TOP_RIGHT, tf: '5m' as Tf } : p)),
+    }));
+  }, [ws.grid, ws.panes]);
   const [info, setInfo] = useState<PaneInfo | null>(null);
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -329,10 +341,12 @@ export default function CttChart() {
         ...stored,
         panes: stored.panes.map((p, i) => ({
           ...p,
-          // 2+n: the top row is the market — always QQQ / SPY, never the URL's ticker.
-          sym: TOP_BOTTOM[stored.grid] && i < 2 ? (i === 0 ? 'QQQ' : 'SPY')
+          // 2+n: the top row is the market — always QQQ / ATHI, never the URL's ticker.
+          sym: TOP_BOTTOM[stored.grid] && i < 2 ? (i === 0 ? 'QQQ' : TOP_RIGHT)
             : urlS && (stored.linkSym || p.id === stored.active) ? urlS : p.sym,
-          tf: urlTf && tfOf(urlTf) && (stored.linkTf || p.id === stored.active) ? tfOf(urlTf)! : p.tf,
+          // SPY → ATHI on the top right (1 Dec 2026): ATHI opens on 5m (its daily list is new).
+          tf: TOP_BOTTOM[stored.grid] && i === 1 && p.sym !== TOP_RIGHT ? '5m' as Tf
+            : urlTf && tfOf(urlTf) && (stored.linkTf || p.id === stored.active) ? tfOf(urlTf)! : p.tf,
         })),
       });
     } else {
@@ -340,7 +354,7 @@ export default function CttChart() {
          top row, then the ticker on 65m / 15m / 5m side by side below. */
       const b = q.get('s') ? s : 'QQQ';
       const panes: PaneSpec[] = [
-        { id: rid(), sym: 'QQQ', tf: '45m' }, { id: rid(), sym: 'SPY', tf: 'D' },
+        { id: rid(), sym: 'QQQ', tf: '45m' }, { id: rid(), sym: TOP_RIGHT, tf: '5m' },
         { id: rid(), sym: b, tf: '65m' }, { id: rid(), sym: b, tf: '15m' }, { id: rid(), sym: b, tf: '5m' },
       ];
       if (q.get('tf') && tfOf(q.get('tf'))) panes[2].tf = t;
@@ -441,14 +455,14 @@ export default function CttChart() {
   const setGrid = (g: Grid) => setWs(w => {
     const fit = fitPanes(w.panes, w.active, g);
     if (!TOP_BOTTOM[g]) return { ...w, grid: g, ...fit };
-    if (TOP_BOTTOM[w.grid]) {   // 2+n → 2+n: the bottom row stays, the market row is QQQ / SPY again
-      const panes = fit.panes.map((p, i) => (i === 0 ? { ...p, sym: 'QQQ' } : i === 1 ? { ...p, sym: 'SPY' } : p));
+    if (TOP_BOTTOM[w.grid]) {   // 2+n → 2+n: the bottom row stays, the market row is QQQ / ATHI again
+      const panes = fit.panes.map((p, i) => (i === 0 ? { ...p, sym: 'QQQ' } : i === 1 ? { ...p, sym: TOP_RIGHT, tf: p.sym === TOP_RIGHT ? p.tf : '5m' as Tf } : p));
       return { ...w, grid: g, panes, active: fit.panes.slice(2).some(p => p.id === fit.active) ? fit.active : panes[2].id };
     }
     /* QQQ and SPY across the top, the four below keep the tickers in play (owner, 30 Nov 2026).
        Linked symbols would turn all six into one ticker, so linking goes off. */
     const below = fit.panes.slice(2).map((p, i) => ({ ...p, sym: w.panes[i]?.sym ?? p.sym }));
-    const panes = [{ ...fit.panes[0], sym: 'QQQ' }, { ...fit.panes[1], sym: 'SPY' }, ...below];
+    const panes = [{ ...fit.panes[0], sym: 'QQQ' }, { ...fit.panes[1], sym: TOP_RIGHT, tf: '5m' as Tf }, ...below];
     return { ...w, grid: g, panes, active: panes[2].id, linkSym: false };
   });
   const setLink = (k: 'linkSym' | 'linkTf' | 'syncCross') => setWs(w => {
@@ -685,7 +699,7 @@ export default function CttChart() {
               <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Layout</div>
               {/* Two rows (owner, 1 Dec 2026): charts side by side 1-4 (and two stacked), then the
                   market-on-top layouts 2+1 … 2+4. */}
-              {([['Side by side', ['1', '2h', '3c', '4c', '2v']], ['QQQ · SPY on top', ['2+1', '2+2', '2+3', '2+4']]] as [string, Grid[]][]).map(([head, gs]) => (
+              {([['Side by side', ['1', '2h', '3c', '4c', '2v']], ['QQQ · ATHI on top', ['2+1', '2+2', '2+3', '2+4']]] as [string, Grid[]][]).map(([head, gs]) => (
                 <div key={head} className="mb-2 last:mb-0">
                   <div className="mb-1 text-[10px] text-[var(--faint)]">{head}</div>
                   <div className="grid grid-cols-5 gap-1">
