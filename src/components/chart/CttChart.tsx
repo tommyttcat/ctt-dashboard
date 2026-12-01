@@ -238,6 +238,10 @@ export default function CttChart() {
   const [studies, setStudies] = useState<StudyInst[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
+  /* The side columns auto-hide like the macOS Dock (owner, 1 Dec 2026) unless pinned; remembered in this browser. */
+  const [dockPin, setDockPin] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
+  useEffect(() => { try { const v = JSON.parse(localStorage.getItem('ctt_chart_dock') || '{}'); setDockPin({ left: v.left === true, right: v.right === true }); } catch { /* none */ } }, []);
+  useEffect(() => { try { localStorage.setItem('ctt_chart_dock', JSON.stringify(dockPin)); } catch { /* storage off */ } }, [dockPin]);
   const [watchOpen, setWatchOpen] = useState(true);
   const [brief, setBrief] = useState<unknown>(null);
   const [alerts, setAlerts] = useState<AlertStore>({ alerts: [], fired: [] });
@@ -833,12 +837,13 @@ export default function CttChart() {
       </header>
 
       {/* ---------------- workspace ---------------- */}
-      <div className="flex-1 min-h-0 flex flex-col md:flex-row">
-        {/* Watchlists */}
+      <div className="relative flex-1 min-h-0 flex flex-col md:flex-row">
+        {/* Watchlists — auto-hide like the macOS Dock unless pinned (owner, 1 Dec 2026). */}
         {watchOpen && (
-          <aside className="hidden md:block shrink-0 w-[380px] border-r border-[var(--line)] bg-[var(--panel)] overflow-y-auto overscroll-contain">
+          <DockAside side="left" pinned={dockPin.left} onPin={() => setDockPin(p => ({ ...p, left: !p.left }))} widthCls="w-[380px]"
+            className="hidden md:block border-r border-[var(--line)]">
             <Watchlists current={sym} onPick={go} fixture={fixture} favorites={favorites} onRemoveFav={toggleFav} />
-          </aside>
+          </DockAside>
         )}
 
         <main className="relative flex-1 min-w-0 min-h-[60vh] md:min-h-0 flex">
@@ -916,7 +921,8 @@ export default function CttChart() {
 
         {/* ---------------- CTT panel ---------------- */}
         {panelOpen && (
-          <aside className="md:w-[340px] shrink-0 border-t md:border-t-0 md:border-l border-[var(--line)] bg-[var(--panel)] overflow-y-auto overscroll-contain">
+          <DockAside side="right" pinned={dockPin.right} onPin={() => setDockPin(p => ({ ...p, right: !p.right }))} widthCls="md:w-[340px]"
+            className="border-t md:border-t-0 md:border-l border-[var(--line)]">
             <TodayEvents current={sym} onPick={go} fixture={fixture} />
             <Section title="On CTT today">
               <div className="grid grid-cols-[0.8fr_0.8fr_1.2fr_1.2fr] gap-1.5 mb-3">   {/* RS / Stage are short; RMVE and MCAP get the room */}
@@ -1115,7 +1121,7 @@ export default function CttChart() {
                 </>
               )}
             </Section>
-          </aside>
+          </DockAside>
         )}
       </div>
 
@@ -1311,6 +1317,40 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       <h3 className="mb-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">{title}</h3>
       {children}
     </section>
+  );
+}
+
+/** A side column that hides off-screen and slides out when the pointer reaches its edge of the window, like the
+ *  macOS Dock (owner, 1 Dec 2026), or sits docked when pinned. Phones keep it in the normal flow. */
+function DockAside({ side, pinned, onPin, widthCls, className = '', children }: {
+  side: 'left' | 'right'; pinned: boolean; onPin: () => void; widthCls: string; className?: string; children: React.ReactNode;
+}) {
+  const [shown, setShown] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const later = (v: boolean, ms: number) => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => setShown(v), ms); };
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  const pin = (
+    <button onClick={onPin} title={pinned ? 'Unpin — hide until the pointer reaches this edge' : 'Pin — keep this column open'} aria-pressed={pinned}
+      className={`absolute top-1.5 ${side === 'left' ? 'right-1.5' : 'left-1.5'} z-10 w-6 h-6 grid place-items-center rounded-md text-[12px] outline-none ${pinned ? 'text-[var(--accent)] bg-[var(--accent-soft)]' : 'text-[var(--faint)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
+      <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M12 17v5M8 3h8l-1 6 3 3H6l3-3-1-6z" /></svg>
+    </button>
+  );
+  if (pinned) {
+    return <aside className={`relative shrink-0 ${widthCls} bg-[var(--panel)] overflow-y-auto overscroll-contain ${className}`}>{pin}{children}</aside>;
+  }
+  // Written out in full: Tailwind cannot see a class built by concatenation.
+  const edge = side === 'left' ? 'left-0' : 'right-0';
+  const mdEdge = side === 'left' ? 'md:left-0' : 'md:right-0';
+  const off = side === 'left' ? 'md:-translate-x-full' : 'md:translate-x-full';
+  return (
+    <>
+      {/* The hot strip at the window's edge. */}
+      <div className={`hidden md:block absolute inset-y-0 ${edge} w-2 z-40`} onMouseEnter={() => later(true, 60)} onMouseLeave={() => { if (timer.current) clearTimeout(timer.current); }} />
+      <aside onMouseEnter={() => { if (timer.current) clearTimeout(timer.current); setShown(true); }} onMouseLeave={() => later(false, 300)}
+        className={`relative md:absolute md:inset-y-0 ${mdEdge} md:z-50 shrink-0 ${widthCls} bg-[var(--panel)] overflow-y-auto overscroll-contain md:shadow-[0_0_40px_-8px_rgba(0,0,0,0.6)] md:transition-transform md:duration-200 md:ease-out ${shown ? 'md:translate-x-0' : off} ${className}`}>
+        {pin}{children}
+      </aside>
+    </>
   );
 }
 
