@@ -3199,7 +3199,7 @@ export default function MarketSummary() {
                             : secCounts.green > 0 ? 'green' : null;
                           const edgeOk = (t: string) => !activeEdge || secEdge?.[t] === activeEdge;
                           const rowEdgeMap = secEdge ?? modelEdgeMap;
-                          if (label && !['Liquid Leaders', 'Oversold Bounce', 'Social Sentiment', 'Sector Performance', 'Sector Concentration', 'Key Events', 'Sector Flow'].includes(label)) publishCard(label, bodyTickers, rowEdgeMap ?? undefined);   // the chart's watchlists (lib/cardsBus)
+                          if (label && !['Liquid Leaders', 'Oversold Bounce', 'Social Sentiment', 'Sector Performance', 'Sector Concentration', 'Key Events', 'Sector Flow'].includes(label)) publishCard(label, bodyTickers, rowEdgeMap ?? undefined, Object.fromEntries(body.replace(/\|\|\|/g, '\n').split('\n').map(l => parseStdLine(l)).filter(Boolean).map(p => [p!.ticker, p!.rvol])));   // the chart's watchlists (lib/cardsBus), with each row's RVOL
                           const neutralScore = label === 'EP9M Thesis' || label === 'Reversal Swing Thesis';
                           const copyTickers = activeEdge ? bodyTickers.filter(edgeOk) : bodyTickers;
                           const sectionAligns = !!label && ALIGNED_SECTIONS.has(label);
