@@ -1292,7 +1292,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
                   <InfoDot key={c.key} content={<div className="whitespace-pre-line">{c.tip}</div>}>
                     <div className={`${narrowT ? 'px-1' : 'px-2'} text-center`}>
                       <div className={`${narrowT ? 'text-[9px]' : 'text-[11px]'} uppercase tracking-[0.04em] text-[var(--muted)] pb-1 border-b border-dotted border-[var(--line2)]`}>{c.key}</div>
-                      <div className={`pt-1 ${narrowT ? 'text-[11px]' : 'text-[14px]'} font-semibold tabular-nums whitespace-nowrap`} style={{ color: VPCI_TONE_COLOR[cur.tone] }}>{cur.text}</div>
+                      <div className={`pt-1 ${narrowT ? 'text-[9px]' : 'text-[11px]'} font-semibold tabular-nums whitespace-nowrap`} style={{ color: VPCI_TONE_COLOR[cur.tone] }}>{cur.text}</div>
                     </div>
                   </InfoDot>
                 );
@@ -1301,7 +1301,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           );
           // Wide chart: CHG% VTR MF bottom-left, RVOL … RHY bottom-right. Narrow chart: both stacked at the right.
           const narrow = paneW != null && paneW < 760;
-          const top = pane0H != null ? pane0H - (narrow ? 96 : 58) : undefined;
+          const top = pane0H != null ? pane0H - (narrow ? 76 : 50) : undefined;
           return narrow ? (
             <div className="absolute right-[72px] z-20 flex flex-col items-end gap-1" style={top != null ? { top } : { bottom: 40 }}>
               {table('metrics')}{table('volume')}
