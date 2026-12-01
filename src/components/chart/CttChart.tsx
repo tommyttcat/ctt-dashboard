@@ -34,6 +34,7 @@
 import { subscribeData } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { bdrdZones, type Zone } from '@/lib/chart/bdrdZones';
+import TradeBar, { type TradeHandle } from './TradeBar';
 import dynamic from 'next/dynamic';
 import type { RmveBar } from '@/lib/chart/indicators';
 import { stageHex } from '@/lib/indicators/stage';
@@ -219,8 +220,9 @@ export default function CttChart() {
     const cur = favRef.current;
     saveFavs(cur.includes(t) ? cur.filter(x => x !== t) : [...cur, t]);
   }, [saveFavs]);
+  const tradeRef = useRef<TradeHandle | null>(null);
   const [flash, setFlash] = useState<string | null>(null);   // a one-line note for a hotkey that did something you can't see
-  useEffect(() => { if (!flash) return; const id = setTimeout(() => setFlash(null), 1600); return () => clearTimeout(id); }, [flash]);
+  useEffect(() => { if (!flash) return; const id = setTimeout(() => setFlash(null), 2600); return () => clearTimeout(id); }, [flash]);
   const [tfType, setTfType] = useState('');   // TradingView-style interval typing: 65 ⏎ → 65m
   const tfTypeRef = useRef('');
   tfTypeRef.current = tfType;
@@ -505,6 +507,8 @@ export default function CttChart() {
          from e.code because Option turns e.key into symbols (⌥T → †). */
       if (e.altKey && !e.metaKey && !e.ctrlKey) {
         const k = e.code.replace(/^Key/, '');
+        // ⌥⇧B buy · ⌥⇧S sell · ⌥⇧F flatten — TradeStation, the active chart's ticker (TradeBar).
+        if (e.shiftKey && (k === 'B' || k === 'S' || k === 'F')) { e.preventDefault(); tradeRef.current?.send(k === 'B' ? 'buy' : k === 'S' ? 'sell' : 'flatten'); return; }
         const draw: Record<string, [Tool, string]> = { T: ['trend', 'Trend line'], H: ['h', 'Horizontal line'], V: ['v', 'Vertical line'], F: ['fib', 'Fib retracement'] };
         if (draw[k]) { e.preventDefault(); setTool(draw[k][0]); setFlash(`${draw[k][1]} — click the chart`); return; }
         if (k === 'A') { e.preventDefault(); setTool('alert'); setFlash('Alert — click a price'); return; }
@@ -590,6 +594,7 @@ export default function CttChart() {
             className={`px-1 text-[15px] leading-none ${favorites.includes(sym) ? 'text-[var(--warn)]' : 'text-[var(--faint)] hover:text-[var(--muted)]'}`}>
             {favorites.includes(sym) ? '★' : '☆'}
           </button>
+          <TradeBar ref={tradeRef} sym={sym} fixture={fixture} onNote={setFlash} />
           {searchOpen && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setSearchOpen(false)} />
