@@ -1048,14 +1048,14 @@ const IconList = () => (
 );
 
 /* The market at a glance in the header (owner, 1 Dec 2026: VPCI's "Market" profile cells up top):
-   SPY QQQ IWM VIX BTC ETH from the dashboard scorecard's quotes, and Market Momentum (MKM).
+   SPY QQQ IWM VIX BTC ETH GLD SLV from the dashboard scorecard's quotes, and Market Momentum (MKM).
    Read from lib/cardsBus — the hidden scorecard publishes them; nothing extra is fetched. */
 type MQ = Record<string, { price: number; pct: number }>;
 type MKT = { mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null };
-const MQ_FIXTURE: MQ = { SPY: { price: 731.8, pct: 0.42 }, QQQ: { price: 656.8, pct: 0.65 }, IWM: { price: 241.2, pct: 0.22 }, VIX: { price: 16.4, pct: -3.1 }, BTC: { price: 96420, pct: 1.8 }, ETH: { price: 3410, pct: 2.4 } };
-const MQ_CHART: Record<string, string> = { SPY: 'SPY', QQQ: 'QQQ', IWM: 'IWM', VIX: 'VIXY', BTC: 'BTCUSD', ETH: 'ETHUSD' };   // BTC / ETH: live Coinbase candles (lib/chart/feed)
+const MQ_FIXTURE: MQ = { SPY: { price: 731.8, pct: 0.42 }, QQQ: { price: 656.8, pct: 0.65 }, IWM: { price: 241.2, pct: 0.22 }, VIX: { price: 16.4, pct: -3.1 }, BTC: { price: 96420, pct: 1.8 }, ETH: { price: 3410, pct: 2.4 }, GLD: { price: 312.4, pct: 0.6 }, SLV: { price: 38.1, pct: 1.2 } };
+const MQ_CHART: Record<string, string> = { SPY: 'SPY', QQQ: 'QQQ', IWM: 'IWM', VIX: 'VIXY', BTC: 'BTCUSD', ETH: 'ETHUSD', GLD: 'GLD', SLV: 'SLV' };   // BTC / ETH: live Coinbase candles (lib/chart/feed)
 /* The VIX index itself has no bar feed here, so it opens its ETF stand-in — and says so on hover. */
-const MQ_WHY: Record<string, string> = { VIX: 'VIXY, the VIX futures ETF' };
+const MQ_WHY: Record<string, string> = { VIX: 'VIXY, the VIX futures ETF', GLD: 'GLD, the gold ETF', SLV: 'SLV, the silver ETF' };
 function MarketStrip({ fixture, onPick }: { fixture: boolean; onPick: (s: string) => void }) {
   const [q, setQ] = useState<MQ | null>(fixture ? MQ_FIXTURE : null);
   const [m, setM] = useState<MKT | null>(null);
@@ -1064,7 +1064,7 @@ function MarketStrip({ fixture, onPick }: { fixture: boolean; onPick: (s: string
     const a = subscribeData<MQ>('marketQuotes', setQ), b = subscribeData<MKT>('market', setM);
     return () => { a(); b(); };
   }, [fixture]);
-  const keys = ['SPY', 'QQQ', 'IWM', 'VIX', 'BTC', 'ETH'];
+  const keys = ['SPY', 'QQQ', 'IWM', 'VIX', 'BTC', 'ETH', 'GLD', 'SLV'];   // gold / silver as GLD / SLV (owner, 1 Dec 2026)
   const fmtP = (k: string, v: number) => (k === 'BTC' || k === 'ETH' ? Math.round(v).toLocaleString('en-US') : v.toFixed(2));
   return (
     <div className="hidden xl:flex items-center gap-4 ml-4 pl-4 border-l border-[var(--line)] min-w-0 overflow-hidden text-[12px] tabular-nums">
@@ -1073,7 +1073,7 @@ function MarketStrip({ fixture, onPick }: { fixture: boolean; onPick: (s: string
         // VIX up is risk off: colour it the other way round.
         const good = x ? (k === 'VIX' ? x.pct <= 0 : x.pct >= 0) : true;
         return (
-          <button key={k} onClick={() => onPick(MQ_CHART[k])} title={MQ_WHY[k] ? `Charts ${MQ_WHY[k]} — no bar feed for the VIX index itself` : `Chart ${MQ_CHART[k]}`} className="flex items-baseline gap-1.5 shrink-0 hover:opacity-80 min-w-[132px]">
+          <button key={k} onClick={() => onPick(MQ_CHART[k])} title={MQ_WHY[k] ? `Charts ${MQ_WHY[k]}` : `Chart ${MQ_CHART[k]}`} className="flex items-baseline gap-1.5 shrink-0 hover:opacity-80 min-w-[132px]">
             <span className="text-[var(--muted)] font-medium">{k}</span>
             <span className="text-[var(--text)]">{x ? fmtP(k, x.price) : '—'}</span>
             <span style={{ color: x ? (good ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>{x ? `${x.pct >= 0 ? '+' : ''}${x.pct.toFixed(2)}%` : ''}</span>

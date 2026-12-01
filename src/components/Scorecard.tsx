@@ -1106,7 +1106,7 @@ export default function MacroScorecard() {
   /* The CTT chart's header market strip: the same index / crypto quotes this scorecard shows. */
   useEffect(() => {
     const pick: Record<string, { price: number; pct: number }> = {};
-    for (const k of ['SPY', 'QQQ', 'IWM', 'VIX', 'BTC', 'ETH']) { const q = quotes[k]; if (q && Number.isFinite(q.price)) pick[k] = { price: q.price, pct: q.pct }; }
+    for (const k of ['SPY', 'QQQ', 'IWM', 'VIX', 'BTC', 'ETH', 'GLD', 'SLV']) { const q = quotes[k]; if (q && Number.isFinite(q.price)) pick[k] = { price: q.price, pct: q.pct }; }
     publishData('marketQuotes', pick);
   }, [quotes]);
 
