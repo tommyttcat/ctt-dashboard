@@ -82,17 +82,18 @@ function loadLocal<T>(k: string, d: T): T {
 
 /* ---- workspace layouts ---------------------------------------------------------------------- */
 
-type Grid = '1' | '2h' | '2v' | '3' | '4c' | '2+1' | '2+2' | '2+3' | '2+4' | '6';
-const GRIDS: Grid[] = ['1', '2h', '2v', '3', '4c', '6', '2+1', '2+2', '2+3', '2+4'];
+type Grid = '1' | '2h' | '2v' | '3c' | '4c' | '2+1' | '2+2' | '2+3' | '2+4';
+const GRIDS: Grid[] = ['1', '2h', '2v', '3c', '4c', '2+1', '2+2', '2+3', '2+4'];   // 'one big + two' and 3×2 dropped, three side by side added (owner, 1 Dec 2026)
 /* "2+n" (owner, 30 Nov 2026): QQQ and SPY side by side on top, n charts side by side below. The old
    2×2 ('4') is the same picture as 2+2, so it became 2+2. */
 const TOP_BOTTOM: Partial<Record<Grid, number>> = { '2+1': 1, '2+2': 2, '2+3': 3, '2+4': 4 };
 /** Stored layouts from before 30 Nov 2026. */
-const gridOf = (g: unknown): Grid | null => (g === '4' ? '2+2' : GRIDS.includes(g as Grid) ? (g as Grid) : null);
-const GRID_N: Record<Grid, number> = { '1': 1, '2h': 2, '2v': 2, '3': 3, '4c': 4, '2+1': 3, '2+2': 4, '2+3': 5, '2+4': 6, '6': 6 };
+const OLD_GRID: Record<string, Grid> = { '4': '2+2', '3': '3c', '6': '2+4' };   // layouts the chart no longer offers
+const gridOf = (g: unknown): Grid | null => OLD_GRID[g as string] ?? (GRIDS.includes(g as Grid) ? (g as Grid) : null);
+const GRID_N: Record<Grid, number> = { '1': 1, '2h': 2, '2v': 2, '3c': 3, '4c': 4, '2+1': 3, '2+2': 4, '2+3': 5, '2+4': 6 };
 const below = (n: number) => (n === 1 ? 'one below' : `${['', '', 'two', 'three', 'four'][n]} side by side below`);
 const GRID_LABEL: Record<Grid, string> = {
-  '1': 'One chart', '2h': 'Two side by side', '2v': 'Two stacked', '3': 'One big, two stacked', '4c': 'Four side by side', '6': 'Six (3×2)',
+  '1': 'One chart', '2h': 'Two side by side', '2v': 'Two stacked', '3c': 'Three side by side', '4c': 'Four side by side',
   '2+1': `QQQ and SPY on top, ${below(1)}`, '2+2': `QQQ and SPY on top, ${below(2)}`, '2+3': `QQQ and SPY on top, ${below(3)}`, '2+4': `QQQ and SPY on top, ${below(4)}`,
 };
 const lcm2 = (n: number) => (n % 2 ? n * 2 : n);   // columns that both 2 and n divide
@@ -100,21 +101,19 @@ const GRID_CSS: Record<Grid, React.CSSProperties> = {
   '1': { gridTemplateColumns: 'minmax(0,1fr)', gridTemplateRows: 'minmax(0,1fr)' },
   '2h': { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1fr)' },
   '2v': { gridTemplateColumns: 'minmax(0,1fr)', gridTemplateRows: 'repeat(2,minmax(0,1fr))' },
-  '3': { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gridTemplateRows: 'repeat(2,minmax(0,1fr))' },
+  '3c': { gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1fr)' },
   '4c': { gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1fr)' },
-  '6': { gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gridTemplateRows: 'repeat(2,minmax(0,1fr))' },
   ...Object.fromEntries(Object.entries(TOP_BOTTOM).map(([g, n]) => [g, { gridTemplateColumns: `repeat(${lcm2(n!)},minmax(0,1fr))`, gridTemplateRows: 'repeat(2,minmax(0,1fr))' }])),
 } as Record<Grid, React.CSSProperties>;
 /** Where pane i sits in a "2+n" layout: the top two span half the columns, the bottom n share the rest. */
 const cellStyle = (grid: Grid, i: number): React.CSSProperties | undefined => {
   const n = TOP_BOTTOM[grid];
-  if (grid === '3' && i === 0) return { gridRow: 'span 2' };
   if (!n) return undefined;
   const cols = lcm2(n);
   return { gridColumn: `span ${i < 2 ? cols / 2 : cols / n}` };
 };
 /** Layouts with a top and a bottom row: these get the draggable line between them. */
-const TWO_ROWS = new Set<Grid>(['2v', '3', '6', '2+1', '2+2', '2+3', '2+4']);
+const TWO_ROWS = new Set<Grid>(['2v', '2+1', '2+2', '2+3', '2+4']);
 /* The 2+n layouts share one row split (owner, 1 Dec 2026: "whatever the other is locked at") —
    a short top row by default; dragging it in one moves it in all four. */
 const splitKey = (g: Grid): string => (TOP_BOTTOM[g] ? '2+n' : g);
@@ -129,9 +128,8 @@ const GRID_ICON: Record<Grid, [number, number, number, number][]> = {
   '1': [[1, 1, 18, 12]],
   '2h': [[1, 1, 8.5, 12], [10.5, 1, 8.5, 12]],
   '2v': [[1, 1, 18, 5.5], [1, 7.5, 18, 5.5]],
-  '3': [[1, 1, 8.5, 12], [10.5, 1, 8.5, 5.5], [10.5, 7.5, 8.5, 5.5]],
+  '3c': [[1, 1, 5.33, 12], [7.33, 1, 5.33, 12], [13.67, 1, 5.33, 12]],
   '4c': [[1, 1, 3.75, 12], [5.75, 1, 3.75, 12], [10.5, 1, 3.75, 12], [15.25, 1, 3.75, 12]],
-  '6': [...row(3, 1), ...row(3, 7.5)],
   '2+1': [...row(2, 1), ...row(1, 7.5)], '2+2': [...row(2, 1), ...row(2, 7.5)],
   '2+3': [...row(2, 1), ...row(3, 7.5)], '2+4': [...row(2, 1), ...row(4, 7.5)],
 };
