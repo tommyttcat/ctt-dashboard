@@ -14,7 +14,10 @@ const MAX_H = 520;  // tallest the panel gets before it scrolls
 /* `block` (12 Oct 2026): render the hover target as a block <div> carrying `className`, so a
    whole row can open the panel without falling back to a native title. Clicks are not
    swallowed in block mode, so the row stays clickable. */
-export default function InfoDot({ text, content, children, block, className, as = 'div', onClick }: { text?: string; content?: React.ReactNode; children?: React.ReactNode; block?: boolean; className?: string; as?: 'div' | 'tr'; onClick?: React.MouseEventHandler }) {
+export default function InfoDot({ text, content, children, block, className, as = 'div', onClick, place = 'auto' }: { text?: string; content?: React.ReactNode; children?: React.ReactNode; block?: boolean; className?: string; as?: 'div' | 'tr'; onClick?: React.MouseEventHandler;
+  /** 'above': open over the target when there's room (the CTT chart's watchlist rows, so the pop-up never
+      covers the rows you move down to — owner, 1 Dec 2026); 'auto': whichever side has more room. */
+  place?: 'auto' | 'above' }) {
   const [show, setShow] = useState(false);
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
   const dotRef = useRef<HTMLElement>(null);
@@ -29,7 +32,7 @@ export default function InfoDot({ text, content, children, block, className, as 
          like TAPE DIR mid-row. overflow-y-auto stays as the last resort. */
       const spaceAbove = rect.top - GAP - EDGE;
       const spaceBelow = vh - rect.bottom - GAP - EDGE;
-      const above = spaceAbove > spaceBelow;
+      const above = place === 'above' ? spaceAbove >= 160 || spaceAbove > spaceBelow : spaceAbove > spaceBelow;
       const maxHeight = Math.min(MAX_H, Math.max(120, above ? spaceAbove : spaceBelow));
       let left = rect.left + rect.width / 2 - POPUP_W / 2;
       if (left < EDGE) left = EDGE;
@@ -44,7 +47,7 @@ export default function InfoDot({ text, content, children, block, className, as 
     } else {
       setPos(null);
     }
-  }, [show]);
+  }, [show, place]);
 
   const popup = show && pos && createPortal(
     <span

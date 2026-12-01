@@ -401,7 +401,7 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
               return (
                 /* One line per name; the news is in the hover only (owner, 1 Dec 2026: clicking the headline opened
                    the article instead of the chart). A click anywhere on the row charts it; ↗ opens the source. */
-                <InfoDot key={c.ticker} block content={
+                <InfoDot key={c.ticker} block place="above" content={
                   <div className="max-w-[320px]">
                     <div className="font-semibold text-slate-100">{c.ticker}{c.name ? ` — ${c.name}` : ''}</div>
                     <div className="mt-1">{c.summary}</div>
@@ -675,7 +675,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                       const on = t === current;
                       const tier = l.tiers[t];
                       return (
-                        <InfoDot key={t} block content={
+                        <InfoDot key={t} block place="above" content={
                           <div className="max-w-[300px]">
                             <div className="font-semibold text-slate-100">{t}{tier ? <span className="ml-2 font-normal text-slate-400">{tier[0].toUpperCase()}{tier.slice(1)} on the {l.label} checklist</span> : null}</div>
                             <CatalystBlurb s={t} fixture={fixture} />
