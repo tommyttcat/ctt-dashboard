@@ -1138,19 +1138,16 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
          price scale fitted again even if it was dragged on the last ticker. */
       // The candle size carried over from the last ticker / timeframe, else ~7 px on first load;
       // either way the view lands on the latest bars, re-centred (owner, 1 Dec 2026).
-      const spacing = keepSpacing.current && keepSpacing.current > 0.5 ? keepSpacing.current : 7;
+      const spacing = keepSpacing.current && keepSpacing.current > 0.5 ? keepSpacing.current : 10;   // 10 px like the intraday panes, so all panes match
       const fitBars = Math.max(10, Math.min(2000, Math.round(Math.max(60, chart.timeScale().width() - 130) / spacing)));
       let from = Math.max(0, n - (window.innerWidth < 768 ? Math.min(90, fitBars) : fitBars));
-      /* Intraday opens on today and the previous session (owner, 1 Dec 2026: "so I see current day and
-         last"); a phone gets today only. Daily / weekly keep the carried candle size above. */
+      /* Intraday opens at ONE candle size on every pane — ~10 px, the latest bars that fit (owner, 1 Dec 2026:
+         "they need to match by default"). The earlier "today + previous session" framing stretched a 45m / 65m
+         pane's ~14 candles across the pane while a 5m pane sat at 10 px, so side-by-side panes never matched. A
+         ticker / timeframe flip still keeps the candle size the owner zoomed to (keepSpacing). */
       if (!isDaily) {
-        const dates = Array.from(new Set(view.map(b => etClock(b.t).date)));
-        const start = dates[Math.max(0, dates.length - (window.innerWidth < 768 ? 1 : 2))];
-        from = Math.max(0, view.findIndex(b => etClock(b.t).date === start));
-        // …but never under ~10 px a candle (owner, 1 Dec 2026: "default chart size should look like this" — a 5m
-        // QQQ at ~65 candles a pane): a 3m / 5m pane shows the latest bars that fit at that size.
-        const fits = Math.floor(Math.max(60, chart.timeScale().width() - 130) / 10);
-        from = Math.max(from, n - fits);
+        const px = keepSpacing.current && keepSpacing.current > 0.5 ? keepSpacing.current : 10;
+        from = Math.max(0, n - Math.floor(Math.max(60, chart.timeScale().width() - 130) / px));
       }
       chart.priceScale('right').applyOptions({ autoScale: true });
       manualYRef.current = false;

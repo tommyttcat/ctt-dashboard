@@ -588,7 +588,8 @@ export default function CttChart() {
           if (t) { setFlash(favRef.current.includes(t) ? `${t} removed from Favorites` : `${t} added to Favorites`); toggleFav(t); }
           return;
         }
-        if (k === 'R') { e.preventDefault(); h?.resetView(); setAutoScale(true); return; }
+        // ⌥R resets EVERY pane to the default view, so side-by-side panes match again (owner, 1 Dec 2026).
+        if (k === 'R') { e.preventDefault(); handles.current.forEach(x => x.resetView()); setAutoScale(true); setFlash('Charts reset'); return; }
         if (k === 'L') { e.preventDefault(); setScaleMode(m => (m === 'log' ? 'normal' : 'log')); return; }
         if (k === 'P') { e.preventDefault(); setScaleMode(m => (m === 'pct' ? 'normal' : 'pct')); return; }
         if (k === 'I') { e.preventDefault(); const on = h?.toggleInvert(); setFlash(on ? 'Scale inverted' : 'Scale normal'); return; }
