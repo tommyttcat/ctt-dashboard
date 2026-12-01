@@ -25,12 +25,11 @@ import { MarketDataProvider } from '@/components/MarketDataContext';
 
 const MarketSummary = dynamic(() => import('@/components/MarketSummary'), { ssr: false });
 const Scorecard = dynamic(() => import('@/components/Scorecard'), { ssr: false });
-/* The Scanners page's tables, so every scan is a watchlist too (owner, 1 Dec 2026). */
+/* The Scanners page's tables, so every scan is a watchlist too (owner, 1 Dec 2026). HRS and 100-Bagger left out (owner). */
 const SCANS = [
   dynamic(() => import('@/components/StocksInPlay'), { ssr: false }), dynamic(() => import('@/components/DailySetups'), { ssr: false }),
   dynamic(() => import('@/components/Ep9m'), { ssr: false }), dynamic(() => import('@/components/Vcp'), { ssr: false }),
   dynamic(() => import('@/components/SwingCandidates'), { ssr: false }), dynamic(() => import('@/components/Consolidation1021'), { ssr: false }),
-  dynamic(() => import('@/components/HiddenRelativeStrength'), { ssr: false }), dynamic(() => import('@/components/Multibagger'), { ssr: false }),
   dynamic(() => import('@/components/DollarVolumeScanner'), { ssr: false }),
 ];
 
@@ -57,7 +56,7 @@ type SortKey = 'ticker' | 'price' | 'chg' | 'tier';
 type Sort = { key: SortKey; dir: 1 | -1 } | null;
 
 const CARD_ORDER = ['Setups Summary', 'Top Movers', '$Vol Summary', 'Oversold Bounce', 'Liquid Leaders', 'Social Sentiment', 'ETF Flow', 'Money Flow'];
-const SCAN_ORDER = ['Stocks in Play', 'Daily Setups', 'EP9M', 'VCP', 'Swing', '10/21', 'HRS', '100-Bagger', '$Vol Scanner'];
+const SCAN_ORDER = ['Stocks in Play', 'Daily Setups', 'EP9M', 'VCP', 'Swing', '10/21', '$Vol Scanner'];
 const ORDER = [...CARD_ORDER, ...SCAN_ORDER];
 const isScan = (label: string) => SCAN_ORDER.some(k => label === k);
 
