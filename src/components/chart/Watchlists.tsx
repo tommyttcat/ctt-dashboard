@@ -463,16 +463,19 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                       return (
                         <button key={t} data-wl-current={on ? '1' : undefined} onClick={ev => { onPick(t); ev.currentTarget.blur(); }} title={tier ? `${tier[0].toUpperCase()}${tier.slice(1)} on the ${l.label} checklist` : undefined}
                           style={{ background: on ? 'var(--accent-soft)' : tier ? TINT[tier] : undefined }}
-                          className={`w-full grid ${ROW_COLS} items-center gap-1.5 px-3 h-[26px] text-left outline-none text-[11px] tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
-                          <span className="w-1.5 h-1.5 rounded-full" style={{ background: tier === 'green' ? 'var(--up)' : tier === 'red' ? 'var(--down)' : tier === 'yellow' ? 'var(--warn)' : 'transparent' }} />
-                          <span className={`group/fav relative font-medium ${on ? 'text-[var(--accent)]' : ''}`}>
-                            {t}
-                            {l.label === FAV && (
-                              <span role="button" aria-label={`Remove ${t} from Favorites`} title="Remove from Favorites"
+                          className={`group/row w-full grid ${ROW_COLS} items-center gap-1.5 px-3 h-[26px] text-left outline-none text-[11px] tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
+                          {l.label === FAV ? (
+                            /* Favorites: the dot turns into a remove × while the row is hovered (owner, 1 Dec 2026). */
+                            <span className="relative w-2 h-3 grid place-items-center">
+                              <span className="w-1.5 h-1.5 rounded-full group-hover/row:opacity-0" style={{ background: tier === 'green' ? 'var(--up)' : tier === 'red' ? 'var(--down)' : tier === 'yellow' ? 'var(--warn)' : 'transparent' }} />
+                              <span role="button" aria-label={`Remove ${t} from Favorites`} title={`Remove ${t} from Favorites`}
                                 onClick={e => { e.stopPropagation(); onRemoveFav(t); }}
-                                className="ml-1 opacity-0 group-hover/fav:opacity-100 text-[var(--faint)] hover:text-[var(--down)]">×</span>
-                            )}
-                          </span>
+                                className="absolute inset-0 -m-1 grid place-items-center text-[13px] leading-none opacity-0 group-hover/row:opacity-100 text-[var(--muted)] hover:text-[var(--down)]">×</span>
+                            </span>
+                          ) : (
+                            <span className="w-1.5 h-1.5 rounded-full" style={{ background: tier === 'green' ? 'var(--up)' : tier === 'red' ? 'var(--down)' : tier === 'yellow' ? 'var(--warn)' : 'transparent' }} />
+                          )}
+                          <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{t}</span>
                           <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
                           <span className="text-right font-medium" style={{ color: q ? (q.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
                             {q ? `${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(1)}%` : '—'}
