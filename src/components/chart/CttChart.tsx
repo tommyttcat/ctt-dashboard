@@ -34,6 +34,7 @@
 import { subscribeData } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { bdrdZones, type Zone } from '@/lib/chart/bdrdZones';
+import { cttRead } from '@/lib/chart/rating';
 import BreadthPane, { isBreadthSym } from './BreadthPane';
 import TradeBar, { type TradeHandle } from './TradeBar';
 import DashPanel from './DashPanel';
@@ -902,6 +903,30 @@ export default function CttChart() {
                   <span style={{ color: regimeColor(lastReg?.regime, lastReg ? TONE[lastReg.tone] : 'var(--faint)') }}>{regimeWord(lastReg?.regime)}</span>
                 </Stat>
               </div>
+              {ctx && (() => {
+                /* The CTT read (owner, 1 Dec 2026): a rating from the scans' checklists and the tiles above —
+                   a transparent sum, weaknesses first (lib/chart/rating). */
+                const rd = cttRead({ hits: ctx.hits, rs: ctx.rs ?? null, stage: stage?.short && stage.short !== '—' ? stage.short : null, regime: lastReg?.regime || null, rme: lastRme ?? null });
+                const col = { Strong: 'var(--up)', Constructive: '#5b8dff', Mixed: 'var(--warn)', Weak: 'var(--down)' }[rd.grade];
+                return (
+                  <div className="mb-3 rounded-lg bg-[var(--raise)] px-3 py-2.5" style={{ boxShadow: `inset 3px 0 0 ${col}` }}
+                    title={'Scans: green +2, yellow +1, red −1, two+ greens +1 · RS 80+ +1, 70-79 +½, under 50 −1 · Stage 2 +1, 3 −1, 4 −2 · RMVE trend/breakout ↑ +1, coil ↑ +½, stretched −½, any ↓ −1 · RME 70+ −½. Strong 4+, Constructive 2+, Mixed ½+.'}>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--faint)]">CTT read</span>
+                      <span className="text-[15px] font-semibold" style={{ color: col }}>{rd.grade}</span>
+                      <span className="ml-auto text-[11px] tabular-nums text-[var(--muted)]">{rd.score > 0 ? '+' : ''}{rd.score}</span>
+                    </div>
+                    <p className="mt-1 text-[12px] leading-[1.5]">{rd.line}</p>
+                    {(rd.cons.length > 0 || rd.pros.length > 0) && (
+                      <div className="mt-1.5 grid gap-0.5 text-[11px] text-[var(--muted)]">
+                        {rd.cons.map((c, i) => <div key={'c' + i} className="flex gap-2"><span className="w-3 text-center text-[var(--down)]">✕</span><span>{c}</span></div>)}
+                        {rd.pros.map((p, i) => <div key={'p' + i} className="flex gap-2"><span className="w-3 text-center text-[var(--up)]">✓</span><span>{p}</span></div>)}
+                      </div>
+                    )}
+                    <p className="mt-1.5 text-[10px] text-[var(--faint)]">A sum of this panel — untested, not a backtested signal.</p>
+                  </div>
+                );
+              })()}
               {ctx?.catalyst && (
                 /* The catalyst itself, not just a ✓ (owner, 1 Dec 2026). */
                 <div className="mb-2.5 rounded-lg bg-[var(--raise)] px-3 py-2.5">
