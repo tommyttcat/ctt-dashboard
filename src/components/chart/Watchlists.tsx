@@ -367,7 +367,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;   // ⌘↑↓ is the chart's zoom
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;   // ⌘↑↓ zoom, ⇧↑↓ chart tabs
       const list = shown.find(l => opened.has(l.label) && l.tickers.includes(current)) ?? shown.find(l => opened.has(l.label));
       if (!list) return;
       const i = list.tickers.indexOf(current);

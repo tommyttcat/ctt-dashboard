@@ -275,6 +275,13 @@ export default function CttChart() {
     setTabs(ts => ts.map(t => (t.id === tabId ? { ...t, ws } : t)));
     setTabId(id); setWs(target.ws);
   };
+  // ⇧↑ / ⇧↓ step through the chart tabs (owner, 1 Dec 2026); refs so the key handler sees the latest.
+  const tabNav = useRef<(dir: 1 | -1) => void>(() => {});
+  tabNav.current = (dir: 1 | -1) => {
+    if (tabs.length < 2) return;
+    const i = tabs.findIndex(t => t.id === tabId);
+    switchTab(tabs[(i + dir + tabs.length) % tabs.length].id);
+  };
   const addTab = () => {
     const id = rid(), pid = rid();
     const fresh: Workspace = { grid: '1', panes: [{ id: pid, sym: activePane.sym, tf: activePane.tf }], active: pid, linkSym: false, linkTf: false, syncCross: false };
@@ -493,6 +500,7 @@ export default function CttChart() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); h?.redo(); return; }
       // TradingView's zoom: ⌘↑ in, ⌘↓ out (Ctrl elsewhere).
       if ((e.metaKey || e.ctrlKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); h?.zoom(e.key === 'ArrowUp' ? 1 : -1); return; }
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); tabNav.current(e.key === 'ArrowDown' ? 1 : -1); return; }
       // ⌘← / ⌘→ scroll the chart back / forward (owner, 1 Dec 2026).
       if ((e.metaKey || e.ctrlKey) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); h?.pan(e.key === 'ArrowLeft' ? -1 : 1); return; }
       /* TradingView's chart hotkeys (owner, 30 Nov 2026). ⌥ = Option on a Mac / Alt elsewhere; read
@@ -968,7 +976,7 @@ export default function CttChart() {
             <button key={r.label} onClick={() => activeHandle()?.pickRange(r)} className="px-1.5 h-5 rounded text-[11px] text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]">{r.label}</button>
           ))}
         </span>
-        <span className="ml-auto hidden xl:inline text-[var(--faint)]">65 ⏎ timeframe · ⌘↑↓ zoom · ⌘←→ scroll · ⌥T/H/V/F draw · ⌥W favorite · / indicators</span>
+        <span className="ml-auto hidden xl:inline text-[var(--faint)]">65 ⏎ timeframe · ⌘↑↓ zoom · ⌘←→ scroll · ⇧↑↓ tabs · ⌥T/H/V/F draw · ⌥W favorite · / indicators</span>
         <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="text-[10px] text-[var(--faint)] hover:text-[var(--muted)] ml-3 xl:ml-3">Chart engine by TradingView</a>
         <span className="flex items-center gap-0.5 ml-auto xl:ml-3">
           {intraday(tf) && <FootBtn on={ext} onClick={() => setExt(e => !e)} label="Pre- and post-market bars">Ext hours</FootBtn>}
