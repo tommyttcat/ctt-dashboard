@@ -1142,8 +1142,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         const dates = Array.from(new Set(view.map(b => etClock(b.t).date)));
         const start = dates[Math.max(0, dates.length - (window.innerWidth < 768 ? 1 : 2))];
         from = Math.max(0, view.findIndex(b => etClock(b.t).date === start));
-        // …but never under ~3 px a candle: a narrow 3m / 5m pane shows what fits, ending on the latest bar.
-        const fits = Math.floor(Math.max(60, chart.timeScale().width() - 130) / 3);
+        // …but never under ~10 px a candle (owner, 1 Dec 2026: "default chart size should look like this" — a 5m
+        // QQQ at ~65 candles a pane): a 3m / 5m pane shows the latest bars that fit at that size.
+        const fits = Math.floor(Math.max(60, chart.timeScale().width() - 130) / 10);
         from = Math.max(from, n - fits);
       }
       chart.priceScale('right').applyOptions({ autoScale: true });
