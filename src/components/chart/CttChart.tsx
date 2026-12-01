@@ -225,6 +225,7 @@ export default function CttChart() {
   }, [ws.grid, ws.panes]);
   const [info, setInfo] = useState<PaneInfo | null>(null);
   const [openHits, setOpenHits] = useState<Set<string>>(new Set());   // scan checklist cards opened in the side panel
+  const [readOpen, setReadOpen] = useState(false);   // the CTT read's reasons, collapsed by default
   /* Shares / market cap for the MCAP tile (api/admin/chart/name — browser-cached a week, so no extra calls). */
   const [coInfo, setCoInfo] = useState<{ s: string; shares: number | null; mcap: number | null } | null>(null);
   const [query, setQuery] = useState('');
@@ -926,14 +927,19 @@ export default function CttChart() {
                 const rd = cttRead({ hits: ctx.hits, rs: ctx.rs ?? null, stage: stage?.short && stage.short !== '—' ? stage.short : null, regime: lastReg?.regime || null, rme: lastRme ?? null });
                 const col = { Strong: 'var(--up)', Constructive: '#5b8dff', Mixed: 'var(--warn)', Weak: 'var(--down)' }[rd.grade];
                 return (
-                  <div className="mb-3 rounded-lg bg-[var(--raise)] px-3 py-2.5" style={{ boxShadow: `inset 3px 0 0 ${col}` }}
-                    title={'Scans: green +2, yellow +1, red −1, two+ greens +1 · RS 80+ +1, 70-79 +½, under 50 −1 · Stage 2 +1, 3 −1, 4 −2 · RMVE trend/breakout ↑ +1, coil ↑ +½, stretched −½, any ↓ −1 · RME 70+ −½ · standouts: volume pace 3x+ +½, holding 90%+ of the range +½. Strong 4+, Constructive 2+, Mixed ½+.'}>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--faint)]">CTT read</span>
-                      <span className="text-[15px] font-semibold" style={{ color: col }}>{rd.grade}</span>
-                      <span className="ml-auto text-[11px] tabular-nums text-[var(--muted)]">{rd.score > 0 ? '+' : ''}{rd.score}</span>
-                    </div>
-                    <p className="mt-1 text-[12px] leading-[1.5]">{rd.line}</p>
+                  <div className="mb-3 rounded-lg bg-[var(--raise)] px-3 py-2.5" style={{ boxShadow: `inset 3px 0 0 ${col}` }}>
+                    {/* The grade and verdict show; the reasons fold away below, collapsed by default (owner, 1 Dec 2026). */}
+                    <button onClick={() => setReadOpen(o => !o)} aria-expanded={readOpen} className="w-full text-left outline-none"
+                      title={'Scans: green +2, yellow +1, red −1, two+ greens +1 · RS 80+ +1, 70-79 +½, under 50 −1 · Stage 2 +1, 3 −1, 4 −2 · RMVE trend/breakout ↑ +1, coil ↑ +½, stretched −½, any ↓ −1 · RME 70+ −½ · standouts: volume pace 3x+ +½, holding 90%+ of the range +½. Strong 4+, Constructive 2+, Mixed ½+.'}>
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--faint)]">CTT read</span>
+                        <span className="text-[15px] font-semibold" style={{ color: col }}>{rd.grade}</span>
+                        <span className="ml-auto text-[11px] tabular-nums text-[var(--muted)]">{rd.score > 0 ? '+' : ''}{rd.score}</span>
+                        <span className={`text-[10px] text-[var(--faint)] transition-transform ${readOpen ? 'rotate-90' : ''}`}>›</span>
+                      </div>
+                      <p className="mt-1 text-[12px] leading-[1.5]">{rd.line}</p>
+                    </button>
+                    {readOpen && <>
                     {(rd.cons.length > 0 || rd.pros.length > 0) && (
                       <div className="mt-1.5 grid gap-0.5 text-[11px] text-[var(--muted)]">
                         {rd.cons.map((c, i) => <div key={'c' + i} className="flex gap-2"><span className="w-3 text-center text-[var(--down)]">✕</span><span>{c}</span></div>)}
@@ -941,6 +947,7 @@ export default function CttChart() {
                       </div>
                     )}
                     <p className="mt-1.5 text-[10px] text-[var(--faint)]">A sum of this panel — untested, not a backtested signal.</p>
+                    </>}
                   </div>
                 );
               })()}
