@@ -1054,7 +1054,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           from = Math.max(0, view.findIndex(b => etClock(b.t).date === startDate));
         }
       }
-      chart.timeScale().setVisibleLogicalRange({ from, to: n + Math.max(6, Math.round((n - from) * 0.12)) });
+      // Right padding in pixels, not bars: ~130 px clear of the last bar, so the candles never sit
+      // under the axis tags and level names (owner, 1 Dec 2026).
+      const W = chart.timeScale().width(), shownBars = n - from;
+      const pad = W > 200 ? Math.max(6, Math.ceil((130 * shownBars) / (W - 130))) : 6;
+      chart.timeScale().setVisibleLogicalRange({ from, to: n + pad });
     }
   }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut]);
 
