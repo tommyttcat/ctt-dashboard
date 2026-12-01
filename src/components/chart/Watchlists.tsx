@@ -59,9 +59,11 @@ const TIER_RANK: Record<Tier, number> = { green: 0, yellow: 1, red: 2 };
 type SortKey = 'ticker' | 'cnf' | 'price' | 'chg' | 'ext' | 'tier' | 'vol' | 'dvol' | 'rvol';
 type Sort = { key: SortKey; dir: 1 | -1 } | null;
 
-const CARD_ORDER = ['Setups Summary', 'Top Movers', '$Vol Summary', 'Oversold Bounce', 'Liquid Leaders', 'Social Sentiment', 'ETF Flow', 'Money Flow'];
+const CARD_ORDER = ['Setups Summary', 'Top Movers', '$Vol Summary', 'Oversold Bounce', 'Social Sentiment', 'ETF Flow', 'Money Flow'];
 const SCAN_ORDER = ['Stocks in Play', 'Daily Setups', 'EP9M', 'VCP', 'Swing', '10/21', '$Vol Scanner'];
-const ORDER = [...CARD_ORDER, ...SCAN_ORDER];
+/* Liquid Leaders' lists at the very bottom, under their own heading (owner, 1 Dec 2026: "this can go to the bottom"). */
+const ORDER = [...CARD_ORDER, ...SCAN_ORDER, 'Liquid Leaders'];
+const isLeaders = (label: string) => label.startsWith('Liquid Leaders');
 const isScan = (label: string) => SCAN_ORDER.some(k => label === k);
 const FAV = 'Favorites';
 
@@ -604,6 +606,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
             return (
               <React.Fragment key={l.label}>
               {groupHead && <h3 className="px-1 pt-3 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Scanners</h3>}
+              {isLeaders(l.label) && (li === 0 || !isLeaders(shown[li - 1].label)) && <h3 className="px-1 pt-3 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Liquid Leaders</h3>}
               <section className="rounded-xl bg-[var(--raise)] overflow-hidden">
                 {(() => {
                   /* The list's colour mix (owner, 1 Dec 2026): how many green / yellow / red rows it
