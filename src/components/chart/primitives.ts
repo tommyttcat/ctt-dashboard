@@ -99,16 +99,16 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
         } else if (s.kind === 'tags') {
           const x0 = X(s.t);
           if (x0 == null || x0 > mediaSize.width) continue;
-          ctx.font = '10px ui-sans-serif, system-ui, -apple-system, sans-serif';
+          ctx.font = '9px ui-sans-serif, system-ui, -apple-system, sans-serif';
           ctx.textBaseline = 'middle';
           const placed: { x1: number; x2: number; y: number }[] = [];
           for (const it of [...s.items].sort((a, b) => a.col - b.col)) {
             const y = Y(it.p);
             if (y == null || y < 0 || y > mediaSize.height) continue;
             const w = ctx.measureText(it.text).width;
-            let x = x0 + 18 + it.col * 64;
+            let x = x0 + 14 + it.col * 52;
             for (let guard = 0; guard < 8; guard++) {
-              const hit = placed.find(q => Math.abs(q.y - y) < 11 && x < q.x2 + 6 && x + w > q.x1 - 6);
+              const hit = placed.find(q => Math.abs(q.y - y) < 10 && x < q.x2 + 6 && x + w > q.x1 - 6);
               if (!hit) break;
               x = hit.x2 + 10;
             }
