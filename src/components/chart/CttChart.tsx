@@ -1049,27 +1049,8 @@ export default function CttChart() {
               );
             })()}
 
-            {today && (
-              <Section title={`Levels today${pi?.exact ? ' · 1-min exact' : ''}`}>
-                <div className="grid grid-cols-2 gap-x-6">
-                  {([['ORH', today.orh], ['ORL', today.orl], ['PMH', today.pmh], ['PML', today.pml], ['PDH', today.pdh], ['PDL', today.pdl], ['+½ ATR', today.rthOpen != null && today.atr != null ? today.rthOpen + today.atr * 0.5 : null], ['−½ ATR', today.rthOpen != null && today.atr != null ? today.rthOpen - today.atr * 0.5 : null]] as [string, number | null][]).map(([k, v]) => (
-                    <KV key={k} k={k} v={fmt(v)} />
-                  ))}
-                </div>
-              </Section>
-            )}
-
-            <Section title="Brief levels">
-              {bLevels.length === 0 ? <p className="text-[var(--muted)]">The brief names no levels for {sym}.</p> : bLevels.map(l => (
-                <div key={l.price} className="group py-1" title={`${l.where}: ${l.sentence}`}>
-                  <div className="flex items-baseline gap-3">
-                    <span className="tabular-nums font-medium text-[var(--brief)] w-16">{fmt(l.price)}</span>
-                    <span className="text-[var(--muted)] truncate">{l.label}</span>
-                  </div>
-                </div>
-              ))}
-              {bLevels.length > 0 && <p className="mt-1 text-[var(--faint)]">Read from the brief&apos;s prose · hover a line for its sentence.</p>}
-            </Section>
+            {/* "Levels today" and "Brief levels" removed (owner, 1 Dec 2026) — the levels are on the chart; this space is
+                for order entry / account details once a broker is connected. */}
 
             <Section title="Alerts">
               {alerts.alerts.length === 0 ? <p className="text-[var(--muted)]">None. Pick the bell, then click a price.</p> : alerts.alerts.map(a => (
