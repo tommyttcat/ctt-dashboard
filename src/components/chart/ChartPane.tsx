@@ -42,13 +42,21 @@ import { cleanDrawings, TOOL_POINTS, defaultTarget, type Drawing, type DrawKind,
 import { DrawLayer } from './drawLayer';
 import { drawStudy, computeInst, instLabel, lastValues, type StudyInst } from './studiesUi';
 import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/lib/chart/fixture';
+import { RESAMPLED, resampleIntraday } from '@/lib/chart/resample';
 import { ShapesPrimitive, type Shape } from './primitives';
 
 /* ---- shared definitions (the workspace imports these) ---------------------------------------- */
 
-export type Tf = '1m' | '5m' | '15m' | '1h' | 'D' | 'W';
-export const TFS: Tf[] = ['1m', '5m', '15m', '1h', 'D', 'W'];
-export const TF_MIN: Record<Tf, number> = { '1m': 1, '5m': 5, '15m': 15, '1h': 60, D: 0, W: 0 };
+/* The owner's timeframes (30 Nov 2026). 3m / 45m / 65m are built server-side from smaller bars,
+   anchored at 9:30 ET (lib/chart/resample). */
+export type Tf = '3m' | '5m' | '15m' | '45m' | '65m' | 'D' | 'W';
+export const TFS: Tf[] = ['3m', '5m', '15m', '45m', '65m', 'D', 'W'];
+export const TF_MIN: Record<Tf, number> = { '3m': 3, '5m': 5, '15m': 15, '45m': 45, '65m': 65, D: 0, W: 0 };
+/** A stored timeframe the chart no longer offers → the nearest one it does. */
+export const tfOf = (t: unknown): Tf | null => (TFS.includes(t as Tf) ? (t as Tf) : t === '1m' ? '3m' : t === '1h' ? '65m' : null);
+/** Sample bars for a timeframe (dev fixture mode), resampled the same way the server does. */
+export const fixtureBars = (s: string, t: Tf): Bar[] =>
+  t === 'D' || t === 'W' ? fixtureDaily(s) : RESAMPLED[t] ? resampleIntraday(fixtureIntraday(s, parseInt(RESAMPLED[t].base, 10)), RESAMPLED[t].n) : fixtureIntraday(s, TF_MIN[t]);
 export const intraday = (tf: Tf) => tf !== 'D' && tf !== 'W';
 
 export type ChartType = 'candles' | 'hollow' | 'ha' | 'bars' | 'line' | 'area' | 'baseline';
@@ -56,7 +64,7 @@ export const CHART_TYPES: [ChartType, string][] = [['candles', 'Candles'], ['hol
 export type ScaleMode = 'normal' | 'log' | 'pct';
 /* Date ranges: the timeframe each one picks and how much it shows. */
 export const RANGES: { label: string; tf: Tf; span: number | 'ytd' | 'all' }[] = [
-  { label: '1D', tf: '1m', span: 1 }, { label: '5D', tf: '5m', span: 5 }, { label: '1M', tf: '1h', span: 22 },
+  { label: '1D', tf: '3m', span: 1 }, { label: '5D', tf: '5m', span: 5 }, { label: '1M', tf: '65m', span: 22 },
   { label: '3M', tf: 'D', span: 63 }, { label: '6M', tf: 'D', span: 126 }, { label: 'YTD', tf: 'D', span: 'ytd' },
   { label: '1Y', tf: 'D', span: 252 }, { label: '5Y', tf: 'W', span: 260 }, { label: 'All', tf: 'W', span: 'all' },
 ];
@@ -301,7 +309,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   // ---- data ----
   const loadBars = useCallback(async (s: string, t: Tf, signal?: { stale: boolean }) => {
     if (fixture) {
-      const b = t === 'D' ? fixtureDaily(s) : t === 'W' ? fixtureDaily(s) : fixtureIntraday(s, TF_MIN[t]);
+      const b = fixtureBars(s, t);
       setErr(null); setBars(b); setBarsKey(`${s}|${t}`); setExact(null); setMeta({ source: 'sample data', delayed: false, at: Date.now() });
       if (t === 'D') setDaily(b);
       return;
@@ -387,7 +395,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     let stale = false;
     const load = () => {
       for (const [t, set] of [['1m', setM1], ['5m', setM5]] as const) {
-        if (tf === t) continue;
+        if (tf === t as string) continue;
         if (fixture) { set(fixtureIntraday(sym, t === '1m' ? 1 : 5)); continue; }
         bus.get(`/api/admin/chart/bars?s=${encodeURIComponent(sym)}&tf=${t}`)
           .then(r => { const j = r.json as BarsResp | null; if (!stale && r.ok && Array.isArray(j?.bars)) set(unpack(j!.bars)); }).catch(() => {});
@@ -511,7 +519,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     try {
       return runVpci({
         bars: view, chartTf, daily: daily.length ? daily : undefined,
-        m1: tf === '1m' ? view : m1.length ? m1 : undefined, m5: tf === '5m' ? view : m5.length ? m5 : undefined,
+        m1: m1.length ? m1 : undefined, m5: tf === '5m' ? view : m5.length ? m5 : undefined,
         qqq: qqqDaily.length ? { daily: qqqDaily } : undefined,
       });
     } catch { return null; }
@@ -524,7 +532,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     try {
       return runBdrd({
         chart: view, chartTf, daily: daily.length ? daily : undefined,
-        m1: tf === '1m' ? view : m1.length ? m1 : undefined, m5: tf === '5m' ? view : m5.length ? m5 : undefined,
+        m1: m1.length ? m1 : undefined, m5: tf === '5m' ? view : m5.length ? m5 : undefined,
         now: Date.now(), opts: { extendedHours: ext },
       });
     } catch { return null; }
@@ -872,7 +880,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       /* Default pane sizes only when the set of panes changes — a redraw (every refresh) must not
          undo a divider the owner dragged. */
       const paneKey = `${chart.panes().length}|${toggles.vol}|${toggles.rmve}|${toggles.rmv}|${studies.map(x => x.id).join(',')}`;
-      const same = paneKeyRef.current === paneKey && prevStretch.length === chart.panes().length;
+      // Keep the owner's dragged sizes across a rebuild — unless the price pane has ended up smaller
+      // than the panes under it combined, which is never wanted: then back to the default split.
+      const restSum = prevStretch.slice(1).reduce((a, b) => a + b, 0);
+      const same = paneKeyRef.current === paneKey && prevStretch.length === chart.panes().length && prevStretch[0] >= restSum;
       paneKeyRef.current = paneKey;
       chart.panes().forEach((p, i) => p.setStretchFactor(same ? prevStretch[i] : i === 0 ? 3.6 : 1));   // default: tall price pane, the rest a quarter of it each (owner, 1 Dec 2026)
       measurePane0();
@@ -980,7 +991,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   useEffect(() => {
     if (!compares.length) { setCompareBars({}); return; }
     let stale = false;
-    const t2fix = (cs: string) => (tf === 'D' || tf === 'W' ? fixtureDaily(cs) : fixtureIntraday(cs, TF_MIN[tf]));
+    const t2fix = (cs: string) => fixtureBars(cs, tf);
     const load = () => Promise.all(compares.map(cs => (fixture
       ? Promise.resolve([cs, t2fix(cs)] as const)
       : fetch(`/api/admin/chart/bars?s=${encodeURIComponent(cs)}&tf=${tf}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then((j: BarsResp | null) => [cs, j ? unpack(j.bars) : []] as const))))

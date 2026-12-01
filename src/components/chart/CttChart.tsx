@@ -47,7 +47,7 @@ import { useTheme } from '@/components/ThemeProvider';
 import Watchlists, { CardsHarvester } from './Watchlists';
 import TodayEvents from './TodayEvents';
 import ChartPane, {
-  TFS, CHART_TYPES, RANGES, COMPARE_COLORS, DEFAULT_TOGGLES, PALETTE, TOOLS, DRAW_NAME, createPaneBus, fmt, rid, intraday,
+  TFS, tfOf, CHART_TYPES, RANGES, COMPARE_COLORS, DEFAULT_TOGGLES, PALETTE, TOOLS, DRAW_NAME, createPaneBus, fmt, rid, intraday,
   IconGrid, IconSearch, IconPanel, IconSun, IconMoon, IconMagnet, IconUndo, IconRedo, IconEye, IconTrash, IconCandles,
   IconCompare, IconCamera, IconX, IconLayers, IconLayout,
   type Tf, type ChartType, type ScaleMode, type Toggles, type Tool, type PaneInfo, type PaneHandle,
@@ -81,16 +81,18 @@ function loadLocal<T>(k: string, d: T): T {
 
 /* ---- workspace layouts ---------------------------------------------------------------------- */
 
-type Grid = '1' | '2h' | '2v' | '3' | '4' | '6';
-const GRIDS: Grid[] = ['1', '2h', '2v', '3', '4', '6'];
-const GRID_N: Record<Grid, number> = { '1': 1, '2h': 2, '2v': 2, '3': 3, '4': 4, '6': 6 };
-const GRID_LABEL: Record<Grid, string> = { '1': 'One chart', '2h': 'Two side by side', '2v': 'Two stacked', '3': 'One big, two stacked', '4': 'Four (2×2)', '6': 'Six (3×2)' };
+type Grid = '1' | '2h' | '2v' | '3' | '4' | '4c' | '1+4' | '6';
+const GRIDS: Grid[] = ['1', '2h', '2v', '3', '4', '4c', '1+4', '6'];
+const GRID_N: Record<Grid, number> = { '1': 1, '2h': 2, '2v': 2, '3': 3, '4': 4, '4c': 4, '1+4': 5, '6': 6 };
+const GRID_LABEL: Record<Grid, string> = { '1': 'One chart', '2h': 'Two side by side', '2v': 'Two stacked', '3': 'One big, two stacked', '4': 'Four (2×2)', '4c': 'Four side by side', '1+4': 'One across the top, four side by side', '6': 'Six (3×2)' };
 const GRID_CSS: Record<Grid, React.CSSProperties> = {
   '1': { gridTemplateColumns: 'minmax(0,1fr)', gridTemplateRows: 'minmax(0,1fr)' },
   '2h': { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1fr)' },
   '2v': { gridTemplateColumns: 'minmax(0,1fr)', gridTemplateRows: 'repeat(2,minmax(0,1fr))' },
   '3': { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gridTemplateRows: 'repeat(2,minmax(0,1fr))' },
   '4': { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gridTemplateRows: 'repeat(2,minmax(0,1fr))' },
+  '4c': { gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1fr)' },
+  '1+4': { gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1.25fr) minmax(0,1fr)' },
   '6': { gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gridTemplateRows: 'repeat(2,minmax(0,1fr))' },
 };
 /** The little layout pictures: rectangles in a 20×14 box. */
@@ -100,10 +102,12 @@ const GRID_ICON: Record<Grid, [number, number, number, number][]> = {
   '2v': [[1, 1, 18, 5.5], [1, 7.5, 18, 5.5]],
   '3': [[1, 1, 8.5, 12], [10.5, 1, 8.5, 5.5], [10.5, 7.5, 8.5, 5.5]],
   '4': [[1, 1, 8.5, 5.5], [10.5, 1, 8.5, 5.5], [1, 7.5, 8.5, 5.5], [10.5, 7.5, 8.5, 5.5]],
+  '4c': [[1, 1, 3.88, 12], [5.71, 1, 3.88, 12], [10.42, 1, 3.88, 12], [15.13, 1, 3.88, 12]],
+  '1+4': [[1, 1, 18, 5.5], [1, 7.5, 3.88, 5.5], [5.71, 7.5, 3.88, 5.5], [10.42, 7.5, 3.88, 5.5], [15.13, 7.5, 3.88, 5.5]],
   '6': [[1, 1, 5.3, 5.5], [7.35, 1, 5.3, 5.5], [13.7, 1, 5.3, 5.5], [1, 7.5, 5.3, 5.5], [7.35, 7.5, 5.3, 5.5], [13.7, 7.5, 5.3, 5.5]],
 };
 /** Timeframes new panes take, in order, skipping ones already on screen. */
-const GROW_TFS: Tf[] = ['D', '1h', '15m', '5m', '1m', 'W'];
+const GROW_TFS: Tf[] = ['D', '65m', '15m', '5m', '3m', '45m', 'W'];
 
 interface PaneSpec { id: string; sym: string; tf: Tf }
 interface Workspace { grid: Grid; panes: PaneSpec[]; active: string; linkSym: boolean; linkTf: boolean; syncCross: boolean }
@@ -130,7 +134,7 @@ function checkWorkspace(raw: unknown): Workspace | null {
     const w = raw as Partial<Workspace> | null;
     if (!w || !GRIDS.includes(w.grid as Grid) || !Array.isArray(w.panes)) return null;
     const grid = w.grid as Grid;
-    const panes = w.panes.filter(p => p && typeof p.id === 'string' && TICKER.test(String(p.sym)) && TFS.includes(p.tf)).slice(0, GRID_N[grid]);
+    const panes = w.panes.filter(p => p && typeof p.id === 'string' && TICKER.test(String(p.sym)) && tfOf(p.tf)).map(p => ({ ...p, tf: tfOf(p.tf)! })).slice(0, GRID_N[grid]);
     if (panes.length !== GRID_N[grid]) return null;
     const active = panes.some(p => p.id === w.active) ? String(w.active) : panes[0].id;
     return { grid, panes, active, linkSym: w.linkSym !== false, linkTf: w.linkTf === true, syncCross: w.syncCross !== false };
@@ -246,7 +250,7 @@ export default function CttChart() {
     const q = new URLSearchParams(window.location.search);
     const s = (q.get('s') || localStorage.getItem('ctt_chart_sym') || 'SPY').toUpperCase();
     const t0 = (q.get('tf') || localStorage.getItem('ctt_chart_tf') || '5m') as Tf;
-    const t = TFS.includes(t0) ? t0 : '5m';
+    const t = tfOf(t0) ?? '5m';
     setFixture(process.env.NODE_ENV === 'development' && q.get('fixture') === '1');
     const stored = readWorkspace();
     if (stored) {
@@ -257,7 +261,7 @@ export default function CttChart() {
         panes: stored.panes.map(p => ({
           ...p,
           sym: urlS && (stored.linkSym || p.id === stored.active) ? urlS : p.sym,
-          tf: urlTf && TFS.includes(urlTf) && (stored.linkTf || p.id === stored.active) ? urlTf : p.tf,
+          tf: urlTf && tfOf(urlTf) && (stored.linkTf || p.id === stored.active) ? tfOf(urlTf)! : p.tf,
         })),
       });
     } else {
@@ -374,7 +378,7 @@ export default function CttChart() {
   };
   const loadLayout = (l: SavedLayout) => {
     const grid = GRIDS.includes(l.grid) ? l.grid : '1';
-    const specs = (l.panes ?? []).filter(p => TICKER.test(p.sym) && TFS.includes(p.tf)).map(p => ({ id: rid(), sym: p.sym, tf: p.tf }));
+    const specs = (l.panes ?? []).filter(p => TICKER.test(p.sym) && tfOf(p.tf)).map(p => ({ id: rid(), sym: p.sym, tf: tfOf(p.tf)! }));
     if (!specs.length) return;
     const fit = fitPanes(specs, specs[0].id, grid);
     setWs(w => ({ ...w, grid, panes: fit.panes, active: fit.panes[0].id, linkSym: !!l.linkSymbol, linkTf: !!l.linkTf }));
@@ -398,7 +402,7 @@ export default function CttChart() {
       if ((e.key === 'Delete' || e.key === 'Backspace') && piRef.current?.selected) { e.preventDefault(); h?.deleteSelected(); return; }
       if (e.key === 'Escape') { setTool('none'); piRef.current?.selectDrawing(null); setMenu(null); setLayersOpen(false); setSearchOpen(false); setDrawer(false); return; }
       if (drawer) return;
-      if (/^[1-6]$/.test(e.key)) { setTimeframe(TFS[Number(e.key) - 1]); return; }
+      if (/^[1-7]$/.test(e.key)) { setTimeframe(TFS[Number(e.key) - 1]); return; }
       if (/^[a-zA-Z]$/.test(e.key)) { setQuery(e.key.toUpperCase()); setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 0); e.preventDefault(); }
     };
     window.addEventListener('keydown', onKey);
@@ -511,7 +515,7 @@ export default function CttChart() {
           {menu === 'layout' && (
             <div className="absolute left-0 top-[calc(100%+8px)] z-50 w-[272px] rounded-xl border border-[var(--line2)] bg-[var(--panel)] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)] p-3 text-[12px]">
               <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Layout</div>
-              <div className="grid grid-cols-6 gap-1">
+              <div className="grid grid-cols-8 gap-1">
                 {GRIDS.map(g => (
                   <button key={g} onClick={() => setGrid(g)} title={GRID_LABEL[g]} aria-label={GRID_LABEL[g]} aria-pressed={ws.grid === g}
                     className={`h-8 grid place-items-center rounded-lg ${ws.grid === g ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
@@ -617,7 +621,7 @@ export default function CttChart() {
           {ready && (
             <div className={`relative flex-1 min-w-0 grid ${multi ? 'gap-1 p-1' : ''}`} style={GRID_CSS[grid]}>
               {shown.map((p, i) => (
-                <div key={p.id} className="min-w-0 min-h-0 flex flex-col" style={grid === '3' && i === 0 ? { gridRow: 'span 2' } : undefined}>
+                <div key={p.id} className="min-w-0 min-h-0 flex flex-col" style={grid === '3' && i === 0 ? { gridRow: 'span 2' } : grid === '1+4' && i === 0 ? { gridColumn: 'span 4' } : undefined}>
                   <ChartPane
                     ref={h => { if (h) handles.current.set(p.id, h); else handles.current.delete(p.id); }}
                     id={p.id} sym={p.sym} tf={p.tf} active={p.id === activePane.id} multi={multi}
@@ -901,7 +905,7 @@ const TF_WEIGHT: Record<string, number> = { '2': 1, '3': 1, '5': 1.5, '15': 2, '
 function bdrdZones(rows: { tf: string; role: string; bdLevel: number | null; rdLevel: number | null; bdBroken: boolean; rdBroken: boolean }[], base: { price: number; broken: boolean }[], chartTf: string, last: number | null, atr: number | null): { support: Zone | null; resistance: Zone | null } {
   if (!last) return { support: null, resistance: null };
   const lv: { p: number; tf: string; w: number }[] = [];
-  const baseW = TF_WEIGHT[chartTf] ?? (chartTf === '1h' ? 3 : chartTf === '15m' ? 2 : chartTf === '5m' ? 1.5 : 1);
+  const baseW = TF_WEIGHT[chartTf] ?? 1;
   for (const b of base) if (!b.broken) lv.push({ p: b.price, tf: `${chartTf} (chart)`, w: baseW });
   for (const r of rows) {
     if (r.role === 'off') continue;

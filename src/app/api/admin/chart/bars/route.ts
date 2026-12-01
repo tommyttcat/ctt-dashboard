@@ -4,7 +4,7 @@
 //
 // Cost (30 Nov 2026): 0 KV. Scroll-back pages (?before, 1 Dec): one Polygon call each, only when the
 // owner scrolls past the loaded history. One feed call (lib/chart/feed: Webull, else Polygon), plus one
-// 1-minute call on 15m / 1h charts for today's exact opening range (the OR Levels port).
+// 1-minute call on 3m / 15m / 45m / 65m charts for today's exact opening range (the OR Levels port).
 // Private, browser-cached 10 s, never on the CDN: only the owner opens it, so it is flat in
 // subscribers. Before this is opened to subscribers it needs a shared edge cache per
 // (symbol, tf), or it is linear in users and can exhaust Webull's 60/min limit that
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
   // ?before=<ms>: one page of older history (scroll-back), Polygon only, no exact OR levels.
   const beforeRaw = Number(req.nextUrl.searchParams.get('before'));
   const before = Number.isFinite(beforeRaw) && beforeRaw > 0 ? beforeRaw : undefined;
-  const needExact = !before && (tf === '15m' || tf === '1h');
+  const needExact = !before && tf !== '1m' && tf !== '5m' && tf !== 'D' && tf !== 'W';   // bars coarser than the 5-min opening range
   const [main, oneMin] = await Promise.all([feedBars(s, tf, before), needExact ? feedBars(s, '1m') : Promise.resolve(null)]);
 
   let exact = null;

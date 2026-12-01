@@ -16,9 +16,12 @@
 
 import { webullConfigured, webullBars, webullDailyBarsWithToday, type WebullTimespan } from '@/lib/webull';
 import { etClock, type Bar } from './indicators';
+import { RESAMPLED, resampleIntraday } from './resample';
 
-export type ChartTf = '1m' | '5m' | '15m' | '1h' | 'D' | 'W';
-export const CHART_TFS: ChartTf[] = ['1m', '5m', '15m', '1h', 'D', 'W'];
+/* The chart offers 3m 5m 15m 45m 65m D W (owner, 30 Nov 2026). 1m is still served for the indicators
+   that read 1-minute bars (BDRD, VPCI, the exact opening range); 1h for older saved layouts. */
+export type ChartTf = '1m' | '3m' | '5m' | '15m' | '45m' | '65m' | '1h' | 'D' | 'W';
+export const CHART_TFS: ChartTf[] = ['1m', '3m', '5m', '15m', '45m', '65m', '1h', 'D', 'W'];
 export const isIntraday = (tf: ChartTf) => tf !== 'D' && tf !== 'W';
 
 export interface FeedBars { bars: Bar[]; source: string; delayed: boolean }
@@ -33,15 +36,17 @@ const webull: Feed = {
       const d = await webullDailyBarsWithToday(sym, 1200);
       return d.map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
     }
-    const b = await webullBars(sym, WB_TF[tf], 1200, { sessions: ['PRE', 'RTH', 'ATH'], includeForming: true });
+    const b = await webullBars(sym, WB_TF[RESAMPLED[tf]?.base ?? tf], 1200, { sessions: ['PRE', 'RTH', 'ATH'], includeForming: true });
     return b.map(x => ({ t: x.t, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v }));
   },
 };
 
-const POLY: Record<ChartTf, { mult: number; span: string; days: number }> = {
+const POLY: Record<string, { mult: number; span: string; days: number }> = {
   '1m': { mult: 1, span: 'minute', days: 4 }, '5m': { mult: 5, span: 'minute', days: 12 },
   '15m': { mult: 15, span: 'minute', days: 30 }, '1h': { mult: 1, span: 'hour', days: 90 },
   D: { mult: 1, span: 'day', days: 365 * 5 }, W: { mult: 1, span: 'day', days: 365 * 5 },
+  // Resampled timeframes: the base bar size, over a span giving a similar bar count once folded.
+  '3m': { mult: 1, span: 'minute', days: 8 }, '45m': { mult: 15, span: 'minute', days: 90 }, '65m': { mult: 5, span: 'minute', days: 90 },
 };
 
 const polygon: Feed = {
@@ -90,6 +95,7 @@ export async function feedBars(sym: string, tf: ChartTf, before?: number): Promi
     try {
       let bars = await f.bars(sym, tf, before);
       if (tf === 'W') bars = toWeekly(bars);
+      if (RESAMPLED[tf]) bars = resampleIntraday(bars, RESAMPLED[tf].n);
       if (bars.length) return { bars, source: f.name, delayed: f.delayed, errors };
       errors.push(`${f.name}: no bars`);
     } catch (e) {

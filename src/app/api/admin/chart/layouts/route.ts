@@ -25,8 +25,9 @@ const MAX_STUDIES = 30;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/;
 // Kept in step with components/chart/CttChart.tsx and ChartPane.tsx.
-const GRID_N: Record<string, number> = { '1': 1, '2h': 2, '2v': 2, '3': 3, '4': 4, '6': 6 };
-const TFS = ['1m', '5m', '15m', '1h', 'D', 'W'];
+const GRID_N: Record<string, number> = { '1': 1, '2h': 2, '2v': 2, '3': 3, '4': 4, '4c': 4, '1+4': 5, '6': 6 };
+const TFS = ['3m', '5m', '15m', '45m', '65m', 'D', 'W'];
+const OLD_TF: Record<string, string> = { '1m': '3m', '1h': '65m' };   // timeframes the chart no longer offers (30 Nov 2026)
 const CHART_TYPES = ['candles', 'hollow', 'ha', 'bars', 'line', 'area', 'baseline'];
 const TOGGLE_DEFAULTS: Record<string, boolean> = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true };
 
@@ -75,7 +76,7 @@ function cleanLayout(name: string, raw: unknown): Layout | null {
   const panes: Layout['panes'] = [];
   for (const p of raw.panes) {
     if (!isObj(p)) return null;
-    const sym = String(p.sym ?? '').trim().toUpperCase(), tf = String(p.tf ?? '');
+    const sym = String(p.sym ?? '').trim().toUpperCase(), tf0 = String(p.tf ?? ''), tf = OLD_TF[tf0] ?? tf0;
     if (!TICKER.test(sym) || !TFS.includes(tf)) return null;
     panes.push({ sym, tf });
   }
