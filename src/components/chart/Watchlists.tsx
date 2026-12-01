@@ -51,6 +51,8 @@ const cardColor = (label: string) => CARD_COLORS.find(([k]) => label.startsWith(
 
 /* Row tint by the card's checklist colour — the dashboard's EDGE_TINT (lib/scans/edge). */
 const TINT: Record<Tier, string> = { green: 'rgba(16,185,129,0.11)', yellow: 'rgba(251,191,36,0.08)', red: 'rgba(244,63,94,0.11)' };
+/* Header tint: much fainter than a row's, so a column of lists stays calm. */
+const HEAD_TINT: Record<Tier, string> = { green: 'rgba(16,185,129,0.035)', yellow: 'rgba(251,191,36,0.03)', red: 'rgba(244,63,94,0.035)' };
 const TIER_RANK: Record<Tier, number> = { green: 0, yellow: 1, red: 2 };
 type SortKey = 'ticker' | 'price' | 'chg' | 'tier' | 'vol' | 'dvol' | 'rvol';
 type Sort = { key: SortKey; dir: 1 | -1 } | null;
@@ -404,17 +406,17 @@ export default function Watchlists({ current, onPick, fixture }: { current: stri
                   const lead: Tier | null = !total ? null : n.green >= n.yellow && n.green >= n.red ? 'green' : n.red >= n.yellow ? 'red' : 'yellow';
                   const C: Record<Tier, string> = { green: 'var(--up)', yellow: 'var(--warn)', red: 'var(--down)' };
                   return (
-                    <button onClick={() => toggle(l.label)} style={{ background: lead ? TINT[lead] : undefined }}
+                    <button onClick={() => toggle(l.label)} style={{ background: lead ? HEAD_TINT[lead] : undefined }}
                       className="relative w-full flex items-center gap-2 px-3.5 h-10 text-left">
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ background: lead ? C[lead] : cardColor(l.label) }} />
-                      <span className="font-semibold text-[13px] truncate">{l.label}</span>
-                      <span className="ml-auto flex items-center gap-1.5 text-[11px] tabular-nums">
+                      <span className="font-medium text-[13px] truncate">{l.label}</span>
+                      <span className="ml-auto flex items-center gap-1.5 text-[11px] tabular-nums whitespace-nowrap shrink-0 opacity-75">
                         {(['green', 'yellow', 'red'] as Tier[]).map(k => n[k] > 0 && <span key={k} style={{ color: C[k] }}>{n[k]}</span>)}
                         <span className="text-[var(--faint)]">/ {l.tickers.length}</span>
                       </span>
                       <span className={`text-[10px] text-[var(--faint)] transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
                       {total > 0 && (
-                        <span className="absolute left-0 right-0 bottom-0 h-[2px] flex">
+                        <span className="absolute left-3 right-3 bottom-0 h-px flex opacity-50">
                           {(['green', 'yellow', 'red'] as Tier[]).map(k => n[k] > 0 && <span key={k} style={{ width: `${(n[k] / l.tickers.length) * 100}%`, background: C[k] }} />)}
                         </span>
                       )}
