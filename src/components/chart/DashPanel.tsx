@@ -14,7 +14,7 @@ const Scorecard = dynamic(() => import('@/components/Scorecard'), { ssr: false }
 
 export default function DashPanel({ fixture }: { fixture: boolean }) {
   return (
-    <div className="absolute inset-0 z-20 overflow-auto bg-[var(--bg)] p-4">
+    <div className="absolute inset-0 z-[35] overflow-auto bg-[var(--bg)] p-4">   {/* above the charts' VPCI tables (z-20) */}
       <div className="max-w-[1500px] mx-auto">
         {/* Sample mode makes no network calls (local dev reads production KV): a stand-in only. */}
         {fixture ? <p className="p-8 text-center text-[var(--muted)]">Macro Scorecard (live data only — not in sample mode).</p> : <WatchlistProvider><MarketDataProvider><ActiveChartProvider><Scorecard /></ActiveChartProvider></MarketDataProvider></WatchlistProvider>}

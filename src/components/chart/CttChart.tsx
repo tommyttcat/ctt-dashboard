@@ -736,7 +736,7 @@ export default function CttChart() {
         {/* Chart tabs */}
         <div className="flex-1 flex items-center gap-1 min-w-0 overflow-hidden ml-1 pl-2 border-l border-[var(--line)]">
           <button onClick={() => setDash(true)} title="The Macro Scorecard"
-            className={`w-[84px] shrink-0 flex items-center gap-1.5 pl-3 h-8 rounded-lg text-[12px] font-medium transition-colors ${dash ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
+            className={`w-[84px] shrink-0 outline-none flex items-center gap-1.5 pl-3 h-8 rounded-lg text-[12px] font-medium transition-colors ${dash ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dash ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />Dash
           </button>
           {tabs.map(t => (
@@ -744,7 +744,7 @@ export default function CttChart() {
               className={`group w-[108px] shrink-0 flex items-center h-8 rounded-lg text-[12px] font-medium transition-colors ${t.id === tabId && !dash ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
               {/* Every tab the same size, the active one included (owner, 1 Dec 2026): the dot's space and
                   the close button's are always kept. */}
-              <button onClick={() => switchTab(t.id)} className="flex-1 min-w-0 flex items-center gap-1.5 pl-3 pr-1 h-full">
+              <button onClick={() => switchTab(t.id)} className="flex-1 min-w-0 outline-none flex items-center gap-1.5 pl-3 pr-1 h-full">
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${t.id === tabId && !dash ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />
                 <span className="truncate">{t.name}</span>
               </button>
@@ -860,6 +860,19 @@ export default function CttChart() {
                   <span style={{ color: lastReg ? TONE[lastReg.tone] : 'var(--faint)' }}>{regimeWord(lastReg?.regime)}</span>
                 </Stat>
               </div>
+              {ctx?.catalyst && (
+                /* The catalyst itself, not just a ✓ (owner, 1 Dec 2026). */
+                <div className="mb-2.5 rounded-lg bg-[var(--raise)] px-3 py-2.5">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--faint)]">Catalyst</span>
+                    {ctx.catalyst.grade && <span className="px-1.5 rounded text-[10px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)]">{ctx.catalyst.grade}</span>}
+                    <span className="ml-auto text-[10px] text-[var(--faint)]">{ctx.catalyst.from}</span>
+                  </div>
+                  {ctx.catalyst.url
+                    ? <a href={ctx.catalyst.url} target="_blank" rel="noopener noreferrer" className="text-[12px] leading-[1.5] hover:text-[var(--accent)]">{ctx.catalyst.text} <span className="text-[var(--faint)]">↗</span></a>
+                    : <p className="text-[12px] leading-[1.5]">{ctx.catalyst.text}</p>}
+                </div>
+              )}
               {!ctx ? <p className="text-[var(--muted)]">Loading scan data…</p>
                 : ctx.hits.length === 0 ? <p className="text-[var(--muted)]">Not on any scan list today.</p>
                 : (

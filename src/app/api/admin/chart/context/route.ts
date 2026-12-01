@@ -1,13 +1,13 @@
 // app/api/admin/chart/context/route.ts — what the CTT dashboard knows about one ticker, for the
 // chart's side panel (/admin/chart). Admin cookie only.
 //
-// GET ?s=NVDA → { hits: [{ src, label, tier, checks, reds }], rs, rsAsOf, rsReason }
+// GET ?s=NVDA → { hits: [{ src, label, tier, checks, reds }], catalyst, rs, rsAsOf, rsReason }
 //
 //   hits — every scan list that has the ticker today, with the SAME checklist colour the card
 //          shows (lib/scans/edge checkedFor), in the order the trade log uses.
 //   rs   — the nightly RS rating (lib/indicators/rs, the shared lookup every scanner uses).
 //
-// Cost (30 Nov 2026): one KV mget of 10 keys (8 scan lists + exposure + system scores) and one
+// Cost (30 Nov 2026): one KV mget of 11 keys (catalysts added 1 Dec) (8 scan lists + exposure + system scores) and one
 // KV get of the RS map, per symbol the owner opens; browser-cached 60 s. Admin-only, so flat in
 // subscribers. The RS map is the big read (~4,300 ratings); measure it before opening this up.
 
@@ -20,6 +20,8 @@ import { checkedFor } from '@/lib/scans/edge';
 import { EXPOSURE_KEY } from '@/lib/exposure';
 import { SYSTEM_SCORES_KEY } from '@/lib/system';
 import { loadRsRatings } from '@/lib/indicators/rs';
+import { CATALYSTS_KEY, type CatalystsPayload } from '@/lib/catalysts';
+import { pickBestNews, polygonNewsPath } from '@/lib/indicators/news';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 20;
@@ -40,13 +42,22 @@ export async function GET(req: NextRequest) {
   if (!TICKER.test(s)) return NextResponse.json({ error: 'ticker looks wrong' }, { status: 400 });
 
   const [vals, rs] = await Promise.all([
-    kv.mget<unknown[]>(...SOURCES.map(x => x[0]), EXPOSURE_KEY, SYSTEM_SCORES_KEY),
+    kv.mget<unknown[]>(...SOURCES.map(x => x[0]), EXPOSURE_KEY, SYSTEM_SCORES_KEY, CATALYSTS_KEY),   // catalysts: same mget, no extra KV command (1 Dec 2026)
     loadRsRatings(),
   ]);
   const ex = vals[SOURCES.length] as { qqq?: number; sma200?: number } | null;
   const sc = vals[SOURCES.length + 1] as { group?: Record<string, number> } | null;
   setMarketUp(ex && typeof ex.qqq === 'number' && typeof ex.sma200 === 'number' ? ex.qqq > ex.sma200 : null);
   setGroups(sc?.group ?? null);
+
+  /* The ticker's catalyst (owner, 1 Dec 2026: "where's the catalyst on BE? it should be displayed"):
+     the morning catalyst routine's graded read when it covered the ticker today, else the headline a
+     scan row carries (skipping the generic "news behind the move" placeholder). */
+  const cp = vals[SOURCES.length + 2] as CatalystsPayload | null;
+  const fresh = cp?.runAt && Date.now() - new Date(cp.runAt).getTime() < 20 * 3600_000;   // this morning's read, still shown that night
+  const ci = fresh ? [...(cp!.ranked ?? []), ...(cp!.passed ?? [])].find(x => x.ticker?.toUpperCase() === s) : undefined;
+  let catalyst: { text: string; url: string | null; grade: string | null; from: string } | null =
+    ci ? { text: ci.summary, url: ci.url ?? null, grade: ci.grade ?? null, from: `Catalyst read ${new Date(cp!.runAt).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} ET` } : null;
 
   const hits: { src: string; label: string; tier: string | null; checks: [string, boolean | null][]; reds: string[]; rs: number | null; stage: string | null }[] = [];
   for (let i = 0; i < SOURCES.length; i++) {
@@ -55,6 +66,9 @@ export async function GET(req: NextRequest) {
     const row = rows.find(r => String(r?.ticker ?? r?.symbol ?? r?.t ?? '').toUpperCase() === s);
     if (!row) continue;
     const c = checkedFor(SOURCES[i][2], row);
+    if (!catalyst && typeof row.catalyst === 'string' && row.catalyst.trim() && !/^news behind the move$/i.test(row.catalyst.trim())) {
+      catalyst = { text: row.catalyst.trim(), url: typeof row.catalystUrl === 'string' ? row.catalystUrl : null, grade: null, from: SOURCES[i][1] };
+    }
     hits.push({
       src: SOURCES[i][2], label: SOURCES[i][1], tier: c?.tier ?? null,
       checks: c ? c.checks.map(k => [k.label, k.ok] as [string, boolean | null]) : [], reds: c?.reds ?? [],
@@ -62,8 +76,18 @@ export async function GET(req: NextRequest) {
     });
   }
 
+  /* Neither had words for it: the ticker's best recent headline (the scanners' own picker over
+     Polygon news). One Polygon call, only for a ticker with no catalyst text; browser-cached 60 s. */
+  if (!catalyst && process.env.POLYGON_API_KEY) {
+    try {
+      const res = await fetch(`https://api.polygon.io${polygonNewsPath(s, 20)}&apiKey=${process.env.POLYGON_API_KEY}`, { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+      const best = res.ok ? pickBestNews(((await res.json()) as { results?: [] }).results ?? [], s) : null;
+      if (best) catalyst = { text: best.title, url: best.url, grade: null, from: `${best.publisher} · ${best.ageLabel}` };
+    } catch { /* no headline */ }
+  }
+
   return NextResponse.json(
-    { s, hits, rs: rs.get(s), rsAsOf: rs.asOf, rsReason: rs.reason },
+    { s, hits, catalyst, rs: rs.get(s), rsAsOf: rs.asOf, rsReason: rs.reason },
     { headers: { 'Cache-Control': 'private, max-age=60' } },
   );
 }
