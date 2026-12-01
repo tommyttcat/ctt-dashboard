@@ -148,8 +148,11 @@ export interface DayLevels {
 export type OrMarkKind = 'ORB_UP' | 'ORB_DN' | 'BREAK_UP' | 'FAIL_DN' | 'BREAK_DN' | 'FAIL_UP' | 'SPRING' | 'REJECT';
 export interface OrMark { t: number; kind: OrMarkKind; price: number; tip: string }
 
+/** Opening-range length: 15 minutes, as the owner's TradingView OR Levels is set (ORH / ORL matched it, 1 Dec 2026). */
+export const OR_MINUTES = 15;
+
 export interface OrOptions {
-  orMinutes?: number;   // 5
+  orMinutes?: number;   // 15 — the owner's TradingView OR Levels setting (V2.4's own default is 5; checked 1 Dec 2026)
   volMult?: number;     // 3.0  (opening momentum volume spike)
   volLen?: number;      // 10
   atrLen?: number;      // 10
@@ -162,7 +165,7 @@ export interface ExactLevels { date: string; orh: Num; orl: Num; pmh: Num; pml: 
 
 /** Pre-market high/low (4:00-9:30 ET), opening range (9:30 + orMinutes) and the regular-hours
  *  open, per ET date, from intraday bars stamped with their opening time. */
-export function sessionLevels(bars: Bar[], orMinutes = 5): Map<string, ExactLevels & { orStart: number | null }> {
+export function sessionLevels(bars: Bar[], orMinutes = OR_MINUTES): Map<string, ExactLevels & { orStart: number | null }> {
   const out = new Map<string, ExactLevels & { orStart: number | null }>();
   for (const b of bars) {
     const { date, mins } = etClock(b.t);
@@ -210,7 +213,7 @@ export interface OrResult { today: DayLevels | null; marks: OrMark[] }
 
 /** OR & Period Levels V2.4 over intraday bars (extended hours included, oldest first). */
 export function orLevels(bars: Bar[], daily: Bar[], opts: OrOptions = {}, exact?: ExactLevels | null): OrResult {
-  const orMin = opts.orMinutes ?? 5, volMult = opts.volMult ?? 3, volLen = opts.volLen ?? 10;
+  const orMin = opts.orMinutes ?? OR_MINUTES, volMult = opts.volMult ?? 3, volLen = opts.volLen ?? 10;
   const atrLen = opts.atrLen ?? 10, swingLen = opts.swingLen ?? 10, trapMult = opts.trapVolMult ?? 1.5;
   if (bars.length === 0) return { today: null, marks: [] };
 

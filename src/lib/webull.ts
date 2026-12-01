@@ -340,6 +340,11 @@ export async function webullDailyBarsWithToday(
   const last = bars[bars.length - 1];
   if (last && etDate(last.t) >= today) return bars;
   if (!(snap.open > 0) || !(snap.high > 0) || !(snap.low > 0)) return bars;
-  const t = Date.parse(`${today}T04:00:00Z`);
+  /* Midnight New York, as Webull stamps its own daily bars (05:00Z in winter, 04:00Z in summer). A fixed 04:00Z
+     was 11 PM the evening BEFORE from 1 Nov 2026, so today's bar took yesterday's date: the chart's PDH / PDL
+     read today's high / low and the daily list carried two bars for one date (owner caught it 1 Dec 2026). */
+  const noon = Date.parse(`${today}T12:00:00Z`);
+  const etNoonHour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', hour12: false }).format(new Date(noon)));
+  const t = noon - etNoonHour * 3600_000;
   return [...bars, { t, o: snap.open, h: snap.high, l: snap.low, c: snap.price, v: snap.volume }];
 }

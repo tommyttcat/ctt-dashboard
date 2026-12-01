@@ -7,7 +7,7 @@
 import { eq, near, ok, done } from './testkit.mts';
 import {
   sma, ema, rma, atr, highest, etClock, emaClouds, sessionLevels, orLevels, levelLines,
-  rmvSeries, rmeSeries, rmveRegime, type Bar,
+  rmvSeries, rmeSeries, rmveRegime, OR_MINUTES, type Bar,
 } from '../src/lib/chart/indicators.ts';
 
 // ---- primitives ----
@@ -44,7 +44,7 @@ const daily: Bar[] = [
 const s = sessionLevels(bars, 5).get(day)!;
 eq('PMH', s.pmh, 102); eq('PML', s.pml, 99.5);
 eq('ORH', s.orh, 103); eq('ORL', s.orl, 102); eq('RTH open', s.rthOpen, 102.5);
-const r = orLevels(bars, daily);
+const r = orLevels(bars, daily, { orMinutes: 5 });   // the Pine's own default; the chart uses OR_MINUTES (15)
 eq('today date', r.today?.date, day);
 eq('PDH', r.today?.pdh, 101); eq('PDL', r.today?.pdl, 98); eq('PDC', r.today?.pdc, 100);
 const orb = r.marks.filter(m => m.kind === 'ORB_UP');
@@ -93,5 +93,8 @@ ok('rme bounded', rme.every(v => v == null || (v >= -100.0001 && v <= 100.0001))
 const reg = rmveRegime(coil, rmvSeries(coil), rme);
 ok('squeeze during the coil', reg[385].squeeze);
 ok('a BRK↑ fires after the coil', reg.slice(390).some(x => x.regime === 'BRK↑'));
+
+// The chart's opening range is the owner's TradingView setting: 15 minutes (1 Dec 2026).
+eq('OR is 15 minutes by default', OR_MINUTES, 15);
 
 done('chartIndicators');
