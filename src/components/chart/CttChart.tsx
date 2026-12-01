@@ -81,34 +81,55 @@ function loadLocal<T>(k: string, d: T): T {
 
 /* ---- workspace layouts ---------------------------------------------------------------------- */
 
-type Grid = '1' | '2h' | '2v' | '3' | '4' | '4c' | '2+4' | '6';
-const GRIDS: Grid[] = ['1', '2h', '2v', '3', '4', '4c', '2+4', '6'];
-const GRID_N: Record<Grid, number> = { '1': 1, '2h': 2, '2v': 2, '3': 3, '4': 4, '4c': 4, '2+4': 6, '6': 6 };
-const GRID_LABEL: Record<Grid, string> = { '1': 'One chart', '2h': 'Two side by side', '2v': 'Two stacked', '3': 'One big, two stacked', '4': 'Four (2×2)', '4c': 'Four side by side', '2+4': 'QQQ and SPY across the top, four side by side', '6': 'Six (3×2)' };
+type Grid = '1' | '2h' | '2v' | '3' | '4c' | '2+1' | '2+2' | '2+3' | '2+4' | '6';
+const GRIDS: Grid[] = ['1', '2h', '2v', '3', '4c', '6', '2+1', '2+2', '2+3', '2+4'];
+/* "2+n" (owner, 30 Nov 2026): QQQ and SPY side by side on top, n charts side by side below. The old
+   2×2 ('4') is the same picture as 2+2, so it became 2+2. */
+const TOP_BOTTOM: Partial<Record<Grid, number>> = { '2+1': 1, '2+2': 2, '2+3': 3, '2+4': 4 };
+/** Stored layouts from before 30 Nov 2026. */
+const gridOf = (g: unknown): Grid | null => (g === '4' ? '2+2' : GRIDS.includes(g as Grid) ? (g as Grid) : null);
+const GRID_N: Record<Grid, number> = { '1': 1, '2h': 2, '2v': 2, '3': 3, '4c': 4, '2+1': 3, '2+2': 4, '2+3': 5, '2+4': 6, '6': 6 };
+const below = (n: number) => (n === 1 ? 'one below' : `${['', '', 'two', 'three', 'four'][n]} side by side below`);
+const GRID_LABEL: Record<Grid, string> = {
+  '1': 'One chart', '2h': 'Two side by side', '2v': 'Two stacked', '3': 'One big, two stacked', '4c': 'Four side by side', '6': 'Six (3×2)',
+  '2+1': `QQQ and SPY on top, ${below(1)}`, '2+2': `QQQ and SPY on top, ${below(2)}`, '2+3': `QQQ and SPY on top, ${below(3)}`, '2+4': `QQQ and SPY on top, ${below(4)}`,
+};
+const lcm2 = (n: number) => (n % 2 ? n * 2 : n);   // columns that both 2 and n divide
 const GRID_CSS: Record<Grid, React.CSSProperties> = {
   '1': { gridTemplateColumns: 'minmax(0,1fr)', gridTemplateRows: 'minmax(0,1fr)' },
   '2h': { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1fr)' },
   '2v': { gridTemplateColumns: 'minmax(0,1fr)', gridTemplateRows: 'repeat(2,minmax(0,1fr))' },
   '3': { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gridTemplateRows: 'repeat(2,minmax(0,1fr))' },
-  '4': { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gridTemplateRows: 'repeat(2,minmax(0,1fr))' },
   '4c': { gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1fr)' },
-  '2+4': { gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1.25fr) minmax(0,1fr)' },
   '6': { gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gridTemplateRows: 'repeat(2,minmax(0,1fr))' },
+  ...Object.fromEntries(Object.entries(TOP_BOTTOM).map(([g, n]) => [g, { gridTemplateColumns: `repeat(${lcm2(n!)},minmax(0,1fr))`, gridTemplateRows: 'repeat(2,minmax(0,1fr))' }])),
+} as Record<Grid, React.CSSProperties>;
+/** Where pane i sits in a "2+n" layout: the top two span half the columns, the bottom n share the rest. */
+const cellStyle = (grid: Grid, i: number): React.CSSProperties | undefined => {
+  const n = TOP_BOTTOM[grid];
+  if (grid === '3' && i === 0) return { gridRow: 'span 2' };
+  if (!n) return undefined;
+  const cols = lcm2(n);
+  return { gridColumn: `span ${i < 2 ? cols / 2 : cols / n}` };
 };
 /** Layouts with a top and a bottom row: these get the draggable line between them. */
-const TWO_ROWS = new Set<Grid>(['2v', '3', '4', '2+4', '6']);
-const DEFAULT_SPLIT: Partial<Record<Grid, number>> = { '2+4': 0.556 };
+const TWO_ROWS = new Set<Grid>(['2v', '3', '6', '2+1', '2+2', '2+3', '2+4']);
+const DEFAULT_SPLIT: Partial<Record<Grid, number>> = {};
 const ROW_SPLIT_KEY = 'ctt_chart_row_split_v1';
 /** The little layout pictures: rectangles in a 20×14 box. */
+const row = (n: number, y: number): [number, number, number, number][] => {
+  const w = (18 - (n - 1)) / n;
+  return Array.from({ length: n }, (_, i) => [1 + i * (w + 1), y, w, 5.5] as [number, number, number, number]);
+};
 const GRID_ICON: Record<Grid, [number, number, number, number][]> = {
   '1': [[1, 1, 18, 12]],
   '2h': [[1, 1, 8.5, 12], [10.5, 1, 8.5, 12]],
   '2v': [[1, 1, 18, 5.5], [1, 7.5, 18, 5.5]],
   '3': [[1, 1, 8.5, 12], [10.5, 1, 8.5, 5.5], [10.5, 7.5, 8.5, 5.5]],
-  '4': [[1, 1, 8.5, 5.5], [10.5, 1, 8.5, 5.5], [1, 7.5, 8.5, 5.5], [10.5, 7.5, 8.5, 5.5]],
-  '4c': [[1, 1, 3.88, 12], [5.71, 1, 3.88, 12], [10.42, 1, 3.88, 12], [15.13, 1, 3.88, 12]],
-  '2+4': [[1, 1, 8.5, 5.5], [10.5, 1, 8.5, 5.5], [1, 7.5, 3.88, 5.5], [5.71, 7.5, 3.88, 5.5], [10.42, 7.5, 3.88, 5.5], [15.13, 7.5, 3.88, 5.5]],
-  '6': [[1, 1, 5.3, 5.5], [7.35, 1, 5.3, 5.5], [13.7, 1, 5.3, 5.5], [1, 7.5, 5.3, 5.5], [7.35, 7.5, 5.3, 5.5], [13.7, 7.5, 5.3, 5.5]],
+  '4c': [[1, 1, 3.75, 12], [5.75, 1, 3.75, 12], [10.5, 1, 3.75, 12], [15.25, 1, 3.75, 12]],
+  '6': [...row(3, 1), ...row(3, 7.5)],
+  '2+1': [...row(2, 1), ...row(1, 7.5)], '2+2': [...row(2, 1), ...row(2, 7.5)],
+  '2+3': [...row(2, 1), ...row(3, 7.5)], '2+4': [...row(2, 1), ...row(4, 7.5)],
 };
 /** Timeframes new panes take, in order, skipping ones already on screen. */
 const GROW_TFS: Tf[] = ['D', '65m', '15m', '5m', '3m', '45m', 'W'];
@@ -136,8 +157,8 @@ const TABS_KEY = 'ctt_chart_tabs_v1';
 function checkWorkspace(raw: unknown): Workspace | null {
   try {
     const w = raw as Partial<Workspace> | null;
-    if (!w || !GRIDS.includes(w.grid as Grid) || !Array.isArray(w.panes)) return null;
-    const grid = w.grid as Grid;
+    const grid = gridOf(w?.grid);
+    if (!w || !grid || !Array.isArray(w.panes)) return null;
     const panes = w.panes.filter(p => p && typeof p.id === 'string' && TICKER.test(String(p.sym)) && tfOf(p.tf)).map(p => ({ ...p, tf: tfOf(p.tf)! })).slice(0, GRID_N[grid]);
     if (panes.length !== GRID_N[grid]) return null;
     const active = panes.some(p => p.id === w.active) ? String(w.active) : panes[0].id;
@@ -351,7 +372,7 @@ export default function CttChart() {
 
   const setGrid = (g: Grid) => setWs(w => {
     const fit = fitPanes(w.panes, w.active, g);
-    if (g !== '2+4' || w.grid === '2+4') return { ...w, grid: g, ...fit };
+    if (!TOP_BOTTOM[g] || TOP_BOTTOM[w.grid]) return { ...w, grid: g, ...fit };
     /* QQQ and SPY across the top, the four below keep the tickers in play (owner, 30 Nov 2026).
        Linked symbols would turn all six into one ticker, so linking goes off. */
     const below = fit.panes.slice(2).map((p, i) => ({ ...p, sym: w.panes[i]?.sym ?? p.sym }));
@@ -389,7 +410,7 @@ export default function CttChart() {
       .then(r => r.json()).then(j => { if (Array.isArray(j?.layouts)) setSaved(j.layouts); }).catch(() => {});
   };
   const loadLayout = (l: SavedLayout) => {
-    const grid = GRIDS.includes(l.grid) ? l.grid : '1';
+    const grid = gridOf(l.grid) ?? '1';
     const specs = (l.panes ?? []).filter(p => TICKER.test(p.sym) && tfOf(p.tf)).map(p => ({ id: rid(), sym: p.sym, tf: tfOf(p.tf)! }));
     if (!specs.length) return;
     const fit = fitPanes(specs, specs[0].id, grid);
@@ -542,7 +563,7 @@ export default function CttChart() {
           {menu === 'layout' && (
             <div className="absolute left-0 top-[calc(100%+8px)] z-50 w-[272px] rounded-xl border border-[var(--line2)] bg-[var(--panel)] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)] p-3 text-[12px]">
               <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Layout</div>
-              <div className="grid grid-cols-8 gap-1">
+              <div className="grid grid-cols-5 gap-1">
                 {GRIDS.map(g => (
                   <button key={g} onClick={() => setGrid(g)} title={GRID_LABEL[g]} aria-label={GRID_LABEL[g]} aria-pressed={ws.grid === g}
                     className={`h-8 grid place-items-center rounded-lg ${ws.grid === g ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
@@ -570,7 +591,7 @@ export default function CttChart() {
                     <div key={l.name} className="group flex items-center gap-2 rounded-lg hover:bg-[var(--raise)]">
                       <button onClick={() => loadLayout(l)} className="flex-1 min-w-0 flex items-center gap-2 px-1 py-1.5 text-left">
                         <svg viewBox="0 0 20 14" className="w-4 h-3 shrink-0 text-[var(--faint)]" fill="none" stroke="currentColor" strokeWidth={1.2}>
-                          {(GRID_ICON[l.grid] ?? GRID_ICON['1']).map(([x, y, w, h], i) => <rect key={i} x={x} y={y} width={w} height={h} rx={1} />)}
+                          {GRID_ICON[gridOf(l.grid) ?? '1'].map(([x, y, w, h], i) => <rect key={i} x={x} y={y} width={w} height={h} rx={1} />)}
                         </svg>
                         <span className="truncate">{l.name}</span>
                         <span className="ml-auto shrink-0 text-[11px] text-[var(--faint)]">{l.panes.map(p => p.tf).join(' · ')}</span>
@@ -666,7 +687,7 @@ export default function CttChart() {
                 </div>
               )}
               {shown.map((p, i) => (
-                <div key={p.id} className="min-w-0 min-h-0 flex flex-col" style={grid === '3' && i === 0 ? { gridRow: 'span 2' } : grid === '2+4' && i < 2 ? { gridColumn: 'span 2' } : undefined}>
+                <div key={p.id} className="min-w-0 min-h-0 flex flex-col" style={cellStyle(grid, i)}>
                   <ChartPane
                     ref={h => { if (h) handles.current.set(p.id, h); else handles.current.delete(p.id); }}
                     id={p.id} sym={p.sym} tf={p.tf} active={p.id === activePane.id} multi={multi}

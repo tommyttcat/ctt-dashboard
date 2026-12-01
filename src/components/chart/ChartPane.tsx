@@ -604,7 +604,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const chart = createChart(el, {
       autoSize: true,
       layout: { fontFamily: 'ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif', fontSize: 11, attributionLogo: false },
-      timeScale: { rightOffset: 8, barSpacing: 7 },
+      timeScale: { rightOffset: 22, barSpacing: 7 },   // room right of the last bar for the level names
       crosshair: { mode: CrosshairMode.Normal },
     });
     chartRef.current = chart;
@@ -740,6 +740,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     linesRef.current = [];
     chart.timeScale().applyOptions({ timeVisible: !isDaily, secondsVisible: false });
 
+    const axisLabels: { price: number; color: string; title: string; col?: 0 | 1 }[] = [];   // level names, drawn right of the last bar
     const T = (ms: number) => toChartTime(ms, isDaily);
     // `view` is empty until bars for this ticker and timeframe arrive, and strictly ordered.
     const shown = view.map(b => ({ ...b, t: T(b.t) as number }));
@@ -825,7 +826,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         for (const l of levelLines(d)) {
           const color = l.kind === 'pm' ? (l.name.startsWith('PMH') ? 'rgba(8,153,129,0.75)' : 'rgba(242,54,69,0.75)') : l.kind === 'atr' ? 'rgba(179,157,219,0.75)' : c.level;
           topShapes.push({ kind: 'seg', t1: dayStart, p1: l.price, t2: lastT, p2: l.price, color, width: 1, dash: l.kind === 'atr' ? [2, 3] : [5, 4] });
-          linesRef.current.push(candle.createPriceLine({ price: l.price, color, lineVisible: false, axisLabelVisible: true, title: l.name, lineWidth: 1, ...quietLabel(color, c.bg) }));
+          axisLabels.push({ price: l.price, color, title: l.name });
         }
         const MARK: Record<OrMark['kind'], { pos: 'aboveBar' | 'belowBar'; shape: 'arrowUp' | 'arrowDown' | 'circle'; color: string; text: string }> = {
           ORB_UP: { pos: 'belowBar', shape: 'circle', color: '#22d3ee', text: 'ORB' }, ORB_DN: { pos: 'aboveBar', shape: 'circle', color: '#fb923c', text: 'ORB' },
@@ -927,18 +928,20 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (t2 < t1) continue;
         const col = l.kind === 'BD' ? (l.broken ? 'rgba(43,91,249,0.45)' : 'rgba(43,91,249,0.9)') : (l.broken ? 'rgba(239,68,68,0.45)' : 'rgba(239,68,68,0.9)');
         topShapes.push({ kind: 'seg', t1, p1: l.price, t2, p2: l.price, color: col, width: l.active ? 1.5 : 1, dash: l.active ? (l.scope === 'mtf' ? [6, 3] : []) : [2, 3] });
-        if (l.active) linesRef.current.push(candle.createPriceLine({ price: l.price, color: col, lineVisible: false, axisLabelVisible: true, title: l.label ?? `${l.tf} ${l.kind}`, lineWidth: 1, ...quietLabel(col, c.bg) }));
+        if (l.active) axisLabels.push({ price: l.price, color: col, title: l.label ?? `${l.tf} ${l.kind}`, col: 1 });
       }
       const g = bdrdOut.glb;
       if (g?.visible) {
         topShapes.push({ kind: 'seg', t1: Math.max(firstT, T(g.fromT)), p1: g.price, t2: lastT, p2: g.price, color: 'rgba(34,197,94,0.85)', width: 1.5 });
-        linesRef.current.push(candle.createPriceLine({ price: g.price, color: 'rgba(34,197,94,0.85)', lineVisible: false, axisLabelVisible: true, title: g.label || 'GLB', lineWidth: 1, ...quietLabel('rgba(34,197,94,0.85)', c.bg) }));
+        axisLabels.push({ price: g.price, color: 'rgba(34,197,94,0.85)', title: g.label || 'GLB', col: 1 });
       }
     }
 
     if (toggles.brief) {
       for (const l of bLevels) {
-        linesRef.current.push(candle.createPriceLine({ price: l.price, color: light ? 'rgba(109,92,232,0.7)' : 'rgba(180,167,255,0.7)', lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: true, title: `Brief · ${l.label}` , ...quietLabel(light ? 'rgba(109,92,232,0.7)' : 'rgba(180,167,255,0.7)', c.bg)}));
+        const bc = light ? 'rgba(109,92,232,0.7)' : 'rgba(180,167,255,0.7)';
+        linesRef.current.push(candle.createPriceLine({ price: l.price, color: bc, lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: false, title: '' }));
+        axisLabels.push({ price: l.price, color: bc, title: `Brief · ${l.label}` });
       }
     }
     // Drawings layer: bar times for the time ↔ logical map, OHLC for the magnet.
@@ -950,6 +953,17 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     ohlcRef.current = new Map(shown.map(b => [b.t, [b.o, b.h, b.l, b.c] as [number, number, number, number]]));
     for (const a of alerts.alerts.filter(x => x.s === sym)) {
       linesRef.current.push(candle.createPriceLine({ price: a.price, color: 'rgba(245,185,74,0.9)', lineStyle: LineStyle.LargeDashed, lineWidth: 1, axisLabelVisible: true, title: `Alert ${a.dir === 'above' ? '↑' : '↓'}` , ...quietLabel('rgba(245,185,74,0.9)', c.bg)}));
+    }
+    /* Level names (OR / PM / ATR, BDRD, brief) as quiet text right of the last bar, the way the
+       Pine scripts show them on TradingView — the price axis keeps only price, last value and alerts
+       (owner, 30 Nov 2026: a tag per level made a wall down the axis). Same price → one name. */
+    if (axisLabels.length && shown.length) {
+      const merged = new Map<string, { p: number; text: string; color: string; col: 0 | 1 }>();
+      for (const a of axisLabels) {
+        const k = a.price.toFixed(2), m = merged.get(k);
+        if (m) m.text = `${m.text} · ${a.title}`; else merged.set(k, { p: a.price, text: a.title, color: a.color, col: a.col ?? 0 });
+      }
+      topShapes.push({ kind: 'tags', t: shown[shown.length - 1].t, items: [...merged.values()] });
     }
 
     shapesRef.current?.set(shapes);

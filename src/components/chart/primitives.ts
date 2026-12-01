@@ -16,6 +16,10 @@ export type Shape =
   | { kind: 'rect'; t1: number; t2: number; p1: number; p2: number; color: string }
   | { kind: 'seg'; t1: number; p1: number; t2: number; p2: number; color: string; width?: number; dash?: number[]; ends?: boolean }
   | { kind: 'cols'; pts: { t: number; color: string }[] }
+  /* Level names as quiet text right of the last bar (like TradingView's Pine labels), not as tags on
+     the price axis. col 0 sits nearer the bars than col 1; a name that would overlap another is
+     pushed right. */
+  | { kind: 'tags'; t: number; items: { p: number; text: string; color: string; col: 0 | 1 }[] }
   | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number };
 
 export class ShapesPrimitive implements ISeriesPrimitive<Time> {
@@ -91,6 +95,27 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
           if (s.poc != null) {
             const y = Y(s.poc);
             if (y != null) { ctx.strokeStyle = s.pocColor; ctx.lineWidth = 1; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(right - span, y); ctx.lineTo(right, y); ctx.stroke(); ctx.setLineDash([]); }
+          }
+        } else if (s.kind === 'tags') {
+          const x0 = X(s.t);
+          if (x0 == null || x0 > mediaSize.width) continue;
+          ctx.font = '10px ui-sans-serif, system-ui, -apple-system, sans-serif';
+          ctx.textBaseline = 'middle';
+          const placed: { x1: number; x2: number; y: number }[] = [];
+          for (const it of [...s.items].sort((a, b) => a.col - b.col)) {
+            const y = Y(it.p);
+            if (y == null || y < 0 || y > mediaSize.height) continue;
+            const w = ctx.measureText(it.text).width;
+            let x = x0 + 18 + it.col * 64;
+            for (let guard = 0; guard < 8; guard++) {
+              const hit = placed.find(q => Math.abs(q.y - y) < 11 && x < q.x2 + 6 && x + w > q.x1 - 6);
+              if (!hit) break;
+              x = hit.x2 + 10;
+            }
+            x = Math.min(x, mediaSize.width - w - 4);
+            ctx.fillStyle = it.color;
+            ctx.fillText(it.text, x, y);
+            placed.push({ x1: x, x2: x + w, y });
           }
         } else if (s.kind === 'cols') {
           const spacing = Math.max(1, ts.options().barSpacing);
