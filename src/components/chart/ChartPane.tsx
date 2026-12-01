@@ -25,7 +25,7 @@ import { subscribeData } from '@/lib/cardsBus';
 import { vpci as runVpci, VPCI_TONE_COLOR, type VpciResult } from '@/lib/chart/vpci';
 import InfoDot from '@/components/InfoDot';
 import { bdrd as runBdrd, type BdrdResult, type BdrdClusterRow } from '@/lib/chart/bdrd';
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   createChart, createSeriesMarkers, CandlestickSeries, BarSeries, AreaSeries, BaselineSeries, HistogramSeries, LineSeries, CrosshairMode, LineStyle, PriceScaleMode,
   type IChartApi, type ISeriesApi, type IPriceLine, type ISeriesMarkersPluginApi, type SeriesMarker, type Time, type UTCTimestamp,
@@ -354,6 +354,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
      (Webull's 60 calls a minute are shared). A chart already on 1m / 5m reuses its own bars. */
   const [pane0H, setPane0H] = useState<number | null>(null);   // the price pane's height: VPCI's tables sit at its foot
   const [paneW, setPaneW] = useState<number | null>(null);
+  /* The VPCI tables' own widths, so they sit side by side only when both fit (measured after paint). */
+  const tblMRef = useRef<HTMLDivElement | null>(null), tblVRef = useRef<HTMLDivElement | null>(null);
+  const [tblW, setTblW] = useState<{ m: number; v: number } | null>(null);
+  useLayoutEffect(() => {
+    const m = tblMRef.current?.offsetWidth, v = tblVRef.current?.offsetWidth;
+    if (m && v && (tblW?.m !== m || tblW?.v !== v)) setTblW({ m, v });
+  });
   const [legendOpen, setLegendOpen] = useState(true);
   /* MKM for VPCI's metrics table: the dashboard scorecard's Market Momentum (lib/cardsBus 'market'). */
   const [mkm, setMkm] = useState<{ mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null } | null>(null);
@@ -1420,18 +1427,20 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
             </div>
           );
           /* CHG% VTR MF bottom-left, RVOL … RHY bottom-right, on one baseline (small text under 760 px).
-             Only a chart too narrow for both side by side stacks them — at the left, clear of the price
+             Only a chart too narrow for both side by side (under 430 px) stacks them — at the left, clear of the price
              axis (owner, 30 Nov 2026: stacked at the right looked broken in the 2+3 layout). */
-          const stack = paneW != null && paneW < 520;
+          // Owner, 1 Dec 2026: "always like the top" — side by side whenever the two measured tables
+          // fit between the left edge and the price axis; stacked at the left only when they can't.
+          const stack = tblW && paneW ? tblW.m + tblW.v + 12 + 72 + 16 > paneW : false;
           const top = pane0H != null ? pane0H - (stack ? 76 : narrowT ? 44 : 50) : undefined;
           return stack ? (
             <div className="absolute left-2 z-20 flex flex-col items-start gap-1" style={top != null ? { top } : { bottom: 40 }}>
-              {table('metrics')}{table('volume')}
+              <div ref={tblMRef}>{table('metrics')}</div><div ref={tblVRef}>{table('volume')}</div>
             </div>
           ) : (
             <>
-              <div className="absolute left-3 z-20" style={top != null ? { top } : { bottom: 40 }}>{table('metrics')}</div>
-              <div className="absolute right-[72px] z-20" style={top != null ? { top } : { bottom: 40 }}>{table('volume')}</div>
+              <div ref={tblMRef} className="absolute left-3 z-20" style={top != null ? { top } : { bottom: 40 }}>{table('metrics')}</div>
+              <div ref={tblVRef} className="absolute right-[72px] z-20" style={top != null ? { top } : { bottom: 40 }}>{table('volume')}</div>
             </>
           );
         })()}
