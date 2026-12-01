@@ -61,6 +61,7 @@ const CARD_ORDER = ['Setups Summary', 'Top Movers', '$Vol Summary', 'Oversold Bo
 const SCAN_ORDER = ['Stocks in Play', 'Daily Setups', 'EP9M', 'VCP', 'Swing', '10/21', '$Vol Scanner'];
 const ORDER = [...CARD_ORDER, ...SCAN_ORDER];
 const isScan = (label: string) => SCAN_ORDER.some(k => label === k);
+const FAV = 'Favorites';
 
 const ROW_COLS = 'grid-cols-[8px_minmax(38px,1fr)_46px_44px_40px_42px_34px]';
 const fmtBig = (v: number | null) => (v == null ? '—' : v >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}K` : String(Math.round(v)));
@@ -285,7 +286,7 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers }: {
   );
 }
 
-export default function Watchlists({ current, onPick, fixture }: { current: string; onPick: (s: string) => void; fixture: boolean }) {
+export default function Watchlists({ current, onPick, fixture, favorites, onRemoveFav }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void }) {
   const [lists, setLists] = useState<CardList[]>(fixture ? FIXTURE_LISTS : []);
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const [live, setLive] = useState<boolean | null>(null);
@@ -340,8 +341,12 @@ export default function Watchlists({ current, onPick, fixture }: { current: stri
   // Fixed order: the dashboard's cards as the dashboard lists them, then the scans as the Scanners page does.
   const shown = useMemo(() => {
     const rank = (label: string) => { const i = ORDER.findIndex(k => label.startsWith(k)); return i < 0 ? ORDER.length : i; };
-    return lists.filter(l => l.tickers.length).sort((a, b) => rank(a.label) - rank(b.label) || a.label.localeCompare(b.label));
-  }, [lists]);
+    const cards = lists.filter(l => l.tickers.length).sort((a, b) => rank(a.label) - rank(b.label) || a.label.localeCompare(b.label));
+    /* Favorites first, always shown (owner, 30 Nov 2026). A ticker's colour is the one a card gives it. */
+    const tiers: Record<string, Tier> = {};
+    for (const t of favorites) for (const l of cards) { const tr = l.tiers[t]; if (tr) { tiers[t] = tr; break; } }
+    return [{ label: FAV, tickers: favorites, tiers, rvol: {} }, ...cards];
+  }, [lists, favorites]);
   const [catTickers, setCatTickers] = useState<string[]>([]);
   // One sorted, de-duplicated list: the same URL every poll, so the edge cache holds (see route).
   const symKey = useMemo(() => Array.from(new Set([...catTickers, ...shown.flatMap(l => l.tickers)])).sort().slice(0, 100).join(','), [shown, catTickers]);
@@ -437,6 +442,7 @@ export default function Watchlists({ current, onPick, fixture }: { current: stri
                         );
                       })}
                     </div>
+                    {l.label === FAV && l.tickers.length === 0 && <p className="px-3.5 py-2 text-[11px] text-[var(--muted)]">Empty. ⌥W or the ☆ by the ticker adds the charted one.</p>}
                     {ordered(l).map(t => {
                       const q = quotes[t];
                       const on = t === current;
@@ -446,7 +452,14 @@ export default function Watchlists({ current, onPick, fixture }: { current: stri
                           style={{ background: on ? 'var(--accent-soft)' : tier ? TINT[tier] : undefined }}
                           className={`w-full grid ${ROW_COLS} items-center gap-1.5 px-3 h-[26px] text-left text-[11px] tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
                           <span className="w-1.5 h-1.5 rounded-full" style={{ background: tier === 'green' ? 'var(--up)' : tier === 'red' ? 'var(--down)' : tier === 'yellow' ? 'var(--warn)' : 'transparent' }} />
-                          <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{t}</span>
+                          <span className={`group/fav relative font-medium ${on ? 'text-[var(--accent)]' : ''}`}>
+                            {t}
+                            {l.label === FAV && (
+                              <span role="button" aria-label={`Remove ${t} from Favorites`} title="Remove from Favorites"
+                                onClick={e => { e.stopPropagation(); onRemoveFav(t); }}
+                                className="ml-1 opacity-0 group-hover/fav:opacity-100 text-[var(--faint)] hover:text-[var(--down)]">×</span>
+                            )}
+                          </span>
                           <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
                           <span className="text-right font-medium" style={{ color: q ? (q.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
                             {q ? `${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(1)}%` : '—'}

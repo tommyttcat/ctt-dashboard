@@ -262,6 +262,8 @@ export interface PaneInfo {
 
 export interface PaneHandle {
   undo(): void; redo(): void; deleteSelected(): void; screenshot(): void; pickRange(r: Range): void;
+  /** ⌥R: back to the latest bars, price scale fitted. */ resetView(): void;
+  /** ⌥I: flip the price scale upside down; returns the new state. */ toggleInvert(): boolean;
 }
 
 export interface PaneProps {
@@ -1245,6 +1247,19 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   useEffect(() => { selectedRef.current = selected; }, [selected]);
   useImperativeHandle(ref, () => ({
     undo, redo, screenshot, pickRange,
+    resetView: () => {
+      const c = chartRef.current;
+      if (!c) return;
+      c.timeScale().resetTimeScale();
+      c.panes().forEach((_, i) => c.priceScale('right', i).applyOptions({ autoScale: true }));
+    },
+    toggleInvert: () => {
+      const c = chartRef.current;
+      if (!c) return false;
+      const ps = c.priceScale('right'), next = !ps.options().invertScale;
+      ps.applyOptions({ invertScale: next });
+      return next;
+    },
     deleteSelected: () => {
       const s = selectedRef.current;
       if (!s) return;
@@ -1404,11 +1419,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
               })}
             </div>
           );
-          // Wide chart: CHG% VTR MF bottom-left, RVOL … RHY bottom-right. Narrow chart: both stacked at the right.
-          const narrow = paneW != null && paneW < 760;
-          const top = pane0H != null ? pane0H - (narrow ? 76 : 50) : undefined;
-          return narrow ? (
-            <div className="absolute right-[72px] z-20 flex flex-col items-end gap-1" style={top != null ? { top } : { bottom: 40 }}>
+          /* CHG% VTR MF bottom-left, RVOL … RHY bottom-right, on one baseline (small text under 760 px).
+             Only a chart too narrow for both side by side stacks them — at the left, clear of the price
+             axis (owner, 30 Nov 2026: stacked at the right looked broken in the 2+3 layout). */
+          const stack = paneW != null && paneW < 520;
+          const top = pane0H != null ? pane0H - (stack ? 76 : narrowT ? 44 : 50) : undefined;
+          return stack ? (
+            <div className="absolute left-2 z-20 flex flex-col items-start gap-1" style={top != null ? { top } : { bottom: 40 }}>
               {table('metrics')}{table('volume')}
             </div>
           ) : (

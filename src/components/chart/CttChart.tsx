@@ -204,9 +204,35 @@ export default function CttChart() {
   const [tool, setTool] = useState<Tool>('none');
   const [magnet, setMagnet] = useState(true);
   const [drawHidden, setDrawHidden] = useState(false);
+  /* Favorites watchlist (owner, 30 Nov 2026): ⌥W or the star adds / removes the charted ticker.
+     Kept in KV (api/admin/chart/favorites) so every device sees the same list; sample mode keeps it local. */
+  const [favorites, setFavorites] = useState<string[]>([]);
+  const favRef = useRef<string[]>([]);
+  favRef.current = favorites;
+  const saveFavs = useCallback((next: string[]) => {
+    setFavorites(next);
+    if (fixtureRef.current) return;
+    fetch('/api/admin/chart/favorites', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tickers: next }) }).catch(() => {});
+  }, []);
+  const toggleFav = useCallback((t: string) => {
+    const cur = favRef.current;
+    saveFavs(cur.includes(t) ? cur.filter(x => x !== t) : [...cur, t]);
+  }, [saveFavs]);
+  const [flash, setFlash] = useState<string | null>(null);   // a one-line note for a hotkey that did something you can't see
+  useEffect(() => { if (!flash) return; const id = setTimeout(() => setFlash(null), 1600); return () => clearTimeout(id); }, [flash]);
+  const [tfType, setTfType] = useState('');   // TradingView-style interval typing: 65 ⏎ → 65m
+  const tfTypeRef = useRef('');
+  tfTypeRef.current = tfType;
+  useEffect(() => { if (!tfType) return; const id = setTimeout(() => setTfType(''), 4000); return () => clearTimeout(id); }, [tfType]);
   const [drawer, setDrawer] = useState(false);
   const [ready, setReady] = useState(false);
   const [fixture, setFixture] = useState(false);
+  const fixtureRef = useRef(false);
+  fixtureRef.current = fixture;
+  useEffect(() => {
+    if (fixture) { setFavorites(['NVDA', 'AAPL', 'TSLA']); return; }
+    fetch('/api/admin/chart/favorites', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => { if (Array.isArray(j?.tickers)) setFavorites(j.tickers); }).catch(() => {});
+  }, [fixture]);
   const [chartType, setChartType] = useState<ChartType>('candles');
   const [scaleMode, setScaleMode] = useState<ScaleMode>('normal');
   const [autoScale, setAutoScale] = useState(true);
@@ -440,16 +466,47 @@ export default function CttChart() {
       const h = activeHandle();
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) h?.redo(); else h?.undo(); return; }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); h?.redo(); return; }
+      /* TradingView's chart hotkeys (owner, 30 Nov 2026). ⌥ = Option on a Mac / Alt elsewhere; read
+         from e.code because Option turns e.key into symbols (⌥T → †). */
+      if (e.altKey && !e.metaKey && !e.ctrlKey) {
+        const k = e.code.replace(/^Key/, '');
+        const draw: Record<string, [Tool, string]> = { T: ['trend', 'Trend line'], H: ['h', 'Horizontal line'], V: ['v', 'Vertical line'], F: ['fib', 'Fib retracement'] };
+        if (draw[k]) { e.preventDefault(); setTool(draw[k][0]); setFlash(`${draw[k][1]} — click the chart`); return; }
+        if (k === 'A') { e.preventDefault(); setTool('alert'); setFlash('Alert — click a price'); return; }
+        if (k === 'W') {
+          e.preventDefault();
+          const t = wsRef.current.panes.find(p => p.id === wsRef.current.active)?.sym;
+          if (t) { setFlash(favRef.current.includes(t) ? `${t} removed from Favorites` : `${t} added to Favorites`); toggleFav(t); }
+          return;
+        }
+        if (k === 'R') { e.preventDefault(); h?.resetView(); setAutoScale(true); return; }
+        if (k === 'L') { e.preventDefault(); setScaleMode(m => (m === 'log' ? 'normal' : 'log')); return; }
+        if (k === 'P') { e.preventDefault(); setScaleMode(m => (m === 'pct' ? 'normal' : 'pct')); return; }
+        if (k === 'I') { e.preventDefault(); const on = h?.toggleInvert(); setFlash(on ? 'Scale inverted' : 'Scale normal'); return; }
+        if (k === 'S') { e.preventDefault(); h?.screenshot(); setFlash('Screenshot saved'); return; }
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && piRef.current?.selected) { e.preventDefault(); h?.deleteSelected(); return; }
-      if (e.key === 'Escape') { setTool('none'); piRef.current?.selectDrawing(null); setMenu(null); setLayersOpen(false); setSearchOpen(false); setDrawer(false); return; }
+      if (e.key === 'Escape') { setTfType(''); setTool('none'); piRef.current?.selectDrawing(null); setMenu(null); setLayersOpen(false); setSearchOpen(false); setDrawer(false); return; }
       if (drawer) return;
-      if (/^[1-7]$/.test(e.key)) { setTimeframe(TFS[Number(e.key) - 1]); return; }
+      if (e.key === '/') { e.preventDefault(); setLayersOpen(true); return; }
+      /* Typing a number starts an interval, like TradingView: 65 ⏎ → 65m, 1D ⏎ / D after a number → daily. */
+      if (/^[0-9]$/.test(e.key) || (tfTypeRef.current && /^[dDwWmM]$/.test(e.key))) { e.preventDefault(); setTfType(v => (v + e.key).toUpperCase().slice(0, 4)); return; }
+      if (tfTypeRef.current && e.key === 'Backspace') { e.preventDefault(); setTfType(v => v.slice(0, -1)); return; }
+      if (tfTypeRef.current && e.key === 'Enter') {
+        e.preventDefault();
+        const v = tfTypeRef.current, n = parseInt(v, 10);
+        const pick: Tf | null = /D$/.test(v) ? (n === 1 || !n ? 'D' : null) : /W$/.test(v) ? (n === 1 || !n ? 'W' : null) : (TFS.includes(`${n}m` as Tf) ? (`${n}m` as Tf) : null);
+        if (pick) setTimeframe(pick); else setFlash(`No ${v} chart — 3m 5m 15m 45m 65m D W`);
+        setTfType('');
+        return;
+      }
       if (/^[a-zA-Z]$/.test(e.key)) { setQuery(e.key.toUpperCase()); setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 0); e.preventDefault(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [drawer, activeHandle, setTimeframe]);
+  }, [drawer, activeHandle, setTimeframe, toggleFav]);
 
   const ctx = pi?.ctx ?? null, stage = pi?.stage ?? null, lastReg = pi?.lastReg, lastRmv = pi?.lastRmv, lastRme = pi?.lastRme, today = pi?.today;
   const drawings = pi?.drawings ?? [];
@@ -487,11 +544,16 @@ export default function CttChart() {
         <span className="hidden md:block"><HeadBtn active={watchOpen} onClick={() => setWatchOpen(o => !o)} label="Watchlists"><IconList /></HeadBtn></span>
 
         {/* Ticker + search */}
-        <div className="relative">
+        <div className="relative flex items-center">
           <button onClick={() => { setSearchOpen(true); setQuery(''); setTimeout(() => searchRef.current?.focus(), 0); }}
             className="group flex items-baseline gap-2 rounded-lg px-2 py-1 hover:bg-[var(--raise)] transition-colors">
             <span className="text-[19px] font-semibold tracking-[-0.01em]">{sym}</span>
             <span className="text-[var(--faint)] group-hover:text-[var(--muted)]"><IconSearch /></span>
+          </button>
+          <button onClick={() => toggleFav(sym)} title={favorites.includes(sym) ? `Remove ${sym} from Favorites  ·  ⌥W` : `Add ${sym} to Favorites  ·  ⌥W`}
+            aria-pressed={favorites.includes(sym)}
+            className={`px-1 text-[15px] leading-none ${favorites.includes(sym) ? 'text-[var(--warn)]' : 'text-[var(--faint)] hover:text-[var(--muted)]'}`}>
+            {favorites.includes(sym) ? '★' : '☆'}
           </button>
           {searchOpen && (
             <>
@@ -652,11 +714,16 @@ export default function CttChart() {
         {/* Watchlists */}
         {watchOpen && (
           <aside className="hidden md:block shrink-0 w-[340px] border-r border-[var(--line)] bg-[var(--panel)] overflow-y-auto overscroll-contain">
-            <Watchlists current={sym} onPick={go} fixture={fixture} />
+            <Watchlists current={sym} onPick={go} fixture={fixture} favorites={favorites} onRemoveFav={toggleFav} />
           </aside>
         )}
 
         <main className="relative flex-1 min-w-0 min-h-[60vh] md:min-h-0 flex">
+          {(tfType || flash) && (
+            <div className="pointer-events-none absolute left-1/2 top-[28%] -translate-x-1/2 z-40 rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-4 py-2.5 text-[13px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
+              {tfType ? <span className="tabular-nums">Timeframe <b className="text-[var(--accent)]">{tfType}</b> <span className="text-[var(--faint)]">⏎</span></span> : flash}
+            </div>
+          )}
           {/* Tool rail */}
           <nav className="shrink-0 w-11 flex flex-col items-center gap-0.5 py-2 border-r border-[var(--line)] bg-[var(--panel)] overflow-y-auto">
             {TOOLS.map((group, gi) => (
@@ -872,7 +939,7 @@ export default function CttChart() {
             <button key={r.label} onClick={() => activeHandle()?.pickRange(r)} className="px-1.5 h-5 rounded text-[11px] text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]">{r.label}</button>
           ))}
         </span>
-        <span className="ml-auto hidden xl:inline text-[var(--faint)]">Type a ticker · 1–7 timeframes · ⌘Z undo · Esc cancels</span>
+        <span className="ml-auto hidden xl:inline text-[var(--faint)]">65 ⏎ timeframe · ⌥T/H/V/F draw · ⌥W favorite · / indicators</span>
         <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="text-[10px] text-[var(--faint)] hover:text-[var(--muted)] ml-3 xl:ml-3">Chart engine by TradingView</a>
         <span className="flex items-center gap-0.5 ml-auto xl:ml-3">
           {intraday(tf) && <FootBtn on={ext} onClick={() => setExt(e => !e)} label="Pre- and post-market bars">Ext hours</FootBtn>}
