@@ -364,33 +364,27 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers }: {
               const chg = q?.pct ?? c.chg;
               const on = c.ticker === current;
               return (
-                <div key={c.ticker} className={`px-3.5 py-1.5 ${on ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--panel)]'}`}>
-                  <div className="grid grid-cols-[26px_1fr_auto_56px] items-center gap-2 tabular-nums">
+                /* One line per name; the news is in the hover only (owner, 1 Dec 2026: clicking the headline opened
+                   the article instead of the chart). A click anywhere on the row charts it; ↗ opens the source. */
+                <InfoDot key={c.ticker} block content={
+                  <div className="max-w-[320px]">
+                    <div className="font-semibold text-slate-100">{c.ticker}{c.name ? ` — ${c.name}` : ''}</div>
+                    <div className="mt-1">{c.summary}</div>
+                    {c.url && <ArticleBlurb s={c.ticker} url={c.url} fixture={fixture} />}
+                    {c.tags.length > 0 && <div className="mt-1 text-slate-400">{c.tags.join(' · ')}{c.source === 'earnings' ? ' · earnings' : c.source === 'both' ? ' · gapper + earnings' : ''}</div>}
+                    <div className="mt-1 text-slate-400">{GRADE_TIP[c.grade]}</div>
+                    <div className="mt-1 text-slate-500">{c.url ? '↗ on the row opens the filing or article.' : 'No source link on this read.'}</div>
+                  </div>
+                }>
+                  <div role="button" tabIndex={-1} onClick={() => onPick(c.ticker)}
+                    className={`px-3.5 h-[26px] grid grid-cols-[26px_1fr_auto_56px_12px] items-center gap-2 tabular-nums cursor-pointer outline-none ${on ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--panel)]'}`}>
                     <span title={GRADE_TIP[c.grade]} className="text-[10px] font-bold text-center rounded border px-0.5" style={{ color: GRADE_COLOR[c.grade], borderColor: `${GRADE_COLOR[c.grade]}55` }}>{c.grade}</span>
-                    <button onClick={() => onPick(c.ticker)} className={`text-left font-medium ${on ? 'text-[var(--accent)]' : 'hover:text-[var(--accent)]'}`}>{c.ticker}</button>
+                    <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{c.ticker}</span>
                     <span className="text-[var(--muted)]">{q ? fmt(q.price) : ''}</span>
                     <span className="text-right font-medium" style={{ color: chg == null ? 'var(--faint)' : chg >= 0 ? 'var(--up)' : 'var(--down)' }}>{chg == null ? '—' : `${chg >= 0 ? '+' : ''}${chg.toFixed(1)}%`}</span>
+                    {c.url ? <a href={c.url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} aria-label={`Open the ${c.ticker} source`} className="text-[11px] text-[var(--faint)] hover:text-[var(--accent)]">↗</a> : <span />}
                   </div>
-                  {/* The news: a hover pop-up with the whole read (the dashboard's InfoDot panel); a click opens the source. */}
-                  <InfoDot block className="mt-0.5 ml-[34px]" content={
-                    <div>
-                      <div className="font-semibold text-slate-100">{c.ticker}{c.name ? ` — ${c.name}` : ''}</div>
-                      <div className="mt-1">{c.summary}</div>
-                      {c.url && <ArticleBlurb s={c.ticker} url={c.url} fixture={fixture} />}
-                      {c.tags.length > 0 && <div className="mt-1 text-slate-400">{c.tags.join(' · ')}{c.source === 'earnings' ? ' · earnings' : c.source === 'both' ? ' · gapper + earnings' : ''}</div>}
-                      <div className="mt-1 text-slate-400">{GRADE_TIP[c.grade]}</div>
-                      <div className="mt-1 text-slate-500">{c.url ? 'Click to open the filing or article.' : 'No source link on this read.'}</div>
-                    </div>
-                  }>
-                    {c.url ? (
-                      <a href={c.url} target="_blank" rel="noopener noreferrer" className="block text-[11px] leading-[1.45] text-[var(--muted)] hover:text-[var(--text)] line-clamp-2">
-                        {c.summary} <span className="text-[var(--accent)]">↗</span>
-                      </a>
-                    ) : (
-                      <p className="text-[11px] leading-[1.45] text-[var(--muted)] line-clamp-2">{c.summary}</p>
-                    )}
-                  </InfoDot>
-                </div>
+                </InfoDot>
               );
             })}
         </div>
