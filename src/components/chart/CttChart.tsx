@@ -35,6 +35,7 @@ import { subscribeData } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { bdrdZones, type Zone } from '@/lib/chart/bdrdZones';
 import TradeBar, { type TradeHandle } from './TradeBar';
+import DashPanel from './DashPanel';
 import dynamic from 'next/dynamic';
 import type { RmveBar } from '@/lib/chart/indicators';
 import { stageHex } from '@/lib/indicators/stage';
@@ -252,6 +253,8 @@ export default function CttChart() {
   const activePane = ws.panes.find(p => p.id === ws.active) ?? ws.panes[0];
 
   // ---- chart tabs ----
+  /* "Dash" — the Macro Scorecard — sits before the chart tabs (owner, 1 Dec 2026). */
+  const [dash, setDash] = useState(false);
   const [tabs, setTabs] = useState<ChartTab[]>([]);
   const [tabId, setTabId] = useState('');
   useEffect(() => {
@@ -269,6 +272,7 @@ export default function CttChart() {
     localStorage.setItem(TABS_KEY, JSON.stringify({ tabs: tabs.map(t => (t.id === tabId ? { ...t, ws } : t)), active: tabId }));
   }, [tabs, tabId, ws, ready]);
   const switchTab = (id: string) => {
+    setDash(false);
     if (id === tabId) return;
     const target = tabs.find(t => t.id === id);
     if (!target) return;
@@ -278,9 +282,11 @@ export default function CttChart() {
   // ⇧↑ next chart tab (1 → 2 → 3), ⇧↓ previous (owner, 1 Dec 2026); refs so the key handler sees the latest.
   const tabNav = useRef<(dir: 1 | -1) => void>(() => {});
   tabNav.current = (dir: 1 | -1) => {
-    if (tabs.length < 2) return;
-    const i = tabs.findIndex(t => t.id === tabId);
-    switchTab(tabs[(i + dir + tabs.length) % tabs.length].id);
+    // Dash, then Chart 1, 2, 3 … in order.
+    const seq = ['dash', ...tabs.map(t => t.id)];
+    const i = dash ? 0 : seq.indexOf(tabId);
+    const next = seq[(i + dir + seq.length) % seq.length];
+    if (next === 'dash') setDash(true); else switchTab(next);
   };
   const addTab = () => {
     const id = rid(), pid = rid();
@@ -729,13 +735,17 @@ export default function CttChart() {
 
         {/* Chart tabs */}
         <div className="flex-1 flex items-center gap-1 min-w-0 overflow-hidden ml-1 pl-2 border-l border-[var(--line)]">
+          <button onClick={() => setDash(true)} title="The Macro Scorecard"
+            className={`w-[84px] shrink-0 flex items-center gap-1.5 pl-3 h-8 rounded-lg text-[12px] font-medium transition-colors ${dash ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dash ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />Dash
+          </button>
           {tabs.map(t => (
             <div key={t.id} onDoubleClick={() => renameTab(t.id)} title="Double-click to rename"
-              className={`group w-[108px] shrink-0 flex items-center h-8 rounded-lg text-[12px] font-medium transition-colors ${t.id === tabId ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
+              className={`group w-[108px] shrink-0 flex items-center h-8 rounded-lg text-[12px] font-medium transition-colors ${t.id === tabId && !dash ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
               {/* Every tab the same size, the active one included (owner, 1 Dec 2026): the dot's space and
                   the close button's are always kept. */}
               <button onClick={() => switchTab(t.id)} className="flex-1 min-w-0 flex items-center gap-1.5 pl-3 pr-1 h-full">
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${t.id === tabId ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${t.id === tabId && !dash ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />
                 <span className="truncate">{t.name}</span>
               </button>
               <button onClick={() => tabs.length > 1 && closeTab(t.id)} aria-label={`Close ${t.name}`} disabled={tabs.length < 2}
@@ -770,6 +780,7 @@ export default function CttChart() {
         )}
 
         <main className="relative flex-1 min-w-0 min-h-[60vh] md:min-h-0 flex">
+          {dash && <DashPanel fixture={fixture} />}
           {(tfType || flash) && (
             <div className="pointer-events-none absolute left-1/2 top-[28%] -translate-x-1/2 z-40 rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-4 py-2.5 text-[13px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
               {tfType ? <span className="tabular-nums">Timeframe <b className="text-[var(--accent)]">{tfType}</b> <span className="text-[var(--faint)]">⏎</span></span> : flash}
