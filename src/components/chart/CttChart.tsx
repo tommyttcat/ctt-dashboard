@@ -1329,6 +1329,19 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', children }: 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const later = (v: boolean, ms: number) => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => setShown(v), ms); };
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  /* Open on the pointer's position, not a strip it has to rest on (owner, 1 Dec 2026: "sides don't pop out" —
+     a quick flick to the screen edge crossed an 8 px strip, or left the window, before it fired). Opens at once
+     within 6 px of this edge, or when the pointer leaves the window through it; desktop widths only. */
+  useEffect(() => {
+    if (pinned) return;
+    const open = () => { if (timer.current) clearTimeout(timer.current); setShown(true); };
+    const nearEdge = (x: number, pad: number) => (side === 'left' ? x <= pad : x >= window.innerWidth - pad);
+    const onMove = (e: MouseEvent) => { if (window.innerWidth >= 768 && !e.buttons && nearEdge(e.clientX, 6)) open(); };
+    const onOut = (e: MouseEvent) => { if (!e.relatedTarget && window.innerWidth >= 768 && nearEdge(e.clientX, 24)) open(); };
+    window.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseout', onOut);
+    return () => { window.removeEventListener('mousemove', onMove); document.removeEventListener('mouseout', onOut); };
+  }, [pinned, side]);
   const pin = (
     <button onClick={onPin} title={pinned ? 'Unpin — hide until the pointer reaches this edge' : 'Pin — keep this column open'} aria-pressed={pinned}
       className={`absolute top-1.5 ${side === 'left' ? 'right-1.5' : 'left-1.5'} z-10 w-6 h-6 grid place-items-center rounded-md text-[12px] outline-none ${pinned ? 'text-[var(--accent)] bg-[var(--accent-soft)]' : 'text-[var(--faint)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
@@ -1339,13 +1352,10 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', children }: 
     return <aside className={`relative shrink-0 ${widthCls} bg-[var(--panel)] overflow-y-auto overscroll-contain ${className}`}>{pin}{children}</aside>;
   }
   // Written out in full: Tailwind cannot see a class built by concatenation.
-  const edge = side === 'left' ? 'left-0' : 'right-0';
   const mdEdge = side === 'left' ? 'md:left-0' : 'md:right-0';
   const off = side === 'left' ? 'md:-translate-x-full' : 'md:translate-x-full';
   return (
     <>
-      {/* The hot strip at the window's edge. */}
-      <div className={`hidden md:block absolute inset-y-0 ${edge} w-2 z-40`} onMouseEnter={() => later(true, 60)} onMouseLeave={() => { if (timer.current) clearTimeout(timer.current); }} />
       <aside onMouseEnter={() => { if (timer.current) clearTimeout(timer.current); setShown(true); }} onMouseLeave={() => later(false, 300)}
         className={`relative md:absolute md:inset-y-0 ${mdEdge} md:z-50 shrink-0 ${widthCls} bg-[var(--panel)] overflow-y-auto overscroll-contain md:shadow-[0_0_40px_-8px_rgba(0,0,0,0.6)] md:transition-transform md:duration-200 md:ease-out ${shown ? 'md:translate-x-0' : off} ${className}`}>
         {pin}{children}
