@@ -26,12 +26,20 @@
  *            and up the OR is the whole first chart bar, e.g. a 15m chart's OR = 9:30-9:45).
  *   m5       5-minute bars for the 5m RD/BD line on charts under 5 minutes. Absent -> the chart
  *            bars are bucketed into 5 minutes.
+ *   qqq      RS benchmark daily bars. VTR's RS term is request.security("TICKER / QQQ", "D",
+ *            ta.rsi(close, 14)[1]) — the 14-day RSI of the price ratio, last completed day.
+ *            Absent -> rsValue na -> the ±10 RS term is 0 (VTR can then read up to 10 high/low).
+ *   vix      CBOE:VIX daily (+ 5m for today's live value) for the VIX gate. It only moves the
+ *            signal star count (marker.stars), never a cell. Absent -> no adjustment.
  *   bdrd     accepted for API symmetry and IGNORED: VPCI V12.3 never reads BDRD's plots; it runs
  *            the same stochastic dot rule itself on the chart and on 5/15/45/65/D/W bars.
  *
  * PLACES THIS CANNOT MATCH TRADINGVIEW EXACTLY
- *   1. Profiles: only "Custom" with the Pine defaults is ported (named profiles are not).
- *   2. RS is never available (Pine requests TICKER/QQQ daily RSI), so VTR's ±10 RS term is 0.
+ *   1. Profiles: "Day Trader" (the owner's chart, the default) and "Custom" only. Day Trader
+ *      forces what the Pine's profile engine derives: MF length 5, VLT on 65m, VTR on 15m, macro
+ *      on D, RS "Ratio RSI" vs QQQ, $5M gate, bar-close + volume confirm, open/close time filter,
+ *      VIX gate on, chop filters on, ORB + key levels on. MKM (shown by Day Trader) is not ported.
+ *   2. RS needs `qqq.daily`; the ratio series uses only days both feeds have (as a TV spread).
  *   3. Higher-timeframe buckets: 15/30/45/65-minute bars are built by grouping chart bars from the
  *      session anchor (4:00 ET extended, 9:30 regular). Exact when the chart timeframe divides the
  *      bucket and no bars are missing; TradingView's own HTF bars can differ on short days.
@@ -51,10 +59,15 @@
  *      previous `length` values").
  *   9. Number formatting: format.mintick = opts.priceDecimals (2); format.volume is approximated
  *      as K / M / B with up to 3 decimals.
- *  10. FVG boxes, volume anchors (both off by default), VIX gate, MKT/MKM breadth, STG, RS, RMV,
+ *  10. FVG boxes, volume anchors (both off by default), MKT/MKM breadth, STG, RS, RMV,
  *      ATR, ADR, ATRx, RSI and the index/crypto cells (all off by default) are not ported; the
  *      FVG/anchor "✧" confluence therefore never shows, as with the defaults on TradingView.
  *  11. Alerts are not ported (the markers carry what the alert() message says).
+ *  12. VLT (HV rank) on 65m buckets built from the chart bars, shown from each bucket's last chart
+ *      bar (lookahead_off on history). It only gates ignition / PA setups.
+ * Checked against the owner's TradingView chart (NVDA, 30 Nov 2026, TV's own bars): every ported
+ * cell on the last bar of the 5m and daily charts matches (scripts/vpci.test.mts, when the
+ * comparison JSON is present).
  * Pine behaviour kept on purpose, even where it looks odd:
  *   - marketJustOpened is "this bar is in 9:30-16:00 and the previous bar was not". On a
  *     regular-hours-only chart the previous bar (yesterday 15:55) is in session, so the per-day
@@ -73,6 +86,13 @@ import { dayKey, weekKey, intraKey, aggregate, lastBelow, lastAtOrBelow } from '
 // ---- public types ---------------------------------------------------------------------------
 
 export interface VpciOptions {
+  /** "Day Trader" (the owner's chart, default) locks the eff_* settings the Pine derives for it;
+   *  "Custom" uses the fields below as given. */
+  profile: 'Day Trader' | 'Custom';
+  /** HV rank timeframe (VLT). Day Trader forces "65". */
+  vltTimeframe: '65' | '120' | '240' | 'D';
+  /** VIX gate: a calm VIX takes a star off a signal, an elevated one adds one. Day Trader forces on. */
+  useVIXGate: boolean; vixComplacent: number; vixElevated: number;
   rvolMode: '1 Day' | '5 Day' | '10 Day' | '5+10 Day' | '21 Day';
   floLen: number;
   showORB: boolean; orbPeriod: number;
@@ -104,6 +124,7 @@ export interface VpciOptions {
 
 /** The Pine defaults ("Custom" profile). MTF slots: 15/30/45/65 on, D/W off. */
 export const VPCI_DEFAULTS: VpciOptions = {
+  profile: 'Day Trader', vltTimeframe: 'D', useVIXGate: false, vixComplacent: 15, vixElevated: 25,
   rvolMode: '5 Day', floLen: 10,
   showORB: true, orbPeriod: 15,
   showKL: true, ortMins: 5, keyAtrLen: 10, keyAtrMult: 0.5, klRearmAtr: 1.0,
@@ -186,6 +207,10 @@ export interface VpciInput {
   m5?: Bar[];
   /** Ignored: VPCI V12.3 recomputes BDRD's dots and lines itself (see the header). */
   bdrd?: VpciBdrdInput | null;
+  /** RS benchmark (Pine default QQQ): daily bars for the "TICKER / QQQ" Ratio RSI that feeds VTR. */
+  qqq?: { m5?: Bar[]; daily?: Bar[] } | null;
+  /** CBOE:VIX for the VIX gate (stars only): daily bars, plus 5m bars for today's live value. */
+  vix?: { m5?: Bar[]; daily?: Bar[] } | null;
   opts?: Partial<VpciOptions>;
 }
 
@@ -244,6 +269,14 @@ export function vpci(input: VpciInput): VpciResult {
   const n = bars.length;
   if (n === 0) return emptyResult();
   const o: VpciOptions = { ...VPCI_DEFAULTS, ...(input.opts ?? {}) };
+  if (o.profile !== 'Custom') {
+    // PROFILE ENGINE, isDay: the named profile locks these (Pine lines 270-327)
+    Object.assign(o, {
+      showORB: true, showKL: true, useVIXGate: true,
+      useBarCloseConfirm: true, useVolConfirm: true, minDvol: 5.0, useTimeFilter: true,
+      vltTimeframe: '65', floLen: 5,
+    });
+  }
   const tf = input.chartTf;
   const intraday = typeof tf === 'number';
   const chartMin = intraday ? (tf as number) : 1440;
@@ -310,7 +343,61 @@ export function vpci(input: VpciInput): VpciResult {
     const k = closedD[i]; const f = dAt(ema50D, k), s = dAt(ema200D, k);
     return f > s ? 1 : f < s ? -1 : 0;
   });
-  const vltValue = bars.map((_, i) => dAt(vltD, offD[i]));
+  // f_calc_vlt_enhanced on the VLT timeframe (lookahead_off): Garman-Klass HV, annualised, ranked over 252 bars
+  const vltOf = (src: Bar[], annual: number): S => {
+    const g = src.map(b => {
+      const hh = Math.max(b.h, 1e-5), ll = Math.max(b.l, 1e-5), cc = Math.max(b.c, 1e-5), oo = Math.max(b.o, 1e-5);
+      const hl = Math.log(hh / ll), co = Math.log(cc / oo);
+      return Math.max(0, 0.5 * hl * hl - (2 * Math.log(2) - 1) * co * co);
+    });
+    return percentrankS(sumS(g, o.vltPeriod).map(x => Math.sqrt(x / o.vltPeriod) * Math.sqrt(annual) * 100), 252);
+  };
+  let vltValue: S;
+  if (o.vltTimeframe === 'D') vltValue = bars.map((_, i) => dAt(vltD, offD[i]));
+  else {
+    const vm = Number(o.vltTimeframe);
+    if (intraday && vm * 60 > chartTfSec) {
+      // a higher intraday timeframe: on history the value of a bucket shows from its last chart bar,
+      // earlier bars of the bucket see the previous bucket (lookahead_off)
+      const keyOf = (t: number) => intraKey(t, vm, anchor);
+      const agg = aggregate(bars, keyOf);
+      const vv = vltOf(agg.bars, (252 * 390) / vm);
+      const kc = bars.map(x => keyOf(x.t));
+      vltValue = bars.map((_, i) => { const k = lastAtOrBelow(agg.keys, kc[i]); const lastOfBucket = i === n - 1 || kc[i + 1] !== kc[i]; return dAt(vv, lastOfBucket ? k : k - 1); });
+    } else {
+      // f_noLowerTf: never below the chart -> the chart's own bars
+      const vv = vltOf(bars, intraday ? (252 * 390) / chartMin : 252);
+      vltValue = chartIsW ? bars.map(() => NaN) : vv;
+    }
+  }
+  // RS (Ratio RSI): request.security("TICKER / QQQ", "D", ta.rsi(close, 14)[1], lookahead_on)
+  const rsValue: S = (() => {
+    const q = (input.qqq?.daily ?? []).filter(x => x && Number.isFinite(x.t));
+    if (!q.length || !dser.length) return bars.map(() => NaN);
+    const qc = new Map(q.map(x => [dayKey(x.t), x.c]));
+    const idx: number[] = [], ratio: number[] = [];
+    dser.forEach((x, k) => { const qv = qc.get(dKeys[k]); if (qv != null && qv !== 0) { idx.push(k); ratio.push(x.c / qv); } });
+    const rsi = rsiS(ratio, 14);
+    const byD: S = dser.map(() => NaN);
+    idx.forEach((k, j) => { byD[k] = rsi[j]; });
+    return bars.map((_, i) => Math.round(dAt(byD, closedD[i])));
+  })();
+  // VIX (CBOE:VIX, extended session, "D", close, lookahead_off) -> regime 1 calm .. 4 crisis
+  const vixPrice: S = (() => {
+    const vd = (input.vix?.daily ?? []).filter(x => x && Number.isFinite(x.t)).slice().sort((a, b) => a.t - b.t);
+    const v5 = (input.vix?.m5 ?? []).filter(x => x && Number.isFinite(x.t)).slice().sort((a, b) => a.t - b.t);
+    const vk = vd.map(x => dayKey(x.t));
+    const v5t = v5.map(x => x.t);
+    return bars.map((x, i) => {
+      if (tf === 'D') { const k = lastAtOrBelow(vk, dKeyC[i]); return k >= 0 && vk[k] === dKeyC[i] ? vd[k].c : NaN; }
+      if (chartIsW) { const k = lastAtOrBelow(vd.map(y => weekKey(y.t)), wKeyC[i]); return k >= 0 ? vd[k].c : NaN; }
+      if (dKeyC[i] === lastDayKeyC) {
+        if (v5.length) { const k = lastBelow(v5t, x.t + chartTfSec * 1000); if (k >= 0 && dayKey(v5[k].t) === dKeyC[i]) return v5[k].c; }
+        const k = lastAtOrBelow(vk, dKeyC[i]); return k >= 0 ? vd[k].c : NaN;
+      }
+      const k = lastBelow(vk, dKeyC[i]); return k >= 0 ? vd[k].c : NaN;
+    });
+  })();
   const dvolPass = bars.map((_, i) => {
     const k = offD[i];
     const prev = k - 1 >= 0 && k - 1 < dOff.length ? dOff[k - 1] : null;
@@ -419,7 +506,8 @@ export function vpci(input: VpciInput): VpciResult {
       const trend = bullTrend ? 20 : bearTrend ? -20 : 0;
       const ml = macdV.line[i], ms = macdV.sig[i];
       const macdScore = isNa(ml) || isNa(ms) ? 0 : ml > ms ? 5 : -5;
-      const rsConfirm = 0; // rsValue is na (deviation 2)
+      const rs = rsValue[i];
+      const rsConfirm = isNa(rs) ? 0 : rs >= 80 ? 10 : rs >= 65 ? 5 : rs <= 25 ? -10 : rs <= 40 ? -5 : 0;
       const pa = strongBull[i] ? 10 : strongBear[i] ? -10 : 0;
       const spike = volSpike && strongBull[i] ? 15 : volSpike && strongBear[i] ? -15 : 0;
       const htfS = macroTrend[i] === 1 && bullTrend ? 5 : macroTrend[i] === -1 && bearTrend ? -5 : 0;
@@ -1220,6 +1308,10 @@ export function vpci(input: VpciInput): VpciResult {
     if (isSetup) {
       if (bull) stars = (barRVOL >= 1.5 ? 1 : 0) + (c > ef && ef > es ? 1 : 0) + (macroT === 1 ? 1 : 0) + (vtr >= 60 ? 1 : 0) + (mf >= 50 ? 1 : 0) + (isVolSurge ? 1 : 0);
       else stars = (barRVOL >= 1.5 ? 1 : 0) + (c < ef && ef < es ? 1 : 0) + (macroT === -1 ? 1 : 0) + (vtr <= 40 ? 1 : 0) + (mf <= 50 ? 1 : 0) + (isVolSurge ? 1 : 0);
+      const vp = vixPrice[i];
+      const vixRegime = isNa(vp) ? 0 : vp <= o.vixComplacent ? 1 : vp < o.vixElevated ? 2 : vp < 35 ? 3 : 4;
+      if (o.useVIXGate && vixRegime === 1) stars -= 1;
+      if (o.useVIXGate && (vixRegime === 3 || vixRegime === 4)) stars += 1;
       stars = Math.max(0, Math.min(6, stars));
     }
 

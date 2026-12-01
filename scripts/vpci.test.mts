@@ -5,6 +5,7 @@
  *   npx tsx scripts/vpci.test.mts
  */
 
+import { existsSync, readFileSync } from 'node:fs';
 import { eq, near, ok, done } from './testkit.mts';
 import { vpci, type VpciResult } from '../src/lib/chart/vpci.ts';
 import type { Bar } from '../src/lib/chart/indicators.ts';
@@ -248,6 +249,29 @@ ok('1 intraday bar, no companions', vpci({ bars: [{ t: Date.parse('2026-12-01T09
   eq('m1: ORH from the first 5 one-minute bars', r1.levels.find(l => l.name === 'ORH')?.price, 104);
   // a forming last bar on a 5m chart still fires (V11.0: under 15 minutes signals fire live)
   ok('lastBarForming runs', vpci({ bars, chartTf: 5, daily: dailyUpTo, opts: { lastBarForming: true } }).cells.length === 11);
+}
+
+// ---- the owner's TradingView chart (NVDA, Day Trader profile), when the saved bars exist ----
+// TradingView's own bars, saved as {sym, res, bars: [[timeSec, o, h, l, c, v], ...]}. Skipped when
+// the folder is missing (CI). Targets are the cells TradingView VPCI V12.3 showed on the last bar.
+{
+  const dir = process.env.VPCI_TV_DIR ?? '/private/tmp/claude-501/-Users-thomas-Documents-CTT/60181d52-fe50-4dee-a6ac-110222f81d29/scratchpad/tvcmp';
+  const files = ['nvda_5.json', 'nvda_1.json', 'nvda_D.json', 'qqq_5.json', 'qqq_D.json', 'vix_5.json', 'vix_D.json'];
+  if (files.every(f => existsSync(`${dir}/${f}`))) {
+    const load = (f: string): Bar[] => (JSON.parse(readFileSync(`${dir}/${f}`, 'utf8')).bars as number[][]).map(r => ({ t: r[0] * 1000, o: r[1], h: r[2], l: r[3], c: r[4], v: r[5] ?? 0 }));
+    const m5 = load('nvda_5.json'), m1 = load('nvda_1.json'), daily = load('nvda_D.json');
+    const qqq = { m5: load('qqq_5.json'), daily: load('qqq_D.json') }, vix = { m5: load('vix_5.json'), daily: load('vix_D.json') };
+    const want = {
+      5: 'RVOL 0.6x | VOL 282.86M | $VOL 42.99B | CNF 35 ↑ | TRD CHP | VM CIL↑★ | MST ↑ | RHY ↑ | CHG% 1% | VTR 50 | MF 78 ↓',
+      D: 'RVOL 0.6x | VOL 282.86M | $VOL 43.15B | CNF 30 ↑ | TRD ↓↓ | VM DFT↓ | MST ↑ | RHY ↑ | CHG% 1.37% | VTR 68 | MF 84 ↑',
+    } as const;
+    for (const tf of [5, 'D'] as const) {
+      const r = vpci({ bars: tf === 5 ? m5 : daily, chartTf: tf, daily, m1, m5, qqq, vix });
+      eq(`TradingView NVDA ${tf} last-bar cells`, r.cells.map(c => `${c.key} ${c.text}`).join(' | '), want[tf]);
+    }
+    // the RS term is what takes VTR from 55 to 50: NVDA/QQQ daily RSI 40 or less = -5
+    eq('without QQQ the RS term is 0', vpci({ bars: m5, chartTf: 5, daily, m1, m5 }).cells.find(c => c.key === 'VTR')?.text, '55');
+  } else console.log('  (TradingView comparison bars not found — NVDA block skipped)');
 }
 
 done('vpci');

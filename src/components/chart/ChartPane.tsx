@@ -224,6 +224,8 @@ export interface PaneInfo {
   today: OrResult['today'] | undefined; exact: ExactLevels | null; bLevels: BriefLevel[];
   drawings: Drawing[]; selected: string | null;
   bdrdCluster: BdrdClusterRow[] | null;
+  /** the chart timeframe's own active BD / RD levels (the cluster row for it says only 'base') */
+  bdrdBase: { price: number; broken: boolean }[];
   deleteDrawing: (id: string) => void; selectDrawing: (id: string | null) => void; clearDrawings: () => void;
 }
 
@@ -318,6 +320,18 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
      Fetched only while BDRD is on; the active pane refreshes them every 60 s, others load once
      (Webull's 60 calls a minute are shared). A chart already on 1m / 5m reuses its own bars. */
   const [pane0H, setPane0H] = useState<number | null>(null);   // the price pane's height: VPCI's tables sit at its foot
+  /* VPCI's Day Trader profile reads RS against QQQ (14-day RSI of the daily close ratio): QQQ's
+     daily bars, fetched once per ticker while VPCI is on (no polling; the RS uses the last
+     completed day). */
+  const [qqqDaily, setQqqDaily] = useState<Bar[]>([]);
+  useEffect(() => {
+    if (!toggles.vpci) { setQqqDaily([]); return; }
+    if (fixture) { setQqqDaily(fixtureDaily('QQQ')); return; }
+    let stale = false;
+    bus.get('/api/admin/chart/bars?s=QQQ&tf=D')
+      .then(r => { const j = r.json as BarsResp | null; if (!stale && r.ok && Array.isArray(j?.bars)) setQqqDaily(unpack(j!.bars)); }).catch(() => {});
+    return () => { stale = true; };
+  }, [toggles.vpci, fixture, bus]);
   const [m1, setM1] = useState<Bar[]>([]);
   const [m5, setM5] = useState<Bar[]>([]);
   useEffect(() => {
@@ -451,9 +465,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       return runVpci({
         bars: view, chartTf, daily: daily.length ? daily : undefined,
         m1: tf === '1m' ? view : m1.length ? m1 : undefined, m5: tf === '5m' ? view : m5.length ? m5 : undefined,
+        qqq: qqqDaily.length ? { daily: qqqDaily } : undefined,
       });
     } catch { return null; }
-  }, [toggles.vpci, view, tf, daily, m1, m5]);
+  }, [toggles.vpci, view, tf, daily, m1, m5, qqqDaily]);
 
   // CTT BDRD Full V1.4 (lib/chart/bdrd): base + MTF Buy / Red dots and levels.
   const bdrdOut = useMemo<BdrdResult | null>(() => {
@@ -1129,8 +1144,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const lastRme = calc?.rme[calc.rme.length - 1];
   const today = calc?.or?.today;
   const lastC = last?.c ?? null;
+  const bdrdBase = useMemo(() => (bdrdOut?.levels ?? []).filter(l => l.active && l.scope === 'base').map(l => ({ price: l.price, broken: l.broken })), [bdrdOut]);
   const info = useMemo<PaneInfo>(() => ({
-    id, sym, tf, isDaily, last: lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdCluster: bdrdOut?.cluster ?? null, ...actions,
+    id, sym, tf, isDaily, last: lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdCluster: bdrdOut?.cluster ?? null, bdrdBase: bdrdBase, ...actions,
   }), [id, sym, tf, isDaily, lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdOut, actions]);
   const onInfoRef = useRef(onInfo);
   useEffect(() => { onInfoRef.current = onInfo; }, [onInfo]);

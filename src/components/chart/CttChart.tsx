@@ -679,29 +679,54 @@ export default function CttChart() {
                 )}
             </Section>
 
-            <Section title="Readings">
-              <KV k="RMV" v={lastRmv != null ? lastRmv.toFixed(1) : '—'} sub={lastReg?.squeeze ? `squeeze · ${lastReg.sqzBars} bars` : lastReg?.expansion ? 'expanding' : 'normal'} />
-              <KV k="RME" v={lastRme != null ? lastRme.toFixed(1) : '—'} sub={lastRme == null ? '' : lastRme >= 70 ? 'overbought' : lastRme <= -70 ? 'oversold' : 'from the 50 SMA'} />
-              {lastReg?.live && <p className="mt-1.5 text-[var(--muted)]">{lastReg.live}.</p>}
+            <Section title="Volatility & stretch">
+              <Meter label="RMV" value={lastRmv ?? null} min={0} max={100}
+                zones={[{ to: 20, color: 'rgba(168,85,247,0.55)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(249,115,22,0.55)' }]}
+                word={lastRmv == null ? '—' : lastReg?.squeeze ? `Squeeze · ${lastReg.sqzBars} bars` : lastRmv >= 70 ? 'Expanding' : 'Normal'}
+                tip="RMV — how busy price is versus its last 15 bars (0 quietest, 100 busiest). Under 20 is a squeeze, 70+ is expansion." />
+              <Meter label="RME" value={lastRme ?? null} min={-100} max={100}
+                zones={[{ to: -70, color: 'rgba(34,197,94,0.5)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(239,68,68,0.5)' }]}
+                word={lastRme == null ? '—' : lastRme >= 70 ? 'Overbought' : lastRme <= -70 ? 'Oversold' : lastRme >= 0 ? 'Above the 50 SMA' : 'Below the 50 SMA'}
+                tip="RME — stretch from the 50 SMA, scaled to the biggest stretch of the last 250 bars (−100 to +100). Beyond ±70 is stretched." />
+              {lastReg?.live && <p className="mt-2 text-[var(--muted)]"><span className="font-semibold" style={{ color: TONE[lastReg.tone] }}>{lastReg.regime}</span> · {lastReg.live}.</p>}
             </Section>
 
-            {pi?.bdrdCluster && pi.bdrdCluster.some(r => r.role !== 'off') && (
-              <Section title="BDRD cluster">
-                <div className="space-y-0.5">
-                  {pi.bdrdCluster.filter(r => r.role !== 'off').map(r => (
-                    <div key={r.slot} title={r.tip} className="grid grid-cols-[38px_44px_1fr] items-center gap-2 tabular-nums">
-                      <span className="text-[var(--muted)]">{r.tf}</span>
-                      <span className="font-semibold" style={{ color: r.state === 'BD' ? '#5b8dff' : r.state === 'RD' ? 'var(--down)' : 'var(--faint)' }}>
-                        {r.state === 'base' ? 'chart' : r.state === 'none' ? '—' : r.state}
-                      </span>
-                      <span className="text-[var(--muted)] truncate">
-                        {r.level != null ? fmt(r.level) : ''}{(r.state === 'BD' && r.bdBroken) || (r.state === 'RD' && r.rdBroken) ? ' ✕' : ''}{r.alignedBuy ? ' · aligned buy' : r.alignedSell ? ' · aligned sell' : ''}
-                      </span>
-                    </div>
-                  ))}
+            {pi?.bdrdCluster && pi.bdrdCluster.some(r => r.role !== 'off') && (() => {
+              const z = bdrdZones(pi.bdrdCluster, pi.bdrdBase ?? [], pi.tf, pi.last, pi.today?.atr ?? null);
+              const zone = (kind: 'S' | 'R', x: Zone | null) => (
+                <div className="rounded-lg bg-[var(--raise)] px-3 py-2.5">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[86px]">{kind === 'S' ? 'Support' : 'Resistance'}</span>
+                    {x ? <>
+                      <span className="text-[15px] font-semibold tabular-nums" style={{ color: kind === 'S' ? '#5b8dff' : 'var(--down)' }}>{x.lo === x.hi ? fmt(x.lo) : `${fmt(x.lo)}–${fmt(x.hi)}`}</span>
+                      <span className="ml-auto text-[11px] text-[var(--muted)] tabular-nums">{x.dist >= 0 ? '+' : '−'}{Math.abs(x.dist).toFixed(1)}%</span>
+                    </> : <span className="text-[var(--muted)]">none unbroken {kind === 'S' ? 'below' : 'above'}</span>}
+                  </div>
+                  {x && <div className="mt-1 ml-[94px] text-[11px] text-[var(--muted)]">{x.tfs.join(' · ')} {x.tfs.length > 1 ? 'agree' : 'only'}{x.strength >= 6 ? ' · strong' : x.strength >= 3 ? ' · moderate' : ' · light'}</div>}
                 </div>
-              </Section>
-            )}
+              );
+              return (
+                <Section title="BDRD support & resistance">
+                  <div className="space-y-2">
+                    {zone('R', z.resistance)}
+                    {zone('S', z.support)}
+                  </div>
+                  <details className="mt-2 group">
+                    <summary className="cursor-pointer text-[11px] text-[var(--faint)] hover:text-[var(--muted)] list-none">› Per timeframe</summary>
+                    <div className="mt-1.5 space-y-0.5">
+                      {pi.bdrdCluster.filter(r => r.role !== 'off').map(r => (
+                        <div key={r.slot} title={r.tip} className="grid grid-cols-[38px_44px_1fr] items-center gap-2 tabular-nums">
+                          <span className="text-[var(--muted)]">{r.tf}</span>
+                          <span className="font-semibold" style={{ color: r.state === 'BD' ? '#5b8dff' : r.state === 'RD' ? 'var(--down)' : 'var(--faint)' }}>{r.state === 'base' ? 'chart' : r.state === 'none' ? '—' : r.state}</span>
+                          <span className="text-[var(--muted)] truncate">{r.level != null ? fmt(r.level) : ''}{(r.state === 'BD' && r.bdBroken) || (r.state === 'RD' && r.rdBroken) ? ' ✕' : ''}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                </Section>
+              );
+            })()}
+
             {today && (
               <Section title={`Levels today${pi?.exact ? ' · 1-min exact' : ''}`}>
                 <div className="grid grid-cols-2 gap-x-6">
@@ -862,6 +887,61 @@ function MarketStrip({ fixture, onPick }: { fixture: boolean; onPick: (s: string
           <span style={{ color: m.mkmTone === 'green' ? 'var(--up)' : m.mkmTone === 'red' ? 'var(--down)' : 'var(--warn)' }}>{Number(m.mkm).toFixed(0)} {m.mkmRising ? '↑' : '↓'}</span>
         </span>
       )}
+    </div>
+  );
+}
+
+/* ---- BDRD summary: the strongest support / resistance zones across the cluster -----------------
+   Every unbroken BD / RD level (all timeframes, the chart's own included) below price is support,
+   above is resistance. Levels within max(0.15 ATR, 0.15% of price) of each other merge into one
+   zone; a zone's strength is the sum of its timeframes' weights (higher timeframes count more).
+   The strongest zone each side wins; a tie goes to the nearer one. */
+type Zone = { lo: number; hi: number; tfs: string[]; strength: number; dist: number };
+const TF_WEIGHT: Record<string, number> = { '2': 1, '3': 1, '5': 1.5, '15': 2, '45': 2.5, '1H5': 3, '65': 3, D: 4, W: 5 };
+function bdrdZones(rows: { tf: string; role: string; bdLevel: number | null; rdLevel: number | null; bdBroken: boolean; rdBroken: boolean }[], base: { price: number; broken: boolean }[], chartTf: string, last: number | null, atr: number | null): { support: Zone | null; resistance: Zone | null } {
+  if (!last) return { support: null, resistance: null };
+  const lv: { p: number; tf: string; w: number }[] = [];
+  const baseW = TF_WEIGHT[chartTf] ?? (chartTf === '1h' ? 3 : chartTf === '15m' ? 2 : chartTf === '5m' ? 1.5 : 1);
+  for (const b of base) if (!b.broken) lv.push({ p: b.price, tf: `${chartTf} (chart)`, w: baseW });
+  for (const r of rows) {
+    if (r.role === 'off') continue;
+    const tf = r.role === 'base' ? `${r.tf} (chart)` : r.tf, w = TF_WEIGHT[r.tf] ?? 1;
+    if (r.bdLevel != null && !r.bdBroken) lv.push({ p: r.bdLevel, tf, w });
+    if (r.rdLevel != null && !r.rdBroken) lv.push({ p: r.rdLevel, tf, w });
+  }
+  const tol = Math.max((atr ?? 0) * 0.15, last * 0.0015);
+  const build = (side: 'S' | 'R'): Zone | null => {
+    const xs = lv.filter(l => (side === 'S' ? l.p <= last : l.p > last)).sort((a, b) => (side === 'S' ? b.p - a.p : a.p - b.p));
+    const zones: Zone[] = [];
+    for (const l of xs) {
+      const z = zones.find(q => l.p >= q.lo - tol && l.p <= q.hi + tol);
+      if (z) { z.lo = Math.min(z.lo, l.p); z.hi = Math.max(z.hi, l.p); if (!z.tfs.includes(l.tf)) z.tfs.push(l.tf); z.strength += l.w; }
+      else zones.push({ lo: l.p, hi: l.p, tfs: [l.tf], strength: l.w, dist: 0 });
+    }
+    for (const z of zones) z.dist = ((side === 'S' ? z.hi : z.lo) / last - 1) * 100;
+    zones.sort((a, b) => b.strength - a.strength || Math.abs(a.dist) - Math.abs(b.dist));
+    return zones[0] ?? null;
+  };
+  return { support: build('S'), resistance: build('R') };
+}
+
+/** A horizontal meter: coloured zones, a marker at the value, the reading in words. */
+function Meter({ label, value, min, max, zones, word, tip }: { label: string; value: number | null; min: number; max: number; zones: { to: number; color: string }[]; word: string; tip: string }) {
+  const pct = (v: number) => `${((Math.max(min, Math.min(max, v)) - min) / (max - min)) * 100}%`;
+  let from = min;
+  return (
+    <div className="mb-3 last:mb-0" title={tip}>
+      <div className="flex items-baseline gap-2 mb-1.5">
+        <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-9">{label}</span>
+        <span className="text-[15px] font-semibold tabular-nums">{value == null ? '—' : value.toFixed(1)}</span>
+        <span className="ml-auto text-[11px] text-[var(--muted)]">{word}</span>
+      </div>
+      <div className="relative h-2 rounded-full overflow-hidden bg-[var(--line)]">
+        {zones.map((z, i) => { const l = pct(from); const w = `calc(${pct(z.to)} - ${l})`; from = z.to; return <span key={i} className="absolute inset-y-0" style={{ left: l, width: w, background: z.color }} />; })}
+      </div>
+      <div className="relative h-0">
+        {value != null && <span className="absolute -top-[11px] w-3.5 h-3.5 -ml-[7px] rounded-full border-2 border-[var(--panel)] bg-[var(--text)] shadow" style={{ left: pct(value) }} />}
+      </div>
     </div>
   );
 }
