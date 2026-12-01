@@ -69,3 +69,18 @@ export function dropBadTicks(bars: Bar[], k = 0.3): Bar[] {
   }
   return out;
 }
+
+/** Round-the-clock bars (crypto) into `n`-minute bars counted from midnight UTC each day — there
+ *  is no session to anchor to. */
+export function resampleClock(bars: Bar[], n: number): Bar[] {
+  const out: Bar[] = [];
+  let key = -1;
+  for (const b of bars) {
+    const day = Math.floor(b.t / 86400000) * 86400000, m = Math.floor((b.t - day) / 60000);
+    const start = day + Math.floor(m / n) * n * 60000;
+    const last = out[out.length - 1];
+    if (last && start === key) { last.h = Math.max(last.h, b.h); last.l = Math.min(last.l, b.l); last.c = b.c; last.v += b.v; }
+    else { out.push({ t: start, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }); key = start; }
+  }
+  return out;
+}

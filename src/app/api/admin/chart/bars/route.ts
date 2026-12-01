@@ -16,7 +16,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifySession, SESSION_COOKIE } from '@/lib/auth';
-import { feedBars, CHART_TFS, type ChartTf } from '@/lib/chart/feed';
+import { feedBars, isCrypto, CHART_TFS, type ChartTf } from '@/lib/chart/feed';
 import { sessionLevels, etClock } from '@/lib/chart/indicators';
 
 export const dynamic = 'force-dynamic';
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
   // ?before=<ms>: one page of older history (scroll-back), Polygon only, no exact OR levels.
   const beforeRaw = Number(req.nextUrl.searchParams.get('before'));
   const before = Number.isFinite(beforeRaw) && beforeRaw > 0 ? beforeRaw : undefined;
-  const needExact = !before && tf !== '1m' && tf !== '5m' && tf !== 'D' && tf !== 'W';   // bars coarser than the 5-min opening range
+  const needExact = !before && !isCrypto(s) && tf !== '1m' && tf !== '5m' && tf !== 'D' && tf !== 'W';   // crypto has no opening range   // bars coarser than the 5-min opening range
   const [main, oneMin] = await Promise.all([feedBars(s, tf, before), needExact ? feedBars(s, '1m') : Promise.resolve(null)]);
 
   let exact = null;

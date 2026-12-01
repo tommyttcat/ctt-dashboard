@@ -16,7 +16,7 @@
 
 import { webullConfigured, webullBars, webullDailyBarsWithToday, type WebullTimespan } from '@/lib/webull';
 import { etClock, type Bar } from './indicators';
-import { RESAMPLED, resampleIntraday, dropBadTicks } from './resample';
+import { RESAMPLED, resampleIntraday, resampleClock, dropBadTicks } from './resample';
 
 /* The chart offers 3m 5m 15m 45m 65m D W (owner, 30 Nov 2026). 1m is still served for the indicators
    that read 1-minute bars (BDRD, VPCI, the exact opening range); 1h for older saved layouts. */
@@ -65,6 +65,33 @@ const polygon: Feed = {
   },
 };
 
+/* Crypto (owner, 1 Dec 2026: "live price for ETH / BTC"): Coinbase Exchange's public candles —
+   real time, no key, 300 candles a call (paged back for more). Symbols like ETHUSD / BTCUSD. The
+   request carries only the product id. Cost: 1-4 calls per chart refresh, server side, no KV. */
+export const isCrypto = (sym: string) => /^(BTC|ETH|SOL|XRP|DOGE|LTC|AVAX|LINK|ADA)USD$/.test(sym);
+const CB_GRAN: Record<string, number> = { '1m': 60, '3m': 60, '5m': 300, '15m': 900, '45m': 900, '65m': 300, '1h': 3600, D: 86400, W: 86400 };
+const CB_PAGES: Record<string, number> = { '1m': 3, '3m': 4, '5m': 3, '15m': 3, '45m': 4, '65m': 4, '1h': 3, D: 3, W: 5 };
+async function coinbaseBars(sym: string, tf: ChartTf, before?: number): Promise<Bar[]> {
+  const product = `${sym.slice(0, -3)}-USD`, g = CB_GRAN[tf], pages = before ? 2 : CB_PAGES[tf];
+  let end = before ? before - 1 : Date.now();
+  const all: Bar[] = [];
+  for (let i = 0; i < pages; i++) {
+    const start = end - 300 * g * 1000;
+    const url = `https://api.exchange.coinbase.com/products/${product}/candles?granularity=${g}&start=${new Date(start).toISOString()}&end=${new Date(end).toISOString()}`;
+    const res = await fetch(url, { headers: { 'User-Agent': 'ctt-chart' }, cache: 'no-store', signal: AbortSignal.timeout(10000) });
+    if (!res.ok) throw new Error(`coinbase ${res.status}`);
+    const rows = (await res.json()) as [number, number, number, number, number, number][];
+    if (!Array.isArray(rows) || !rows.length) break;
+    for (const [t, l, h, o, c, v] of rows) all.push({ t: t * 1000, o, h, l, c, v });
+    end = start - 1;
+  }
+  const bars = Array.from(new Map(all.map(b => [b.t, b])).values()).sort((a, b) => a.t - b.t);
+  if (tf === '3m') return resampleClock(bars, 3);
+  if (tf === '45m') return resampleClock(bars, 45);
+  if (tf === '65m') return resampleClock(bars, 65);
+  return bars;
+}
+
 /* TradeStation goes here when the owner connects it: a Feed with ready() checking its token. */
 const FEEDS: Feed[] = [webull, polygon];
 
@@ -90,6 +117,15 @@ export function toWeekly(daily: Bar[]): Bar[] {
  *  backwards (Polygon; Webull's bar API only serves the latest N). */
 export async function feedBars(sym: string, tf: ChartTf, before?: number): Promise<FeedBars & { errors: string[] }> {
   const errors: string[] = [];
+  if (isCrypto(sym)) {
+    try {
+      let bars = await coinbaseBars(sym, tf, before);
+      if (tf === 'W') bars = toWeekly(bars);
+      if (bars.length) return { bars, source: 'coinbase', delayed: false, errors };
+      errors.push('coinbase: no bars');
+    } catch (e) { errors.push(`coinbase: ${(e as Error)?.message ?? e}`); }
+    return { bars: [], source: 'none', delayed: true, errors };
+  }
   for (const f of FEEDS) {
     if (!f.ready() || (before && !f.pages)) continue;
     try {

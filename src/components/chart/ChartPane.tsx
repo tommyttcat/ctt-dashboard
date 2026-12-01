@@ -61,6 +61,8 @@ export const fixtureBars = (s: string, t: Tf): Bar[] =>
 /** An rgba colour with its alpha scaled (lines lighter than their names; owner, 1 Dec 2026). */
 const fade = (c: string, k: number) => c.replace(/rgba\(([^)]+),\s*([\d.]+)\)/, (_, rgb, al) => `rgba(${rgb},${Math.round(Number(al) * k * 100) / 100})`);
 const LINE_FADE = 0.65;
+/** Crypto symbols (Coinbase feed, lib/chart/feed isCrypto). */
+const CRYPTO = /^(BTC|ETH|SOL|XRP|DOGE|LTC|AVAX|LINK|ADA)USD$/;
 const PANE_SIZES_KEY = 'ctt_chart_pane_sizes_v2';   // v1 also saved on plain clicks: dropped
 function readPaneSizes(): Record<string, number[]> {
   try { const v = JSON.parse(localStorage.getItem(PANE_SIZES_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
@@ -542,12 +544,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const calc = useMemo(() => {
     if (!view.length) return null;
     const clouds = toggles.clouds ? emaClouds(view) : [];
-    const or = toggles.or && !isDaily && daily.length ? orLevels(bars, daily, {}, exact) : null;
+    const or = toggles.or && !isDaily && !CRYPTO.test(sym) && daily.length ? orLevels(bars, daily, {}, exact) : null;   // crypto: no opening range
     const rmv = rmvSeries(view);
     const { rme, ext: extPct } = rmeSeries(view);
     const regime = rmveRegime(view, rmv, rme);
     return { clouds, or, rmv, rme, ext: extPct, regime };
-  }, [view, bars, daily, exact, toggles.clouds, toggles.or, isDaily]);
+  }, [view, bars, daily, exact, toggles.clouds, toggles.or, isDaily, sym]);
 
   const studyOut = useMemo(() => studies.map(st => ({ st, out: st.id === 'vp' ? null : computeInst(st, view) })), [studies, view]);
 
@@ -808,7 +810,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const shapes: Shape[] = [];
     const topShapes: Shape[] = [];
     // Pre- and post-market bars sit on a faintly shaded background, so the session reads at a glance.
-    if (!isDaily) {
+    if (!isDaily && !CRYPTO.test(sym)) {   // crypto trades round the clock: no session shading
       const ext = view.flatMap((b, i) => { const m = etClock(b.t).mins; return m < 570 || m >= 960 ? [{ t: shown[i].t, color: c.ext }] : []; });
       if (ext.length) shapes.push({ kind: 'cols', pts: ext });
     }

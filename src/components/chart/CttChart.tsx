@@ -1050,10 +1050,9 @@ const IconList = () => (
 type MQ = Record<string, { price: number; pct: number }>;
 type MKT = { mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null };
 const MQ_FIXTURE: MQ = { SPY: { price: 731.8, pct: 0.42 }, QQQ: { price: 656.8, pct: 0.65 }, IWM: { price: 241.2, pct: 0.22 }, VIX: { price: 16.4, pct: -3.1 }, BTC: { price: 96420, pct: 1.8 }, ETH: { price: 3410, pct: 2.4 } };
-const MQ_CHART: Record<string, string> = { SPY: 'SPY', QQQ: 'QQQ', IWM: 'IWM', VIX: 'VIXY', BTC: 'IBIT', ETH: 'ETHA' };
-/* The chart's feeds (Webull, Polygon) carry US stocks and ETFs, not crypto or the VIX index itself,
-   so those three open their ETF stand-ins — and say so on hover. */
-const MQ_WHY: Record<string, string> = { VIX: 'VIXY, the VIX futures ETF', BTC: 'IBIT, the bitcoin ETF', ETH: 'ETHA, the ether ETF' };
+const MQ_CHART: Record<string, string> = { SPY: 'SPY', QQQ: 'QQQ', IWM: 'IWM', VIX: 'VIXY', BTC: 'BTCUSD', ETH: 'ETHUSD' };   // BTC / ETH: live Coinbase candles (lib/chart/feed)
+/* The VIX index itself has no bar feed here, so it opens its ETF stand-in — and says so on hover. */
+const MQ_WHY: Record<string, string> = { VIX: 'VIXY, the VIX futures ETF' };
 function MarketStrip({ fixture, onPick }: { fixture: boolean; onPick: (s: string) => void }) {
   const [q, setQ] = useState<MQ | null>(fixture ? MQ_FIXTURE : null);
   const [m, setM] = useState<MKT | null>(null);
@@ -1071,7 +1070,7 @@ function MarketStrip({ fixture, onPick }: { fixture: boolean; onPick: (s: string
         // VIX up is risk off: colour it the other way round.
         const good = x ? (k === 'VIX' ? x.pct <= 0 : x.pct >= 0) : true;
         return (
-          <button key={k} onClick={() => onPick(MQ_CHART[k])} title={MQ_WHY[k] ? `Charts ${MQ_WHY[k]} — the chart's data feeds carry stocks and ETFs, not ${k} itself` : `Chart ${MQ_CHART[k]}`} className="flex items-baseline gap-1.5 shrink-0 hover:opacity-80">
+          <button key={k} onClick={() => onPick(MQ_CHART[k])} title={MQ_WHY[k] ? `Charts ${MQ_WHY[k]} — no bar feed for the VIX index itself` : `Chart ${MQ_CHART[k]}`} className="flex items-baseline gap-1.5 shrink-0 hover:opacity-80">
             <span className="text-[var(--muted)] font-medium">{k}</span>
             <span className="text-[var(--text)]">{x ? fmtP(k, x.price) : '—'}</span>
             <span style={{ color: x ? (good ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>{x ? `${x.pct >= 0 ? '+' : ''}${x.pct.toFixed(2)}%` : ''}</span>
