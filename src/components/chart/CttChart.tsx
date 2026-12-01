@@ -239,9 +239,21 @@ export default function CttChart() {
   const [editing, setEditing] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   /* The side columns auto-hide like the macOS Dock (owner, 1 Dec 2026) unless pinned; remembered in this browser. */
+  /* Auto-hide is a per-device switch (owner, 1 Dec 2026: hide on the iPad, "desktop not so much"): with nothing
+     saved, a touch screen starts auto-hiding and a mouse screen starts docked. v2 key so the first visit after
+     this change gets that default (v1 was written before it was read, so every browser saved "auto-hide"). */
   const [dockPin, setDockPin] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
-  useEffect(() => { try { const v = JSON.parse(localStorage.getItem('ctt_chart_dock') || '{}'); setDockPin({ left: v.left === true, right: v.right === true }); } catch { /* none */ } }, []);
-  useEffect(() => { try { localStorage.setItem('ctt_chart_dock', JSON.stringify(dockPin)); } catch { /* storage off */ } }, [dockPin]);
+  const dockLoaded = useRef(false);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('ctt_chart_dock_v2');
+      if (raw) { const v = JSON.parse(raw); setDockPin({ left: v.left === true, right: v.right === true }); }
+      else { const docked = !window.matchMedia('(pointer: coarse)').matches; setDockPin({ left: docked, right: docked }); }
+    } catch { /* none */ }
+    dockLoaded.current = true;
+  }, []);
+  useEffect(() => { if (!dockLoaded.current) return; try { localStorage.setItem('ctt_chart_dock_v2', JSON.stringify(dockPin)); } catch { /* storage off */ } }, [dockPin]);
+  const autoHide = !dockPin.left && !dockPin.right;
   const [watchOpen, setWatchOpen] = useState(true);
   const [brief, setBrief] = useState<unknown>(null);
   const [alerts, setAlerts] = useState<AlertStore>({ alerts: [], fired: [] });
@@ -832,6 +844,8 @@ export default function CttChart() {
             <IconGrid /> Cards
           </button>
           <HeadBtn active={panelOpen} onClick={() => setPanelOpen(o => !o)} label="CTT panel"><IconPanel /></HeadBtn>
+          <span className="hidden md:block"><HeadBtn active={autoHide} onClick={() => setDockPin(autoHide ? { left: true, right: true } : { left: false, right: false })}
+            label={autoHide ? 'Auto-hide side columns: ON — click to keep them docked' : 'Auto-hide side columns: OFF — click to hide them until the pointer reaches the edge'}><IconAutoHide /></HeadBtn></span>
           <HeadBtn onClick={toggleTheme} label={theme === 'light' ? 'Dark mode' : 'Light mode'}>{theme === 'light' ? <IconMoon /> : <IconSun />}</HeadBtn>
         </div>
 
@@ -1282,6 +1296,10 @@ export function regimeWord(code: string | undefined | null): string {
   return `${REGIME_WORD[m[1]] ?? m[1]}${rest ? ' ' + rest : ''}`;
 }
 
+function IconAutoHide() {
+  return <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l-2 3 2 3M17 9l2 3-2 3" /></svg>;
+}
+
 function HeadBtn({ children, onClick, active, label }: { children: React.ReactNode; onClick: () => void; active?: boolean; label: string }) {
   return (
     <button onClick={onClick} title={label} aria-label={label} aria-pressed={active}
@@ -1327,21 +1345,46 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', children }: 
   side: 'left' | 'right'; pinned: boolean; onPin: () => void; widthCls: string; className?: string; children: React.ReactNode;
 }) {
   const [shown, setShown] = useState(false);
+  const shownRef = useRef(false);
+  shownRef.current = shown;
+  const asideRef = useRef<HTMLElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const later = (v: boolean, ms: number) => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => setShown(v), ms); };
+  const later = (v: boolean, ms: number) => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => { timer.current = null; setShown(v); }, ms); };
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   /* Open on the pointer's position, not a strip it has to rest on (owner, 1 Dec 2026: "sides don't pop out" —
      a quick flick to the screen edge crossed an 8 px strip, or left the window, before it fired). Opens at once
      within 6 px of this edge, or when the pointer leaves the window through it; desktop widths only. */
   useEffect(() => {
     if (pinned) return;
-    const open = () => { if (timer.current) clearTimeout(timer.current); setShown(true); };
+    const open = () => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } setShown(true); };
     const nearEdge = (x: number, pad: number) => (side === 'left' ? x <= pad : x >= window.innerWidth - pad);
-    const onMove = (e: MouseEvent) => { if (window.innerWidth >= 768 && !e.buttons && nearEdge(e.clientX, 6)) open(); };
+    /* Hide from the pointer's position too (owner, 1 Dec 2026: "sidebars get stuck"): a column opened by a flick
+       past the edge, or by leaving the window, never saw a mouseleave when the pointer came back elsewhere. Now any
+       move that lands clear of the open column (8 px slack) hides it after 0.25 s, however the pointer got there. */
+    const onMove = (e: MouseEvent) => {
+      if (window.innerWidth < 768) return;
+      if (!e.buttons && nearEdge(e.clientX, 6)) { open(); return; }
+      if (!shownRef.current) return;
+      // Judge against where the column comes to rest, not its live box: mid-slide it is still partly off-screen,
+      // and a move inward from the edge during those 0.2 s would read as "off the column" and shut it again.
+      const el = asideRef.current, host = el?.offsetParent?.getBoundingClientRect();
+      if (!el || !host) return;
+      const r = el.getBoundingClientRect(), w = r.width;
+      const left = side === 'left' ? host.left : host.right - w;
+      const over = e.clientX >= left - 8 && e.clientX <= left + w + 8 && e.clientY >= r.top - 8 && e.clientY <= r.bottom + 8;
+      if (over) { if (timer.current) { clearTimeout(timer.current); timer.current = null; } }
+      else if (!timer.current) later(false, 250);
+    };
     const onOut = (e: MouseEvent) => { if (!e.relatedTarget && window.innerWidth >= 768 && nearEdge(e.clientX, 24)) open(); };
+    // A tap outside the open column closes it (iPad), whether or not the browser also sends a mouse move.
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' || !shownRef.current) return;
+      if (asideRef.current && !asideRef.current.contains(e.target as Node)) later(false, 0);
+    };
     window.addEventListener('mousemove', onMove);
     document.addEventListener('mouseout', onOut);
-    return () => { window.removeEventListener('mousemove', onMove); document.removeEventListener('mouseout', onOut); };
+    window.addEventListener('pointerdown', onDown);
+    return () => { window.removeEventListener('mousemove', onMove); document.removeEventListener('mouseout', onOut); window.removeEventListener('pointerdown', onDown); };
   }, [pinned, side]);
   const pin = (
     <button onClick={onPin} title={pinned ? 'Unpin — hide until the pointer reaches this edge' : 'Pin — keep this column open'} aria-pressed={pinned}
@@ -1357,10 +1400,18 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', children }: 
   const off = side === 'left' ? 'md:-translate-x-full' : 'md:translate-x-full';
   return (
     <>
-      <aside onMouseEnter={() => { if (timer.current) clearTimeout(timer.current); setShown(true); }} onMouseLeave={() => later(false, 300)}
+      <aside ref={asideRef} onMouseEnter={() => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } setShown(true); }} onMouseLeave={() => later(false, 300)}
         className={`relative md:absolute md:inset-y-0 ${mdEdge} md:z-50 shrink-0 ${widthCls} bg-[var(--panel)] overflow-y-auto overscroll-contain md:shadow-[0_0_40px_-8px_rgba(0,0,0,0.6)] md:transition-transform md:duration-200 md:ease-out ${shown ? 'md:translate-x-0' : off} ${className}`}>
         {pin}{children}
       </aside>
+      {/* A finger can't hover at the screen edge (iPad), so a hidden column leaves a small tab to tap; a tap
+          anywhere else closes it again through the move check above. */}
+      {!shown && (
+        <button onClick={() => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } setShown(true); }} aria-label={`Show the ${side} column`}
+          className={`hidden md:grid absolute top-1/2 -translate-y-1/2 ${side === 'left' ? 'left-0 rounded-r-md' : 'right-0 rounded-l-md'} z-40 w-3 h-14 place-items-center bg-[var(--raise)] border border-[var(--line)] text-[var(--faint)] hover:text-[var(--text)]`}>
+          <span className="block w-0.5 h-6 rounded bg-current" />
+        </button>
+      )}
     </>
   );
 }
