@@ -77,6 +77,7 @@ const TIER: Record<string, { dot: string; word: string }> = {
 const TONE: Record<RmveBar['tone'], string> = { up: 'var(--up)', down: 'var(--down)', warn: 'var(--warn)', neutral: 'var(--muted)' };
 
 const TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/;
+const fmtCap = (v: number) => (v >= 1e12 ? `$${(v / 1e12).toFixed(2)}T` : v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${Math.round(v / 1e6)}M` : `$${Math.round(v / 1e3)}K`);
 const rsColor = (rs: number | null) => (rs == null ? 'var(--faint)' : rs >= 90 ? '#e879f9' : rs >= 80 ? 'var(--up)' : rs >= 70 ? '#60a5fa' : 'var(--muted)');
 const etTime = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit' });
 
@@ -224,6 +225,8 @@ export default function CttChart() {
   }, [ws.grid, ws.panes]);
   const [info, setInfo] = useState<PaneInfo | null>(null);
   const [openHits, setOpenHits] = useState<Set<string>>(new Set());   // scan checklist cards opened in the side panel
+  /* Shares / market cap for the MCAP tile (api/admin/chart/name — browser-cached a week, so no extra calls). */
+  const [coInfo, setCoInfo] = useState<{ s: string; shares: number | null; mcap: number | null } | null>(null);
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
@@ -340,6 +343,15 @@ export default function CttChart() {
   };
   const sym = activePane.sym, tf = activePane.tf;
   const pi = info && info.id === activePane.id ? info : null;   // the active pane's report
+  useEffect(() => {
+    if (fixture) { setCoInfo({ s: sym, shares: 2.44e10, mcap: null }); return; }
+    if (isBreadthSym(sym)) { setCoInfo(null); return; }
+    let stale = false;
+    fetch(`/api/admin/chart/name?s=${encodeURIComponent(sym)}`).then(r => (r.ok ? r.json() : null))
+      .then(j => { if (!stale) setCoInfo(j ? { s: sym, shares: typeof j.shares === 'number' ? j.shares : null, mcap: typeof j.mcap === 'number' ? j.mcap : null } : null); }).catch(() => {});
+    return () => { stale = true; };
+  }, [sym, fixture]);
+  const mcapNow = coInfo && coInfo.s === sym ? (coInfo.shares && pi?.last ? coInfo.shares * pi.last : coInfo.mcap) : null;
   const wsRef = useRef(ws);
   useEffect(() => { wsRef.current = ws; }, [ws]);
   const activeHandle = useCallback(() => handles.current.get(wsRef.current.active) ?? null, []);
@@ -893,7 +905,7 @@ export default function CttChart() {
           <aside className="md:w-[340px] shrink-0 border-t md:border-t-0 md:border-l border-[var(--line)] bg-[var(--panel)] overflow-y-auto overscroll-contain">
             <TodayEvents current={sym} onPick={go} fixture={fixture} />
             <Section title="On CTT today">
-              <div className="grid grid-cols-3 gap-2 mb-3">
+              <div className="grid grid-cols-[0.8fr_0.8fr_1.2fr_1.2fr] gap-1.5 mb-3">   {/* RS / Stage are short; RMVE and MCAP get the room */}
                 <Stat label="RS" tip={`12-month relative strength percentile${ctx?.rsAsOf ? `, as of ${ctx.rsAsOf}` : ''}.${ctx?.rsReason ? ' ' + ctx.rsReason : ''}`}>
                   <span style={{ color: rsColor(ctx?.rs ?? null) }}>{ctx?.rs ?? '—'}</span>
                 </Stat>
@@ -901,7 +913,11 @@ export default function CttChart() {
                   <span style={{ color: stage ? stageHex(stage.label) : 'var(--faint)' }}>{stage?.short || '—'}</span>
                 </Stat>
                 <Stat label="RMVE" tip={lastReg?.live || ''}>
-                  <span style={{ color: regimeColor(lastReg?.regime, lastReg ? TONE[lastReg.tone] : 'var(--faint)') }}>{regimeWord(lastReg?.regime)}</span>
+                  <span className={regimeWord(lastReg?.regime).length > 8 ? 'text-[12px]' : ''} style={{ color: regimeColor(lastReg?.regime, lastReg ? TONE[lastReg.tone] : 'var(--faint)') }}>{regimeWord(lastReg?.regime)}</span>
+                </Stat>
+                {/* MCAP (owner, 1 Dec 2026): shares outstanding × the live price, else Polygon's market cap. */}
+                <Stat label="MCAP" tip={mcapNow != null ? `Market cap ${fmtCap(mcapNow)}${coInfo?.shares && pi?.last ? ` — ${(coInfo.shares / 1e6).toFixed(1)}M shares × ${pi.last.toFixed(2)}` : ' (Polygon reference)'}` : 'No market cap for this symbol.'}>
+                  <span className="text-[var(--text)]">{mcapNow != null ? fmtCap(mcapNow) : '—'}</span>
                 </Stat>
               </div>
               {ctx && (() => {
@@ -1273,9 +1289,9 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 function Stat({ label, tip, children }: { label: string; tip: string; children: React.ReactNode }) {
   return (
-    <div title={tip} className="rounded-lg bg-[var(--raise)] px-3 py-2">
+    <div title={tip} className="rounded-lg bg-[var(--raise)] px-2.5 py-2 min-w-0">
       <div className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">{label}</div>
-      <div className="mt-0.5 text-[15px] font-semibold tabular-nums">{children}</div>
+      <div className="mt-0.5 text-[14px] font-semibold tabular-nums whitespace-nowrap">{children}</div>
     </div>
   );
 }
