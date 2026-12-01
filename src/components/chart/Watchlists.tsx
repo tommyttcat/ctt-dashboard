@@ -157,6 +157,9 @@ type Market = {
 type Tone = 'green' | 'amber' | 'red' | 'slate';
 type ScoreTiles = { tiles: { label: string; value: string; sub: string | null; color: Tone; subColor: Tone | null; split?: [number, number] | null; dir?: number }[]; adv: number | null; dec: number | null; nh: number | null; nl: number | null };
 /** Short tile names for the narrow column; the full name is in the hover. */
+/* Above 40-day's sub-line, short (owner, 1 Dec 2026): "OVERSOLD · from 21%" → "OS - Bounce 21%". */
+const shortSub = (label: string, sub: string) => (label !== 'ABOVE 40-DAY' ? sub
+  : sub.replace(/^OVERSOLD/i, 'OS').replace(/^OVERBOUGHT/i, 'OB').replace(/\s*·\s*from\s*/i, ' - Bounce '));
 const TILE_SHORT: Record<string, string> = { 'FEAR (VIX)': 'FEAR', PARTICIPATION: 'PARTICIP.', 'ABOVE 40-DAY': 'ABOVE 40D', 'STAGE 2 (S2)': 'STAGE 2', 'HIGHS/LOWS TREND': 'H/L TREND', 'BIG MOVERS': 'BIG MOVERS' };
 const FIXTURE_TILES: ScoreTiles = {
   tiles: [
@@ -204,7 +207,7 @@ function MarketCard({ fixture }: { fixture: boolean }) {
                 {t.split ? <><span className="text-[var(--up)]">{t.split[0]}▲</span><span className="text-[var(--faint)] mx-0.5">/</span><span className="text-[var(--down)]">{t.split[1]}▼</span></>
                   : <>{t.value}{t.dir ? <span className="text-[8px] ml-0.5">{t.dir > 0 ? '▲' : '▼'}</span> : null}</>}
               </div>
-              {t.sub && <div className="text-[9px] leading-[1.25] tabular-nums line-clamp-2" style={{ color: t.subColor ? TONE_COLOR[t.subColor] : 'var(--muted)' }}>{t.sub}</div>}
+              {t.sub && <div className="text-[9px] leading-[1.25] tabular-nums line-clamp-2" style={{ color: t.subColor ? TONE_COLOR[t.subColor] : 'var(--muted)' }}>{shortSub(t.label, t.sub)}</div>}
             </div>
           ))}
         </div>
