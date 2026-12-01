@@ -669,16 +669,23 @@ export default function CttChart() {
           {menu === 'layout' && (
             <div className="absolute left-0 top-[calc(100%+8px)] z-50 w-[272px] rounded-xl border border-[var(--line2)] bg-[var(--panel)] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)] p-3 text-[12px]">
               <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Layout</div>
-              <div className="grid grid-cols-5 gap-1">
-                {GRIDS.map(g => (
-                  <button key={g} onClick={() => setGrid(g)} title={GRID_LABEL[g]} aria-label={GRID_LABEL[g]} aria-pressed={ws.grid === g}
-                    className={`h-8 grid place-items-center rounded-lg ${ws.grid === g ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
-                    <svg viewBox="0 0 20 14" className="w-5 h-[14px]" fill="none" stroke="currentColor" strokeWidth={1.1}>
-                      {GRID_ICON[g].map(([x, y, w, h], i) => <rect key={i} x={x} y={y} width={w} height={h} rx={1} />)}
-                    </svg>
-                  </button>
-                ))}
-              </div>
+              {/* Two rows (owner, 1 Dec 2026): charts side by side 1-4 (and two stacked), then the
+                  market-on-top layouts 2+1 … 2+4. */}
+              {([['Side by side', ['1', '2h', '3c', '4c', '2v']], ['QQQ · SPY on top', ['2+1', '2+2', '2+3', '2+4']]] as [string, Grid[]][]).map(([head, gs]) => (
+                <div key={head} className="mb-2 last:mb-0">
+                  <div className="mb-1 text-[10px] text-[var(--faint)]">{head}</div>
+                  <div className="grid grid-cols-5 gap-1">
+                    {gs.map(g => (
+                      <button key={g} onClick={() => setGrid(g)} title={GRID_LABEL[g]} aria-label={GRID_LABEL[g]} aria-pressed={ws.grid === g}
+                        className={`h-8 grid place-items-center rounded-lg ${ws.grid === g ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
+                        <svg viewBox="0 0 20 14" className="w-5 h-[14px]" fill="none" stroke="currentColor" strokeWidth={1.1}>
+                          {GRID_ICON[g].map(([x, y, w, h], i) => <rect key={i} x={x} y={y} width={w} height={h} rx={1} />)}
+                        </svg>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
               <div className="mt-3 space-y-0.5">
                 {([['linkSym', 'Link symbol'], ['linkTf', 'Link timeframe'], ['syncCross', 'Sync crosshair']] as const).map(([k, label]) => (
                   <button key={k} onClick={() => setLink(k)} className="w-full flex items-center justify-between px-1 py-1.5 rounded-lg hover:bg-[var(--raise)]">
