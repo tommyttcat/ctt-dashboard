@@ -857,7 +857,7 @@ export default function CttChart() {
                   <span style={{ color: stage ? stageHex(stage.label) : 'var(--faint)' }}>{stage?.short || '—'}</span>
                 </Stat>
                 <Stat label="RMVE" tip={lastReg?.live || ''}>
-                  <span style={{ color: lastReg ? TONE[lastReg.tone] : 'var(--faint)' }}>{regimeWord(lastReg?.regime)}</span>
+                  <span style={{ color: regimeColor(lastReg?.regime, lastReg ? TONE[lastReg.tone] : 'var(--faint)') }}>{regimeWord(lastReg?.regime)}</span>
                 </Stat>
               </div>
               {ctx?.catalyst && (
@@ -909,7 +909,7 @@ export default function CttChart() {
                 zones={[{ to: -70, color: 'rgba(34,197,94,0.5)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(239,68,68,0.5)' }]}
                 word={lastRme == null ? '—' : lastRme >= 70 ? 'Overbought' : lastRme <= -70 ? 'Oversold' : lastRme >= 0 ? 'Above the 50 SMA' : 'Below the 50 SMA'}
                 tip="RME — stretch from the 50 SMA, scaled to the biggest stretch of the last 250 bars (−100 to +100). Beyond ±70 is stretched." />
-              {lastReg?.live && <p className="mt-2 text-[var(--muted)]"><span className="font-semibold" style={{ color: TONE[lastReg.tone] }}>{regimeWord(lastReg.regime)}</span> · {lastReg.live}.</p>}
+              {lastReg?.live && <p className="mt-2 text-[var(--muted)]"><span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span> · {lastReg.live}.</p>}
             </Section>
 
             {pi?.bdrdCluster && pi.bdrdCluster.some(r => r.role !== 'off') && (() => {
@@ -1140,6 +1140,10 @@ function Meter({ label, value, min, max, zones, word, tip }: { label: string; va
 const REGIME_WORD: Record<string, string> = {
   CIL: 'COIL', SPR: 'SPRING', LDD: 'LOADED', BRK: 'BREAKOUT', TRD: 'TREND', CLX: 'CLIMAX', STR: 'STRETCH', DFT: 'DRIFT',
 };
+/** ↑ green, ↓ red (owner, 1 Dec 2026: "color code accordingly"); no arrow → the regime's own tone. */
+function regimeColor(code: string | undefined | null, fallback: string): string {
+  return code?.includes('↑') ? 'var(--up)' : code?.includes('↓') ? 'var(--down)' : fallback;
+}
 export function regimeWord(code: string | undefined | null): string {
   if (!code) return '—';
   const m = code.match(/^([A-Z]{3})(.*)$/);
