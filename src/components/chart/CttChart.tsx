@@ -583,11 +583,12 @@ export default function CttChart() {
         <span className="w-px h-6 bg-[var(--line)]" />
         <span className="hidden md:block"><HeadBtn active={watchOpen} onClick={() => setWatchOpen(o => !o)} label="Watchlists"><IconList /></HeadBtn></span>
 
-        {/* Ticker + search */}
-        <div className="relative flex items-center">
+        {/* Ticker + search. Fixed widths from here to the tabs (owner, 1 Dec 2026: "static, no
+            movement") — a longer ticker or price never shifts the timeframes, tools or market strip. */}
+        <div className="relative flex items-center shrink-0">
           <button onClick={() => { setSearchOpen(true); setQuery(''); setTimeout(() => searchRef.current?.focus(), 0); }}
-            className="group flex items-baseline gap-2 rounded-lg px-2 py-1 hover:bg-[var(--raise)] transition-colors">
-            <span className="text-[19px] font-semibold tracking-[-0.01em]">{sym}</span>
+            className="group w-[128px] flex items-baseline justify-between gap-2 rounded-lg px-2 py-1 hover:bg-[var(--raise)] transition-colors">
+            <span className="text-[19px] font-semibold tracking-[-0.01em] truncate">{sym}</span>
             <span className="text-[var(--faint)] group-hover:text-[var(--muted)]"><IconSearch /></span>
           </button>
           <button onClick={() => toggleFav(sym)} title={favorites.includes(sym) ? `Remove ${sym} from Favorites  ·  ⌥W` : `Add ${sym} to Favorites  ·  ⌥W`}
@@ -625,7 +626,7 @@ export default function CttChart() {
         </div>
 
         {/* Price */}
-        <div className="flex items-baseline gap-2 tabular-nums">
+        <div className="w-[170px] shrink-0 flex items-baseline gap-2 tabular-nums overflow-hidden">
           <span className="text-[17px] font-medium">{fmt(pi?.last)}</span>
           {chg != null && (
             <span className="text-[12px] font-semibold px-1.5 py-0.5 rounded-md" style={{ color: up ? 'var(--up)' : 'var(--down)', background: up ? 'color-mix(in srgb, var(--up) 12%, transparent)' : 'color-mix(in srgb, var(--down) 12%, transparent)' }}>
@@ -635,7 +636,7 @@ export default function CttChart() {
         </div>
 
         {/* Timeframes */}
-        <div className="ml-4 flex items-center rounded-lg bg-[var(--raise)] p-0.5">
+        <div className="ml-2 shrink-0 flex items-center rounded-lg bg-[var(--raise)] p-0.5">
           {TFS.map((t, i) => (
             <button key={t} onClick={() => setTimeframe(t)} title={`${t}  ·  key ${i + 1}`}
               className={`px-2.5 h-7 rounded-md text-[12px] font-medium tabular-nums transition-colors ${tf === t ? 'bg-[var(--panel)] text-[var(--text)] shadow-[0_1px_2px_rgba(0,0,0,0.25)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>{t}</button>
@@ -643,7 +644,7 @@ export default function CttChart() {
         </div>
 
         {/* Chart type, compare, layout, indicators */}
-        <div className="relative flex items-center gap-0.5">
+        <div className="relative shrink-0 flex items-center gap-0.5">
           <HeadBtn active={menu === 'type'} onClick={() => setMenu(m => (m === 'type' ? null : 'type'))} label={`Chart type: ${CHART_TYPES.find(x => x[0] === chartType)?.[1]}`}><IconCandles /></HeadBtn>
           <HeadBtn active={menu === 'compare' || compares.length > 0} onClick={() => setMenu(m => (m === 'compare' ? null : 'compare'))} label="Compare tickers"><IconCompare /></HeadBtn>
           <HeadBtn active={menu === 'layout' || ws.grid !== '1'} onClick={() => setMenu(m => (m === 'layout' ? null : 'layout'))} label="Chart layout"><IconLayout /></HeadBtn>
@@ -727,26 +728,28 @@ export default function CttChart() {
         </div>
 
         {/* Chart tabs */}
-        <div className="flex items-center gap-1 min-w-0 ml-1 pl-2 border-l border-[var(--line)]">
+        <div className="flex-1 flex items-center gap-1 min-w-0 overflow-hidden ml-1 pl-2 border-l border-[var(--line)]">
           {tabs.map(t => (
             <div key={t.id} onDoubleClick={() => renameTab(t.id)} title="Double-click to rename"
-              className={`group flex items-center h-8 rounded-lg text-[12px] font-medium transition-colors ${t.id === tabId ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
-              <button onClick={() => switchTab(t.id)} className="flex items-center gap-1.5 pl-3 pr-2 h-full max-w-[160px]">
-                {t.id === tabId && <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] shrink-0" />}
+              className={`group w-[108px] shrink-0 flex items-center h-8 rounded-lg text-[12px] font-medium transition-colors ${t.id === tabId ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
+              {/* Every tab the same size, the active one included (owner, 1 Dec 2026): the dot's space and
+                  the close button's are always kept. */}
+              <button onClick={() => switchTab(t.id)} className="flex-1 min-w-0 flex items-center gap-1.5 pl-3 pr-1 h-full">
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${t.id === tabId ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />
                 <span className="truncate">{t.name}</span>
               </button>
-              {tabs.length > 1 && (
-                <button onClick={() => closeTab(t.id)} aria-label={`Close ${t.name}`}
-                  className="w-5 h-5 mr-1 grid place-items-center rounded-md text-[var(--faint)] opacity-0 group-hover:opacity-100 hover:text-[var(--down)] hover:bg-[var(--panel)]">×</button>
-              )}
+              <button onClick={() => tabs.length > 1 && closeTab(t.id)} aria-label={`Close ${t.name}`} disabled={tabs.length < 2}
+                className="w-5 h-5 mr-1 shrink-0 grid place-items-center rounded-md text-[var(--faint)] opacity-0 enabled:group-hover:opacity-100 hover:text-[var(--down)] hover:bg-[var(--panel)]">×</button>
             </div>
           ))}
-          <button onClick={addTab} title="New chart tab" aria-label="New chart tab" className="w-8 h-8 grid place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)] text-[16px] leading-none">+</button>
+          <button onClick={addTab} title="New chart tab" aria-label="New chart tab" className="w-8 h-8 shrink-0 grid place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)] text-[16px] leading-none">+</button>
         </div>
 
-        <MarketStrip fixture={fixture} onPick={go} />
+        {/* Pinned to the right-hand buttons, so nothing to its left (ticker, price, trade strip, tabs)
+            can shift it when a chart loads (owner, 1 Dec 2026). */}
+        <div className="shrink-0 flex"><MarketStrip fixture={fixture} onPick={go} /></div>
 
-        <div className="ml-auto flex items-center gap-1">
+        <div className="shrink-0 flex items-center gap-1">
           <HeadBtn onClick={() => activeHandle()?.screenshot()} label="Download a picture of the chart"><IconCamera /></HeadBtn>
           <button onClick={() => setDrawer(true)} className="flex items-center gap-2 h-8 px-3 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] text-[12px] font-semibold hover:brightness-110 transition">
             <IconGrid /> Cards
@@ -1070,7 +1073,7 @@ function MarketStrip({ fixture, onPick }: { fixture: boolean; onPick: (s: string
         // VIX up is risk off: colour it the other way round.
         const good = x ? (k === 'VIX' ? x.pct <= 0 : x.pct >= 0) : true;
         return (
-          <button key={k} onClick={() => onPick(MQ_CHART[k])} title={MQ_WHY[k] ? `Charts ${MQ_WHY[k]} — no bar feed for the VIX index itself` : `Chart ${MQ_CHART[k]}`} className="flex items-baseline gap-1.5 shrink-0 hover:opacity-80">
+          <button key={k} onClick={() => onPick(MQ_CHART[k])} title={MQ_WHY[k] ? `Charts ${MQ_WHY[k]} — no bar feed for the VIX index itself` : `Chart ${MQ_CHART[k]}`} className="flex items-baseline gap-1.5 shrink-0 hover:opacity-80 min-w-[132px]">
             <span className="text-[var(--muted)] font-medium">{k}</span>
             <span className="text-[var(--text)]">{x ? fmtP(k, x.price) : '—'}</span>
             <span style={{ color: x ? (good ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>{x ? `${x.pct >= 0 ? '+' : ''}${x.pct.toFixed(2)}%` : ''}</span>

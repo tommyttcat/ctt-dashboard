@@ -602,6 +602,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const candleRef = useRef<ISeriesApi<SeriesType> | null>(null);
   const autoScaleRef = useRef(autoScale);
   autoScaleRef.current = autoScale;
+  /** The owner dragged the price pane up / down: don't re-fit it on zoom / scroll until reset. */
+  const manualYRef = useRef(false);
   const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const shapesRef = useRef<ShapesPrimitive | null>(null);
   const topShapesRef = useRef<ShapesPrimitive | null>(null);
@@ -637,13 +639,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       crosshair: { mode: CrosshairMode.Normal },
     });
     chartRef.current = chart;
+    if (process.env.NODE_ENV === 'development') ((window as unknown as { __cttCharts?: Record<string, IChartApi> }).__cttCharts ??= {})[id] = chart;   // dev-only, for checks
     // Scroll-back: near the left edge, load an older page.
     /* Zooming or dragging the candles re-fits the price scale (owner, 1 Dec 2026): a drag on the
        price axis turns the library's auto-scale off for good, so with "Auto" on it is switched back
        on whenever the time range moves — no need to drag the axis after a zoom. */
     const onRange = (r: { from: number; to: number } | null) => {
       if (r && r.from < 12) loadOlderRef.current?.();
-      if (autoScaleRef.current) chart.panes().forEach((_, i) => { const ps = chart.priceScale('right', i); if (!ps.options().autoScale) ps.applyOptions({ autoScale: true }); });
+      if (autoScaleRef.current && !manualYRef.current) chart.panes().forEach((_, i) => { const ps = chart.priceScale('right', i); if (!ps.options().autoScale) ps.applyOptions({ autoScale: true }); });
     };
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
     const onMove = (p: MouseEventParams<Time>) => {
@@ -757,6 +760,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!chart) return;
     const mode = compares.length || scaleMode === 'pct' ? PriceScaleMode.Percentage : scaleMode === 'log' ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal;
     chart.priceScale('right', 0).applyOptions({ mode, autoScale });
+    manualYRef.current = false;
     // Indicator panes keep their own plain scale.
     chart.panes().forEach((_, i) => { if (i > 0) chart.priceScale('right', i).applyOptions({ mode: PriceScaleMode.Normal, autoScale: true }); });
   }, [scaleMode, autoScale, compares.length, chartGen, studies, toggles.rmve, toggles.rmv]);
@@ -1055,6 +1059,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const fitBars = Math.max(40, Math.min(200, Math.round(chart.timeScale().width() / 7)));
       let from = Math.max(0, n - (window.innerWidth < 768 ? Math.min(90, fitBars) : fitBars));
       chart.priceScale('right').applyOptions({ autoScale: true });
+      manualYRef.current = false;
       const r = rangeRef.current;
       if (r && r.tf === tf) {
         rangeRef.current = null;
@@ -1207,6 +1212,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const el = boxRef.current;
     if (!el) return;
     let drag: { id: string; handle: number; start: DrawPoint; orig: DrawPoint[]; moved: boolean } | null = null;
+    /* Drag the price pane up / down straight away (owner, 1 Dec 2026), as on TradingView: with the
+       scale on auto the library ignores vertical drags, so a mostly-vertical drag turns auto off and
+       moves the price range with the pointer. Later drags pan natively (auto is off). A new ticker /
+       timeframe, ⌥R, Auto or a double-click on the price axis fits it again. */
+    let vpan: { x: number; y: number; active: boolean; from?: number; to?: number } | null = null;
     const local = (e: PointerEvent) => {
       const r = el.getBoundingClientRect();
       const chart = chartRef.current;
@@ -1254,7 +1264,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         return;
       }
       const hit = layerRef.current?.find(at.x, at.y);
-      if (!hit) { if (selected) setSelected(null); return; }
+      if (!hit) { if (selected) setSelected(null); vpan = { x: at.x, y: at.y, active: false }; return; }
       e.stopPropagation(); e.preventDefault();
       setSelected(hit.id);
       const d = drawingsRef.current.find(x => x.id === hit.id);
@@ -1274,6 +1284,21 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         layer.preview = { kind: t, pts: placed.current, cursor: at.inPane ? ptAt(at.x, at.y) : null, color: t === 'h' ? '#facc15' : '#38bdf8' };
         layer.update();
         return;
+      }
+      if (vpan && !drag && (e.buttons & 1)) {
+        const chart = chartRef.current, ps = chart?.priceScale('right');
+        if (chart && ps) {
+          const dx = at.x - vpan.x, dy = at.y - vpan.y;
+          if (!vpan.active && Math.abs(dy) > 4 && Math.abs(dy) > Math.abs(dx)) {
+            const r = ps.getVisibleRange();
+            if (ps.options().autoScale && r) { ps.applyOptions({ autoScale: false }); manualYRef.current = true; vpan = { ...vpan, active: true, from: r.from, to: r.to }; }
+            else vpan = null;   // auto already off: the library pans it
+          }
+          if (vpan?.active && vpan.from != null && vpan.to != null) {
+            const h = chart.panes()[0]?.getHeight() || 1, shift = ((at.y - vpan.y) * (vpan.to - vpan.from)) / h;
+            ps.setVisibleRange({ from: vpan.from + shift, to: vpan.to + shift });
+          }
+        }
       }
       if (drag) {
         const cur = ptAt(at.x, at.y);
@@ -1307,6 +1332,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     };
 
     const onUp = () => {
+      vpan = null;
       if (!drag) return;
       const moved = drag.moved, did = drag.id;
       drag = null;
@@ -1362,6 +1388,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (!c) return;
       c.timeScale().resetTimeScale();
       c.panes().forEach((_, i) => c.priceScale('right', i).applyOptions({ autoScale: true }));
+      manualYRef.current = false;
     },
     toggleInvert: () => {
       const c = chartRef.current;

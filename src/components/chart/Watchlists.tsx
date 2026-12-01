@@ -465,13 +465,11 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                           style={{ background: on ? 'var(--accent-soft)' : tier ? TINT[tier] : undefined }}
                           className={`group/row w-full grid ${ROW_COLS} items-center gap-1.5 px-3 h-[26px] text-left outline-none text-[11px] tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
                           {l.label === FAV ? (
-                            /* Favorites: the dot turns into a remove × while the row is hovered (owner, 1 Dec 2026). */
-                            <span className="relative w-2 h-3 grid place-items-center">
-                              <span className="w-1.5 h-1.5 rounded-full group-hover/row:opacity-0" style={{ background: tier === 'green' ? 'var(--up)' : tier === 'red' ? 'var(--down)' : tier === 'yellow' ? 'var(--warn)' : 'transparent' }} />
-                              <span role="button" aria-label={`Remove ${t} from Favorites`} title={`Remove ${t} from Favorites`}
-                                onClick={e => { e.stopPropagation(); onRemoveFav(t); }}
-                                className="absolute inset-0 -m-1 grid place-items-center text-[13px] leading-none opacity-0 group-hover/row:opacity-100 text-[var(--muted)] hover:text-[var(--down)]">×</span>
-                            </span>
+                            /* Favorites: an always-visible × removes the row (owner, 1 Dec 2026 — the hover-only one
+                               wasn't found). */
+                            <span role="button" aria-label={`Remove ${t} from Favorites`} title={`Remove ${t} from Favorites`}
+                              onClick={e => { e.stopPropagation(); onRemoveFav(t); }}
+                              className="w-3 h-4 -ml-0.5 grid place-items-center text-[14px] leading-none text-[var(--muted)] hover:text-[var(--down)]">×</span>
                           ) : (
                             <span className="w-1.5 h-1.5 rounded-full" style={{ background: tier === 'green' ? 'var(--up)' : tier === 'red' ? 'var(--down)' : tier === 'yellow' ? 'var(--warn)' : 'transparent' }} />
                           )}
