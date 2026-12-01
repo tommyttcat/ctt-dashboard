@@ -338,6 +338,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
      (Webull's 60 calls a minute are shared). A chart already on 1m / 5m reuses its own bars. */
   const [pane0H, setPane0H] = useState<number | null>(null);   // the price pane's height: VPCI's tables sit at its foot
   const [paneW, setPaneW] = useState<number | null>(null);
+  const [legendOpen, setLegendOpen] = useState(true);
+  useEffect(() => { setLegendOpen(localStorage.getItem('ctt_chart_legend_open') !== '0'); }, []);
   const paneKeyRef = useRef('');
   const measurePane0 = useCallback(() => {
     requestAnimationFrame(() => {
@@ -1239,8 +1241,16 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
               ))}
             </div>
           )}
-          {toggles.clouds && <div className="text-[var(--faint)]">EMA Clouds 8/9 · 5/12 · 34/50</div>}
-          {studyOut.map(({ st, out }) => {
+          {/* The indicator rows fold away under one toggle (owner, 1 Dec 2026), remembered per browser. */}
+          {(toggles.clouds || studyOut.length > 0) && (
+            <button onClick={() => setLegendOpen(o => { localStorage.setItem('ctt_chart_legend_open', o ? '0' : '1'); return !o; })}
+              className="pointer-events-auto flex items-center gap-1 h-[18px] text-[var(--faint)] hover:text-[var(--muted)]">
+              <span className={`inline-block transition-transform ${legendOpen ? 'rotate-90' : ''}`}>›</span>
+              <span>{(toggles.clouds ? 1 : 0) + studyOut.length} indicator{(toggles.clouds ? 1 : 0) + studyOut.length === 1 ? '' : 's'}</span>
+            </button>
+          )}
+          {legendOpen && toggles.clouds && <div className="text-[var(--faint)]">EMA Clouds 8/9 · 5/12 · 34/50</div>}
+          {legendOpen && studyOut.map(({ st, out }) => {
             const idx = hover.bar ? view.findIndex(b => toChartTime(b.t, isDaily) === hover.bar!.t) : view.length - 1;
             return (
               <div key={st.uid} title="Double-click for settings" onDoubleClick={() => onEditStudy(st.uid)}
