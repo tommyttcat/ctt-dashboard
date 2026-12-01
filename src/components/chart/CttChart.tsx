@@ -491,6 +491,8 @@ export default function CttChart() {
       const h = activeHandle();
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) h?.redo(); else h?.undo(); return; }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); h?.redo(); return; }
+      // TradingView's zoom: ⌘↑ in, ⌘↓ out (Ctrl elsewhere).
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); h?.zoom(e.key === 'ArrowUp' ? 1 : -1); return; }
       /* TradingView's chart hotkeys (owner, 30 Nov 2026). ⌥ = Option on a Mac / Alt elsewhere; read
          from e.code because Option turns e.key into symbols (⌥T → †). */
       if (e.altKey && !e.metaKey && !e.ctrlKey) {
@@ -964,7 +966,7 @@ export default function CttChart() {
             <button key={r.label} onClick={() => activeHandle()?.pickRange(r)} className="px-1.5 h-5 rounded text-[11px] text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]">{r.label}</button>
           ))}
         </span>
-        <span className="ml-auto hidden xl:inline text-[var(--faint)]">65 ⏎ timeframe · ⌥T/H/V/F draw · ⌥W favorite · / indicators</span>
+        <span className="ml-auto hidden xl:inline text-[var(--faint)]">65 ⏎ timeframe · ⌘↑↓ zoom · ⌥T/H/V/F draw · ⌥W favorite · / indicators</span>
         <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="text-[10px] text-[var(--faint)] hover:text-[var(--muted)] ml-3 xl:ml-3">Chart engine by TradingView</a>
         <span className="flex items-center gap-0.5 ml-auto xl:ml-3">
           {intraday(tf) && <FootBtn on={ext} onClick={() => setExt(e => !e)} label="Pre- and post-market bars">Ext hours</FootBtn>}

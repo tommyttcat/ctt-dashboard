@@ -262,6 +262,7 @@ export interface PaneInfo {
 
 export interface PaneHandle {
   undo(): void; redo(): void; deleteSelected(): void; screenshot(): void; pickRange(r: Range): void;
+  /** ⌘↑ / ⌘↓: zoom the time axis in (+1) or out (−1), keeping the latest bar in place. */ zoom(dir: 1 | -1): void;
   /** ⌥R: back to the latest bars, price scale fitted. */ resetView(): void;
   /** ⌥I: flip the price scale upside down; returns the new state. */ toggleInvert(): boolean;
 }
@@ -618,7 +619,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!el) return;
     const chart = createChart(el, {
       autoSize: true,
-      layout: { fontFamily: 'ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif', fontSize: 11, attributionLogo: false },
+      layout: { fontFamily: 'ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif', fontSize: 10, attributionLogo: false },   // 10 px: the axis tags read lighter (owner, 1 Dec 2026)
       timeScale: { rightOffset: 22, barSpacing: 7 },   // room right of the last bar for the level names
       crosshair: { mode: CrosshairMode.Normal },
     });
@@ -955,13 +956,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
          zone gets a thin band so it still reads as a zone. */
       const lastPx = shown[shown.length - 1].c;
       const zs = bdrdZones(bdrdOut.cluster ?? [], (bdrdOut.levels ?? []).filter(l => l.active && l.scope === 'base').map(l => ({ price: l.price, broken: l.broken })), tf, lastPx, calc?.or?.today?.atr ?? null);
-      for (const [z, rgb, name] of [[zs.resistance, '240,86,106', 'Resistance'], [zs.support, '59,130,246', 'Support']] as const) {
+      for (const [z, rgb, name] of [[zs.resistance, '240,86,106', 'RES'], [zs.support, '59,130,246', 'SUP']] as const) {
         if (!z) continue;
         const pad = Math.max(0, lastPx * 0.0006 - (z.hi - z.lo) / 2);
         const hi = z.hi + pad, lo = z.lo - pad;
         shapes.push({ kind: 'rect', t1: firstT, t2: lastT, p1: hi, p2: lo, color: `rgba(${rgb},0.09)` });
         for (const p of [hi, lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: `rgba(${rgb},0.45)`, width: 1 });
-        axisLabels.push({ price: (hi + lo) / 2, color: `rgba(${rgb},0.95)`, title: `● ${name} · ${z.tfs.length} tf`, col: 0, zone: true });
+        axisLabels.push({ price: (hi + lo) / 2, color: `rgba(${rgb},0.95)`, title: `● ${name}`, col: 0, zone: true });   // RES / SUP (owner, 1 Dec 2026); the right panel has the detail
       }
     }
 
@@ -1256,6 +1257,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   useEffect(() => { selectedRef.current = selected; }, [selected]);
   useImperativeHandle(ref, () => ({
     undo, redo, screenshot, pickRange,
+    zoom: (dir: 1 | -1) => {
+      const ts = chartRef.current?.timeScale();
+      if (!ts) return;
+      const bs = ts.options().barSpacing;
+      ts.applyOptions({ barSpacing: Math.max(0.5, Math.min(60, bs * (dir > 0 ? 1.3 : 1 / 1.3))) });
+    },
     resetView: () => {
       const c = chartRef.current;
       if (!c) return;
@@ -1433,7 +1440,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
              axis (owner, 30 Nov 2026: stacked at the right looked broken in the 2+3 layout). */
           // Owner, 1 Dec 2026: "always like the top" — side by side whenever the two measured tables
           // fit between the left edge and the price axis; stacked at the left only when they can't.
-          const stack = tblW && paneW ? tblW.m + tblW.v + 12 + 72 + 16 > paneW : false;
+          const stack = tblW && paneW ? tblW.m + tblW.v + 12 + 72 + 16 > paneW : paneW != null && paneW < 520;
           const top = pane0H != null ? pane0H - (stack ? 76 : narrowT ? 44 : 50) : undefined;
           return stack ? (
             <div className="absolute left-2 z-20 flex flex-col items-start gap-1" style={top != null ? { top } : { bottom: 40 }}>

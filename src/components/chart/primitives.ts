@@ -106,13 +106,15 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
             const y = Y(it.p);
             if (y == null || y < 0 || y > mediaSize.height) continue;
             const w = ctx.measureText(it.text).width;
-            let x = x0 + 14 + it.col * 52;
-            for (let guard = 0; guard < 8; guard++) {
+            let x = x0 + 14 + it.col * 52, ok = false;
+            // At most two nudges right; a name that still collides is left out rather than piled on
+            // (a zoomed-out chart squeezes the day's levels into a few pixels — owner, 1 Dec 2026).
+            for (let guard = 0; guard < 3; guard++) {
               const hit = placed.find(q => Math.abs(q.y - y) < 10 && x < q.x2 + 6 && x + w > q.x1 - 6);
-              if (!hit) break;
+              if (!hit) { ok = true; break; }
               x = hit.x2 + 10;
             }
-            x = Math.min(x, mediaSize.width - w - 4);
+            if (!ok || x + w > mediaSize.width - 2) continue;
             ctx.fillStyle = it.color;
             ctx.fillText(it.text, x, y);
             placed.push({ x1: x, x2: x + w, y });
