@@ -300,7 +300,9 @@ export default function MacroScorecardPanel({
           color === 'green' ? 'bg-emerald-500/8 border-emerald-500/20' : color === 'red' ? 'bg-rose-500/8 border-rose-500/20' : color === 'amber' ? 'bg-amber-500/8 border-amber-500/20' : 'bg-slate-500/8 border-white/10';
         const scValCls = (color: 'green' | 'amber' | 'red' | 'slate') =>
           color === 'green' ? 'text-emerald-400' : color === 'red' ? 'text-rose-400' : color === 'amber' ? 'text-amber-400' : 'text-slate-300';
-        type SC = { label: string; value: string; valueNode?: React.ReactNode; sub?: string; subNode?: React.ReactNode; color: 'green' | 'amber' | 'red' | 'slate'; subColor?: 'green' | 'amber' | 'red' | 'slate'; title?: string; titleContent?: React.ReactNode; extraClass?: string };
+        type SC = { label: string; value: string; valueNode?: React.ReactNode; sub?: string; subNode?: React.ReactNode; color: 'green' | 'amber' | 'red' | 'slate'; subColor?: 'green' | 'amber' | 'red' | 'slate'; title?: string; titleContent?: React.ReactNode; extraClass?: string;
+          /* For the CTT chart's compact copy (it can't render valueNode): up / down counts, or the value's direction. */
+          split?: [number, number]; dir?: number };
         const cells: SC[] = [];
 
         /* ---- Order is the reading order ---------------------------------
@@ -517,6 +519,7 @@ export default function MacroScorecardPanel({
                 <span className="text-rose-400">{mm.down4}&#9660;</span>
               </span>
             ),
+            split: mm.up4 != null && mm.down4 != null ? [mm.up4, mm.down4] : undefined,
             sub: mm.ratio5 != null
               ? `${mmRatioLabel(mm)}×${partial ? ` · ${mm.days}/5d` : ' 5d'}`
               : partial ? `${mm.days}/5d` : '',
@@ -545,6 +548,7 @@ export default function MacroScorecardPanel({
             label: 'ABOVE 40-DAY',
             value: `${tVal.toFixed(0)}%`,
             valueNode: <span className={tDir > 0 ? 'text-emerald-400' : tDir < 0 ? 'text-rose-400' : undefined}>{tVal.toFixed(0)}%{tDir !== 0 && <span className="text-[9px] ml-0.5">{tDir > 0 ? '\u25B2' : '\u25BC'}</span>}</span>,
+            dir: tDir,
             sub: bounced ? `${t2108ZoneLabel(tVal)} · from ${bounced.value.toFixed(0)}%` : t2108ZoneLabel(tVal),
             color: t2108CellTone(tVal),
             titleContent: ttWrap('Share of stocks above their 40-day average (T2108)', <>
@@ -622,7 +626,7 @@ export default function MacroScorecardPanel({
         /* The CTT chart's Market card shows these tiles and the up/down, highs/lows counts compactly
            (owner, 1 Dec 2026). A string, so an identical re-render publishes nothing. */
         publishData('scoreTiles', JSON.stringify({
-          tiles: cells.filter(c => c.label !== 'CHOPPINESS').map(c => ({ label: c.label, value: c.value, sub: c.sub ?? null, color: c.color, subColor: c.subColor ?? null })),
+          tiles: cells.filter(c => c.label !== 'CHOPPINESS').map(c => ({ label: c.label, value: c.value, sub: c.sub ?? null, color: c.color, subColor: c.subColor ?? null, split: c.split ?? null, dir: c.dir ?? 0 })),
           adv: breadth?.advancers ?? null, dec: breadth?.decliners ?? null, nh: breadth?.newHighs ?? null, nl: breadth?.newLows ?? null,
         }));
         return (

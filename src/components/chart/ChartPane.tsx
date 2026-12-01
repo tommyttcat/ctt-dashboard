@@ -692,7 +692,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     setCoName(null);
     if (fixture) { setCoName('Sample data'); return; }
     const hit = NAME_CACHE.get(sym);
-    (hit ?? (NAME_CACHE.set(sym, fetch(`/api/admin/chart/name?s=${encodeURIComponent(sym)}`).then(r => (r.ok ? r.json() : null)).then(j => (j?.name as string) ?? null).catch(() => null)), NAME_CACHE.get(sym)!))
+    (hit ?? (NAME_CACHE.set(sym, fetch(`/api/admin/chart/name?s=${encodeURIComponent(sym)}&v=2`).then(r => (r.ok ? r.json() : null)).then(j => (j?.name as string) ?? null).catch(() => null)), NAME_CACHE.get(sym)!))
       .then(n => { if (!stale) setCoName(n); });
     return () => { stale = true; };
   }, [sym, fixture]);

@@ -348,7 +348,8 @@ export default function CttChart() {
     if (fixture) { setCoInfo({ s: sym, shares: 2.44e10, mcap: null }); return; }
     if (isBreadthSym(sym)) { setCoInfo(null); return; }
     let stale = false;
-    fetch(`/api/admin/chart/name?s=${encodeURIComponent(sym)}`).then(r => (r.ok ? r.json() : null))
+    // v=2: the week-long browser cache held answers from before `shares` existed (MCAP read blank, 1 Dec 2026).
+    fetch(`/api/admin/chart/name?s=${encodeURIComponent(sym)}&v=2`).then(r => (r.ok ? r.json() : null))
       .then(j => { if (!stale) setCoInfo(j ? { s: sym, shares: typeof j.shares === 'number' ? j.shares : null, mcap: typeof j.mcap === 'number' ? j.mcap : null } : null); }).catch(() => {});
     return () => { stale = true; };
   }, [sym, fixture]);

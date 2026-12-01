@@ -153,14 +153,14 @@ type Market = {
   tone: 'BULLISH' | 'NEUTRAL' | 'BEARISH';
 };
 type Tone = 'green' | 'amber' | 'red' | 'slate';
-type ScoreTiles = { tiles: { label: string; value: string; sub: string | null; color: Tone; subColor: Tone | null }[]; adv: number | null; dec: number | null; nh: number | null; nl: number | null };
+type ScoreTiles = { tiles: { label: string; value: string; sub: string | null; color: Tone; subColor: Tone | null; split?: [number, number] | null; dir?: number }[]; adv: number | null; dec: number | null; nh: number | null; nl: number | null };
 /** Short tile names for the narrow column; the full name is in the hover. */
 const TILE_SHORT: Record<string, string> = { 'FEAR (VIX)': 'FEAR', PARTICIPATION: 'PARTICIP.', 'ABOVE 40-DAY': 'ABOVE 40D', 'STAGE 2 (S2)': 'STAGE 2', 'HIGHS/LOWS TREND': 'H/L TREND', 'BIG MOVERS': 'BIG MOVERS' };
 const FIXTURE_TILES: ScoreTiles = {
   tiles: [
     { label: 'TONE', value: 'BULLISH', sub: null, color: 'green', subColor: null }, { label: 'DIRECTION', value: 'BULLS', sub: 'ALGO BUY', color: 'green', subColor: 'slate' },
     { label: 'FEAR (VIX)', value: '19.52', sub: '-11.11%', color: 'green', subColor: 'green' }, { label: 'PARTICIPATION', value: '5/6', sub: 'GREEN', color: 'green', subColor: 'slate' },
-    { label: 'BIG MOVERS', value: '545 / 107', sub: '3.39× · 2/5d', color: 'green', subColor: 'green' }, { label: 'ABOVE 40-DAY', value: '35%', sub: 'OVERSOLD', color: 'red', subColor: 'slate' },
+    { label: 'BIG MOVERS', value: '', split: [545, 107], sub: '3.39× · 2/5d', color: 'green', subColor: 'green' }, { label: 'ABOVE 40-DAY', value: '35%', dir: -1, sub: 'OVERSOLD · from 21%', color: 'slate', subColor: 'slate' },
     { label: 'STAGE 2 (S2)', value: '29%', sub: '▲ 4.1 in 5d', color: 'amber', subColor: 'slate' },
   ],
   adv: 6580, dec: 3729, nh: 125, nl: 124,
@@ -197,8 +197,12 @@ function MarketCard({ fixture }: { fixture: boolean }) {
             <div key={t.label} className="rounded-md bg-[var(--panel)] px-1.5 py-1 text-center min-w-0"
               style={{ gridColumn: `span ${i < 4 || st.tiles.length <= 4 ? 3 : 12 / Math.min(4, Math.max(1, st.tiles.length - 4)) | 0}` }} title={`${t.label}: ${t.value}${t.sub ? ' · ' + t.sub : ''}`}>
               <div className="text-[8px] uppercase tracking-[0.08em] text-[var(--faint)] truncate">{TILE_SHORT[t.label] ?? t.label}</div>
-              <div className="text-[12px] font-semibold tabular-nums truncate" style={{ color: TONE_COLOR[t.color] }}>{t.value}</div>
-              {t.sub && <div className="text-[9px] tabular-nums truncate" style={{ color: t.subColor ? TONE_COLOR[t.subColor] : 'var(--muted)' }}>{t.sub}</div>}
+              {/* As the dashboard draws them: big movers up ▲ green / down ▼ red; a value with a direction coloured and arrowed. */}
+              <div className="text-[12px] font-semibold tabular-nums whitespace-nowrap" style={{ color: t.dir ? (t.dir > 0 ? 'var(--up)' : 'var(--down)') : TONE_COLOR[t.color] }}>
+                {t.split ? <><span className="text-[var(--up)]">{t.split[0]}▲</span><span className="text-[var(--faint)] mx-0.5">/</span><span className="text-[var(--down)]">{t.split[1]}▼</span></>
+                  : <>{t.value}{t.dir ? <span className="text-[8px] ml-0.5">{t.dir > 0 ? '▲' : '▼'}</span> : null}</>}
+              </div>
+              {t.sub && <div className="text-[9px] leading-[1.25] tabular-nums line-clamp-2" style={{ color: t.subColor ? TONE_COLOR[t.subColor] : 'var(--muted)' }}>{t.sub}</div>}
             </div>
           ))}
         </div>
