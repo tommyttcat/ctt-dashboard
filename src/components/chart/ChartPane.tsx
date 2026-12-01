@@ -362,14 +362,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const m = tblMRef.current?.offsetWidth, v = tblVRef.current?.offsetWidth;
     if (m && v && (tblW?.m !== m || tblW?.v !== v)) setTblW({ m, v });
   });
-  const [legendOpen, setLegendOpen] = useState(true);
+  const [legendOpen, setLegendOpen] = useState(false);
   /* MKM for VPCI's metrics table: the dashboard scorecard's Market Momentum (lib/cardsBus 'market'). */
   const [mkm, setMkm] = useState<{ mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null } | null>(null);
   useEffect(() => {
     if (fixture) { setMkm({ mkm: 57, mkmSignal: 61, mkmRising: false, mkmTone: 'red' }); return; }
     return subscribeData<{ mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null }>('market', setMkm);
   }, [fixture]);
-  useEffect(() => { setLegendOpen(localStorage.getItem('ctt_chart_legend_open') !== '0'); }, []);
+  useEffect(() => { setLegendOpen(localStorage.getItem('ctt_chart_legend_open_v2') === '1'); }, []);   // collapsed unless opened (owner, 1 Dec 2026)
   const paneKeyRef = useRef('');
   /* Pane sizes stay where the owner leaves them (30 Nov 2026): after a divider drag the heights are
      saved per set of panes (same indicators → same sizes, on every chart, across reloads) and put
@@ -1347,7 +1347,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           )}
           {/* The indicator rows fold away under one toggle (owner, 1 Dec 2026), remembered per browser. */}
           {(toggles.clouds || studyOut.length > 0) && (
-            <button onClick={() => setLegendOpen(o => { localStorage.setItem('ctt_chart_legend_open', o ? '0' : '1'); return !o; })}
+            <button onClick={() => setLegendOpen(o => { localStorage.setItem('ctt_chart_legend_open_v2', o ? '0' : '1'); return !o; })}
               className="pointer-events-auto flex items-center gap-1 h-[18px] text-[var(--faint)] hover:text-[var(--muted)]">
               <span className={`inline-block transition-transform ${legendOpen ? 'rotate-90' : ''}`}>›</span>
               <span>{(toggles.clouds ? 1 : 0) + studyOut.length} indicator{(toggles.clouds ? 1 : 0) + studyOut.length === 1 ? '' : 's'}</span>
