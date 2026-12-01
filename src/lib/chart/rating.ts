@@ -10,6 +10,8 @@
  *   Stage   2 +1 · 1 0 · 3 −1 · 4 −2
  *   RMVE    trend / breakout up +1 · coil up +½ · stretched / climax / loaded −½ · any down regime −1
  *   RME     70+ (stretched over the 50 SMA) −½
+ *   Strength (owner, 1 Dec 2026 — how strongly a check passed, not just that it did; the best reading across
+ *           the scans, only from a passed check): volume pace 3x+ usual +½ · holding 90%+ of today's range +½
  *   Grade   4+ Strong · 2+ Constructive · ½+ Mixed · below Weak
  */
 
@@ -41,6 +43,12 @@ export function cttRead({ hits, rs, stage, regime, rme }: ReadIn): Read {
   if (greens.length >= 2) add(1, `Green on ${greens.length} scans`);
   // The best scan's failed checks, as weaknesses ("(info)" lines don't decide a colour).
   for (const [label, ok] of best?.checks ?? []) if (ok === false && !/\(info/.test(label)) cons.push(label);
+
+  // Standouts: how strongly the day checklist passed (parsed from the check labels the scans write).
+  const topReading = (re: RegExp) => Math.max(-Infinity, ...hits.flatMap(h => h.checks.filter(([, ok]) => ok === true).map(([l]) => { const m = l.match(re); return m ? Number(m[1]) : -Infinity; })));
+  const pace = topReading(/Volume pace[^(]*\((\d+(?:\.\d+)?)x\)/), hold = topReading(/today's range \((\d+)%\)/);
+  if (pace >= 3) add(0.5, `Volume pace ${pace.toFixed(1)}x — standout`);
+  if (hold >= 90) add(0.5, `Holding ${hold}% of today's range — near the high`);
 
   // RS
   if (rs != null) {

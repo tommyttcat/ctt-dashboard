@@ -911,7 +911,7 @@ export default function CttChart() {
                 const col = { Strong: 'var(--up)', Constructive: '#5b8dff', Mixed: 'var(--warn)', Weak: 'var(--down)' }[rd.grade];
                 return (
                   <div className="mb-3 rounded-lg bg-[var(--raise)] px-3 py-2.5" style={{ boxShadow: `inset 3px 0 0 ${col}` }}
-                    title={'Scans: green +2, yellow +1, red −1, two+ greens +1 · RS 80+ +1, 70-79 +½, under 50 −1 · Stage 2 +1, 3 −1, 4 −2 · RMVE trend/breakout ↑ +1, coil ↑ +½, stretched −½, any ↓ −1 · RME 70+ −½. Strong 4+, Constructive 2+, Mixed ½+.'}>
+                    title={'Scans: green +2, yellow +1, red −1, two+ greens +1 · RS 80+ +1, 70-79 +½, under 50 −1 · Stage 2 +1, 3 −1, 4 −2 · RMVE trend/breakout ↑ +1, coil ↑ +½, stretched −½, any ↓ −1 · RME 70+ −½ · standouts: volume pace 3x+ +½, holding 90%+ of the range +½. Strong 4+, Constructive 2+, Mixed ½+.'}>
                     <div className="flex items-baseline gap-2">
                       <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--faint)]">CTT read</span>
                       <span className="text-[15px] font-semibold" style={{ color: col }}>{rd.grade}</span>

@@ -19,4 +19,11 @@ assert.ok(w.cons[0].startsWith('Not on any scan'));
 const m = cttRead({ hits: [{ label: 'VCP', tier: 'yellow', checks: [['Above the open', false]] }], rs: 72, stage: '2A', regime: 'STR↑', rme: 75 });
 assert.equal(m.score, 1 + 0.5 + 1 - 0.5 - 0.5); assert.equal(m.grade, 'Mixed');
 assert.ok(m.cons.includes('Above the open'));
+// Standouts: 3x+ volume pace and 90%+ of the range add ½ each, best reading across scans, passed checks only.
+const day = (pace: string, hold: string, ok = true) => ({ label: 'SIP', tier: 'green', checks: [[`Volume pace 1.5x+ usual (${pace}x)`, ok], [`Holding — top half of today's range (${hold}%)`, ok]] as [string, boolean | null][] });
+assert.equal(cttRead({ hits: [day('2.8', '84')], rs: null, stage: null, regime: null, rme: null }).score, 2);
+const s3 = cttRead({ hits: [day('2.8', '84'), { ...day('3.4', '93'), label: 'EP9M' }], rs: null, stage: null, regime: null, rme: null });
+assert.equal(s3.score, 2 + 1 + 0.5 + 0.5);
+assert.ok(s3.pros.some(p => p.startsWith('Volume pace 3.4x')));
+assert.equal(cttRead({ hits: [day('4.0', '95', false)], rs: null, stage: null, regime: null, rme: null }).score, 2, 'a failed check earns no standout');
 console.log('rating ok');
