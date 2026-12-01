@@ -320,6 +320,27 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
      Fetched only while BDRD is on; the active pane refreshes them every 60 s, others load once
      (Webull's 60 calls a minute are shared). A chart already on 1m / 5m reuses its own bars. */
   const [pane0H, setPane0H] = useState<number | null>(null);   // the price pane's height: VPCI's tables sit at its foot
+  const [paneW, setPaneW] = useState<number | null>(null);
+  const paneKeyRef = useRef('');
+  const measurePane0 = useCallback(() => {
+    requestAnimationFrame(() => {
+      const c = chartRef.current;
+      if (!c) return;
+      const h = c.panes()[0]?.getHeight(), w = c.timeScale().width();
+      if (h) setPane0H(prev => (prev === h ? prev : h));
+      if (w) setPaneW(prev => (prev === w ? prev : w));
+    });
+  }, []);
+  // A dragged pane divider or a resized window moves the price pane's foot: re-measure.
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => measurePane0());
+    ro.observe(el);
+    const up = () => { measurePane0(); setTimeout(measurePane0, 50); };
+    el.addEventListener('pointerup', up);
+    return () => { ro.disconnect(); el.removeEventListener('pointerup', up); };
+  }, [measurePane0]);
   /* VPCI's Day Trader profile reads RS against QQQ (14-day RSI of the daily close ratio): QQQ's
      daily bars, fetched once per ticker while VPCI is on (no polling; the RS uses the last
      completed day). */
@@ -659,6 +680,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!chart || !candle) return;
     const c = pal.chart;
     // Series from a chart that has since been torn down (dev double-mount, pane remount) are gone already.
+    // Pane sizes before the rebuild: removing every series empties the lower panes, and the library
+    // drops and recreates them at default size — so a divider the owner dragged would spring back.
+    const prevStretch = chart.panes().map(p => p.getStretchFactor());
     for (const s of extraRef.current) { try { chart.removeSeries(s); } catch { /* not on this chart */ } }
     extraRef.current = [];
     studyBySeries.current = new Map();
@@ -819,8 +843,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         for (const s of r.series) studyBySeries.current.set(s, st.uid);
         if (r.usedPane) pane++;
       }
-      chart.panes().forEach((p, i) => p.setStretchFactor(i === 0 ? 4 : toggles.vol && i === 1 ? 1.1 : 1));
-      requestAnimationFrame(() => { const h = chart.panes()[0]?.getHeight(); if (h) setPane0H(prev => (prev === h ? prev : h)); });
+      /* Default pane sizes only when the set of panes changes — a redraw (every refresh) must not
+         undo a divider the owner dragged. */
+      const paneKey = `${chart.panes().length}|${toggles.vol}|${toggles.rmve}|${toggles.rmv}|${studies.map(x => x.id).join(',')}`;
+      const same = paneKeyRef.current === paneKey && prevStretch.length === chart.panes().length;
+      paneKeyRef.current = paneKey;
+      chart.panes().forEach((p, i) => p.setStretchFactor(same ? prevStretch[i] : i === 0 ? 4 : toggles.vol && i === 1 ? 1.1 : 1));
+      measurePane0();
     }
 
     // BDRD: dots as markers, levels as lines (active ones with an axis label), the weekly green line.
@@ -1254,23 +1283,30 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
             ? { MST: vpciOut.perBar.mst[hi], TRD: vpciOut.perBar.trd[hi], VM: vpciOut.perBar.vm[hi], CNF: vpciOut.perBar.cnf[hi] } : {};
           /* As on TradingView (owner's screenshot): no boxes — muted labels over larger values with a
              dotted rule between; CHG% VTR MF bottom left, RVOL … RHY bottom right of the price pane. */
+          const narrowT = paneW != null && paneW < 760;
           const table = (which: 'volume' | 'metrics') => (
             <div className="flex select-none">
               {vpciOut.cells.filter(c => c.table === which).map(c => {
                 const cur = per[c.key] ?? c;
                 return (
                   <InfoDot key={c.key} content={<div className="whitespace-pre-line">{c.tip}</div>}>
-                    <div className="px-2 text-center">
-                      <div className="text-[11px] uppercase tracking-[0.04em] text-[var(--muted)] pb-1 border-b border-dotted border-[var(--line2)]">{c.key}</div>
-                      <div className="pt-1 text-[14px] font-semibold tabular-nums whitespace-nowrap" style={{ color: VPCI_TONE_COLOR[cur.tone] }}>{cur.text}</div>
+                    <div className={`${narrowT ? 'px-1' : 'px-2'} text-center`}>
+                      <div className={`${narrowT ? 'text-[9px]' : 'text-[11px]'} uppercase tracking-[0.04em] text-[var(--muted)] pb-1 border-b border-dotted border-[var(--line2)]`}>{c.key}</div>
+                      <div className={`pt-1 ${narrowT ? 'text-[11px]' : 'text-[14px]'} font-semibold tabular-nums whitespace-nowrap`} style={{ color: VPCI_TONE_COLOR[cur.tone] }}>{cur.text}</div>
                     </div>
                   </InfoDot>
                 );
               })}
             </div>
           );
-          const top = pane0H != null ? pane0H - 58 : undefined;
-          return (
+          // Wide chart: CHG% VTR MF bottom-left, RVOL … RHY bottom-right. Narrow chart: both stacked at the right.
+          const narrow = paneW != null && paneW < 760;
+          const top = pane0H != null ? pane0H - (narrow ? 96 : 58) : undefined;
+          return narrow ? (
+            <div className="absolute right-[72px] z-20 flex flex-col items-end gap-1" style={top != null ? { top } : { bottom: 40 }}>
+              {table('metrics')}{table('volume')}
+            </div>
+          ) : (
             <>
               <div className="absolute left-3 z-20" style={top != null ? { top } : { bottom: 40 }}>{table('metrics')}</div>
               <div className="absolute right-[72px] z-20" style={top != null ? { top } : { bottom: 40 }}>{table('volume')}</div>

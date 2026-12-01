@@ -1,6 +1,6 @@
 'use client';
 
-import { publishCard } from '@/lib/cardsBus';
+import { publishCard, rvolOf } from '@/lib/cardsBus';
 import InfoDot from './InfoDot';
 
 import React, { useState, useEffect, useMemo } from 'react';
@@ -207,7 +207,7 @@ export default function HiddenRelativeStrength() {
     return rows;
   }, [gatedRows, sortKey, sortDir, gradeFilter, edge.key]);
   /* The CTT chart's watchlists (lib/cardsBus): the rows this table shows, with their colour. No-op unless the chart is open. */
-  { const rows: any[] = Array.isArray(sorted) ? sorted : (((sorted as any)?.rows ?? (sorted as any)?.list ?? []) as any[]); publishCard('HRS', rows.map((r: any) => String(r?.symbol ?? '')), Object.fromEntries(rows.map((c: any) => [String(c?.symbol ?? '').toUpperCase(), hrsTier(c)]))); }
+  { const rows: any[] = Array.isArray(sorted) ? sorted : (((sorted as any)?.rows ?? (sorted as any)?.list ?? []) as any[]); publishCard('HRS', rows.map((r: any) => String(r?.symbol ?? '')), Object.fromEntries(rows.map((c: any) => [String(c?.symbol ?? '').toUpperCase(), hrsTier(c)])), Object.fromEntries(rows.map((r: any) => [String(r?.symbol ?? '').toUpperCase(), rvolOf(r)]))); }
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir(d => d === 'desc' ? 'asc' : 'desc');

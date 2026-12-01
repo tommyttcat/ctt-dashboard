@@ -185,7 +185,7 @@ import {
 } from '@/lib/summary/insights';
 import type { EarningsEvent, EconEvent, MacroInsights } from '@/lib/summary/insights';
 import { poll, pollMs } from '@/lib/poll';
-import { publishCard, publishData, CardsHarvestCtx } from '@/lib/cardsBus';
+import { publishCard, publishData, CardsHarvestCtx, rvolOf as busRvolOf } from '@/lib/cardsBus';
 
 
 
@@ -1745,7 +1745,7 @@ const LiquidLeaders = ({ edgeMap, cnfMap, stageMap, newsMap }: {
       const stg = stageMap?.[r.t] ?? r.stg ?? null;   // the same swing checklist rowEl colours by
       const own = swingCheck({ ...r, ticker: r.t, stage: stg ?? undefined, changePct: r.chg, rvolPace: r.track == null ? undefined : Math.max(0, 1 + r.track / 100) } as unknown as Record<string, unknown>);
       return [r.t.toUpperCase(), own?.tier ?? null];
-    })));
+    })), Object.fromEntries(rawRows.map(r => [r.t.toUpperCase(), busRvolOf(r as unknown as Record<string, unknown>)])));
     const rows = [...rawRows].sort((a, b) => {
       const av = leaderSortVal(a, sort.key, cnfMap, stageMap), bv = leaderSortVal(b, sort.key, cnfMap, stageMap);
       if (av == null || bv == null) return av == null ? (bv == null ? 0 : 1) : -1;
@@ -1917,7 +1917,7 @@ const OversoldBounce = ({ stageMap, newsMap }: {
   const today = etDateString(), nextDay = nextTradingDay(today);
   const checksOf = (r: OversoldRow) => monisChecksOf(r, r.etf ? null : earningsDateOf(r.t), today, nextDay);
   const top = osbOrder(scored, checksOf).slice(0, 20);
-  publishCard('Oversold Bounce', top.map(r => r.t), Object.fromEntries(top.map(r => { const mc = checksOf(r); return [r.t.toUpperCase(), mc.some(c => c.pass != null) ? monisTierOf(mc).tier : null]; })));   // the chart's watchlists (lib/cardsBus)
+  publishCard('Oversold Bounce', top.map(r => r.t), Object.fromEntries(top.map(r => { const mc = checksOf(r); return [r.t.toUpperCase(), mc.some(c => c.pass != null) ? monisTierOf(mc).tier : null]; })), Object.fromEntries(top.map(r => [r.t.toUpperCase(), busRvolOf(r as unknown as Record<string, unknown>)])));   // the chart's watchlists (lib/cardsBus)
   /* Before the first live run of the day (9:45 ET — the data is 15 minutes delayed) the payload is the
      last session's close; say so, or yesterday's moves read as today's (2 Nov 2026). */
   const etDay = (ms: number) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
@@ -2093,7 +2093,7 @@ const SocialSentiment = ({ edgeMap, cnfMap }: { edgeMap?: Record<string, EdgeTie
       </InfoDot>
     );
   };
-  publishCard('Social Sentiment', live.rows.slice(0, 10).map(r => r.t), edgeMap);   // the chart's watchlists (lib/cardsBus)
+  publishCard('Social Sentiment', live.rows.slice(0, 10).map(r => r.t), edgeMap, Object.fromEntries(live.rows.slice(0, 10).map(r => [r.t.toUpperCase(), busRvolOf(r as unknown as Record<string, unknown>)])));   // the chart's watchlists (lib/cardsBus)
   // The top 10, sorted as a set, then five a side (stacked on a phone). Blanks sort last.
   const top = !sort ? live.rows.slice(0, 10) : [...live.rows.slice(0, 10)].sort((a, b) => {
     const av = sentSortVal(a, sort.key, cnfMap), bv = sentSortVal(b, sort.key, cnfMap);

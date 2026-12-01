@@ -5,6 +5,7 @@
  * session-anchored 45m / 65m aggregation, and graceful handling of empty / short inputs.
  */
 
+import { existsSync, readFileSync } from 'node:fs';
 import { eq, near, ok, done } from './testkit.mts';
 import { bdrd, bdrdSignals, aggregateIntraday, weeklyFromDaily, fmtTf } from '../src/lib/chart/bdrd.ts';
 import type { Bar } from '../src/lib/chart/indicators.ts';
@@ -220,6 +221,39 @@ for (const b of fifteen) {
   eq('fmtTf 45', fmtTf(45), '45');
 }
 
+// ---- half days: the regular session ends at 13:00 (27 Nov 2026, day after Thanksgiving) ----
+{
+  const HD = '2026-11-27';
+  const hd5: Bar[] = [];
+  for (let m = 240; m < 1020; m += 5) { const i = hd5.length; hd5.push({ t: at(HD, '00:00') + m * 60000, o: 10 + i, h: 11 + i, l: 9 + i, c: 10.5 + i, v: 1 }); }
+  const hhmm = (t: number) => new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour12: false, hour: '2-digit', minute: '2-digit' });
+  const a45 = aggregateIntraday(hd5, 5, 45);
+  eq('half day 45m starts', a45.map(b => hhmm(b.t)).join(' '), '09:30 10:15 11:00 11:45 12:30');
+  eq('half day 45m last bar cut at 13:00', hhmm(a45[a45.length - 1].end), '13:00');
+  eq('half day 65m: 9:30 … 12:45 cut at 13:00', aggregateIntraday(hd5, 5, 65).map(b => `${hhmm(b.t)}-${hhmm(b.end)}`).join(' '), '09:30-10:35 10:35-11:40 11:40-12:45 12:45-13:00');
+  eq('half day 15m RTH only: 14 bars', aggregateIntraday(hd5, 5, 15, { extendedHours: false }).length, 14);
+  eq('half day 15m with pre/post: 4:00-17:00 = 52 bars', aggregateIntraday(hd5, 5, 15).length, 52);
+}
+
+// ---- a D chart reads regular-hours intrabars only (TradingView's daily session) ----
+{
+  // Sequence A's 15m pattern placed so its RD bar (15m bar 30) is 16:30 — after hours.
+  const t9 = at(DAY, '09:00');
+  const ext5: Bar[] = [];
+  for (const [i, b] of A.slice(0, 40).entries()) {
+    const m = (b.o + b.c) / 2, t = t9 + i * 3 * M5;
+    ext5.push({ t, o: b.o, h: b.h, l: b.l, c: m, v: 300 }, { t: t + M5, o: m, h: m, l: m, c: m, v: 300 }, { t: t + 2 * M5, o: m, h: Math.max(m, b.c), l: Math.min(m, b.c), c: b.c, v: 400 });
+  }
+  const r5 = bdrd({ chart: ext5, chartTf: 5, m5: ext5 });
+  ok('5m chart (pre/post on): 15m RD at 16:30 is read', r5.slots.find(s => s.tf === '15')!.sellEvent.some(Boolean));
+  const dChart: Bar[] = [{ t: Date.parse(`${DAY}T00:00:00-05:00`), o: 100, h: 140, l: 99, c: 120, v: 1 }];
+  const rD = bdrd({ chart: dChart, chartTf: 'D', m5: ext5 });
+  const s15 = rD.slots.find(s => s.tf === '15')!;
+  eq('D chart: 15 slot is lower', s15.rel, 'lower');
+  eq('D chart: the after-hours 15m RD is not read', s15.sell[0], false);
+  eq('D chart: cluster row 15 has no signal', rD.cluster.find(c => c.tf === '15')?.state, 'none');
+}
+
 // ---- daily / weekly slots: last CLOSED day / week only ----
 {
   const daily: Bar[] = [];
@@ -270,5 +304,28 @@ for (const len of [0, 1, 5]) {
   }
 }
 eq('empty chart: bdLevel null', bdrd({ chart: [], chartTf: 5 }).bdLevel, null);
+
+// ---- TradingView's own NVDA bars (30 Nov 2026), checked against the live BDRD Full V1.4 labels.
+// The files are not in the repo: set BDRD_TV_DIR to a folder with nvda_1/5/D.json, else skipped. ----
+{
+  const dir = process.env.BDRD_TV_DIR ?? '/private/tmp/claude-501/-Users-thomas-Documents-CTT/60181d52-fe50-4dee-a6ac-110222f81d29/scratchpad/tvcmp';
+  const files = ['nvda_1.json', 'nvda_5.json', 'nvda_D.json'].map(f => `${dir}/${f}`);
+  if (files.every(f => existsSync(f))) {
+    const load = (f: string): Bar[] => (JSON.parse(readFileSync(f, 'utf8')).bars as number[][]).map(r => ({ t: r[0] * 1000, o: r[1], h: r[2], l: r[3], c: r[4], v: r[5] ?? 0 }));
+    const [m1, m5, daily] = files.map(load);
+    const labels = (r: ReturnType<typeof bdrd>) => r.levels.filter(l => l.active && l.visible).map(l => `${l.label} ${+l.price.toFixed(2)}`).join(' | ');
+    // TradingView, daily chart: ● GLB 243.37 | ● BD ✕ 156.93 | ● RD ✕ 159.7 | 2 BD 152.72 |
+    //   2 • 5 • 15 • 45 RD 151.41 | 3 • 5 • 15 BD 149.96 | 3 RD 153.06
+    const rD = bdrd({ chart: daily, chartTf: 'D', daily, m1, m5 });
+    eq('TV NVDA daily labels', labels(rD), '● BD ✕ 156.93 | ● RD ✕ 159.7 | 2 BD 152.72 | 2 • 5 • 15 • 45 RD 151.41 | 3 • 5 • 15 BD 149.96 | 3 RD 153.06');
+    eq('TV NVDA daily GLB', rD.glb?.visible ? rD.glb.price : null, 243.37);
+    eq('TV NVDA daily: 15m RD comes from the 13:00 bar (half day before it)', rD.cluster.find(c => c.tf === '15')?.rdLevel, 151.8001);
+    // TradingView, 5m chart: ● BD 151.76 | ● RD 152.89 | 2 BD ✕ 151.72 | 2 RD 152.27 | 3 BD 151.61 | 3 RD 152.58
+    const r5 = bdrd({ chart: m5, chartTf: 5, daily, m1, m5 });
+    eq('TV NVDA 5m labels', labels(r5), '● BD 151.76 | ● RD 152.89 | 2 BD ✕ 151.72 | 2 RD 152.27 | 3 BD 151.61 | 3 RD 152.58');
+  } else {
+    console.log('  (TradingView NVDA comparison skipped: files not found; set BDRD_TV_DIR)');
+  }
+}
 
 done('bdrd');

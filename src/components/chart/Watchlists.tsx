@@ -33,13 +33,13 @@ const SCANS = [
   dynamic(() => import('@/components/DollarVolumeScanner'), { ssr: false }),
 ];
 
-type Quote = { price: number; pct: number };
+type Quote = { price: number; pct: number; vol?: number | null };
 
 const FIXTURE_LISTS: CardList[] = [
-  { label: 'Setups Summary', tickers: ['NVDA', 'AVGO', 'MU', 'TSM', 'DELL', 'ANF'], tiers: { NVDA: 'green', AVGO: 'green', MU: 'yellow', TSM: 'yellow', DELL: 'red' } },
-  { label: 'Top Movers', tickers: ['MRVL', 'CRDO', 'RBRK', 'CRWV'], tiers: { MRVL: 'green', RBRK: 'red' } },
-  { label: 'Liquid Leaders · Gainers', tickers: ['GOOGL', 'WDC', 'SNDK', 'STX'], tiers: { GOOGL: 'green', WDC: 'yellow' } },
-  { label: 'Oversold Bounce', tickers: ['TTD', 'TGLS'], tiers: { TTD: 'yellow' } },
+  { label: 'Setups Summary', tickers: ['NVDA', 'AVGO', 'MU', 'TSM', 'DELL', 'ANF'], tiers: { NVDA: 'green', AVGO: 'green', MU: 'yellow', TSM: 'yellow', DELL: 'red' }, rvol: { NVDA: 1.4, AVGO: 0.8, MU: 2.1 } },
+  { label: 'Top Movers', tickers: ['MRVL', 'CRDO', 'RBRK', 'CRWV'], tiers: { MRVL: 'green', RBRK: 'red' }, rvol: { MRVL: 3.2 } },
+  { label: 'Liquid Leaders · Gainers', tickers: ['GOOGL', 'WDC', 'SNDK', 'STX'], tiers: { GOOGL: 'green', WDC: 'yellow' }, rvol: {} },
+  { label: 'Oversold Bounce', tickers: ['TTD', 'TGLS'], tiers: { TTD: 'yellow' }, rvol: {} },
 ];
 
 /* Each card's dot takes its colour on the dashboard (MarketSummary BRIEFING_SECTIONS). */
@@ -52,13 +52,17 @@ const cardColor = (label: string) => CARD_COLORS.find(([k]) => label.startsWith(
 /* Row tint by the card's checklist colour — the dashboard's EDGE_TINT (lib/scans/edge). */
 const TINT: Record<Tier, string> = { green: 'rgba(16,185,129,0.11)', yellow: 'rgba(251,191,36,0.08)', red: 'rgba(244,63,94,0.11)' };
 const TIER_RANK: Record<Tier, number> = { green: 0, yellow: 1, red: 2 };
-type SortKey = 'ticker' | 'price' | 'chg' | 'tier';
+type SortKey = 'ticker' | 'price' | 'chg' | 'tier' | 'vol' | 'dvol' | 'rvol';
 type Sort = { key: SortKey; dir: 1 | -1 } | null;
 
 const CARD_ORDER = ['Setups Summary', 'Top Movers', '$Vol Summary', 'Oversold Bounce', 'Liquid Leaders', 'Social Sentiment', 'ETF Flow', 'Money Flow'];
 const SCAN_ORDER = ['Stocks in Play', 'Daily Setups', 'EP9M', 'VCP', 'Swing', '10/21', '$Vol Scanner'];
 const ORDER = [...CARD_ORDER, ...SCAN_ORDER];
 const isScan = (label: string) => SCAN_ORDER.some(k => label === k);
+
+const ROW_COLS = 'grid-cols-[8px_minmax(38px,1fr)_46px_44px_40px_42px_34px]';
+const fmtBig = (v: number | null) => (v == null ? '—' : v >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}K` : String(Math.round(v)));
+const rvolColor = (v: number | null) => (v == null ? 'var(--faint)' : v >= 2 ? 'var(--up)' : v >= 1.2 ? 'var(--text)' : 'var(--muted)');
 
 const fmt = (v: number) => (v >= 1000 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : v.toFixed(4));
 
@@ -211,8 +215,8 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers }: {
 }) {
   const [items, setItems] = useState<CatalystItem[] | null>(null);
   const [runAt, setRunAt] = useState<string | null>(null);
-  const [open, setOpen] = useState(true);
-  useEffect(() => { setOpen(localStorage.getItem('ctt_chart_cats_open') !== '0'); }, []);
+  const [open, setOpen] = useState(false);   // collapsed by default (owner, 1 Dec 2026)
+  useEffect(() => { setOpen(localStorage.getItem('ctt_chart_cats_open') === '1'); }, []);
   useEffect(() => {
     if (fixture) { setItems(FIXTURE_CATS); setRunAt(new Date().toISOString()); return; }
     let on = true;
@@ -283,24 +287,35 @@ export default function Watchlists({ current, onPick, fixture }: { current: stri
   const [lists, setLists] = useState<CardList[]>(fixture ? FIXTURE_LISTS : []);
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const [live, setLive] = useState<boolean | null>(null);
-  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [opened, setOpened] = useState<Set<string>>(new Set());   // every list starts collapsed (owner, 1 Dec 2026)
   const [sorts, setSorts] = useState<Record<string, Sort>>({});
   const cycle = (label: string, key: SortKey) => setSorts(prev => {
-    const cur = prev[label];
+    const cur = label in prev ? prev[label] : { key: 'chg' as SortKey, dir: -1 as const };
     // First click: the natural direction (A→Z, high→low, green first); second flips; third resets.
     const first: 1 | -1 = key === 'ticker' || key === 'tier' ? 1 : -1;
     const next: Sort = !cur || cur.key !== key ? { key, dir: first } : cur.dir === first ? { key, dir: (first * -1) as 1 | -1 } : null;
     return { ...prev, [label]: next };
   });
+  // One RVOL per ticker, from whichever card's rows carry it (the scans, Liquid Leaders …).
+  const rvolAll = useMemo(() => { const m: Record<string, number> = {}; for (const l of lists) for (const [t, v] of Object.entries(l.rvol ?? {})) if (m[t] == null) m[t] = v; return m; }, [lists]);
+  const metric = (t: string, k: SortKey): number | null => {
+    const q = quotes[t];
+    if (k === 'price') return q?.price ?? null;
+    if (k === 'chg') return q?.pct ?? null;
+    if (k === 'vol') return q?.vol ?? null;
+    if (k === 'dvol') return q?.vol != null && q.price ? q.vol * q.price : null;
+    if (k === 'rvol') return rvolAll[t] ?? null;
+    return null;
+  };
   const ordered = (l: CardList): string[] => {
-    const so = sorts[l.label];
+    // Default (owner, 1 Dec 2026): biggest % change first. A header click overrides it; the
+    // third click returns to the card's own order.
+    const so = l.label in sorts ? sorts[l.label] : { key: 'chg' as SortKey, dir: -1 as const };
     if (!so) return l.tickers;
     const val = (t: string): number | string | null => {
-      const q = quotes[t];
       if (so.key === 'ticker') return t;
-      if (so.key === 'price') return q?.price ?? null;
-      if (so.key === 'chg') return q?.pct ?? null;
-      const tr = l.tiers[t]; return tr ? TIER_RANK[tr] : null;
+      if (so.key === 'tier') { const tr = l.tiers[t]; return tr ? TIER_RANK[tr] : null; }
+      return metric(t, so.key);
     };
     return [...l.tickers].sort((a, b) => {
       const va = val(a), vb = val(b);
@@ -311,12 +326,12 @@ export default function Watchlists({ current, onPick, fixture }: { current: stri
 
   useEffect(() => { if (fixture) { setLists(FIXTURE_LISTS); return; } return subscribeCards(setLists); }, [fixture]);
   useEffect(() => {
-    try { setClosed(new Set(JSON.parse(localStorage.getItem('ctt_chart_wl_closed') || '[]'))); } catch { /* none */ }
+    try { setOpened(new Set(JSON.parse(localStorage.getItem('ctt_chart_wl_open') || '[]'))); } catch { /* none */ }
   }, []);
-  const toggle = (label: string) => setClosed(prev => {
+  const toggle = (label: string) => setOpened(prev => {
     const next = new Set(prev);
     if (next.has(label)) next.delete(label); else next.add(label);
-    localStorage.setItem('ctt_chart_wl_closed', JSON.stringify([...next]));
+    localStorage.setItem('ctt_chart_wl_open', JSON.stringify([...next]));
     return next;
   });
 
@@ -346,7 +361,7 @@ export default function Watchlists({ current, onPick, fixture }: { current: stri
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
-      const list = shown.find(l => !closed.has(l.label) && l.tickers.includes(current)) ?? shown.find(l => !closed.has(l.label));
+      const list = shown.find(l => opened.has(l.label) && l.tickers.includes(current)) ?? shown.find(l => opened.has(l.label));
       if (!list) return;
       const i = list.tickers.indexOf(current);
       const next = list.tickers[i < 0 ? 0 : Math.max(0, Math.min(list.tickers.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
@@ -354,7 +369,7 @@ export default function Watchlists({ current, onPick, fixture }: { current: stri
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [shown, closed, current, onPick]);
+  }, [shown, opened, current, onPick]);
 
   return (
     <div className="text-[12px]">
@@ -375,26 +390,46 @@ export default function Watchlists({ current, onPick, fixture }: { current: stri
         <div className="space-y-2.5">
           {shown.map((l, li) => {
             const groupHead = isScan(l.label) && (li === 0 || !isScan(shown[li - 1].label));
-            const open = !closed.has(l.label);
+            const open = opened.has(l.label);
             return (
               <React.Fragment key={l.label}>
               {groupHead && <h3 className="px-1 pt-3 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Scanners</h3>}
               <section className="rounded-xl bg-[var(--raise)] overflow-hidden">
-                <button onClick={() => toggle(l.label)} className="w-full flex items-center gap-2.5 px-3.5 h-10 text-left">
-                  <span className="w-2 h-2 rounded-full shrink-0" style={{ background: cardColor(l.label) }} />
-                  <span className="font-semibold text-[13px] truncate">{l.label}</span>
-                  <span className="ml-auto text-[11px] text-[var(--faint)] tabular-nums">{l.tickers.length}</span>
-                  <span className={`text-[10px] text-[var(--faint)] transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
-                </button>
+                {(() => {
+                  /* The list's colour mix (owner, 1 Dec 2026): how many green / yellow / red rows it
+                     holds, as counts and a bar, and the header tinted by whichever colour leads. */
+                  const n = { green: 0, yellow: 0, red: 0 };
+                  for (const t of l.tickers) { const tr = l.tiers[t]; if (tr) n[tr]++; }
+                  const total = n.green + n.yellow + n.red;
+                  const lead: Tier | null = !total ? null : n.green >= n.yellow && n.green >= n.red ? 'green' : n.red >= n.yellow ? 'red' : 'yellow';
+                  const C: Record<Tier, string> = { green: 'var(--up)', yellow: 'var(--warn)', red: 'var(--down)' };
+                  return (
+                    <button onClick={() => toggle(l.label)} style={{ background: lead ? TINT[lead] : undefined }}
+                      className="relative w-full flex items-center gap-2 px-3.5 h-10 text-left">
+                      <span className="w-2 h-2 rounded-full shrink-0" style={{ background: lead ? C[lead] : cardColor(l.label) }} />
+                      <span className="font-semibold text-[13px] truncate">{l.label}</span>
+                      <span className="ml-auto flex items-center gap-1.5 text-[11px] tabular-nums">
+                        {(['green', 'yellow', 'red'] as Tier[]).map(k => n[k] > 0 && <span key={k} style={{ color: C[k] }}>{n[k]}</span>)}
+                        <span className="text-[var(--faint)]">/ {l.tickers.length}</span>
+                      </span>
+                      <span className={`text-[10px] text-[var(--faint)] transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
+                      {total > 0 && (
+                        <span className="absolute left-0 right-0 bottom-0 h-[2px] flex">
+                          {(['green', 'yellow', 'red'] as Tier[]).map(k => n[k] > 0 && <span key={k} style={{ width: `${(n[k] / l.tickers.length) * 100}%`, background: C[k] }} />)}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })()}
                 {open && (
                   <div className="pb-2">
-                    <div className="grid grid-cols-[10px_1fr_auto_62px] items-center gap-2.5 px-3.5 h-6 text-[9px] uppercase tracking-[0.12em] text-[var(--faint)] select-none">
-                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Change']] as [SortKey, string, string][]).map(([k, txt, tip]) => {
-                        const so = sorts[l.label];
+                    <div className={`grid ${ROW_COLS} items-center gap-1.5 px-3 h-6 text-[9px] uppercase tracking-[0.08em] text-[var(--faint)] select-none`}>
+                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Change'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).map(([k, txt, tip]) => {
+                        const so = l.label in sorts ? sorts[l.label] : { key: 'chg' as SortKey, dir: -1 as const };
                         const arrow = so?.key === k ? (so.dir === 1 ? (k === 'ticker' || k === 'tier' ? ' ↑' : ' ↑') : ' ↓') : '';
                         return (
                           <button key={k} onClick={() => cycle(l.label, k)} title={`Sort by ${tip.toLowerCase()}`}
-                            className={`${k === 'chg' || k === 'price' ? 'text-right' : 'text-left'} ${so?.key === k ? 'text-[var(--accent)]' : 'hover:text-[var(--muted)]'}`}>
+                            className={`${k === 'ticker' || k === 'tier' ? 'text-left' : 'text-right'} ${so?.key === k ? 'text-[var(--accent)]' : 'hover:text-[var(--muted)]'}`}>
                             {k === 'tier' ? '●' : txt}{arrow}
                           </button>
                         );
@@ -407,13 +442,16 @@ export default function Watchlists({ current, onPick, fixture }: { current: stri
                       return (
                         <button key={t} onClick={() => onPick(t)} title={tier ? `${tier[0].toUpperCase()}${tier.slice(1)} on the ${l.label} checklist` : undefined}
                           style={{ background: on ? 'var(--accent-soft)' : tier ? TINT[tier] : undefined }}
-                          className={`w-full grid grid-cols-[10px_1fr_auto_62px] items-center gap-2.5 px-3.5 h-[30px] text-left tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
+                          className={`w-full grid ${ROW_COLS} items-center gap-1.5 px-3 h-[26px] text-left text-[11px] tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
                           <span className="w-1.5 h-1.5 rounded-full" style={{ background: tier === 'green' ? 'var(--up)' : tier === 'red' ? 'var(--down)' : tier === 'yellow' ? 'var(--warn)' : 'transparent' }} />
                           <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{t}</span>
-                          <span className="text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
+                          <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
                           <span className="text-right font-medium" style={{ color: q ? (q.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
-                            {q ? `${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(2)}%` : '—'}
+                            {q ? `${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(1)}%` : '—'}
                           </span>
+                          <span className="text-right text-[var(--muted)]">{fmtBig(metric(t, 'vol'))}</span>
+                          <span className="text-right text-[var(--muted)]">{fmtBig(metric(t, 'dvol'))}</span>
+                          <span className="text-right" style={{ color: rvolColor(metric(t, 'rvol')) }}>{metric(t, 'rvol') != null ? `${(metric(t, 'rvol') as number).toFixed(1)}x` : '—'}</span>
                         </button>
                       );
                     })}

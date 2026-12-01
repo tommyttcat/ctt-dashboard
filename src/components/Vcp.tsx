@@ -1,6 +1,6 @@
 'use client';
 
-import { publishCard } from '@/lib/cardsBus';
+import { publishCard, rvolOf } from '@/lib/cardsBus';
 import InfoDot from './InfoDot';
 
 // Vcp — Volatility Contraction Pattern (Mark Minervini) — v1.3
@@ -590,7 +590,7 @@ export default function Vcp() {
     });
   }, [candidates, sortConfig, statusFilter, rsFilter, gradeFilter, ttFilter, legsFilter, vwapFilter, edge.key]);
   /* The CTT chart's watchlists (lib/cardsBus): the rows this table shows, with their colour. No-op unless the chart is open. */
-  { const rows: any[] = Array.isArray(filteredAndSorted) ? filteredAndSorted : (((filteredAndSorted as any)?.rows ?? (filteredAndSorted as any)?.list ?? []) as any[]); publishCard('VCP', rows.map((r: any) => String(r?.symbol ?? '')), Object.fromEntries(rows.map((c: any) => [String(c?.symbol ?? '').toUpperCase(), vcpTier(c)]))); }
+  { const rows: any[] = Array.isArray(filteredAndSorted) ? filteredAndSorted : (((filteredAndSorted as any)?.rows ?? (filteredAndSorted as any)?.list ?? []) as any[]); publishCard('VCP', rows.map((r: any) => String(r?.symbol ?? '')), Object.fromEntries(rows.map((c: any) => [String(c?.symbol ?? '').toUpperCase(), vcpTier(c)])), Object.fromEntries(rows.map((r: any) => [String(r?.symbol ?? '').toUpperCase(), rvolOf(r)]))); }
 
   const handleCopyTickers = async (e: React.MouseEvent) => {
     e.stopPropagation();

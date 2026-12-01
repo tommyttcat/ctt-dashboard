@@ -28,15 +28,22 @@
  *      RD from years ago that this port will not have. Slots that cannot be built at all are
  *      returned as unavailable (cluster row state 'n/a'), never guessed.
  *   2. Session alignment. 45 / 65 (any TF that does not divide 30) are built from REGULAR-hours
- *      bars only, anchored at 9:30 ET with the last bar cut at 16:00 (45m: 9:30, 10:15 ... 15:30
- *      [30 min]; 65m: 9:30, 10:35 ... 14:55) — TradingView's layout with the RTH session. With
- *      extended hours ON, TradingView anchors them at 4:00 and includes pre/post bars, so the
- *      45/65 values differ on an ETH chart. 2 / 3 / 5 / 15 include pre/post bars
- *      (opts.extendedHours, default true); those divide 30 so their bar edges are identical
- *      either way.
- *   3. Holidays / half days. No market calendar: a 13:00 close still uses the 16:00 grid, and the
- *      "can the next higher-TF close be known yet" check assumes Mon-Fri trading.
- *   4. Lower-TF intrabars are the built lower-TF bars whose OPEN falls inside the chart bar. Only
+ *      bars only, anchored at 9:30 ET with the last bar cut at the close (45m: 9:30, 10:15 ...
+ *      15:30 [30 min]; 65m: 9:30, 10:35 ... 14:55) — TradingView's layout with the RTH session.
+ *      With extended hours ON, TradingView anchors them at 4:00 and includes pre/post bars, so
+ *      the 45/65 values can differ on an ETH intraday chart. On an intraday chart 2 / 3 / 5 / 15
+ *      include pre/post bars (opts.extendedHours, default true); those divide 30 so their bar
+ *      edges are identical either way. On a D / W chart every intraday slot is regular hours
+ *      only (see 4) — checked against TradingView's own NVDA bars, 30 Nov 2026.
+ *   3. Holidays / half days follow the NYSE rules copied from lib/marketCalendar: the regular
+ *      session ends at 13:00 on 3 Jul, the day after Thanksgiving and 24 Dec (the 13:00-16:00
+ *      bars that day are after-hours), and full holidays are skipped when deciding whether the
+ *      next higher-TF close can be known yet. Unscheduled closures are not known.
+ *   4. Lower-TF intrabars are the built lower-TF bars whose OPEN falls inside the chart bar. A D /
+ *      W chart uses the regular session, so its intrabars (and the lower-TF series they come
+ *      from, warm-up included) are regular-hours bars only; reading pre/post bars there moved
+ *      every 2-15m label on the daily chart. The label price is the high / low of the LAST
+ *      intrabar that signalled inside the chart bar (Pine loop overwrites r_h / r_l). Only
  *      finished lower-TF bars are read (a still-forming aggregated bar is skipped; TradingView's
  *      realtime bar would read it and could repaint). Chart bars older than the finer data have
  *      no intrabars, so no lower-TF signal — on D / W charts the intraday slots therefore only
@@ -297,7 +304,48 @@ export function weekKey(t: number): string {
 }
 
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
-const isWeekday = (date: string) => { const d = new Date(`${date}T12:00:00Z`).getUTCDay(); return d >= 1 && d <= 5; };
+const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
+
+// NYSE calendar: the same rules as lib/marketCalendar (copied, so this file stays pure on
+// ./indicators). Full closures and the 13:00 early closes (3 Jul, day after Thanksgiving, 24 Dec).
+const pad2 = (n: number) => String(n).padStart(2, '0');
+function nthWeekday(y: number, m: number, dow: number, nth: number): string {
+  const first = new Date(Date.UTC(y, m - 1, 1, 12)).getUTCDay();
+  return `${y}-${pad2(m)}-${pad2(1 + ((dow - first + 7) % 7) + (nth - 1) * 7)}`;
+}
+function lastWeekday(y: number, m: number, dow: number): string {
+  const last = new Date(Date.UTC(y, m, 0, 12)).getUTCDate();
+  const lastDow = new Date(Date.UTC(y, m - 1, last, 12)).getUTCDay();
+  return `${y}-${pad2(m)}-${pad2(last - ((lastDow - dow + 7) % 7))}`;
+}
+function observedDay(date: string): string { const d = weekdayOf(date); return d === 6 ? addDays(date, -1) : d === 0 ? addDays(date, 1) : date; }
+function easter(y: number): string {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  return `${y}-${pad2(Math.floor((h + l - 7 * m + 114) / 31))}-${pad2(((h + l - 7 * m + 114) % 31) + 1)}`;
+}
+const calCache = new Map<number, { holidays: Set<string>; early: Set<string> }>();
+function calendar(y: number) {
+  let c = calCache.get(y);
+  if (c) return c;
+  const holidays = new Set([
+    observedDay(`${y}-01-01`), nthWeekday(y, 1, 1, 3), nthWeekday(y, 2, 1, 3), addDays(easter(y), -2),
+    lastWeekday(y, 5, 1), observedDay(`${y}-06-19`), observedDay(`${y}-07-04`), nthWeekday(y, 9, 1, 1),
+    nthWeekday(y, 11, 4, 4), observedDay(`${y}-12-25`),
+  ]);
+  const early = new Set<string>();
+  for (const d of [`${y}-07-03`, addDays(nthWeekday(y, 11, 4, 4), 1), `${y}-12-24`]) {
+    const w = weekdayOf(d);
+    if (!holidays.has(d) && w >= 1 && w <= 5) early.add(d);
+  }
+  c = { holidays, early };
+  calCache.set(y, c);
+  return c;
+}
+const isTradingDate = (date: string) => { const w = weekdayOf(date); return w >= 1 && w <= 5 && !calendar(+date.slice(0, 4)).holidays.has(date); };
+/** Regular-session close (ET minutes) for a date: 13:00 on early-close days, else 16:00. */
+export const rthCloseMins = (date: string) => (calendar(+date.slice(0, 4)).early.has(date) ? 780 : 960);
 
 /** UTC ms of an ET wall-clock minute. */
 function etMs(date: string, mins: number): number {
@@ -383,15 +431,16 @@ export function bdrdSignals(bars: Bar[], tf: BdrdTf, opts: Partial<BdrdOptions> 
  *  Monday for D / W ('' for intraday). */
 export interface TfBar extends Bar { end: number; key: string }
 
-const RTH_OPEN = 570, RTH_CLOSE = 960, EXT_OPEN = 240, EXT_CLOSE = 1200;
+const RTH_OPEN = 570, EXT_OPEN = 240, EXT_CLOSE = 1200;
 
 /** The bucket of a `tf`-minute bar that a bar opening at `t` belongs to, or null when that time is
  *  outside the TF's session. RTH grid anchored at 9:30, cut at 16:00; with `extOk` (TF divides 30)
  *  4:00-20:00 on the same grid. */
 function bucketOf(t: number, tf: number, extOk: boolean): { start: number; end: number } | null {
-  const { mins } = etClock(t);
+  const { date, mins } = etClock(t);
+  const close = rthCloseMins(date);
   let s: number, e: number;
-  if (mins >= RTH_OPEN && mins < RTH_CLOSE) { s = RTH_OPEN + Math.floor((mins - RTH_OPEN) / tf) * tf; e = Math.min(s + tf, RTH_CLOSE); }
+  if (mins >= RTH_OPEN && mins < close) { s = RTH_OPEN + Math.floor((mins - RTH_OPEN) / tf) * tf; e = Math.min(s + tf, close); }
   else if (extOk && mins >= EXT_OPEN && mins < EXT_CLOSE) { s = Math.floor(mins / tf) * tf; e = Math.min(s + tf, EXT_CLOSE); }
   else return null;
   const start = t - (((t % 60000) + 60000) % 60000) - (mins - s) * 60000;
@@ -402,11 +451,11 @@ function bucketOf(t: number, tf: number, extOk: boolean): { start: number; end: 
 function nextCloseAfter(x: number, tf: number, extOk: boolean): number {
   const c = etClock(x);
   const b = bucketOf(x, tf, extOk);
-  if (b && isWeekday(c.date)) return b.end;
+  if (b && isTradingDate(c.date)) return b.end;
   const open = extOk ? EXT_OPEN : RTH_OPEN;
   let date = c.date;
-  for (let k = 0; k < 10; k++) {
-    if (isWeekday(date) && (k > 0 || c.mins < open)) {
+  for (let k = 0; k < 15; k++) {
+    if (isTradingDate(date) && (k > 0 || c.mins < open)) {
       const bb = bucketOf(etMs(date, open), tf, extOk);
       return bb ? bb.end : Infinity;
     }
@@ -454,7 +503,7 @@ export function weeklyFromDaily(daily: Bar[]): TfBar[] {
 interface Src { min: number; bars: Bar[]; name: string }
 interface Built { bars: TfBar[]; kind: 'intraday' | 'D' | 'W'; coverStart: number; coverEnd: number; extOk: boolean; source: string }
 
-function buildTf(tf: BdrdTf, sources: Src[], daily: Bar[] | null, o: BdrdOptions, now?: number): Built | null {
+function buildTf(tf: BdrdTf, sources: Src[], daily: Bar[] | null, extendedHours: boolean, now?: number): Built | null {
   if (tf === 'D' || tf === 'W') {
     if (!daily || !daily.length) return null;
     const bars = tf === 'D' ? daily.map(b => ({ ...b, end: NaN, key: dateKey(b.t) })) : weeklyFromDaily(daily);
@@ -462,12 +511,12 @@ function buildTf(tf: BdrdTf, sources: Src[], daily: Bar[] | null, o: BdrdOptions
   }
   const cands = sources.filter(s => s.bars.length && tf % s.min === 0 && RTH_OPEN % s.min === 0).sort((a, b) => a.min - b.min);
   if (!cands.length) return null;
-  const extOk = o.extendedHours && 30 % tf === 0;
+  const extOk = extendedHours && 30 % tf === 0;
   const byStart = new Map<number, TfBar>();
   const used: string[] = [];
   for (const s of cands) {          // finest first: a bucket comes from the finest source that has it whole
     let n = 0;
-    for (const b of aggregateIntraday(s.bars, s.min, tf, { extendedHours: o.extendedHours, now })) {
+    for (const b of aggregateIntraday(s.bars, s.min, tf, { extendedHours, now })) {
       if (!byStart.has(b.t)) { byStart.set(b.t, b); n++; }
     }
     if (n) used.push(s.name);
@@ -506,7 +555,10 @@ function requestTf(ctx: Ctx, tf: BdrdTf): BdrdSlotSeries {
     }
     return { ...s, built: true, depth: n, source: 'chart' };
   }
-  const built = buildTf(tf, ctx.sources, ctx.daily, o, ctx.now);
+  // A D / W chart runs on the regular session, so TradingView's intrabars for it are regular-hours
+  // bars only (pre/post excluded from both the lower-TF series and the reads).
+  const ext = o.extendedHours && ctx.chartTf !== 'D' && ctx.chartTf !== 'W';
+  const built = buildTf(tf, ctx.sources, ctx.daily, ext, ctx.now);
   if (!built || !built.bars.length || n === 0) return s;
   s.built = true; s.depth = built.bars.length; s.source = built.source;
   const B = built.bars;

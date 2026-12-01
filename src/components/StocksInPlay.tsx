@@ -1,6 +1,6 @@
 'use client';
 
-import { publishCard } from '@/lib/cardsBus';
+import { publishCard, rvolOf } from '@/lib/cardsBus';
 import InfoDot from './InfoDot';
 
 // StocksInPlay — v3.5
@@ -676,7 +676,7 @@ export default function StocksInPlay() {
     });
   }, [stocks, sortConfig, marketCapFilter, cnfFilter, adrFilter, vwapFilter, catalystFilter, gapFilter, squeezeFilter, edge.key]);
   /* The CTT chart's watchlists (lib/cardsBus): the rows this table shows, with their colour. No-op unless the chart is open. */
-  { const rows: any[] = Array.isArray(computedStocks) ? computedStocks : (((computedStocks as any)?.rows ?? (computedStocks as any)?.list ?? []) as any[]); publishCard('Stocks in Play', rows.map((r: any) => String(r?.ticker ?? '')), Object.fromEntries(rows.map((s: any) => [String(s?.ticker ?? '').toUpperCase(), edgeTierDay(s)]))); }
+  { const rows: any[] = Array.isArray(computedStocks) ? computedStocks : (((computedStocks as any)?.rows ?? (computedStocks as any)?.list ?? []) as any[]); publishCard('Stocks in Play', rows.map((r: any) => String(r?.ticker ?? '')), Object.fromEntries(rows.map((s: any) => [String(s?.ticker ?? '').toUpperCase(), edgeTierDay(s)])), Object.fromEntries(rows.map((r: any) => [String(r?.ticker ?? '').toUpperCase(), rvolOf(r)]))); }
 
   /* Held still while a chart is open — see useFreezeWhileChartOpen. */
   const filteredAndSortedStocks = useFreezeWhileChartOpen(computedStocks);
