@@ -275,7 +275,7 @@ export default function CttChart() {
     setTabs(ts => ts.map(t => (t.id === tabId ? { ...t, ws } : t)));
     setTabId(id); setWs(target.ws);
   };
-  // ⇧↑ / ⇧↓ step through the chart tabs (owner, 1 Dec 2026); refs so the key handler sees the latest.
+  // ⇧↑ next chart tab (1 → 2 → 3), ⇧↓ previous (owner, 1 Dec 2026); refs so the key handler sees the latest.
   const tabNav = useRef<(dir: 1 | -1) => void>(() => {});
   tabNav.current = (dir: 1 | -1) => {
     if (tabs.length < 2) return;
@@ -500,7 +500,7 @@ export default function CttChart() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); h?.redo(); return; }
       // TradingView's zoom: ⌘↑ in, ⌘↓ out (Ctrl elsewhere).
       if ((e.metaKey || e.ctrlKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); h?.zoom(e.key === 'ArrowUp' ? 1 : -1); return; }
-      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); tabNav.current(e.key === 'ArrowDown' ? 1 : -1); return; }
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); tabNav.current(e.key === 'ArrowUp' ? 1 : -1); return; }
       // ⌘← / ⌘→ scroll the chart back / forward (owner, 1 Dec 2026).
       if ((e.metaKey || e.ctrlKey) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); h?.pan(e.key === 'ArrowLeft' ? -1 : 1); return; }
       /* TradingView's chart hotkeys (owner, 30 Nov 2026). ⌥ = Option on a Mac / Alt elsewhere; read
