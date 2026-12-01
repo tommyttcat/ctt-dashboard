@@ -1,0 +1,87 @@
+/* components/chart/primitives.ts — custom canvas drawing for the CTT chart.
+ *
+ * lightweight-charts has no fill-between-two-lines, box or trend-line tool, so this one
+ * primitive draws them all from a plain list of shapes, in CSS pixels:
+ *   band  — EMA cloud fill between two series, coloured per segment
+ *   rect  — the opening-range box (time span × price span)
+ *   seg   — a trend line between two (time, price) points
+ *   cols  — full-height background columns per bar (RMVE squeeze / expansion shading)
+ */
+
+import type { IChartApi, ISeriesApi, ISeriesPrimitive, IPrimitivePaneView, IPrimitivePaneRenderer, SeriesType, Time, UTCTimestamp } from 'lightweight-charts';
+import type { CanvasRenderingTarget2D } from 'fancy-canvas';
+
+export type Shape =
+  | { kind: 'band'; pts: { t: number; a: number; b: number; color: string }[] }
+  | { kind: 'rect'; t1: number; t2: number; p1: number; p2: number; color: string }
+  | { kind: 'seg'; t1: number; p1: number; t2: number; p2: number; color: string; width?: number }
+  | { kind: 'cols'; pts: { t: number; color: string }[] };
+
+export class ShapesPrimitive implements ISeriesPrimitive<Time> {
+  private chart: IChartApi | null = null;
+  private series: ISeriesApi<SeriesType> | null = null;
+  private request: (() => void) | null = null;
+  private shapes: Shape[] = [];
+  private views: IPrimitivePaneView[];
+
+  constructor(private z: 'bottom' | 'normal' | 'top' = 'bottom') {
+    const self = this;
+    const renderer: IPrimitivePaneRenderer = {
+      draw: () => {},
+      drawBackground: (target: CanvasRenderingTarget2D) => self.drawAll(target),
+    };
+    const topRenderer: IPrimitivePaneRenderer = { draw: (target: CanvasRenderingTarget2D) => self.drawAll(target) };
+    this.views = [{ zOrder: () => self.z, renderer: () => (self.z === 'bottom' ? renderer : topRenderer) }];
+  }
+
+  attached(p: { chart: unknown; series: unknown; requestUpdate: () => void }) {
+    this.chart = p.chart as IChartApi; this.series = p.series as ISeriesApi<SeriesType>; this.request = p.requestUpdate;
+  }
+  detached() { this.chart = null; this.series = null; this.request = null; }
+  paneViews() { return this.views; }
+  updateAllViews() {}
+
+  set(shapes: Shape[]) { this.shapes = shapes; this.request?.(); }
+
+  private drawAll(target: CanvasRenderingTarget2D) {
+    const chart = this.chart, series = this.series;
+    if (!chart || !series) return;
+    const ts = chart.timeScale();
+    const X = (t: number) => ts.timeToCoordinate(t as UTCTimestamp);
+    const Y = (p: number) => series.priceToCoordinate(p);
+    target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
+      for (const s of this.shapes) {
+        if (s.kind === 'band') {
+          for (let i = 1; i < s.pts.length; i++) {
+            const p0 = s.pts[i - 1], p1 = s.pts[i];
+            const x0 = X(p0.t), x1 = X(p1.t);
+            const a0 = Y(p0.a), b0 = Y(p0.b), a1 = Y(p1.a), b1 = Y(p1.b);
+            if (x0 == null || x1 == null || a0 == null || b0 == null || a1 == null || b1 == null) continue;
+            ctx.fillStyle = p1.color;
+            ctx.beginPath(); ctx.moveTo(x0, a0); ctx.lineTo(x1, a1); ctx.lineTo(x1, b1); ctx.lineTo(x0, b0); ctx.closePath(); ctx.fill();
+          }
+        } else if (s.kind === 'rect') {
+          const x1 = X(s.t1), x2 = X(s.t2), y1 = Y(s.p1), y2 = Y(s.p2);
+          if (x1 == null || x2 == null || y1 == null || y2 == null) continue;
+          ctx.fillStyle = s.color;
+          ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1) + 1, Math.abs(y2 - y1));
+        } else if (s.kind === 'seg') {
+          const x1 = X(s.t1), x2 = X(s.t2), y1 = Y(s.p1), y2 = Y(s.p2);
+          if (x1 == null || x2 == null || y1 == null || y2 == null) continue;
+          ctx.strokeStyle = s.color; ctx.lineWidth = s.width ?? 2;
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          ctx.fillStyle = s.color;
+          for (const [x, y] of [[x1, y1], [x2, y2]]) { ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill(); }
+        } else if (s.kind === 'cols') {
+          const spacing = Math.max(1, ts.options().barSpacing);
+          for (const p of s.pts) {
+            const x = X(p.t);
+            if (x == null) continue;
+            ctx.fillStyle = p.color;
+            ctx.fillRect(x - spacing / 2, 0, spacing, mediaSize.height);
+          }
+        }
+      }
+    });
+  }
+}

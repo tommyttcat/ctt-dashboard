@@ -1,0 +1,96 @@
+/* lib/chart/feed.ts — where the CTT chart's bars come from (server only).
+ *
+ * One adapter per data source, tried in order; the first that returns bars wins. Adding a feed
+ * (TradeStation is planned, 30 Nov 2026) means writing one `Feed` and putting it in FEEDS —
+ * nothing else in the chart changes.
+ *
+ *   webull  — real-time (Nasdaq Basic, NON-DISPLAY licence: see the licence note in the
+ *             chart route; the owner chose to use it here 30 Nov 2026, same as the dashboard's
+ *             existing chart). Minute bars max 1,200 per call.
+ *   polygon — 15-minute delayed on the current plan. Fallback.
+ *
+ * Bars are oldest first, stamped with their OPENING time in UTC ms. Intraday includes pre- and
+ * post-market (4:00-20:00 ET). Weekly bars are built from daily bars (Monday-start ET weeks),
+ * so both feeds agree on what a week is.
+ */
+
+import { webullConfigured, webullBars, webullDailyBarsWithToday, type WebullTimespan } from '@/lib/webull';
+import { etClock, type Bar } from './indicators';
+
+export type ChartTf = '1m' | '5m' | '15m' | '1h' | 'D' | 'W';
+export const CHART_TFS: ChartTf[] = ['1m', '5m', '15m', '1h', 'D', 'W'];
+export const isIntraday = (tf: ChartTf) => tf !== 'D' && tf !== 'W';
+
+export interface FeedBars { bars: Bar[]; source: string; delayed: boolean }
+interface Feed { name: string; delayed: boolean; ready: () => boolean; bars: (sym: string, tf: ChartTf) => Promise<Bar[]> }
+
+const WB_TF: Record<string, WebullTimespan> = { '1m': 'M1', '5m': 'M5', '15m': 'M15', '1h': 'M60' };
+
+const webull: Feed = {
+  name: 'webull', delayed: false, ready: webullConfigured,
+  async bars(sym, tf) {
+    if (tf === 'D' || tf === 'W') {
+      const d = await webullDailyBarsWithToday(sym, 1200);
+      return d.map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
+    }
+    const b = await webullBars(sym, WB_TF[tf], 1200, { sessions: ['PRE', 'RTH', 'ATH'], includeForming: true });
+    return b.map(x => ({ t: x.t, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v }));
+  },
+};
+
+const POLY: Record<ChartTf, { mult: number; span: string; days: number }> = {
+  '1m': { mult: 1, span: 'minute', days: 4 }, '5m': { mult: 5, span: 'minute', days: 12 },
+  '15m': { mult: 15, span: 'minute', days: 30 }, '1h': { mult: 1, span: 'hour', days: 90 },
+  D: { mult: 1, span: 'day', days: 365 * 5 }, W: { mult: 1, span: 'day', days: 365 * 5 },
+};
+
+const polygon: Feed = {
+  name: 'polygon', delayed: true, ready: () => !!process.env.POLYGON_API_KEY,
+  async bars(sym, tf) {
+    const p = POLY[tf];
+    const to = new Date(), from = new Date(Date.now() - p.days * 86400000);
+    const ymd = (d: Date) => d.toISOString().slice(0, 10);
+    const url = `https://api.polygon.io/v2/aggs/ticker/${encodeURIComponent(sym)}/range/${p.mult}/${p.span}/${ymd(from)}/${ymd(to)}?adjusted=true&sort=asc&limit=50000&apiKey=${process.env.POLYGON_API_KEY}`;
+    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+    if (!res.ok) throw new Error(`polygon ${res.status}`);
+    const j = await res.json();
+    return ((j.results ?? []) as any[]).map(r => ({ t: r.t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v ?? 0 }));
+  },
+};
+
+/* TradeStation goes here when the owner connects it: a Feed with ready() checking its token. */
+const FEEDS: Feed[] = [webull, polygon];
+
+/** Daily bars folded into Monday-start ET weeks. */
+export function toWeekly(daily: Bar[]): Bar[] {
+  const out: Bar[] = [];
+  let key = '';
+  for (const b of daily) {
+    const { date } = etClock(b.t);
+    const d = new Date(`${date}T12:00:00Z`);
+    const monday = new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10);
+    const last = out[out.length - 1];
+    if (last && key === monday) {
+      last.h = Math.max(last.h, b.h); last.l = Math.min(last.l, b.l); last.c = b.c; last.v += b.v;
+    } else {
+      out.push({ ...b }); key = monday;
+    }
+  }
+  return out;
+}
+
+export async function feedBars(sym: string, tf: ChartTf): Promise<FeedBars & { errors: string[] }> {
+  const errors: string[] = [];
+  for (const f of FEEDS) {
+    if (!f.ready()) continue;
+    try {
+      let bars = await f.bars(sym, tf);
+      if (tf === 'W') bars = toWeekly(bars);
+      if (bars.length) return { bars, source: f.name, delayed: f.delayed, errors };
+      errors.push(`${f.name}: no bars`);
+    } catch (e) {
+      errors.push(`${f.name}: ${(e as Error)?.message ?? e}`);
+    }
+  }
+  return { bars: [], source: 'none', delayed: true, errors };
+}

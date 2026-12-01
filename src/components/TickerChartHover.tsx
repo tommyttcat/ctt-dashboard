@@ -460,7 +460,28 @@ interface TickerChartHoverProps {
   children: React.ReactNode;
 }
 
-export default function TickerChartHover({ symbol, children }: TickerChartHoverProps) {
+/* 30 Nov 2026: the CTT chart (/admin/chart) shows the dashboard's summary cards as its
+   watchlist. Inside that drawer a ticker is a link to the chart, not a hover pop-up: the page
+   provides this callback and every TickerChartHover under it calls it on click / tap instead. */
+export const ChartPickCtx = React.createContext<((symbol: string) => void) | null>(null);
+
+export default function TickerChartHover(props: TickerChartHoverProps) {
+  const pick = React.useContext(ChartPickCtx);
+  if (pick) {
+    return (
+      <span
+        data-chart-pick="1"
+        onClick={(e) => { e.stopPropagation(); e.preventDefault(); pick(props.symbol); }}
+        className="cursor-pointer relative inline-block touch-target"
+      >
+        {props.children}
+      </span>
+    );
+  }
+  return <HoverTicker {...props} />;
+}
+
+function HoverTicker({ symbol, children }: TickerChartHoverProps) {
   const instanceId = useId();
   const { activeId, setActive, scheduleDismiss, cancelDismiss } = React.useContext(ActiveChartCtx);
   const spanRef = useRef<HTMLSpanElement>(null);

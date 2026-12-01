@@ -1,0 +1,53 @@
+// app/api/admin/chart/bars/route.ts — bars for the CTT chart (/admin/chart), admin cookie only.
+//
+// GET ?s=AAPL&tf=5m → { bars, source, delayed, exact? }
+//
+// Cost (30 Nov 2026): 0 KV. One feed call (lib/chart/feed: Webull, else Polygon), plus one
+// 1-minute call on 15m / 1h charts for today's exact opening range (the OR Levels port).
+// Private, browser-cached 10 s, never on the CDN: only the owner opens it, so it is flat in
+// subscribers. Before this is opened to subscribers it needs a shared edge cache per
+// (symbol, tf), or it is linear in users and can exhaust Webull's 60/min limit that
+// /api/macro shares.
+//
+// Licence note: Webull's Nasdaq Basic entitlement is registered NON-DISPLAY (professional).
+// The dashboard's existing chart already displays it; the owner chose the same here.
+
+import { NextResponse, type NextRequest } from 'next/server';
+import { cookies } from 'next/headers';
+import { verifySession, SESSION_COOKIE } from '@/lib/auth';
+import { feedBars, CHART_TFS, type ChartTf } from '@/lib/chart/feed';
+import { sessionLevels, etClock } from '@/lib/chart/indicators';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 20;
+
+const TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/;
+
+export async function GET(req: NextRequest) {
+  const session = await verifySession((await cookies()).get(SESSION_COOKIE)?.value);
+  if (!session?.isAdmin) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+
+  const s = (req.nextUrl.searchParams.get('s') || '').trim().toUpperCase();
+  const tf = (req.nextUrl.searchParams.get('tf') || 'D') as ChartTf;
+  if (!TICKER.test(s)) return NextResponse.json({ error: 'ticker looks wrong' }, { status: 400 });
+  if (!CHART_TFS.includes(tf)) return NextResponse.json({ error: 'timeframe looks wrong' }, { status: 400 });
+
+  const needExact = tf === '15m' || tf === '1h';
+  const [main, oneMin] = await Promise.all([feedBars(s, tf), needExact ? feedBars(s, '1m') : Promise.resolve(null)]);
+
+  let exact = null;
+  if (oneMin?.bars.length) {
+    const lastDate = etClock(oneMin.bars[oneMin.bars.length - 1].t).date;
+    const d = sessionLevels(oneMin.bars).get(lastDate);
+    if (d) exact = { date: d.date, orh: d.orh, orl: d.orl, pmh: d.pmh, pml: d.pml, rthOpen: d.rthOpen };
+  }
+
+  if (!main.bars.length) {
+    console.error('[admin/chart/bars] no bars', s, tf, main.errors.join(' | '));
+    return NextResponse.json({ error: 'no bars', detail: main.errors }, { status: 502, headers: { 'Cache-Control': 'no-store' } });
+  }
+  return NextResponse.json(
+    { s, tf, bars: main.bars.map(b => [b.t, b.o, b.h, b.l, b.c, b.v]), source: main.source, delayed: main.delayed, exact, fallbackFrom: main.errors },
+    { headers: { 'Cache-Control': 'private, max-age=10' } },
+  );
+}
