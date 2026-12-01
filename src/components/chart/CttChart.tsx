@@ -115,7 +115,10 @@ const cellStyle = (grid: Grid, i: number): React.CSSProperties | undefined => {
 };
 /** Layouts with a top and a bottom row: these get the draggable line between them. */
 const TWO_ROWS = new Set<Grid>(['2v', '3', '6', '2+1', '2+2', '2+3', '2+4']);
-const DEFAULT_SPLIT: Partial<Record<Grid, number>> = { '2+3': 0.27 };   // owner's default view: a short top row
+/* The 2+n layouts share one row split (owner, 1 Dec 2026: "whatever the other is locked at") —
+   a short top row by default; dragging it in one moves it in all four. */
+const splitKey = (g: Grid): string => (TOP_BOTTOM[g] ? '2+n' : g);
+const DEFAULT_SPLIT: Record<string, number> = { '2+n': 0.27 };
 const ROW_SPLIT_KEY = 'ctt_chart_row_split_v1';
 /** The little layout pictures: rectangles in a 20×14 box. */
 const row = (n: number, y: number): [number, number, number, number][] => {
@@ -310,9 +313,11 @@ export default function CttChart() {
       const urlS = q.get('s')?.toUpperCase(), urlTf = q.get('tf') as Tf | null;
       setWs({
         ...stored,
-        panes: stored.panes.map(p => ({
+        panes: stored.panes.map((p, i) => ({
           ...p,
-          sym: urlS && (stored.linkSym || p.id === stored.active) ? urlS : p.sym,
+          // 2+n: the top row is the market — always QQQ / SPY, never the URL's ticker.
+          sym: TOP_BOTTOM[stored.grid] && i < 2 ? (i === 0 ? 'QQQ' : 'SPY')
+            : urlS && (stored.linkSym || p.id === stored.active) ? urlS : p.sym,
           tf: urlTf && tfOf(urlTf) && (stored.linkTf || p.id === stored.active) ? tfOf(urlTf)! : p.tf,
         })),
       });
@@ -397,17 +402,35 @@ export default function CttChart() {
   }, []);
   const onTfChange = useCallback((id: string, t: Tf) => setTimeframe(t, id), [setTimeframe]);
 
+  /* In the 2+n layouts the top row is the market (QQQ / SPY; owner, 1 Dec 2026): a picked or typed
+     ticker never lands there. It goes to the active chart when that is in the bottom row, else to
+     the bottom chart used last; linked symbols link the bottom row only. */
+  const lastBottom = useRef<string | null>(null);
+  useEffect(() => {
+    const i = ws.panes.findIndex(p => p.id === ws.active);
+    if (TOP_BOTTOM[ws.grid] && i >= 2) lastBottom.current = ws.active;
+  }, [ws.active, ws.grid, ws.panes]);
   /** Chart a ticker: the active pane, or every pane when symbols are linked. */
   const go = useCallback((s: string) => {
     const v = s.trim().toUpperCase();
     if (!TICKER.test(v)) return;
-    setWs(w => ({ ...w, panes: w.panes.map(p => (w.linkSym || p.id === w.active ? { ...p, sym: v } : p)) }));
+    setWs(w => {
+      if (!TOP_BOTTOM[w.grid]) return { ...w, panes: w.panes.map(p => (w.linkSym || p.id === w.active ? { ...p, sym: v } : p)) };
+      const bottom = w.panes.slice(2);
+      const target = bottom.some(p => p.id === w.active) ? w.active : bottom.find(p => p.id === lastBottom.current)?.id ?? bottom[0]?.id;
+      if (!target) return w;
+      return { ...w, active: target, panes: w.panes.map((p, i) => (i >= 2 && (w.linkSym || p.id === target) ? { ...p, sym: v } : p)) };
+    });
     setQuery(''); setSearchOpen(false); setDrawer(false); setTool('none');
   }, []);
 
   const setGrid = (g: Grid) => setWs(w => {
     const fit = fitPanes(w.panes, w.active, g);
-    if (!TOP_BOTTOM[g] || TOP_BOTTOM[w.grid]) return { ...w, grid: g, ...fit };
+    if (!TOP_BOTTOM[g]) return { ...w, grid: g, ...fit };
+    if (TOP_BOTTOM[w.grid]) {   // 2+n → 2+n: the bottom row stays, the market row is QQQ / SPY again
+      const panes = fit.panes.map((p, i) => (i === 0 ? { ...p, sym: 'QQQ' } : i === 1 ? { ...p, sym: 'SPY' } : p));
+      return { ...w, grid: g, panes, active: fit.panes.slice(2).some(p => p.id === fit.active) ? fit.active : panes[2].id };
+    }
     /* QQQ and SPY across the top, the four below keep the tickers in play (owner, 30 Nov 2026).
        Linked symbols would turn all six into one ticker, so linking goes off. */
     const below = fit.panes.slice(2).map((p, i) => ({ ...p, sym: w.panes[i]?.sym ?? p.sym }));
@@ -418,7 +441,9 @@ export default function CttChart() {
     const on = !w[k];
     const act = w.panes.find(p => p.id === w.active) ?? w.panes[0];
     // Linking makes every pane follow the active one at once.
-    const panes = !on ? w.panes : k === 'linkSym' ? w.panes.map(p => ({ ...p, sym: act.sym })) : k === 'linkTf' ? w.panes.map(p => ({ ...p, tf: act.tf })) : w.panes;
+    const market = TOP_BOTTOM[w.grid] ? 2 : 0;   // linking never rewrites the 2+n market row
+    const src = market && w.panes.findIndex(p => p.id === act.id) < 2 ? w.panes[2] ?? act : act;
+    const panes = !on ? w.panes : k === 'linkSym' ? w.panes.map((p, i) => (i < market ? p : { ...p, sym: src.sym })) : k === 'linkTf' ? w.panes.map(p => ({ ...p, tf: act.tf })) : w.panes;
     return { ...w, [k]: on, panes };
   });
 
@@ -522,13 +547,13 @@ export default function CttChart() {
   const gridRef = useRef<HTMLDivElement | null>(null);
   const [splits, setSplits] = useState<Record<string, number>>({});
   useEffect(() => { try { const v = JSON.parse(localStorage.getItem(ROW_SPLIT_KEY) || '{}'); if (v && typeof v === 'object') setSplits(v); } catch { /* none saved */ } }, []);
-  const rowSplit = typeof splits[grid] === 'number' ? splits[grid] : DEFAULT_SPLIT[grid] ?? 0.5;
+  const rowSplit = typeof splits[splitKey(grid)] === 'number' ? splits[splitKey(grid)] : typeof splits['2+3'] === 'number' && TOP_BOTTOM[grid] ? splits['2+3'] : DEFAULT_SPLIT[splitKey(grid)] ?? 0.5;
   const rowSplitRef = useRef(rowSplit);
   rowSplitRef.current = rowSplit;
   const setRowSplitFor = useCallback((g: Grid, f: number, save = true) => {
     rowSplitRef.current = f;
     setSplits(prev => {
-      const next = { ...prev, [g]: f };
+      const next = { ...prev, [splitKey(g)]: f };
       if (save) { try { localStorage.setItem(ROW_SPLIT_KEY, JSON.stringify(next)); } catch { /* storage off */ } }
       return next;
     });
@@ -750,7 +775,7 @@ export default function CttChart() {
                 <div role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"
                   className="absolute left-0 right-0 z-20 h-[7px] cursor-row-resize group"
                   style={{ top: `calc(4px + ${rowSplit} * (100% - 12px) - 1.5px)` }}
-                  onDoubleClick={() => setRowSplitFor(grid, DEFAULT_SPLIT[grid] ?? 0.5)}
+                  onDoubleClick={() => setRowSplitFor(grid, DEFAULT_SPLIT[splitKey(grid)] ?? 0.5)}
                   onPointerDown={e => {
                     e.preventDefault();
                     const el = e.currentTarget; el.setPointerCapture(e.pointerId);
