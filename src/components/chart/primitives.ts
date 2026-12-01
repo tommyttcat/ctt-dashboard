@@ -14,7 +14,7 @@ import type { CanvasRenderingTarget2D } from 'fancy-canvas';
 export type Shape =
   | { kind: 'band'; pts: { t: number; a: number; b: number; color: string }[] }
   | { kind: 'rect'; t1: number; t2: number; p1: number; p2: number; color: string }
-  | { kind: 'seg'; t1: number; p1: number; t2: number; p2: number; color: string; width?: number }
+  | { kind: 'seg'; t1: number; p1: number; t2: number; p2: number; color: string; width?: number; dash?: number[]; ends?: boolean }
   | { kind: 'cols'; pts: { t: number; color: string }[] };
 
 export class ShapesPrimitive implements ISeriesPrimitive<Time> {
@@ -69,9 +69,13 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
           const x1 = X(s.t1), x2 = X(s.t2), y1 = Y(s.p1), y2 = Y(s.p2);
           if (x1 == null || x2 == null || y1 == null || y2 == null) continue;
           ctx.strokeStyle = s.color; ctx.lineWidth = s.width ?? 2;
+          ctx.setLineDash(s.dash ?? []);
           ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-          ctx.fillStyle = s.color;
-          for (const [x, y] of [[x1, y1], [x2, y2]]) { ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill(); }
+          ctx.setLineDash([]);
+          if (s.ends) {
+            ctx.fillStyle = s.color;
+            for (const [x, y] of [[x1, y1], [x2, y2]]) { ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill(); }
+          }
         } else if (s.kind === 'cols') {
           const spacing = Math.max(1, ts.options().barSpacing);
           for (const p of s.pts) {
