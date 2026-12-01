@@ -163,7 +163,7 @@ function checkWorkspace(raw: unknown): Workspace | null {
     const panes = w.panes.filter(p => p && typeof p.id === 'string' && TICKER.test(String(p.sym)) && tfOf(p.tf)).map(p => ({ ...p, tf: tfOf(p.tf)! })).slice(0, GRID_N[grid]);
     if (panes.length !== GRID_N[grid]) return null;
     const active = panes.some(p => p.id === w.active) ? String(w.active) : panes[0].id;
-    return { grid, panes, active, linkSym: w.linkSym !== false, linkTf: w.linkTf === true, syncCross: w.syncCross !== false };
+    return { grid, panes, active, linkSym: w.linkSym === true, linkTf: w.linkTf === true, syncCross: w.syncCross === true };
   } catch { return null; }
 }
 
@@ -187,7 +187,7 @@ export default function CttChart() {
 
   const [ws, setWs] = useState<Workspace>(() => {
     const id = 'p1';
-    return { grid: '1', panes: [{ id, sym: 'SPY', tf: '5m' }], active: id, linkSym: true, linkTf: false, syncCross: true };
+    return { grid: '1', panes: [{ id, sym: 'SPY', tf: '5m' }], active: id, linkSym: false, linkTf: false, syncCross: false };
   });
   const [info, setInfo] = useState<PaneInfo | null>(null);
   const [query, setQuery] = useState('');
@@ -248,7 +248,7 @@ export default function CttChart() {
   };
   const addTab = () => {
     const id = rid(), pid = rid();
-    const fresh: Workspace = { grid: '1', panes: [{ id: pid, sym: activePane.sym, tf: activePane.tf }], active: pid, linkSym: true, linkTf: false, syncCross: true };
+    const fresh: Workspace = { grid: '1', panes: [{ id: pid, sym: activePane.sym, tf: activePane.tf }], active: pid, linkSym: false, linkTf: false, syncCross: false };
     const n = tabs.reduce((m, t) => Math.max(m, Number(/^Chart (\d+)$/.exec(t.name)?.[1] ?? 0)), 0) + 1;
     setTabs(ts => [...ts.map(t => (t.id === tabId ? { ...t, ws } : t)), { id, name: `Chart ${n}`, ws: fresh }]);
     setTabId(id); setWs(fresh);
@@ -299,7 +299,7 @@ export default function CttChart() {
         { id: rid(), sym: b, tf: '65m' }, { id: rid(), sym: b, tf: '15m' }, { id: rid(), sym: b, tf: '5m' },
       ];
       if (q.get('tf') && tfOf(q.get('tf'))) panes[2].tf = t;
-      setWs(w => ({ ...w, grid: '2+3', panes, active: panes[2].id, linkSym: false }));
+      setWs(w => ({ ...w, grid: '2+3', panes, active: panes[2].id, linkSym: false, linkTf: false, syncCross: false }));
     }
     setToggles(loadLocal('ctt_chart_toggles', DEFAULT_TOGGLES));
     try { setRecent(JSON.parse(localStorage.getItem('ctt_chart_recent') || '[]')); } catch { /* none */ }
