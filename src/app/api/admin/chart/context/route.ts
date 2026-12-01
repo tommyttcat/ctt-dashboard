@@ -66,8 +66,14 @@ export async function GET(req: NextRequest) {
     const row = rows.find(r => String(r?.ticker ?? r?.symbol ?? r?.t ?? '').toUpperCase() === s);
     if (!row) continue;
     const c = checkedFor(SOURCES[i][2], row);
-    if (!catalyst && typeof row.catalyst === 'string' && row.catalyst.trim() && !/^news behind the move$/i.test(row.catalyst.trim())) {
-      catalyst = { text: row.catalyst.trim(), url: typeof row.catalystUrl === 'string' ? row.catalystUrl : null, grade: null, from: SOURCES[i][1] };
+    if (!catalyst) {
+      // The row's own headline first; else its catalyst tag unless generic — the checklist's rule
+      // (lib/scans/checklist): '', 'news', 'recent news', 'technical…' say nothing (BE read "News").
+      const headline = typeof row.headline === 'string' ? row.headline.trim() : '';
+      const tag = typeof row.catalyst === 'string' ? row.catalyst.replace(/\s*\(Delayed\)\s*$/i, '').trim() : '';
+      const generic = !tag || /^technical/i.test(tag) || /^(recent )?news$/i.test(tag) || /^news behind the move$/i.test(tag);
+      const text = headline || (generic ? '' : tag);
+      if (text) catalyst = { text, url: typeof row.catalystUrl === 'string' ? row.catalystUrl : null, grade: null, from: SOURCES[i][1] };
     }
     hits.push({
       src: SOURCES[i][2], label: SOURCES[i][1], tier: c?.tier ?? null,

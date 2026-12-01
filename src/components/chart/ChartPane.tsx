@@ -23,6 +23,7 @@
 
 import { subscribeData } from '@/lib/cardsBus';
 import { vpci as runVpci, VPCI_TONE_COLOR, type VpciResult } from '@/lib/chart/vpci';
+import VpciSettings, { useVpciOpts } from './VpciSettings';
 import InfoDot from '@/components/InfoDot';
 import { bdrd as runBdrd, type BdrdResult, type BdrdClusterRow } from '@/lib/chart/bdrd';
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -561,6 +562,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
 
   // CTT VPCI V12.3 (lib/chart/vpci): an overlay — coil bar colours and the two tables
   // (RVOL VOL $VOL CNF TRD VM MST RHY · CHG% VTR MF). V12.3 draws no GO / STP marks; neither do we.
+  const vpciOpts = useVpciOpts();   // the owner's VPCI inputs (double-click a table to edit)
+  const [vpciEdit, setVpciEdit] = useState(false);
   const vpciOut = useMemo<VpciResult | null>(() => {
     if (!toggles.vpci || !view.length) return null;
     const chartTf = tf === 'D' || tf === 'W' ? tf : TF_MIN[tf];
@@ -568,10 +571,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       return runVpci({
         bars: view, chartTf, daily: daily.length ? daily : undefined,
         m1: m1.length ? m1 : undefined, m5: tf === '5m' ? view : m5.length ? m5 : undefined,
-        qqq: qqqDaily.length ? { daily: qqqDaily } : undefined,
+        qqq: qqqDaily.length ? { daily: qqqDaily } : undefined, opts: vpciOpts,
       });
     } catch { return null; }
-  }, [toggles.vpci, view, tf, daily, m1, m5, qqqDaily]);
+  }, [toggles.vpci, view, tf, daily, m1, m5, qqqDaily, vpciOpts]);
 
   // CTT BDRD Full V1.4 (lib/chart/bdrd): base + MTF Buy / Red dots and levels.
   const bdrdOut = useMemo<BdrdResult | null>(() => {
@@ -1586,16 +1589,17 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           const stack = tblW && paneW ? tblW.m + tblW.v + 12 + 72 + 16 > paneW : paneW != null && paneW < 520;
           const top = pane0H != null ? pane0H - (stack ? 76 : narrowT ? 44 : 50) : undefined;
           return stack ? (
-            <div className="absolute left-2 z-20 flex flex-col items-start gap-1" style={top != null ? { top } : { bottom: 40 }}>
+            <div onDoubleClick={() => setVpciEdit(true)} title="Double-click for VPCI settings" className="absolute left-2 z-20 flex flex-col items-start gap-1" style={top != null ? { top } : { bottom: 40 }}>
               <div ref={tblMRef}>{table('metrics')}</div><div ref={tblVRef}>{table('volume')}</div>
             </div>
           ) : (
             <>
-              <div ref={tblMRef} className="absolute left-3 z-20" style={top != null ? { top } : { bottom: 40 }}>{table('metrics')}</div>
-              <div ref={tblVRef} className="absolute right-[72px] z-20" style={top != null ? { top } : { bottom: 40 }}>{table('volume')}</div>
+              <div ref={tblMRef} onDoubleClick={() => setVpciEdit(true)} className="absolute left-3 z-20" style={top != null ? { top } : { bottom: 40 }}>{table('metrics')}</div>
+              <div ref={tblVRef} onDoubleClick={() => setVpciEdit(true)} className="absolute right-[72px] z-20" style={top != null ? { top } : { bottom: 40 }}>{table('volume')}</div>
             </>
           );
         })()}
+        {vpciEdit && <VpciSettings onClose={() => setVpciEdit(false)} />}
         {err && <div className="absolute inset-x-0 top-1/3 z-10 text-center text-[13px] text-[var(--down)]">{err}</div>}
         {!err && !bars.length && <div className="absolute inset-x-0 top-1/3 z-10 text-center text-[13px] text-[var(--muted)]">Loading {sym}…</div>}
       </div>
