@@ -43,6 +43,7 @@ import { DrawLayer } from './drawLayer';
 import { drawStudy, computeInst, instLabel, lastValues, type StudyInst } from './studiesUi';
 import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/lib/chart/fixture';
 import { RESAMPLED, resampleIntraday } from '@/lib/chart/resample';
+import { bdrdZones } from '@/lib/chart/bdrdZones';
 import { ShapesPrimitive, type Shape } from './primitives';
 
 /* ---- shared definitions (the workspace imports these) ---------------------------------------- */
@@ -939,6 +940,19 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (g?.visible) {
         topShapes.push({ kind: 'seg', t1: Math.max(firstT, T(g.fromT)), p1: g.price, t2: lastT, p2: g.price, color: 'rgba(34,197,94,0.85)', width: 1.5 });
         axisLabels.push({ price: g.price, color: 'rgba(34,197,94,0.85)', title: g.label || 'GLB', col: 1 });
+      }
+      /* The strongest support and resistance (the right panel's BDRD summary), marked on the chart
+         as a shaded band with edge lines across the whole view (owner, 30 Nov 2026). A one-level
+         zone gets a thin band so it still reads as a zone. */
+      const lastPx = shown[shown.length - 1].c;
+      const zs = bdrdZones(bdrdOut.cluster ?? [], (bdrdOut.levels ?? []).filter(l => l.active && l.scope === 'base').map(l => ({ price: l.price, broken: l.broken })), tf, lastPx, calc?.or?.today?.atr ?? null);
+      for (const [z, rgb, name] of [[zs.resistance, '240,86,106', 'Resistance'], [zs.support, '59,130,246', 'Support']] as const) {
+        if (!z) continue;
+        const pad = Math.max(0, lastPx * 0.0006 - (z.hi - z.lo) / 2);
+        const hi = z.hi + pad, lo = z.lo - pad;
+        shapes.push({ kind: 'rect', t1: firstT, t2: lastT, p1: hi, p2: lo, color: `rgba(${rgb},0.09)` });
+        for (const p of [hi, lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: `rgba(${rgb},0.45)`, width: 1 });
+        axisLabels.push({ price: (hi + lo) / 2, color: `rgba(${rgb},0.95)`, title: `${name} · ${z.tfs.length} tf`, col: 0 });
       }
     }
 

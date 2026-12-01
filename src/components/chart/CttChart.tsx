@@ -33,6 +33,7 @@
 
 import { subscribeData } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { bdrdZones, type Zone } from '@/lib/chart/bdrdZones';
 import dynamic from 'next/dynamic';
 import type { RmveBar } from '@/lib/chart/indicators';
 import { stageHex } from '@/lib/indicators/stage';
@@ -114,7 +115,7 @@ const cellStyle = (grid: Grid, i: number): React.CSSProperties | undefined => {
 };
 /** Layouts with a top and a bottom row: these get the draggable line between them. */
 const TWO_ROWS = new Set<Grid>(['2v', '3', '6', '2+1', '2+2', '2+3', '2+4']);
-const DEFAULT_SPLIT: Partial<Record<Grid, number>> = {};
+const DEFAULT_SPLIT: Partial<Record<Grid, number>> = { '2+3': 0.27 };   // owner's default view: a short top row
 const ROW_SPLIT_KEY = 'ctt_chart_row_split_v1';
 /** The little layout pictures: rectangles in a 20×14 box. */
 const row = (n: number, y: number): [number, number, number, number][] => {
@@ -290,7 +291,15 @@ export default function CttChart() {
         })),
       });
     } else {
-      setWs(w => ({ ...w, panes: [{ ...w.panes[0], sym: s, tf: t }] }));
+      /* Nothing saved yet: the owner's default (30 Nov 2026) — QQQ 45m and SPY daily across a short
+         top row, then the ticker on 65m / 15m / 5m side by side below. */
+      const b = q.get('s') ? s : 'QQQ';
+      const panes: PaneSpec[] = [
+        { id: rid(), sym: 'QQQ', tf: '45m' }, { id: rid(), sym: 'SPY', tf: 'D' },
+        { id: rid(), sym: b, tf: '65m' }, { id: rid(), sym: b, tf: '15m' }, { id: rid(), sym: b, tf: '5m' },
+      ];
+      if (q.get('tf') && tfOf(q.get('tf'))) panes[2].tf = t;
+      setWs(w => ({ ...w, grid: '2+3', panes, active: panes[2].id, linkSym: false }));
     }
     setToggles(loadLocal('ctt_chart_toggles', DEFAULT_TOGGLES));
     try { setRecent(JSON.parse(localStorage.getItem('ctt_chart_recent') || '[]')); } catch { /* none */ }
@@ -959,40 +968,6 @@ function MarketStrip({ fixture, onPick }: { fixture: boolean; onPick: (s: string
       )}
     </div>
   );
-}
-
-/* ---- BDRD summary: the strongest support / resistance zones across the cluster -----------------
-   Every unbroken BD / RD level (all timeframes, the chart's own included) below price is support,
-   above is resistance. Levels within max(0.15 ATR, 0.15% of price) of each other merge into one
-   zone; a zone's strength is the sum of its timeframes' weights (higher timeframes count more).
-   The strongest zone each side wins; a tie goes to the nearer one. */
-type Zone = { lo: number; hi: number; tfs: string[]; strength: number; dist: number };
-const TF_WEIGHT: Record<string, number> = { '2': 1, '3': 1, '5': 1.5, '15': 2, '45': 2.5, '1H5': 3, '65': 3, D: 4, W: 5 };
-function bdrdZones(rows: { tf: string; role: string; bdLevel: number | null; rdLevel: number | null; bdBroken: boolean; rdBroken: boolean }[], base: { price: number; broken: boolean }[], chartTf: string, last: number | null, atr: number | null): { support: Zone | null; resistance: Zone | null } {
-  if (!last) return { support: null, resistance: null };
-  const lv: { p: number; tf: string; w: number }[] = [];
-  const baseW = TF_WEIGHT[chartTf] ?? 1;
-  for (const b of base) if (!b.broken) lv.push({ p: b.price, tf: `${chartTf} (chart)`, w: baseW });
-  for (const r of rows) {
-    if (r.role === 'off') continue;
-    const tf = r.role === 'base' ? `${r.tf} (chart)` : r.tf, w = TF_WEIGHT[r.tf] ?? 1;
-    if (r.bdLevel != null && !r.bdBroken) lv.push({ p: r.bdLevel, tf, w });
-    if (r.rdLevel != null && !r.rdBroken) lv.push({ p: r.rdLevel, tf, w });
-  }
-  const tol = Math.max((atr ?? 0) * 0.15, last * 0.0015);
-  const build = (side: 'S' | 'R'): Zone | null => {
-    const xs = lv.filter(l => (side === 'S' ? l.p <= last : l.p > last)).sort((a, b) => (side === 'S' ? b.p - a.p : a.p - b.p));
-    const zones: Zone[] = [];
-    for (const l of xs) {
-      const z = zones.find(q => l.p >= q.lo - tol && l.p <= q.hi + tol);
-      if (z) { z.lo = Math.min(z.lo, l.p); z.hi = Math.max(z.hi, l.p); if (!z.tfs.includes(l.tf)) z.tfs.push(l.tf); z.strength += l.w; }
-      else zones.push({ lo: l.p, hi: l.p, tfs: [l.tf], strength: l.w, dist: 0 });
-    }
-    for (const z of zones) z.dist = ((side === 'S' ? z.hi : z.lo) / last - 1) * 100;
-    zones.sort((a, b) => b.strength - a.strength || Math.abs(a.dist) - Math.abs(b.dist));
-    return zones[0] ?? null;
-  };
-  return { support: build('S'), resistance: build('R') };
 }
 
 /** A horizontal meter: coloured zones, a marker at the value, the reading in words. */
