@@ -97,7 +97,7 @@ function ArticleBlurb({ s, url, fixture }: { s: string; url: string; fixture: bo
 }
 
 /* A watchlist row's hover: the ticker's catalyst — headline, summary, source — the side panel's
-   (owner, 1 Dec 2026: "GOOG moved today on news"). Asked for only after the pointer rests ~⅓ s, so
+   (owner, 1 Dec 2026: "GOOG moved today on news"). Asked for once the pointer rests ~0.12 s, so
    sweeping down a list doesn't fetch every row; one cached answer per ticker (route cached 10 min). */
 type Cat = { text: string; url: string | null; grade: string | null; from: string; summary?: string | null } | null;
 const catCache = new Map<string, Promise<Cat>>();
@@ -109,7 +109,7 @@ function CatalystBlurb({ s, fixture }: { s: string; fixture: boolean }) {
     const id = setTimeout(() => {
       if (!catCache.has(s)) catCache.set(s, fetch(`/api/admin/chart/context?s=${encodeURIComponent(s)}&lite=1`).then(r => (r.ok ? r.json() : null)).then(j => (j?.catalyst ?? null) as Cat).catch(() => null));
       catCache.get(s)!.then(v => { if (on) setC(v); });
-    }, 350);
+    }, 120);   // owner, 1 Dec 2026: "opens faster" (was 350 ms)
     return () => { on = false; clearTimeout(id); };
   }, [s, fixture]);
   if (c === undefined) return <div className="mt-2 text-slate-500">Looking for news…</div>;
