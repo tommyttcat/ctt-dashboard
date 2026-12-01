@@ -20,9 +20,18 @@ const FIXTURE: KeyEvents = {
   ],
   earnings: [
     { symbol: 'MRVL', date: etDayKey(1), name: 'Marvell', importance: 9 },
+    { symbol: 'CRM', date: etDayKey(0), name: 'Salesforce', importance: 9, epsActual: 2.61, epsEstimated: 2.44, epsSurprisePct: 7 },
+    { symbol: 'OKTA', date: etDayKey(0), name: 'Okta', importance: 8, epsActual: 0.71, epsEstimated: 0.76, epsSurprisePct: -6.6 },
     { symbol: 'CRDO', date: etDayKey(1), name: 'Credo', importance: 7 },
   ],
 };
+
+/** EPS beat / miss / in line once reported; null before. */
+function result(e: EarningsEvent): 'beat' | 'miss' | 'inline' | null {
+  if (e.epsActual == null || e.epsEstimated == null) return null;
+  const d = e.epsActual - e.epsEstimated;
+  return Math.abs(d) < 0.005 ? 'inline' : d > 0 ? 'beat' : 'miss';
+}
 
 const time = (min: number | null) => (min == null ? '' : `${Math.floor(min / 60) % 12 || 12}:${String(min % 60).padStart(2, '0')}${min >= 720 ? 'p' : 'a'}`);
 
@@ -67,12 +76,21 @@ export default function TodayEvents({ current, onPick, fixture }: { current: str
             <div className="mt-2.5">
               <div className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] mb-1">Earnings</div>
               <div className="flex flex-wrap gap-1.5">
-                {earn.map(e => (
-                  <button key={e.symbol + e.date} onClick={() => onPick(e.symbol)} title={`${e.name} · ${String(e.date).slice(0, 10) === today ? 'today' : 'tomorrow'}`}
-                    className={`px-2 h-6 rounded-md text-[11px] font-medium tabular-nums ${e.symbol === current ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] hover:text-[var(--accent)]'}`}>
-                    {e.symbol}<span className="ml-1 text-[var(--faint)]">{String(e.date).slice(0, 10) === today ? 'T' : 'T+1'}</span>
-                  </button>
-                ))}
+                {earn.map(e => {
+                  /* Beat / miss once reported (owner, 1 Dec 2026): EPS actual vs estimate — green beat,
+                     red miss, amber in line; not out yet stays plain. */
+                  const r = result(e);
+                  const when = String(e.date).slice(0, 10) === today ? 'today' : 'tomorrow';
+                  const tip = `${e.name} · ${when}` + (r ? ` · EPS ${e.epsActual} vs ${e.epsEstimated} est${e.epsSurprisePct != null ? ` (${e.epsSurprisePct >= 0 ? '+' : ''}${e.epsSurprisePct.toFixed(1)}%)` : ''} — ${r === 'beat' ? 'beat' : r === 'miss' ? 'miss' : 'in line'}` : ' · not reported yet');
+                  const tone = r === 'beat' ? 'var(--up)' : r === 'miss' ? 'var(--down)' : r === 'inline' ? 'var(--warn)' : null;
+                  return (
+                    <button key={e.symbol + e.date} onClick={() => onPick(e.symbol)} title={tip}
+                      style={tone && e.symbol !== current ? { color: tone, background: `color-mix(in srgb, ${tone} 13%, transparent)` } : undefined}
+                      className={`px-2 h-6 rounded-md text-[11px] font-medium tabular-nums ${e.symbol === current ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] hover:brightness-125'}`}>
+                      {e.symbol}<span className="ml-1 opacity-60">{when === 'today' ? 'T' : 'T+1'}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
