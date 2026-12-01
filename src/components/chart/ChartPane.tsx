@@ -57,7 +57,7 @@ export const tfOf = (t: unknown): Tf | null => (TFS.includes(t as Tf) ? (t as Tf
 /** Sample bars for a timeframe (dev fixture mode), resampled the same way the server does. */
 export const fixtureBars = (s: string, t: Tf): Bar[] =>
   t === 'D' || t === 'W' ? fixtureDaily(s) : RESAMPLED[t] ? resampleIntraday(fixtureIntraday(s, parseInt(RESAMPLED[t].base, 10)), RESAMPLED[t].n) : fixtureIntraday(s, TF_MIN[t]);
-const PANE_SIZES_KEY = 'ctt_chart_pane_sizes_v1';
+const PANE_SIZES_KEY = 'ctt_chart_pane_sizes_v2';   // v1 also saved on plain clicks: dropped
 function readPaneSizes(): Record<string, number[]> {
   try { const v = JSON.parse(localStorage.getItem(PANE_SIZES_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
@@ -389,9 +389,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!el) return;
     const ro = new ResizeObserver(() => measurePane0());
     ro.observe(el);
-    const up = () => { measurePane0(); setTimeout(() => { measurePane0(); savePaneSizes(); }, 50); };
+    // Save only when a divider actually moved between press and release (not on every click).
+    let before = '';
+    const heights = () => chartRef.current?.panes().map(p => p.getHeight()).join(',') ?? '';
+    const down = () => { before = heights(); };
+    const up = () => { measurePane0(); setTimeout(() => { measurePane0(); if (before && heights() !== before) savePaneSizes(); before = ''; }, 50); };
+    el.addEventListener('pointerdown', down, true);
     el.addEventListener('pointerup', up);
-    return () => { ro.disconnect(); el.removeEventListener('pointerup', up); };
+    return () => { ro.disconnect(); el.removeEventListener('pointerdown', down, true); el.removeEventListener('pointerup', up); };
   }, [measurePane0, savePaneSizes]);
   /* VPCI's Day Trader profile reads RS against QQQ (14-day RSI of the daily close ratio): QQQ's
      daily bars, fetched once per ticker while VPCI is on (no polling; the RS uses the last
@@ -894,13 +899,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (r.usedPane) pane++;
       }
       /* Every rebuild re-applies the owner's saved sizes for this set of panes (savePaneSizes), else
-         the default: a tall price pane, each pane under it a fifth of it (owner, 30 Nov 2026: the
-         lower panes took too much room at a quarter). */
+         the default: a tall price pane, each pane under it about a twelfth of it (owner, 30 Nov 2026,
+         from the owner's own screenshot). */
       const paneKey = `${chart.panes().length}|${toggles.vol}|${toggles.rmve}|${toggles.rmv}|${studies.map(x => x.id).join(',')}`;
       paneKeyRef.current = paneKey;
       const saved = readPaneSizes()[paneKey];
       const fit = Array.isArray(saved) && saved.length === chart.panes().length && saved.every(x => typeof x === 'number' && x > 0);
-      chart.panes().forEach((p, i) => p.setStretchFactor(fit ? saved[i] * 100 : i === 0 ? 5 : 1));
+      chart.panes().forEach((p, i) => p.setStretchFactor(fit ? saved[i] * 100 : i === 0 ? 12 : 1));
       measurePane0();
     }
 
@@ -963,7 +968,15 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         const k = a.price.toFixed(2), m = merged.get(k);
         if (m) m.text = `${m.text} · ${a.title}`; else merged.set(k, { p: a.price, text: a.title, color: a.color, col: a.col ?? 0 });
       }
-      topShapes.push({ kind: 'tags', t: shown[shown.length - 1].t, items: [...merged.values()] });
+      /* The two nearest levels above and below price also get a tag on the price axis (owner, 30 Nov
+         2026: "two levels up and down") — they follow price as it moves; the rest stay as text. */
+      const lastPx = shown[shown.length - 1].c, all = [...merged.values()];
+      const near = new Set([
+        ...all.filter(a => a.p >= lastPx).sort((x, y) => x.p - y.p).slice(0, 2),
+        ...all.filter(a => a.p < lastPx).sort((x, y) => y.p - x.p).slice(0, 2),
+      ]);
+      for (const a of near) linesRef.current.push(candle.createPriceLine({ price: a.p, color: a.color, lineVisible: false, axisLabelVisible: true, title: a.text, lineWidth: 1, ...quietLabel(a.color, c.bg) }));
+      topShapes.push({ kind: 'tags', t: shown[shown.length - 1].t, items: all.filter(a => !near.has(a)) });
     }
 
     shapesRef.current?.set(shapes);
