@@ -196,7 +196,7 @@ function MarketCard({ fixture }: { fixture: boolean }) {
         <span className="font-semibold text-[13px]">Market</span>
       </div>
       {st && st.tiles.length > 0 && (
-        <div className="grid grid-cols-12 gap-1 mb-3">
+        <div className="grid grid-cols-12 gap-1.5 mb-4">
           {st.tiles.map((t, i) => (
             /* Four across, the rest of the tiles stretched to fill the second row (owner, 1 Dec 2026: "balance out this space"). */
             <div key={t.label} className="rounded-md bg-[var(--panel)] px-1.5 py-1 text-center min-w-0"
@@ -204,7 +204,7 @@ function MarketCard({ fixture }: { fixture: boolean }) {
               <div className="text-[8px] uppercase tracking-[0.08em] text-[var(--faint)] truncate">{TILE_SHORT[t.label] ?? t.label}</div>
               {/* As the dashboard draws them: big movers up ▲ green / down ▼ red; a value with a direction coloured and arrowed. */}
               <div className="text-[12px] font-semibold tabular-nums whitespace-nowrap" style={{ color: t.dir ? (t.dir > 0 ? 'var(--up)' : 'var(--down)') : TONE_COLOR[t.color] }}>
-                {t.split ? <><span className="text-[var(--up)]">{t.split[0]}▲</span><span className="text-[var(--faint)] mx-0.5">/</span><span className="text-[var(--down)]">{t.split[1]}▼</span></>
+                {t.split ? <><span className="text-[var(--up)]">{t.split[0]}▲</span><span className="text-[var(--faint)] mx-1.5">/</span><span className="text-[var(--down)]">{t.split[1]}▼</span></>
                   : <>{t.value}{t.dir ? <span className="text-[8px] ml-0.5">{t.dir > 0 ? '▲' : '▼'}</span> : null}</>}
               </div>
               {t.sub && <div className="text-[9px] leading-[1.25] tabular-nums line-clamp-2" style={{ color: t.subColor ? TONE_COLOR[t.subColor] : 'var(--muted)' }}>{shortSub(t.label, t.sub)}</div>}
