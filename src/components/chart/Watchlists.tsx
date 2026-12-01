@@ -225,17 +225,7 @@ function MarketCard({ fixture }: { fixture: boolean }) {
       )}
       {!m ? <p className="text-[var(--muted)]">Loading the scorecard…</p> : (
         <div className="space-y-3">
-          <InfoDot block content={<div>
-            <div className="font-semibold text-slate-100">Market momentum — new highs vs new lows (McClellan)</div>
-            <div className="mt-1">EMA(10) − EMA(21) of the highs / lows spread. Now {m.mkm ?? '—'} vs signal {m.mkmSignal.toFixed(0)}, {m.mkmRising ? 'rising' : 'falling'}.</div>
-            <div className="mt-1 text-slate-400">Green: above signal and rising · Red: below and falling · Amber: they disagree.</div>
-          </div>}>
-            <div className="flex items-baseline gap-2">
-              <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[74px]">Momentum</span>
-              <span className="text-[15px] font-semibold tabular-nums" style={{ color: m.mkmTone ? TONE_COLOR[m.mkmTone] : 'var(--faint)' }}>{m.mkm == null ? '—' : `${Number(m.mkm).toFixed(0)}%`}</span>
-              <span className="text-[11px] text-[var(--muted)] tabular-nums">{m.mkm == null ? '' : `${m.mkmRising ? '▲' : '▼'} vs ${m.mkmSignal.toFixed(0)}`}</span>
-            </div>
-          </InfoDot>
+          {/* Market momentum (MKM) row removed (owner, 1 Dec 2026): its TradingView history is gone, so it read "—". */}
           <InfoDot block content={<div className="whitespace-pre-line">{m.tip || 'Choppiness composite'}</div>}>
             <div className="flex items-baseline gap-2">
               <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[74px]">Chop</span>
