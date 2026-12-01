@@ -81,10 +81,10 @@ function loadLocal<T>(k: string, d: T): T {
 
 /* ---- workspace layouts ---------------------------------------------------------------------- */
 
-type Grid = '1' | '2h' | '2v' | '3' | '4' | '4c' | '1+4' | '6';
-const GRIDS: Grid[] = ['1', '2h', '2v', '3', '4', '4c', '1+4', '6'];
-const GRID_N: Record<Grid, number> = { '1': 1, '2h': 2, '2v': 2, '3': 3, '4': 4, '4c': 4, '1+4': 5, '6': 6 };
-const GRID_LABEL: Record<Grid, string> = { '1': 'One chart', '2h': 'Two side by side', '2v': 'Two stacked', '3': 'One big, two stacked', '4': 'Four (2×2)', '4c': 'Four side by side', '1+4': 'One across the top, four side by side', '6': 'Six (3×2)' };
+type Grid = '1' | '2h' | '2v' | '3' | '4' | '4c' | '2+4' | '6';
+const GRIDS: Grid[] = ['1', '2h', '2v', '3', '4', '4c', '2+4', '6'];
+const GRID_N: Record<Grid, number> = { '1': 1, '2h': 2, '2v': 2, '3': 3, '4': 4, '4c': 4, '2+4': 6, '6': 6 };
+const GRID_LABEL: Record<Grid, string> = { '1': 'One chart', '2h': 'Two side by side', '2v': 'Two stacked', '3': 'One big, two stacked', '4': 'Four (2×2)', '4c': 'Four side by side', '2+4': 'QQQ and SPY across the top, four side by side', '6': 'Six (3×2)' };
 const GRID_CSS: Record<Grid, React.CSSProperties> = {
   '1': { gridTemplateColumns: 'minmax(0,1fr)', gridTemplateRows: 'minmax(0,1fr)' },
   '2h': { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1fr)' },
@@ -92,7 +92,7 @@ const GRID_CSS: Record<Grid, React.CSSProperties> = {
   '3': { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gridTemplateRows: 'repeat(2,minmax(0,1fr))' },
   '4': { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gridTemplateRows: 'repeat(2,minmax(0,1fr))' },
   '4c': { gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1fr)' },
-  '1+4': { gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1.25fr) minmax(0,1fr)' },
+  '2+4': { gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1.25fr) minmax(0,1fr)' },
   '6': { gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gridTemplateRows: 'repeat(2,minmax(0,1fr))' },
 };
 /** The little layout pictures: rectangles in a 20×14 box. */
@@ -103,7 +103,7 @@ const GRID_ICON: Record<Grid, [number, number, number, number][]> = {
   '3': [[1, 1, 8.5, 12], [10.5, 1, 8.5, 5.5], [10.5, 7.5, 8.5, 5.5]],
   '4': [[1, 1, 8.5, 5.5], [10.5, 1, 8.5, 5.5], [1, 7.5, 8.5, 5.5], [10.5, 7.5, 8.5, 5.5]],
   '4c': [[1, 1, 3.88, 12], [5.71, 1, 3.88, 12], [10.42, 1, 3.88, 12], [15.13, 1, 3.88, 12]],
-  '1+4': [[1, 1, 18, 5.5], [1, 7.5, 3.88, 5.5], [5.71, 7.5, 3.88, 5.5], [10.42, 7.5, 3.88, 5.5], [15.13, 7.5, 3.88, 5.5]],
+  '2+4': [[1, 1, 8.5, 5.5], [10.5, 1, 8.5, 5.5], [1, 7.5, 3.88, 5.5], [5.71, 7.5, 3.88, 5.5], [10.42, 7.5, 3.88, 5.5], [15.13, 7.5, 3.88, 5.5]],
   '6': [[1, 1, 5.3, 5.5], [7.35, 1, 5.3, 5.5], [13.7, 1, 5.3, 5.5], [1, 7.5, 5.3, 5.5], [7.35, 7.5, 5.3, 5.5], [13.7, 7.5, 5.3, 5.5]],
 };
 /** Timeframes new panes take, in order, skipping ones already on screen. */
@@ -345,7 +345,15 @@ export default function CttChart() {
     setQuery(''); setSearchOpen(false); setDrawer(false); setTool('none');
   }, []);
 
-  const setGrid = (g: Grid) => setWs(w => ({ ...w, grid: g, ...fitPanes(w.panes, w.active, g) }));
+  const setGrid = (g: Grid) => setWs(w => {
+    const fit = fitPanes(w.panes, w.active, g);
+    if (g !== '2+4' || w.grid === '2+4') return { ...w, grid: g, ...fit };
+    /* QQQ and SPY across the top, the four below keep the tickers in play (owner, 30 Nov 2026).
+       Linked symbols would turn all six into one ticker, so linking goes off. */
+    const below = fit.panes.slice(2).map((p, i) => ({ ...p, sym: w.panes[i]?.sym ?? p.sym }));
+    const panes = [{ ...fit.panes[0], sym: 'QQQ' }, { ...fit.panes[1], sym: 'SPY' }, ...below];
+    return { ...w, grid: g, panes, active: panes[2].id, linkSym: false };
+  });
   const setLink = (k: 'linkSym' | 'linkTf' | 'syncCross') => setWs(w => {
     const on = !w[k];
     const act = w.panes.find(p => p.id === w.active) ?? w.panes[0];
@@ -621,7 +629,7 @@ export default function CttChart() {
           {ready && (
             <div className={`relative flex-1 min-w-0 grid ${multi ? 'gap-1 p-1' : ''}`} style={GRID_CSS[grid]}>
               {shown.map((p, i) => (
-                <div key={p.id} className="min-w-0 min-h-0 flex flex-col" style={grid === '3' && i === 0 ? { gridRow: 'span 2' } : grid === '1+4' && i === 0 ? { gridColumn: 'span 4' } : undefined}>
+                <div key={p.id} className="min-w-0 min-h-0 flex flex-col" style={grid === '3' && i === 0 ? { gridRow: 'span 2' } : grid === '2+4' && i < 2 ? { gridColumn: 'span 2' } : undefined}>
                   <ChartPane
                     ref={h => { if (h) handles.current.set(p.id, h); else handles.current.delete(p.id); }}
                     id={p.id} sym={p.sym} tf={p.tf} active={p.id === activePane.id} multi={multi}
