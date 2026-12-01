@@ -24,6 +24,7 @@
 //   5. SCORE & WRITE        — composite rank, write to KV
 // ---------------------------------------------------------------------------
 
+import { scanSnapshot } from '@/lib/liveQuotes';
 import { NextResponse } from 'next/server';
 import { swingFieldsOf } from '@/lib/scans/swingFields';
 import { kv } from '@vercel/kv';
@@ -127,8 +128,8 @@ async function inBatches<T, R>(items: T[], size: number, fn: (item: T) => Promis
 // Stage 1: universe from snapshot
 // ---------------------------------------------------------------
 async function getUniverse(): Promise<Map<string, SnapInfo>> {
-  const data = await polygon<{ tickers?: any[] }>('/v2/snapshot/locale/us/markets/stocks/tickers');
-  const tickers = data.tickers ?? [];
+  // The shared real-time quotes in regular hours (lib/liveQuotes, 1 Dec 2026); Polygon's snapshot otherwise.
+  const { tickers } = await scanSnapshot<any>(async () => (await polygon<{ tickers?: any[] }>('/v2/snapshot/locale/us/markets/stocks/tickers')).tickers ?? []);
   const snapMap = new Map<string, SnapInfo>();
 
   for (const t of tickers) {

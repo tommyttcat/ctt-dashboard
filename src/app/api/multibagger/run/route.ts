@@ -16,6 +16,7 @@
 // expensive (hundreds of API calls for financials), so it caches aggressively
 // and skips re-runs within 12 hours unless forced.
 
+import { scanSnapshot } from '@/lib/liveQuotes';
 import { NextResponse } from 'next/server';
 import { getFilings } from '@/lib/fmpFundamentals';
 import { kv } from '@vercel/kv';
@@ -325,12 +326,12 @@ async function executeScan(polygonKey: string) {
   const t0 = Date.now();
 
   // 1. Get the full snapshot to identify the liquid universe
-  const snapRes = await fetchJson(
+  // The shared real-time quotes in regular hours (lib/liveQuotes, 1 Dec 2026); Polygon's snapshot otherwise.
+  const { tickers: rawSnap } = await scanSnapshot<any>(async () => (await fetchJson(
     `https://api.polygon.io/v2/snapshot/locale/us/markets/stocks/tickers?apiKey=${polygonKey}`,
     { tickers: [] },
     30000,
-  );
-  const rawSnap = snapRes.tickers || [];
+  )).tickers || []);
   if (rawSnap.length === 0) throw new Error('Empty snapshot');
 
   /* Volume from the LAST FULL SESSION (prevDay) — 27 Oct 2026. The first run each day is 8:15 AM ET

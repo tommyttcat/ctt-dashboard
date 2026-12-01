@@ -120,6 +120,7 @@
 //       is the point, and consolidationChopNote in the response says so on
 //       the wire rather than only in this comment.
 
+import { scanSnapshot } from '@/lib/liveQuotes';
 import { NextResponse } from 'next/server';
 import { swingPrecheck, WIDE_MIN_DOLLAR_VOL, WIDE_MAX_EXTRA } from '@/lib/scans/swingWide';
 import { kv } from '@vercel/kv';
@@ -232,10 +233,7 @@ async function inBatches<T, R>(items: T[], size: number, fn: (item: T) => Promis
    should not have to rewrite it. */
 
 async function getUniverse(): Promise<{ symbols: string[]; snapMap: Map<string, SnapInfo>; snapMapAll: Map<string, SnapInfo>; wide: string[] }> {
-  const data = await polygon<{ tickers?: any[] }>(
-    `/v2/snapshot/locale/us/markets/stocks/tickers`
-  );
-  const tickers = data.tickers ?? [];
+  const { tickers, lag } = await scanSnapshot<any>(async () => (await polygon<{ tickers?: any[] }>(`/v2/snapshot/locale/us/markets/stocks/tickers`)).tickers ?? []);   // shared real-time quotes in regular hours (lib/liveQuotes), else Polygon
 
   const filtered = tickers
     .filter(t => {
@@ -263,7 +261,7 @@ async function getUniverse(): Promise<{ symbols: string[]; snapMap: Map<string, 
     } else if (prevClose > 0 && livePrice) {
       changePct = ((livePrice - prevClose) / prevClose) * 100;
     }
-    return { vwap, livePrice, changePct: Number.isNaN(changePct) ? 0 : changePct, vol };
+    return { lag, vwap, livePrice, changePct: Number.isNaN(changePct) ? 0 : changePct, vol };
   };
 
   const snapMap = new Map<string, SnapInfo>();

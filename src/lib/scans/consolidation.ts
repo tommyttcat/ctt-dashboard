@@ -40,6 +40,8 @@ import { tightnessOf } from './tightness';
 import { retest821Of, type Retest821 } from './retest821';
 
 export interface SnapInfo {
+  /** Minutes the snapshot trails the clock: 15 on Polygon, 0 on the shared real-time quotes (1 Dec 2026). */
+  lag?: number;
   vwap: number | null;
   livePrice: number | null;
   changePct: number;
@@ -473,7 +475,7 @@ export function analyzeConsolidation(
     vol,
     dVol: Math.round(price * vol),
     rvol: rvolVal,
-    rvolPace: rvolVal != null ? +(paceOf(rvolVal, etMinuteNow() - 15) as number).toFixed(2) : null,   // 27 Oct 2026
+    rvolPace: rvolVal != null ? +(paceOf(rvolVal, etMinuteNow() - (snap?.lag ?? 15)) as number).toFixed(2) : null,   // 27 Oct 2026
     float,
     shortPct,
     daysToCover,
@@ -804,7 +806,7 @@ export function analyze(
     vol,
     dVol: Math.round(price * vol),
     rvol: rvolVal,
-    rvolPace: rvolVal != null ? +(paceOf(rvolVal, etMinuteNow() - 15) as number).toFixed(2) : null,   // 27 Oct 2026
+    rvolPace: rvolVal != null ? +(paceOf(rvolVal, etMinuteNow() - (snap?.lag ?? 15)) as number).toFixed(2) : null,   // 27 Oct 2026
     float,
     shortPct,
     daysToCover,

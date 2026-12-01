@@ -226,10 +226,10 @@ export function paceOf(rvol: number | null, etMin: number, alreadyPace = false):
 /** Share of the regular session's volume an intraday (15-min delayed) bar dated `targetDate`
     normally covers, for scaling whole-day volume floors (27 Oct 2026; U-shaped since the same day).
     1 for a finished session or another day's bar; never below 10%. */
-export function sessionShare(targetDate: string, etMin: number = etMinuteNow(), nowEtDate?: string): number {
+export function sessionShare(targetDate: string, etMin: number = etMinuteNow(), nowEtDate?: string, lagMin = 15): number {
   const today = nowEtDate ?? new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
   if (targetDate !== today) return 1;
-  const m = etMin - 15;                       // the feed's delay
+  const m = etMin - lagMin;                   // the feed's delay: 15 on Polygon, 0 on the shared real-time quotes (lib/liveQuotes)
   if (m >= 16 * 60) return 1;
   return Math.max(0.1, volumeShareAt(m));
 }

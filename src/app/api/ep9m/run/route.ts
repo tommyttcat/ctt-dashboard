@@ -132,6 +132,7 @@
 // Flagged here so the choice is visible rather than buried.
 // ---------------------------------------------------------------------------
 
+import { scanSnapshot } from '@/lib/liveQuotes';
 import { NextResponse } from 'next/server';
 import { neglectOf } from '@/lib/scans/neglect';
 import { kv } from '@vercel/kv';
@@ -354,9 +355,9 @@ function serialisePlan(p: TradePlan): TradePlanOut {
 // ---------------------------------------------------------------
 // Stage 1: universe from the full-market snapshot (1 call)
 // ---------------------------------------------------------------
-async function getUniverse(): Promise<{ symbols: string[]; snapMap: Map<string, SnapInfo> }> {
-  const data = await polygon<{ tickers?: any[] }>('/v2/snapshot/locale/us/markets/stocks/tickers');
-  const tickers = data.tickers ?? [];
+async function getUniverse(): Promise<{ symbols: string[]; snapMap: Map<string, SnapInfo>; lag: number }> {
+  // The shared real-time quotes in regular hours (lib/liveQuotes, 1 Dec 2026); Polygon's snapshot otherwise.
+  const { tickers, lag } = await scanSnapshot<any>(async () => (await polygon<{ tickers?: any[] }>('/v2/snapshot/locale/us/markets/stocks/tickers')).tickers ?? []);
 
   const snapMap = new Map<string, SnapInfo>();
   const symbols: string[] = [];
@@ -391,7 +392,7 @@ async function getUniverse(): Promise<{ symbols: string[]; snapMap: Map<string, 
     symbols.push(sym);
   }
 
-  return { symbols, snapMap };
+  return { symbols, snapMap, lag };
 }
 
 // ---------------------------------------------------------------
@@ -525,7 +526,7 @@ async function runScan(request: Request) {
        it is a generic helper worth having, not because anything uses it. */
     const rsLookup: RsLookup = await loadRsRatings();
 
-    const { symbols, snapMap } = await getUniverse();
+    const { symbols, snapMap, lag } = await getUniverse();
 
     if (symbols.length === 0) {
       const scanTime = Date.now();
@@ -559,7 +560,7 @@ async function runScan(request: Request) {
     for (const sym of stale) snapMap.delete(sym);
     const raw9m = symbols.length - stale.length;
 
-    const shortlist = shortlistAbnormal(profile, snapMap, { lastBarIsToday: false, volShare: sessionShare(today) });   // the profile ends yesterday
+    const shortlist = shortlistAbnormal(profile, snapMap, { lastBarIsToday: false, volShare: sessionShare(today, undefined, undefined, lag) });   // the profile ends yesterday
 
     const registry = await readRegistry();
     const priorCounts = new Map<string, number>();

@@ -7,6 +7,7 @@
 // snapshot. Writes SENTIMENT_KEY once (~10 KB). The page reads it through the
 // CDN-cached /api/sentiment/latest, so the cost is flat in users.
 
+import { readLiveSnapshot } from '@/lib/liveQuotes';
 import { NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
 import { authorized } from '@/lib/apiAuth';
@@ -66,9 +67,12 @@ export async function GET(req: Request) {
   }
 
   // 3. Bluesky, 4. prices, 5. RS and usual volume (two KV reads: the RS map, the Liquid Leaders profiles) — in parallel.
+  // Prices: the shared real-time quotes in regular hours (lib/liveQuotes, 1 Dec 2026), else Polygon (15 min delayed).
+  const liveSnap = await readLiveSnapshot();
+  const want = new Set(names);
   const [bskyPosts, snap, rsLookup, leaders] = await Promise.all([
     blueskyCashtagPosts(names),
-    KEY ? getJson<{ tickers?: any[] }>(`https://api.polygon.io/v2/snapshot/locale/us/markets/stocks/tickers?tickers=${names.join(',')}&apiKey=${KEY}`) : Promise.resolve(null),
+    liveSnap ? Promise.resolve({ tickers: liveSnap.tickers.filter(t => want.has(String(t.ticker))) as any[] }) : KEY ? getJson<{ tickers?: any[] }>(`https://api.polygon.io/v2/snapshot/locale/us/markets/stocks/tickers?tickers=${names.join(',')}&apiKey=${KEY}`) : Promise.resolve(null),
     loadRsRatings(),
     kv.get<LeadersState>(LEADERS_STATE_KEY).catch(() => null),
   ]);
@@ -85,7 +89,7 @@ export async function GET(req: Request) {
   }
   // RVOL on the same footing as Liquid Leaders: against the name's usual volume by this
   // (15-minute delayed) time of day. Names outside that universe (under $10 or $100M a day) stay blank.
-  const clock = Math.min(16 * 60, etMinute(Date.now()) - 15);
+  const clock = Math.min(16 * 60, etMinute(Date.now()) - (liveSnap ? 0 : 15));
   const extra = new Map<string, { rvol: number | null; rs: number | null }>();
   for (const t of names) {
     const h = leaders?.names?.[t], v = quotes.get(t)?.vol ?? 0;

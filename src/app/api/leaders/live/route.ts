@@ -8,6 +8,7 @@
 // written to LEADERS_LIVE_KEY (tens of KB). The page reads that through the
 // CDN-cached /api/leaders/latest, so the cost is flat in users.
 
+import { readLiveSnapshot } from '@/lib/liveQuotes';
 import { NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
 import { authorized } from '@/lib/apiAuth';
@@ -81,8 +82,12 @@ export async function GET(req: Request) {
   if (gate) return gate;
   if (!isTradingDay(new Date())) return NextResponse.json({ success: true, skipped: 'not a trading day' });
   const now = etMinute(Date.now());
-  if (now >= EARLY_FROM && now < OPEN + DELAY_MIN) return earlyOsb(now);
-  if (now < OPEN + DELAY_MIN || now > CLOSE + 30) return NextResponse.json({ success: true, skipped: 'outside the window' });
+  /* The shared real-time quotes (lib/liveQuotes, 1 Dec 2026): in regular hours the lists run from 9:30 on
+     live data; without them, Polygon's 15-minute-delayed snapshot from 9:45 as before. */
+  const liveSnap = now >= OPEN ? await readLiveSnapshot() : null;
+  const lag = liveSnap ? 0 : DELAY_MIN;
+  if (now >= EARLY_FROM && now < OPEN + lag) return earlyOsb(now);
+  if (now < OPEN + lag || now > CLOSE + 30) return NextResponse.json({ success: true, skipped: 'outside the window' });
   if (!KEY) return NextResponse.json({ success: false, error: 'no data key' }, { status: 500 });
 
   /* Two KV commands a run: the universe + the System nightly's per-name stages (one MGET; the
@@ -95,7 +100,8 @@ export async function GET(req: Request) {
 
   if (stages?.stage) for (const [t, h] of Object.entries(state.names)) { const s = stages.stage[t]; if (s && !h.etf) h.stg = s; }
   const tickers = [...Object.keys(state.names), 'SPY', 'QQQ'];
-  const snaps = await snapshot(tickers);
+  const want = new Set(tickers);
+  const snaps = liveSnap ? liveSnap.tickers.filter(t => want.has(String(t.ticker))) as any[] : await snapshot(tickers);
   const quotes: Quote[] = [];
   let spyQ: Quote | null = null, qqqQ: Quote | null = null;
   for (const s of snaps) {
@@ -104,7 +110,7 @@ export async function GET(req: Request) {
   }
   if (!spyQ || !(spyQ.price > 0)) return NextResponse.json({ success: false, error: 'no SPY quote' }, { status: 502 });
   const idx = (q: Quote | null) => (q && q.prevClose > 0 ? { price: q.price, chg: +((q.price / q.prevClose - 1) * 100).toFixed(2) } : null);
-  const clock = Math.min(CLOSE, now - DELAY_MIN);
+  const clock = Math.min(CLOSE, now - lag);
   const live = buildLive(state, quotes, spyQ.price, clock, Date.now(), { spy: idx(spyQ), qqq: idx(qqqQ) }, rsLookup.available ? rsLookup.get : undefined);
   await kv.set(LEADERS_LIVE_KEY, live);
   return NextResponse.json({ success: true, universe: live.universe, counts: live.counts, clockEt: clock, quotes: quotes.length, rs: rsLookup.available ? rsLookup.asOf : rsLookup.reason });

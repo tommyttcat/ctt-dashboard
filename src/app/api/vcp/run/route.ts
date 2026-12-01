@@ -103,6 +103,7 @@
 // produce a rating that says "strongest of the stocks already selected for
 // being strong", which is not information.
 
+import { scanSnapshot } from '@/lib/liveQuotes';
 import { NextResponse } from 'next/server';
 import { swingFieldsOf } from '@/lib/scans/swingFields';
 import { kv } from '@vercel/kv';
@@ -132,6 +133,8 @@ export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
 export const revalidate = 0;
 export const maxDuration = 300;
+/** Minutes this run's snapshot trails the clock: 0 on the shared real-time quotes, 15 on Polygon (1 Dec 2026). */
+let dataLag = 15;
 
 const POLYGON_KEY = process.env.POLYGON_API_KEY || '';
 const FMP_KEY = (process.env.FMP_API_KEY || '').trim();
@@ -269,9 +272,9 @@ async function inBatches<T, R>(items: T[], size: number, fn: (item: T) => Promis
 // ---------------------------------------------------------------
 // Stage 1: universe
 // ---------------------------------------------------------------
-async function getUniverse(): Promise<{ symbols: Set<string>; snapMap: Map<string, SnapInfo> }> {
-  const data = await polygon<{ tickers?: any[] }>('/v2/snapshot/locale/us/markets/stocks/tickers');
-  const tickers = data.tickers ?? [];
+async function getUniverse(): Promise<{ symbols: Set<string>; snapMap: Map<string, SnapInfo>; lag: number }> {
+  // The shared real-time quotes in regular hours (lib/liveQuotes, 1 Dec 2026); Polygon's snapshot otherwise.
+  const { tickers, lag } = await scanSnapshot<any>(async () => (await polygon<{ tickers?: any[] }>('/v2/snapshot/locale/us/markets/stocks/tickers')).tickers ?? []);
 
   const snapMap = new Map<string, SnapInfo>();
   const symbols = new Set<string>();
@@ -306,7 +309,7 @@ async function getUniverse(): Promise<{ symbols: Set<string>; snapMap: Map<strin
     symbols.add(sym);
   }
 
-  return { symbols, snapMap };
+  return { symbols, snapMap, lag };
 }
 
 // ---------------------------------------------------------------
@@ -396,7 +399,8 @@ async function runScan(request: Request) {
     }
 
     // --- 1. Universe ---
-    const { symbols, snapMap } = await getUniverse();
+    const { symbols, snapMap, lag } = await getUniverse();
+    dataLag = lag;
     if (symbols.size === 0) {
       return NextResponse.json({ success: false, error: 'Empty universe from snapshot' }, { status: 502 });
     }
@@ -536,7 +540,7 @@ async function runScan(request: Request) {
         dVol: Math.round(snap.price * snap.vol),
         avgVol: Math.round(avgVol),
         rvol: rvol != null ? +rvol.toFixed(2) : null,
-        rvolPace: rvol != null ? +(paceOf(rvol, etMinuteNow() - 15) as number).toFixed(2) : null,   // 27 Oct 2026
+        rvolPace: rvol != null ? +(paceOf(rvol, etMinuteNow() - dataLag) as number).toFixed(2) : null,   // 27 Oct 2026; lag 0 on live quotes
         mktCap,
         float,
 

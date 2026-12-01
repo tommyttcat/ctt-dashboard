@@ -112,6 +112,7 @@
 //   CNF IS ALSO UNTOUCHED for the same reason. A chop penalty would move
 //   every score at once and make the effect impossible to isolate.
 
+import { scanSnapshot } from '@/lib/liveQuotes';
 import { fitScore, isLate } from '@/lib/scans/fit';
 import { NextResponse } from 'next/server';
 import { tightnessOf } from '@/lib/scans/tightness';
@@ -851,6 +852,9 @@ async function runScan(request: Request) {
 
   try {
     let processedSnapshot: any[] = [];
+    /* Minutes the snapshot trails the clock: 0 on the shared real-time quotes (lib/liveQuotes, FMP, regular
+       hours), 15 on Polygon's snapshot — the fallback and every run outside regular hours (1 Dec 2026). */
+    let dataLag = 15;
 
     if (currentPhase === 'Offline') {
       const todayDate = new Date();
@@ -896,8 +900,9 @@ async function runScan(request: Request) {
         };
       });
     } else {
-      const snapRes = await fetchSafeJson(`https://api.polygon.io/v2/snapshot/locale/us/markets/stocks/tickers?apiKey=${polygonApiKey}`, { tickers: [] });
-      const rawSnapshot = snapRes.tickers || [];
+      const snap = await scanSnapshot<any>(async () => (await fetchSafeJson(`https://api.polygon.io/v2/snapshot/locale/us/markets/stocks/tickers?apiKey=${polygonApiKey}`, { tickers: [] })).tickers || []);
+      dataLag = snap.lag;
+      const rawSnapshot = snap.tickers;
       if (rawSnapshot.length === 0) return NextResponse.json({ error: 'No snapshot data returned' }, { status: 500 });
 
       /* Before the open Polygon's `day` can still be the PREVIOUS session (lib/scans/ep9m
@@ -939,8 +944,8 @@ async function runScan(request: Request) {
 
     /* Whole-day volume floors scaled to the share of a day's volume the (15-min delayed) snapshot
        covers (27 Oct 2026): at 9:50 ET the 500K-share floor had five minutes of trading to meet. */
-    const volShareNow = sessionShare(new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }));
-    const dataMin = etMinuteNow() - 15;
+    const volShareNow = sessionShare(new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), etMinuteNow(), undefined, dataLag);
+    const dataMin = etMinuteNow() - dataLag;
     const inSession = dataMin >= 570 && dataMin < 960;
     const viableSetups = processedSnapshot.filter((t: any) => passesScannerUniverse(t.ticker, t._livePrice, t._liveVol, volShareNow));
     const spyChgToday = processedSnapshot.find((t: any) => t.ticker === 'SPY')?._liveChg ?? 0;
@@ -2020,7 +2025,8 @@ async function runScan(request: Request) {
           orbWatch = { pickedOn: w.pickedOn, session: currentDate, asOf: Date.now(), rows, dips: w.dips ?? [] };
         }
       } catch (e) { console.error('ORB_WATCH_ERROR', e); }
-      await kv.set('scan_meta_v6', { ...scanMeta, topMovers: { ...TOPMOVERS_META, moversSession: topMoversSession }, orbWatch, earlyPool });
+      // dataLag: 0 = this run read the shared real-time quotes (lib/liveQuotes), 15 = Polygon's delayed snapshot.
+      await kv.set('scan_meta_v6', { ...scanMeta, dataLag, topMovers: { ...TOPMOVERS_META, moversSession: topMoversSession }, orbWatch, earlyPool });
       await kv.set('high_beta_v6', finalHighBeta);
     } else {
       console.warn('Scan produced no movers; preserving previous KV snapshot.');
