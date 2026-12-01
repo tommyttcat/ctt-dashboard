@@ -452,7 +452,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   useEffect(() => {
     if (fixture) return;
     const sig = sigRef.current;
-    const period = active ? pollMs.marketHours(intraday(tf) ? 15_000 : 60_000, 300_000) : pollMs.marketHours(60_000, 300_000);
+    // Crypto trades round the clock (Coinbase feed, no Webull limit): live every 10 s on the active
+    // pane, every minute on the rest, at any hour (owner, 1 Dec 2026: "nothing is moving").
+    const period = CRYPTO.test(sym) ? (active && intraday(tf) ? 10_000 : 60_000)
+      : active ? pollMs.marketHours(intraday(tf) ? 15_000 : 60_000, 300_000) : pollMs.marketHours(60_000, 300_000);
     return poll(() => loadBars(sym, tf, sig), period);
   }, [sym, tf, active, loadBars, fixture]);
 
