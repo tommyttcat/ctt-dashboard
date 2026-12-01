@@ -633,6 +633,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const extraRef = useRef<ISeriesApi<'Line' | 'Histogram'>[]>([]);
   const linesRef = useRef<IPriceLine[]>([]);
   const fitNext = useRef(true);
+  /* The last framing (first bar shown) and whether the owner has moved the chart since. Until they do,
+     a change of pane width re-applies it — a pane framed while the layout was still settling kept a
+     ~540 px gap on the right once it widened (owner, 1 Dec 2026: "this needs to be zoomed in"). */
+  const fitFromRef = useRef<number | null>(null);
+  const touchedRef = useRef(false);
   const keepSpacing = useRef<number | null>(null);   // px per bar before a ticker / timeframe flip
   const barsRef = useRef<Bar[]>([]);
   const marksByTime = useRef<Map<number, string[]>>(new Map());
@@ -652,6 +657,26 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     spanRef.current = tf === 'W' ? 7 * 86400 - 1 : tf === 'D' ? 86400 - 1 : 0;
     editRef.current = onEditStudy; openIndRef.current = onOpenIndicators;
   });
+
+  /* Re-frame on a width change until the owner touches the chart (drag, wheel, zoom / pan keys). */
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const touch = () => { touchedRef.current = true; };
+    el.addEventListener('wheel', touch, { passive: true });
+    el.addEventListener('pointerdown', touch);
+    let lastW = 0;
+    const ro = new ResizeObserver(() => {
+      const chart = chartRef.current, main = candleRef.current, from = fitFromRef.current;
+      const W = chart?.timeScale().width() ?? 0;
+      if (!chart || !main || from == null || touchedRef.current || W < 200 || Math.abs(W - lastW) < 4) { lastW = W || lastW; return; }
+      lastW = W;
+      const n = main.data().length, shownBars = Math.max(1, n - from);
+      chart.timeScale().setVisibleLogicalRange({ from, to: n + Math.max(6, Math.ceil((130 * shownBars) / (W - 130))) });
+    });
+    ro.observe(el);
+    return () => { ro.disconnect(); el.removeEventListener('wheel', touch); el.removeEventListener('pointerdown', touch); };
+  }, []);
 
   /* Watermark (owner, 1 Dec 2026, TradingView's): "SOXL, 5" and the company name, faint in the middle
      of the price pane. The name comes from /api/admin/chart/name (Polygon reference, cached a week). */
@@ -1111,6 +1136,16 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const spacing = keepSpacing.current && keepSpacing.current > 0.5 ? keepSpacing.current : 7;
       const fitBars = Math.max(10, Math.min(2000, Math.round(Math.max(60, chart.timeScale().width() - 130) / spacing)));
       let from = Math.max(0, n - (window.innerWidth < 768 ? Math.min(90, fitBars) : fitBars));
+      /* Intraday opens on today and the previous session (owner, 1 Dec 2026: "so I see current day and
+         last"); a phone gets today only. Daily / weekly keep the carried candle size above. */
+      if (!isDaily) {
+        const dates = Array.from(new Set(view.map(b => etClock(b.t).date)));
+        const start = dates[Math.max(0, dates.length - (window.innerWidth < 768 ? 1 : 2))];
+        from = Math.max(0, view.findIndex(b => etClock(b.t).date === start));
+        // …but never under ~3 px a candle: a narrow 3m / 5m pane shows what fits, ending on the latest bar.
+        const fits = Math.floor(Math.max(60, chart.timeScale().width() - 130) / 3);
+        from = Math.max(from, n - fits);
+      }
       chart.priceScale('right').applyOptions({ autoScale: true });
       manualYRef.current = false;
       const r = rangeRef.current;
@@ -1130,6 +1165,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const W = chart.timeScale().width(), shownBars = n - from;
       const pad = W > 200 ? Math.max(6, Math.ceil((130 * shownBars) / (W - 130))) : 6;
       chart.timeScale().setVisibleLogicalRange({ from, to: n + pad });
+      fitFromRef.current = from; touchedRef.current = false;
     }
   }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut]);
 
@@ -1424,6 +1460,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   useImperativeHandle(ref, () => ({
     undo, redo, screenshot, pickRange,
     pan: (dir: 1 | -1) => {
+      touchedRef.current = true;
       const ts = chartRef.current?.timeScale();
       const r = ts?.getVisibleLogicalRange();
       if (!ts || !r) return;
@@ -1431,6 +1468,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       ts.scrollToPosition(ts.scrollPosition() + dir * step, false);
     },
     zoom: (dir: 1 | -1) => {
+      touchedRef.current = true;
       const ts = chartRef.current?.timeScale();
       if (!ts) return;
       const bs = ts.options().barSpacing;
