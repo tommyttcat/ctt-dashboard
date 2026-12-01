@@ -375,6 +375,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   }, [fixture]);
   useEffect(() => { setLegendOpen(localStorage.getItem('ctt_chart_legend_open_v2') === '1'); }, []);   // collapsed unless opened (owner, 1 Dec 2026)
   const paneKeyRef = useRef('');
+  /** The RES / SUP zones last drawn, and any that price has since broken through (they flip colour). */
+  const zoneMem = useRef<{ key: string; res: { lo: number; hi: number } | null; sup: { lo: number; hi: number } | null; flipRes: { lo: number; hi: number } | null; flipSup: { lo: number; hi: number } | null }>({ key: '', res: null, sup: null, flipRes: null, flipSup: null });
   /* Pane sizes stay where the owner leaves them (30 Nov 2026): after a divider drag the heights are
      saved per set of panes (same indicators → same sizes, on every chart, across reloads) and put
      back on every rebuild. Saved as fractions of the chart's height. */
@@ -960,7 +962,24 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
          zone gets a thin band so it still reads as a zone. */
       const lastPx = shown[shown.length - 1].c;
       const zs = bdrdZones(bdrdOut.cluster ?? [], (bdrdOut.levels ?? []).filter(l => l.active && l.scope === 'base').map(l => ({ price: l.price, broken: l.broken })), tf, lastPx, calc?.or?.today?.atr ?? null);
-      for (const [z, rgb, name] of [[zs.resistance, '240,86,106', 'RES'], [zs.support, '59,130,246', 'SUP']] as const) {
+      /* A zone price breaks through flips (owner, 1 Dec 2026): broken resistance stays on the chart as
+         support (blue), broken support as resistance (red) — even when it is no longer the strongest
+         on its new side — until price crosses back. One flipped zone per side, per ticker and timeframe. */
+      const key = `${sym}|${tf}`;
+      if (zoneMem.current.key !== key) zoneMem.current = { key, res: null, sup: null, flipRes: null, flipSup: null };
+      const mem = zoneMem.current;
+      const same = (a: { lo: number; hi: number } | null, b: { lo: number; hi: number } | null) => !!a && !!b && Math.abs(a.lo - b.lo) < 1e-9 && Math.abs(a.hi - b.hi) < 1e-9;
+      if (mem.res && lastPx > mem.res.hi && !same(mem.res, zs.support)) mem.flipSup = mem.res;          // resistance broken → support
+      if (mem.sup && lastPx < mem.sup.lo && !same(mem.sup, zs.resistance)) mem.flipRes = mem.sup;       // support broken → resistance
+      if (mem.flipSup && lastPx < mem.flipSup.lo) mem.flipSup = null;   // crossed back: it is resistance again (or gone)
+      if (mem.flipRes && lastPx > mem.flipRes.hi) mem.flipRes = null;
+      if (zs.resistance) mem.res = { lo: zs.resistance.lo, hi: zs.resistance.hi };
+      if (zs.support) mem.sup = { lo: zs.support.lo, hi: zs.support.hi };
+      const bands: [{ lo: number; hi: number } | null, string, string][] = [
+        [zs.resistance, '240,86,106', 'RES'], [zs.support, '59,130,246', 'SUP'],
+        [same(mem.flipRes, zs.resistance) ? null : mem.flipRes, '240,86,106', 'RES'], [same(mem.flipSup, zs.support) ? null : mem.flipSup, '59,130,246', 'SUP'],
+      ];
+      for (const [z, rgb, name] of bands) {
         if (!z) continue;
         const pad = Math.max(0, lastPx * 0.0006 - (z.hi - z.lo) / 2);
         const hi = z.hi + pad, lo = z.lo - pad;
