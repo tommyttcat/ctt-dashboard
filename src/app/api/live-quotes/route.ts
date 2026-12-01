@@ -72,14 +72,17 @@ export async function GET(req: Request) {
       /* Before the open the regular-session "price" is yesterday's close, so
          the pre-market print is the live number. After the close, today's
          regular close stays the day's price — the card is about the session. */
-      const price = preMarket && q.extPrice ? q.extPrice : q.price;
-      const prevClose = dayBase(q, preMarket);   // yesterday's close before the open (lib/webull dayBase)
+      /* After the close Webull's `price` IS the after-hours print and today's close sits in `close`
+         (checked 1 Dec 2026: NVDA price 156.03 = extended last, close 156.67), so the day uses `close`. */
+      const prevClose = dayBase(q, preMarket);
+      const regClose = q.close != null && q.close > 0 ? q.close : prevClose > 0 && Number.isFinite(q.change) ? +(prevClose + q.change).toFixed(4) : q.price;
+      const price = preMarket ? (q.extPrice || q.price) : mkt === 'Open' ? q.price : regClose;   // yesterday's close before the open (lib/webull dayBase)
       if (!(price > 0) || !(prevClose > 0)) continue;
       const vol = preMarket ? q.extVolume : q.volume;
       const xp = q.extPrice;
       const ext = mkt === 'Open' || xp == null || !(xp > 0) ? null
         : preMarket ? { price: xp, pct: +(((xp - prevClose) / prevClose) * 100).toFixed(2) }
-        : q.price > 0 ? { price: xp, pct: +(((xp - q.price) / q.price) * 100).toFixed(2) } : null;
+        : regClose > 0 ? { price: xp, pct: +(((xp - regClose) / regClose) * 100).toFixed(2) } : null;
       quotes[q.symbol] = { price, prevClose, pct: +(((price - prevClose) / prevClose) * 100).toFixed(2), vol: vol != null && vol > 0 ? vol : null, ext };
     }
     return NextResponse.json({ ...base, live: Object.keys(quotes).length > 0, quotes }, { headers: cacheHeaders(EDGE) });

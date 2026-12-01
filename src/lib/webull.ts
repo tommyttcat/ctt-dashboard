@@ -30,6 +30,9 @@ export type WebullSnapshot = {
   preClose: number;
   change: number;
   changeRatio: number;
+  /* Today's regular-session close once the bell has rung. After the close Webull's `price` moves on to the
+     after-hours print, so this is the day's close (1 Dec 2026: Ext% read +0.0% on every row without it). */
+  close: number | null;
   lastTradeTime: number | null;
   /* Pre-market / after-hours print. Present when extend_hour_required=true
      and there has been an extended-session trade today. */
@@ -193,6 +196,7 @@ export async function webullSnapshot(
     preClose: num(r.pre_close),
     change: num(r.change),
     changeRatio: num(r.change_ratio),
+    close: numOrNull(r.close),
     lastTradeTime: numOrNull(r.last_trade_time),
     extPrice: numOrNull(r.extend_hour_last_price),
     extVolume: numOrNull(r.extend_hour_volume),
