@@ -70,7 +70,7 @@ const polygon: Feed = {
    request carries only the product id. Cost: 1-4 calls per chart refresh, server side, no KV. */
 export const isCrypto = (sym: string) => /^(BTC|ETH|SOL|XRP|DOGE|LTC|AVAX|LINK|ADA)USD$/.test(sym);
 const CB_GRAN: Record<string, number> = { '1m': 60, '3m': 60, '5m': 300, '15m': 900, '45m': 900, '65m': 300, '1h': 3600, D: 86400, W: 86400 };
-const CB_PAGES: Record<string, number> = { '1m': 3, '3m': 4, '5m': 3, '15m': 3, '45m': 4, '65m': 4, '1h': 3, D: 3, W: 5 };
+const CB_PAGES: Record<string, number> = { '1m': 3, '3m': 5, '5m': 3, '15m': 3, '45m': 4, '65m': 4, '1h': 3, D: 3, W: 5 };
 async function coinbaseBars(sym: string, tf: ChartTf, before?: number): Promise<Bar[]> {
   const product = `${sym.slice(0, -3)}-USD`, g = CB_GRAN[tf], pages = before ? 2 : CB_PAGES[tf];
   let end = before ? before - 1 : Date.now();

@@ -594,7 +594,19 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     return etClock(last.t).date === lastBarDate ? daily[daily.length - 2].c : last.c;
   }, [daily, bars]);
   const last = bars.length ? bars[bars.length - 1] : null;
-  const chg = last && prevClose ? (last.c / prevClose - 1) * 100 : null;
+  /* Crypto trades round the clock: its change is the rolling 24 hours, as the market strip and every
+     crypto quote reads (owner, 1 Dec 2026 — "ETH is up 2.26%" while the UTC-day change read −0.01%).
+     The close 24 h back from this chart's own bars, when they reach that far. */
+  const base24 = useMemo(() => {
+    if (!CRYPTO.test(sym) || isDaily || bars.length < 2) return null;
+    const cut = bars[bars.length - 1].t - 86_400_000;
+    if (bars[0].t > cut) return null;
+    let j = 0;
+    while (j + 1 < bars.length && bars[j + 1].t <= cut) j++;
+    return bars[j].c;
+  }, [sym, isDaily, bars]);
+  const refClose = base24 ?? prevClose;
+  const chg = last && refClose ? (last.c / refClose - 1) * 100 : null;
 
   // ---- chart ----
   const boxRef = useRef<HTMLDivElement>(null);
@@ -1544,7 +1556,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
                 tone: (mkm.mkmTone === 'green' ? 'up' : mkm.mkmTone === 'red' ? 'down' : 'neutral') as keyof typeof VPCI_TONE_COLOR,
                 tip: `MKM — market momentum: the trend in new highs vs new lows (McClellan: EMA 10 − EMA 21 of the highs / lows spread), from the dashboard scorecard.\nNow ${Math.round(mkm.mkm)} vs signal ${mkm.mkmSignal.toFixed(0)}, ${mkm.mkmRising ? 'rising' : 'falling'}.\nGreen: above signal and rising · Red: below and falling.\nDaily reading on every timeframe (TradingView's VPCI recomputes it per chart timeframe).`,
               }] : [])].map(c => {
-                const cur = per[c.key] ?? c;
+                const c24 = c.key === 'CHG%' && base24 && last ? (last.c / base24 - 1) * 100 : null;
+                const cur = c24 != null
+                  ? { ...c, text: `${c24 >= 0 ? '' : '−'}${Math.abs(c24).toFixed(2)}%`, tone: (c24 > 0 ? 'brightUp' : 'brightDown') as typeof c.tone }
+                  : per[c.key] ?? c;
                 return (
                   <InfoDot key={c.key} content={<div className="whitespace-pre-line">{c.tip}</div>}>
                     <div className={`${narrowT ? 'px-1' : 'px-2'} text-center`}>
