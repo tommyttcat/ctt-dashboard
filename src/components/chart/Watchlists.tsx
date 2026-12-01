@@ -524,7 +524,9 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     /* Favorites first, always shown (owner, 30 Nov 2026). A ticker's colour is the one a card gives it. */
     const tiers: Record<string, Tier> = {};
     for (const t of favorites) for (const l of cards) { const tr = l.tiers[t]; if (tr) { tiers[t] = tr; break; } }
-    return [{ label: FAV, tickers: favorites, tiers, rvol: {}, cnf: {} }, ...cards];
+    // Social Sentiment first, under Top Catalysts (owner, 1 Dec 2026); then the Watchlists heading, Favorites, the rest.
+    const SS = 'Social Sentiment';
+    return [...cards.filter(l => l.label === SS), { label: FAV, tickers: favorites, tiers, rvol: {}, cnf: {} }, ...cards.filter(l => l.label !== SS)];
   }, [lists, favorites, moverTab]);
   const [catTickers, setCatTickers] = useState<string[]>([]);
   /* ★ = news behind the move (CTT's own: scan article / headline, catalyst read) — one batch lookup
@@ -591,13 +593,6 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
         <CatalystsCard onPick={onPick} current={current} quotes={quotes} fixture={fixture} onTickers={setCatTickers} metric={metric} showExt={showExt} tierOf={tierOf} />
       </div>
       <div className="px-3 pt-2 pb-3">
-        <div className="flex items-center px-1 mb-3">
-          <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Watchlists</h3>
-          <span className="ml-auto flex items-center gap-1.5 text-[10px] text-[var(--faint)]">
-            <span className="w-1.5 h-1.5 rounded-full" style={{ background: live ? 'var(--up)' : live === false ? 'var(--warn)' : 'var(--faint)' }} />
-            {fixture ? 'sample' : live ? 'live' : live === false ? 'delayed' : 'loading'}
-          </span>
-        </div>
         {shown.length === 0 && <p className="px-1 py-2 text-[var(--muted)]">Loading the summary cards…</p>}
         <div className="space-y-2.5">
           {shown.map((l, li) => {
@@ -605,6 +600,16 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
             const open = opened.has(openKey(l.label));
             return (
               <React.Fragment key={l.label}>
+              {/* The Watchlists heading sits over Favorites; Social Sentiment rides above it, under Top Catalysts (owner, 1 Dec 2026). */}
+              {l.label === FAV && (
+                <div className="flex items-center px-1 pt-1">
+                  <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Watchlists</h3>
+                  <span className="ml-auto flex items-center gap-1.5 text-[10px] text-[var(--faint)]">
+                    <span className="w-1.5 h-1.5 rounded-full" style={{ background: live ? 'var(--up)' : live === false ? 'var(--warn)' : 'var(--faint)' }} />
+                    {fixture ? 'sample' : live ? 'live' : live === false ? 'delayed' : 'loading'}
+                  </span>
+                </div>
+              )}
               {groupHead && <h3 className="px-1 pt-3 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Scanners</h3>}
               {isLeaders(l.label) && (li === 0 || !isLeaders(shown[li - 1].label)) && <h3 className="px-1 pt-3 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Liquid Leaders</h3>}
               <section className="rounded-xl bg-[var(--raise)] overflow-hidden">
