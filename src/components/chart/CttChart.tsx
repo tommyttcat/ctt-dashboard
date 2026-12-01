@@ -34,7 +34,10 @@ import {
 } from '@/lib/chart/indicators';
 import { briefLevels, type BriefLevel } from '@/lib/chart/briefLevels';
 import { computeStageDetail, stageHex } from '@/lib/indicators/stage';
-import type { Drawing, AlertStore } from '@/lib/chart/drawings';
+import { cleanDrawings, TOOL_POINTS, defaultTarget, type Drawing, type DrawKind, type DrawPoint, type AlertStore } from '@/lib/chart/drawings';
+import { DrawLayer } from './drawLayer';
+import { IndicatorDialog, SettingsDialog, drawStudy, computeInst, instLabel, lastValues, newInst, type StudyInst } from './studiesUi';
+import { studyById } from '@/lib/chart/studies';
 import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/lib/chart/fixture';
 import { ShapesPrimitive, type Shape } from './primitives';
 import { ChartPickCtx, ActiveChartProvider } from '@/components/TickerChartHover';
@@ -60,7 +63,7 @@ const LAYERS: [keyof Toggles, string, string][] = [
   ['vol', 'Volume', ''],
 ];
 
-type Tool = 'none' | 'h' | 'trend' | 'alert';
+type Tool = 'none' | 'alert' | DrawKind;
 
 /* ---- theme ---------------------------------------------------------------------------------- */
 
@@ -125,7 +128,42 @@ const IconSearch = () => <I className="w-3.5 h-3.5" d={<><circle cx="11" cy="11"
 const IconPanel = () => <I d={<><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M15 4.5v15" /></>} />;
 const IconSun = () => <I d={<><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4" /></>} />;
 const IconMoon = () => <I d={<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />} />;
+const IconCursor = () => <I d={<path d="M5 3.5 18.5 11l-6 1.6L9.6 18.5z" />} />;
+const IconRay = () => <I d={<><path d="M4 18 21 6" /><circle cx="4" cy="18" r="1.8" fill="currentColor" /><circle cx="11" cy="13" r="1.8" fill="currentColor" /></>} />;
+const IconExt = () => <I d={<><path d="M2 19 22 5" /><circle cx="8" cy="15" r="1.8" fill="currentColor" /><circle cx="16" cy="9" r="1.8" fill="currentColor" /></>} />;
+const IconVLine = () => <I d={<><path d="M12 3v18" /><circle cx="12" cy="12" r="1.6" fill="currentColor" /></>} />;
+const IconChannel = () => <I d={<><path d="M3 15 15 5M9 19 21 9" /></>} />;
+const IconFib = () => <I d={<><path d="M3 5h18M3 10h18M3 14h18M3 19h18" strokeOpacity={0.9} /></>} />;
+const IconRect = () => <I d={<rect x="4" y="6" width="16" height="12" rx="1.5" />} />;
+const IconText = () => <I d={<><path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6" /></>} />;
+const IconMeasure = () => <I d={<><path d="M4 20V4M4 20h16" /><path d="M8 16l4-5 3 3 4-6" /></>} />;
+const IconLong = () => <I d={<><rect x="4" y="4" width="16" height="8" rx="1" /><rect x="4" y="12" width="16" height="6" rx="1" strokeOpacity={0.5} /><path d="M12 10V6m-2 2 2-2 2 2" /></>} />;
+const IconShort = () => <I d={<><rect x="4" y="6" width="16" height="6" rx="1" strokeOpacity={0.5} /><rect x="4" y="12" width="16" height="8" rx="1" /><path d="M12 14v4m-2-2 2 2 2-2" /></>} />;
+const IconMagnet = () => <I d={<><path d="M6 4v8a6 6 0 0 0 12 0V4" /><path d="M6 8h3M15 8h3" /></>} />;
+const IconUndo = () => <I d={<><path d="M9 14 4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></>} />;
+const IconRedo = () => <I d={<><path d="m15 14 5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></>} />;
+const IconEye = () => <I d={<><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="2.5" /></>} />;
+const IconTrash = () => <I d={<><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13" /></>} />;
+const IconGear = () => <I className="w-3.5 h-3.5" d={<><circle cx="12" cy="12" r="3" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" /></>} />;
 const IconX = () => <I className="w-3.5 h-3.5" d={<path d="M6 6l12 12M18 6 6 18" />} />;
+
+const TOOLS: { id: Tool; label: string; key?: string; icon: React.ReactNode }[][] = [
+  [{ id: 'none', label: 'Select / move', icon: <IconCursor /> }],
+  [
+    { id: 'trend', label: 'Trend line', icon: <IconTrend /> }, { id: 'ray', label: 'Ray', icon: <IconRay /> },
+    { id: 'ext', label: 'Extended line', icon: <IconExt /> }, { id: 'h', label: 'Horizontal line', icon: <IconLine /> },
+    { id: 'v', label: 'Vertical line', icon: <IconVLine /> }, { id: 'channel', label: 'Parallel channel (3 clicks)', icon: <IconChannel /> },
+  ],
+  [
+    { id: 'fib', label: 'Fib retracement', icon: <IconFib /> }, { id: 'rect', label: 'Rectangle', icon: <IconRect /> },
+    { id: 'text', label: 'Text note', icon: <IconText /> }, { id: 'measure', label: 'Measure', icon: <IconMeasure /> },
+  ],
+  [{ id: 'long', label: 'Long position (entry, then stop)', icon: <IconLong /> }, { id: 'short', label: 'Short position (entry, then stop)', icon: <IconShort /> }],
+  [{ id: 'alert', label: 'Price alert', icon: <IconBell /> }],
+];
+const TOOL_LABEL: Record<string, string> = Object.fromEntries(TOOLS.flat().map(t => [t.id, t.label]));
+const SWATCHES = ['#facc15', '#38bdf8', '#3ddc97', '#f0566a', '#b4a7ff', '#f5f7fb', '#fb923c'];
+const DRAW_NAME: Record<DrawKind, string> = { h: 'Horizontal', v: 'Vertical', trend: 'Trend', ray: 'Ray', ext: 'Extended', channel: 'Channel', rect: 'Rectangle', fib: 'Fib', text: 'Text', measure: 'Measure', long: 'Long', short: 'Short' };
 
 /* ---- component ------------------------------------------------------------------------------ */
 
@@ -140,6 +178,8 @@ export default function CttChart() {
   const [recent, setRecent] = useState<string[]>([]);
   const [toggles, setToggles] = useState<Toggles>(DEFAULT_TOGGLES);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [studies, setStudies] = useState<StudyInst[]>([]);
+  const [editing, setEditing] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [bars, setBars] = useState<Bar[]>([]);
   const [daily, setDaily] = useState<Bar[]>([]);
@@ -151,7 +191,10 @@ export default function CttChart() {
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [alerts, setAlerts] = useState<AlertStore>({ alerts: [], fired: [] });
   const [tool, setTool] = useState<Tool>('none');
-  const [pending, setPending] = useState<{ t: number; p: number } | null>(null);
+  const [placing, setPlacing] = useState(0);          // points placed so far with the current tool
+  const [selected, setSelected] = useState<string | null>(null);
+  const [magnet, setMagnet] = useState(true);
+  const [drawHidden, setDrawHidden] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [hover, setHover] = useState<{ bar: Bar | null; marks: string[] }>({ bar: null, marks: [] });
   const [ready, setReady] = useState(false);
@@ -168,6 +211,7 @@ export default function CttChart() {
     setToggles(loadLocal('ctt_chart_toggles', DEFAULT_TOGGLES));
     try { setRecent(JSON.parse(localStorage.getItem('ctt_chart_recent') || '[]')); } catch { /* none */ }
     setPanelOpen(localStorage.getItem('ctt_chart_panel') !== '0');
+    try { const st = JSON.parse(localStorage.getItem('ctt_chart_studies') || '[]'); if (Array.isArray(st)) setStudies(st.filter((x: StudyInst) => studyById(x?.id))); } catch { /* none */ }
     setReady(true);
   }, []);
   useEffect(() => {
@@ -179,6 +223,7 @@ export default function CttChart() {
     setRecent(r => { const next = [sym, ...r.filter(x => x !== sym)].slice(0, 8); localStorage.setItem('ctt_chart_recent', JSON.stringify(next)); return next; });
   }, [sym, tf, ready]);
   useEffect(() => { if (ready) localStorage.setItem('ctt_chart_toggles', JSON.stringify(toggles)); }, [toggles, ready]);
+  useEffect(() => { if (ready) localStorage.setItem('ctt_chart_studies', JSON.stringify(studies)); }, [studies, ready]);
   useEffect(() => { if (ready) localStorage.setItem('ctt_chart_panel', panelOpen ? '1' : '0'); }, [panelOpen, ready]);
 
   // ---- data ----
@@ -240,10 +285,10 @@ export default function CttChart() {
   useEffect(() => {
     if (!ready) return;
     let stale = false;
-    setDrawings([]); drawLoaded.current = null;
+    setDrawings([]); drawLoaded.current = null; past.current = []; future.current = []; setSelected(null);
     if (fixture) { drawLoaded.current = sym; return; }
     fetch(`/api/admin/chart/draw?s=${encodeURIComponent(sym)}`).then(r => (r.ok ? r.json() : null))
-      .then(j => { if (!stale && j) { setDrawings(j.items ?? []); drawLoaded.current = sym; } }).catch(() => {});
+      .then(j => { if (!stale && j) { setDrawings(cleanDrawings(j.items)); drawLoaded.current = sym; } }).catch(() => {});
     return () => { stale = true; };
   }, [sym, ready, fixture]);
 
@@ -252,7 +297,12 @@ export default function CttChart() {
     fetch('/api/admin/chart/alerts').then(r => (r.ok ? r.json() : null)).then(j => { if (j) setAlerts(j); }).catch(() => {});
   }, [ready, fixture]);
 
-  // Save drawings (debounced), only after this ticker's set has loaded.
+  // Save drawings (debounced), only after this ticker's set has loaded. commit() also records
+  // the change for undo / redo.
+  const past = useRef<Drawing[][]>([]);
+  const future = useRef<Drawing[][]>([]);
+  const drawingsRef = useRef<Drawing[]>([]);
+  useEffect(() => { drawingsRef.current = drawings; }, [drawings]);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveDrawings = useCallback((next: Drawing[]) => {
     setDrawings(next);
@@ -263,6 +313,23 @@ export default function CttChart() {
       fetch('/api/admin/chart/draw', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ s, items: next }) }).catch(() => {});
     }, 700);
   }, [sym, fixture]);
+  const commit = useCallback((next: Drawing[]) => {
+    past.current = [...past.current.slice(-49), drawingsRef.current];
+    future.current = [];
+    saveDrawings(next);
+  }, [saveDrawings]);
+  const undo = useCallback(() => {
+    const prev = past.current.pop();
+    if (!prev) return;
+    future.current.push(drawingsRef.current);
+    saveDrawings(prev); setSelected(null);
+  }, [saveDrawings]);
+  const redo = useCallback(() => {
+    const next = future.current.pop();
+    if (!next) return;
+    past.current.push(drawingsRef.current);
+    saveDrawings(next); setSelected(null);
+  }, [saveDrawings]);
 
   // ---- indicators ----
   const isDaily = !intraday(tf);
@@ -275,6 +342,8 @@ export default function CttChart() {
     const regime = rmveRegime(bars, rmv, rme);
     return { clouds, or, rmv, rme, ext, regime };
   }, [bars, daily, exact, toggles.clouds, toggles.or, isDaily]);
+
+  const studyOut = useMemo(() => studies.map(st => ({ st, out: st.id === 'vp' ? null : computeInst(st, bars) })), [studies, bars]);
 
   const refPrice = daily.length ? daily[daily.length - 1].c : bars.length ? bars[bars.length - 1].c : null;
   const effBrief = useMemo(() => (fixture && refPrice ? fixtureBrief(sym, refPrice) : brief), [fixture, refPrice, sym, brief]);
@@ -301,6 +370,8 @@ export default function CttChart() {
   const fitNext = useRef(true);
   const barsRef = useRef<Bar[]>([]);
   const marksByTime = useRef<Map<number, string[]>>(new Map());
+  const layerRef = useRef<DrawLayer | null>(null);
+  const ohlcRef = useRef<Map<number, [number, number, number, number]>>(new Map());
 
   useEffect(() => {
     const el = boxRef.current;
@@ -316,6 +387,9 @@ export default function CttChart() {
     const top = new ShapesPrimitive('top');
     candle.attachPrimitive(shapes);
     candle.attachPrimitive(top);
+    const layer = new DrawLayer();
+    candle.attachPrimitive(layer);
+    layerRef.current = layer;
     chartRef.current = chart; candleRef.current = candle; shapesRef.current = shapes; topShapesRef.current = top;
     markersRef.current = createSeriesMarkers(candle, []);
     const onMove = (p: MouseEventParams<Time>) => {
@@ -467,6 +541,14 @@ export default function CttChart() {
         }
         extraRef.current.push(rmv);
       }
+      // Library indicators: overlays on the price pane, the rest one pane each.
+      const times = shown.map(b => b.t);
+      for (const { st, out } of studyOut) {
+        if (!out) continue;
+        const r = drawStudy(chart, st, out, times, pane, theme === 'light');
+        extraRef.current.push(...r.series);
+        if (r.usedPane) pane++;
+      }
       chart.panes().forEach((p, i) => p.setStretchFactor(i === 0 ? 4 : 1));
     }
 
@@ -475,11 +557,13 @@ export default function CttChart() {
         linesRef.current.push(candle.createPriceLine({ price: l.price, color: theme === 'light' ? 'rgba(109,92,232,0.7)' : 'rgba(180,167,255,0.7)', lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: true, title: `Brief · ${l.label}` }));
       }
     }
-    for (const d of drawings) {
-      if (d.kind === 'h') linesRef.current.push(candle.createPriceLine({ price: d.a.p, color: d.color, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: '' }));
-      else if (d.b) topShapes.push({ kind: 'seg', t1: d.a.t, p1: d.a.p, t2: d.b.t, p2: d.b.p, color: d.color, width: 2, ends: true });
+    // Drawings layer: bar times for the time ↔ logical map, OHLC for the magnet.
+    const layer = layerRef.current;
+    if (layer) {
+      layer.map.set(shown.map(b => b.t), tf === 'W' ? 7 * 86400 : tf === 'D' ? 86400 : TF_MIN[tf] * 60);
+      layer.update();
     }
-    if (pending) topShapes.push({ kind: 'seg', t1: pending.t, p1: pending.p, t2: pending.t, p2: pending.p, color: '#facc15', width: 2, ends: true });
+    ohlcRef.current = new Map(shown.map(b => [b.t, [b.o, b.h, b.l, b.c] as [number, number, number, number]]));
     for (const a of alerts.alerts.filter(x => x.s === sym)) {
       linesRef.current.push(candle.createPriceLine({ price: a.price, color: 'rgba(245,185,74,0.9)', lineStyle: LineStyle.LargeDashed, lineWidth: 1, axisLabelVisible: true, title: `Alert ${a.dir === 'above' ? '↑' : '↓'}` }));
     }
@@ -494,7 +578,40 @@ export default function CttChart() {
       const n = shown.length, visible = window.innerWidth < 768 ? 90 : 200;
       chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - visible), to: n + 6 });
     }
-  }, [bars, calc, isDaily, toggles, bLevels, drawings, alerts, sym, pending, pal, theme]);
+  }, [bars, calc, isDaily, toggles, bLevels, alerts, sym, pal, theme, tf, studyOut]);
+
+  // Volume profile (library 'vp'): computed on the bars in view, redrawn as the view moves.
+  const vpRef = useRef<ShapesPrimitive | null>(null);
+  useEffect(() => {
+    const chart = chartRef.current, candle = candleRef.current;
+    if (!chart || !candle) return;
+    if (!vpRef.current) { vpRef.current = new ShapesPrimitive('bottom'); candle.attachPrimitive(vpRef.current); }
+    const prim = vpRef.current;
+    const inst = studies.find(x => x.id === 'vp' && !x.hidden);
+    if (!inst || !bars.length) { prim.set([]); return; }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const redraw = () => {
+      const r = chart.timeScale().getVisibleLogicalRange();
+      if (!r) return;
+      const from = Math.max(0, Math.floor(r.from)), to = Math.min(bars.length - 1, Math.ceil(r.to));
+      const out = computeInst(inst, bars.slice(from, to + 1));
+      prim.set(out?.profile ? [{ kind: 'profile', bins: out.profile, poc: out.poc ?? null, up: 'rgba(61,220,151,0.22)', down: 'rgba(240,86,106,0.22)', pocColor: pal.vars['--accent'] }] : []);
+    };
+    const onRange = () => { if (timer) clearTimeout(timer); timer = setTimeout(redraw, 60); };
+    redraw();
+    chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
+    return () => { chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange); if (timer) clearTimeout(timer); };
+  }, [studies, bars, pal]);
+
+  // Drawings → layer.
+  useEffect(() => {
+    const layer = layerRef.current;
+    if (!layer) return;
+    layer.drawings = drawHidden ? [] : drawings;
+    layer.selected = selected;
+    layer.theme = { bg: pal.chart.bg, text: pal.vars['--text'], muted: pal.vars['--muted'] };
+    layer.update();
+  }, [drawings, selected, drawHidden, pal]);
 
   // Clicks on the chart: drawing tools and alerts.
   const addAlert = useCallback((pr: number, now: number) => {
@@ -503,35 +620,141 @@ export default function CttChart() {
       .then(r => r.json()).then(j => { if (j.alerts) setAlerts(j); else window.alert(j.error ?? 'Could not save the alert'); }).catch(() => {});
   }, [sym, fixture]);
 
+  // Pointer interaction on the price pane: placing tools, selecting, dragging. Runs in the capture
+  // phase so a drag on a drawing never also pans the chart.
+  const toolRef = useRef<Tool>('none');
+  const placed = useRef<DrawPoint[]>([]);
+  useEffect(() => { toolRef.current = tool; placed.current = []; setPlacing(0); if (layerRef.current) { layerRef.current.preview = null; layerRef.current.update(); } }, [tool]);
   useEffect(() => {
-    const chart = chartRef.current, candle = candleRef.current;
-    if (!chart || !candle) return;
-    const onClick = (p: MouseEventParams<Time>) => {
-      if (tool === 'none' || !p.point || (p.paneIndex ?? 0) !== 0) return;
-      const price = candle.coordinateToPrice(p.point.y);
-      if (price == null) return;
-      const pr = roundPrice(price);
-      const t = (p.time as number | undefined) ?? barsRef.current[barsRef.current.length - 1]?.t;
-      if (!t) return;
-      if (tool === 'h') { saveDrawings([...drawings, { id: rid(), kind: 'h', a: { t, p: pr }, color: '#facc15' }]); setTool('none'); }
-      else if (tool === 'trend') {
-        if (!pending) setPending({ t, p: pr });
-        else { saveDrawings([...drawings, { id: rid(), kind: 'trend', a: pending, b: { t, p: pr }, color: '#38bdf8' }]); setPending(null); setTool('none'); }
-      } else if (tool === 'alert') {
-        const now = barsRef.current[barsRef.current.length - 1]?.c;
-        setTool('none');
-        if (!now || !window.confirm(`Email me when ${sym} trades ${pr >= now ? 'up to' : 'down to'} ${pr}?\n\nChecked every 5 minutes, 9:30–4:00 ET.`)) return;
-        addAlert(pr, now);
-      }
+    const chart = chartRef.current;
+    if (!chart) return;
+    const busy = tool !== 'none';
+    chart.applyOptions({ handleScroll: !busy, handleScale: !busy });
+  }, [tool]);
+
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    let drag: { id: string; handle: number; start: DrawPoint; orig: DrawPoint[]; moved: boolean } | null = null;
+    const local = (e: PointerEvent) => {
+      const r = el.getBoundingClientRect();
+      const chart = chartRef.current;
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      if (!chart) return null;
+      const paneH = chart.panes()[0]?.getHeight() ?? r.height;
+      const inPane = x >= 0 && x <= chart.timeScale().width() && y >= 0 && y <= paneH;
+      return { x, y, inPane };
     };
-    chart.subscribeClick(onClick);
-    return () => chart.unsubscribeClick(onClick);
-  }, [tool, pending, drawings, sym, saveDrawings, addAlert]);
+    const ptAt = (x: number, y: number) => layerRef.current?.point(x, y, magnet, t => ohlcRef.current.get(t) ?? null) ?? null;
+
+    const finish = (kind: DrawKind, pts: DrawPoint[]) => {
+      let final = pts;
+      if (kind === 'long' || kind === 'short') final = [pts[0], pts[1], { t: pts[1].t, p: Math.round(defaultTarget(pts[0].p, pts[1].p) * 100) / 100 }];
+      const d: Drawing = { id: rid(), kind, pts: final, color: kind === 'long' || kind === 'short' ? '#94a3b8' : kind === 'h' ? '#facc15' : '#38bdf8' };
+      if (kind === 'text') {
+        const txt = window.prompt('Note text', '');
+        if (!txt) return;
+        d.text = txt.slice(0, 200);
+      }
+      commit([...drawingsRef.current, d]);
+      setSelected(d.id);
+      setTool('none');
+    };
+
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const at = local(e);
+      if (!at || !at.inPane) return;
+      const t = toolRef.current;
+      if (t !== 'none') {
+        e.stopPropagation(); e.preventDefault();
+        const pt = ptAt(at.x, at.y);
+        if (!pt) return;
+        if (t === 'alert') {
+          const now = barsRef.current[barsRef.current.length - 1]?.c;
+          setTool('none');
+          if (!now || !window.confirm(`Email me when ${sym} trades ${pt.p >= now ? 'up to' : 'down to'} ${pt.p}?\n\nChecked every 5 minutes, 9:30–4:00 ET.`)) return;
+          addAlert(pt.p, now);
+          return;
+        }
+        placed.current = [...placed.current, pt];
+        setPlacing(placed.current.length);
+        if (placed.current.length >= TOOL_POINTS[t]) { const pts = placed.current; placed.current = []; setPlacing(0); finish(t, pts); }
+        return;
+      }
+      const hit = layerRef.current?.find(at.x, at.y);
+      if (!hit) { if (selected) setSelected(null); return; }
+      e.stopPropagation(); e.preventDefault();
+      setSelected(hit.id);
+      const d = drawingsRef.current.find(x => x.id === hit.id);
+      const start = ptAt(at.x, at.y);
+      if (!d || !start) return;
+      drag = { id: d.id, handle: hit.handle, start, orig: d.pts.map(p => ({ ...p })), moved: false };
+      chartRef.current?.applyOptions({ handleScroll: false, handleScale: false });
+      el.setPointerCapture?.(e.pointerId);
+    };
+
+    const onMove = (e: PointerEvent) => {
+      const at = local(e);
+      const layer = layerRef.current;
+      if (!at || !layer) return;
+      const t = toolRef.current;
+      if (t !== 'none' && t !== 'alert') {
+        layer.preview = { kind: t, pts: placed.current, cursor: at.inPane ? ptAt(at.x, at.y) : null, color: t === 'h' ? '#facc15' : '#38bdf8' };
+        layer.update();
+        return;
+      }
+      if (drag) {
+        const cur = ptAt(at.x, at.y);
+        if (!cur) return;
+        drag.moved = true;
+        const map = layer.map;
+        const d = drawingsRef.current.find(x => x.id === drag!.id);
+        if (!d) return;
+        let pts: DrawPoint[];
+        if (drag.handle === -1) {
+          const dl = Math.round(map.toLogical(cur.t) - map.toLogical(drag.start.t)), dp = cur.p - drag.start.p;
+          pts = drag.orig.map(p => ({
+            t: d.kind === 'h' ? p.t : map.toTime(map.toLogical(p.t) + dl),
+            p: d.kind === 'v' ? p.p : Math.round((p.p + dp) * 10000) / 10000,
+          }));
+        } else {
+          pts = drag.orig.map(p => ({ ...p }));
+          if ((d.kind === 'long' || d.kind === 'short') && drag.handle === 2) pts[2] = { t: pts[1].t, p: cur.p };
+          else if ((d.kind === 'long' || d.kind === 'short') && drag.handle === 1) { pts[1] = cur; pts[2] = { ...pts[2], t: cur.t }; }
+          else pts[drag.handle] = cur;
+        }
+        layer.drawings = layer.drawings.map(x => (x.id === d.id ? { ...x, pts } : x));
+        layer.update();
+        return;
+      }
+      if (!at.inPane) { if (layer.hover) { layer.hover = null; layer.update(); } el.style.cursor = ''; return; }
+      const hit = layer.find(at.x, at.y);
+      const id = hit?.id ?? null;
+      if (id !== layer.hover) { layer.hover = id; layer.update(); }
+      el.style.cursor = hit ? (hit.handle >= 0 ? 'grab' : 'move') : '';
+    };
+
+    const onUp = () => {
+      if (!drag) return;
+      const moved = drag.moved, id = drag.id;
+      drag = null;
+      chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
+      if (!moved) return;
+      const d = layerRef.current?.drawings.find(x => x.id === id);
+      if (d) commit(drawingsRef.current.map(x => (x.id === id ? d : x)));
+    };
+
+    el.addEventListener('pointerdown', onDown, true);
+    el.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => { el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
+  }, [magnet, sym, selected, commit, addAlert]);
 
   const go = useCallback((s: string) => {
     const v = s.trim().toUpperCase();
     if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(v)) return;
-    setSym(v); setQuery(''); setSearchOpen(false); setDrawer(false); setTool('none'); setPending(null);
+    setSym(v); setQuery(''); setSearchOpen(false); setDrawer(false); setTool('none');
   }, []);
   const delAlert = (id: string) => {
     if (fixture) { setAlerts(a => ({ ...a, alerts: a.alerts.filter(x => x.id !== id) })); return; }
@@ -542,16 +765,21 @@ export default function CttChart() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === 'Escape') { setTool('none'); setPending(null); setLayersOpen(false); setSearchOpen(false); setDrawer(false); return; }
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selected) { e.preventDefault(); commit(drawingsRef.current.filter(d => d.id !== selected)); setSelected(null); return; }
+      if (e.key === 'Escape') { setTool('none'); setSelected(null); setLayersOpen(false); setSearchOpen(false); setDrawer(false); return; }
       if (drawer) return;
       if (/^[1-6]$/.test(e.key)) { setTf(TFS[Number(e.key) - 1]); return; }
       if (/^[a-zA-Z]$/.test(e.key)) { setQuery(e.key.toUpperCase()); setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 0); e.preventDefault(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [drawer]);
+  }, [drawer, selected, undo, redo, commit]);
 
+  const selDrawing = selected ? drawings.find(d => d.id === selected) ?? null : null;
   const lastReg = calc?.regime[calc.regime.length - 1];
   const lastRmv = calc?.rmv[calc.rmv.length - 1];
   const lastRme = calc?.rme[calc.rme.length - 1];
@@ -623,11 +851,7 @@ export default function CttChart() {
 
         {/* Tools */}
         <div className="flex items-center gap-0.5">
-          <HeadBtn active={layersOpen} onClick={() => setLayersOpen(o => !o)} label="Indicators"><IconLayers /></HeadBtn>
-          <span className="w-px h-5 bg-[var(--line)] mx-1" />
-          <HeadBtn active={tool === 'h'} onClick={() => { setTool(tool === 'h' ? 'none' : 'h'); setPending(null); }} label="Horizontal line"><IconLine /></HeadBtn>
-          <HeadBtn active={tool === 'trend'} onClick={() => { setTool(tool === 'trend' ? 'none' : 'trend'); setPending(null); }} label="Trend line"><IconTrend /></HeadBtn>
-          <HeadBtn active={tool === 'alert'} onClick={() => { setTool(tool === 'alert' ? 'none' : 'alert'); setPending(null); }} label="Price alert"><IconBell /></HeadBtn>
+          <button onClick={() => setLayersOpen(true)} title="Indicators" className={`flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[12px] font-medium transition-colors ${layersOpen ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}><IconLayers /> Indicators</button>
         </div>
 
         <div className="ml-auto flex items-center gap-1">
@@ -638,29 +862,30 @@ export default function CttChart() {
           <HeadBtn onClick={toggleTheme} label={theme === 'light' ? 'Dark mode' : 'Light mode'}>{theme === 'light' ? <IconMoon /> : <IconSun />}</HeadBtn>
         </div>
 
-        {/* Layers popover */}
-        {layersOpen && (
-          <>
-            <div className="fixed inset-0 z-40" onClick={() => setLayersOpen(false)} />
-            <div className="absolute left-[520px] top-[52px] z-50 w-[300px] rounded-xl border border-[var(--line2)] bg-[var(--panel)] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)] p-1.5">
-              <div className="px-2.5 pt-1.5 pb-1 text-[10px] uppercase tracking-[0.14em] text-[var(--faint)]">Indicators</div>
-              {LAYERS.map(([k, name, desc]) => (
-                <button key={k} onClick={() => setToggles(t => ({ ...t, [k]: !t[k] }))} className="w-full flex items-center gap-3 px-2.5 py-2 rounded-lg hover:bg-[var(--raise)] text-left">
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-[13px] font-medium">{name}</span>
-                    {desc && <span className="block text-[11px] text-[var(--muted)] truncate">{desc}</span>}
-                  </span>
-                  <Switch on={toggles[k]} />
-                </button>
-              ))}
-            </div>
-          </>
-        )}
       </header>
 
       {/* ---------------- workspace ---------------- */}
       <div className="flex-1 min-h-0 flex flex-col md:flex-row">
-        <main className="relative flex-1 min-w-0 min-h-[60vh] md:min-h-0">
+        <main className="relative flex-1 min-w-0 min-h-[60vh] md:min-h-0 flex">
+          {/* Tool rail */}
+          <nav className="shrink-0 w-11 flex flex-col items-center gap-0.5 py-2 border-r border-[var(--line)] bg-[var(--panel)] overflow-y-auto">
+            {TOOLS.map((group, gi) => (
+              <React.Fragment key={gi}>
+                {gi > 0 && <span className="w-5 h-px bg-[var(--line)] my-1.5" />}
+                {group.map(t => (
+                  <RailBtn key={t.id} active={tool === t.id} label={t.label} onClick={() => setTool(tool === t.id && t.id !== 'none' ? 'none' : t.id)}>{t.icon}</RailBtn>
+                ))}
+              </React.Fragment>
+            ))}
+            <span className="w-5 h-px bg-[var(--line)] my-1.5" />
+            <RailBtn active={magnet} label={`Magnet: snap to open / high / low / close (${magnet ? 'on' : 'off'})`} onClick={() => setMagnet(m => !m)}><IconMagnet /></RailBtn>
+            <RailBtn label="Undo  ·  ⌘Z" onClick={undo}><IconUndo /></RailBtn>
+            <RailBtn label="Redo  ·  ⇧⌘Z" onClick={redo}><IconRedo /></RailBtn>
+            <RailBtn active={drawHidden} label={drawHidden ? 'Show drawings' : 'Hide drawings'} onClick={() => setDrawHidden(h => !h)}><IconEye /></RailBtn>
+            <RailBtn label="Delete every drawing on this ticker" onClick={() => drawings.length && window.confirm(`Delete all ${drawings.length} drawings on ${sym}?`) && (commit([]), setSelected(null))}><IconTrash /></RailBtn>
+          </nav>
+
+          <div className="relative flex-1 min-w-0">
           {/* Legend */}
           <div className="absolute left-3 top-2.5 z-10 pointer-events-none select-none text-[11px] leading-[1.6] tabular-nums">
             <div className="flex items-center gap-3 text-[var(--muted)]">
@@ -676,6 +901,20 @@ export default function CttChart() {
               </>}
             </div>
             {toggles.clouds && <div className="text-[var(--faint)]">EMA Clouds 8/9 · 5/12 · 34/50</div>}
+            {studyOut.map(({ st, out }) => {
+              const idx = hover.bar ? bars.findIndex(b => toChartTime(b.t, isDaily) === hover.bar!.t) : bars.length - 1;
+              return (
+                <div key={st.uid} className="group pointer-events-auto flex items-center gap-2 h-[20px] w-fit pr-1 rounded hover:bg-[var(--panel)]/80">
+                  <span className={st.hidden ? 'text-[var(--faint)] line-through' : 'text-[var(--muted)]'}>{instLabel(st)}</span>
+                  {lastValues(st, out, idx).map((v, i) => <span key={i} style={{ color: v.color }}>{fmt(v.v)}</span>)}
+                  <span className="hidden group-hover:flex items-center gap-0.5 ml-1">
+                    <LegendBtn label={st.hidden ? 'Show' : 'Hide'} onClick={() => setStudies(x => x.map(y => (y.uid === st.uid ? { ...y, hidden: !y.hidden } : y)))}><IconEye /></LegendBtn>
+                    <LegendBtn label="Settings" onClick={() => setEditing(st.uid)}><IconGear /></LegendBtn>
+                    <LegendBtn label="Remove" onClick={() => setStudies(x => x.filter(y => y.uid !== st.uid))}><IconX /></LegendBtn>
+                  </span>
+                </div>
+              );
+            })}
             {hover.marks.map((m, i) => (
               <div key={i} className="mt-1 max-w-[420px] whitespace-normal rounded-md px-2 py-1 bg-[var(--panel)]/90 border border-[var(--line)] text-[var(--text)]">{m}</div>
             ))}
@@ -685,14 +924,37 @@ export default function CttChart() {
           {tool !== 'none' && (
             <div className="absolute left-1/2 -translate-x-1/2 top-3 z-20 flex items-center gap-3 rounded-full pl-4 pr-1.5 py-1.5 bg-[var(--panel)] border border-[var(--line2)] shadow-lg text-[12px]">
               <span className="w-1.5 h-1.5 rounded-full bg-[var(--warn)]" />
-              <span>{tool === 'h' ? 'Click where the line goes' : tool === 'trend' ? (pending ? 'Click the second point' : 'Click the first point') : 'Click the price to be alerted at'}</span>
-              <button onClick={() => { setTool('none'); setPending(null); }} className="rounded-full px-2.5 py-1 text-[11px] text-[var(--muted)] hover:bg-[var(--raise)]">Esc</button>
+              <span>
+                <b className="font-semibold">{TOOL_LABEL[tool]}</b>
+                <span className="text-[var(--muted)]"> · {tool === 'alert' ? 'click the price to be alerted at' : TOOL_POINTS[tool as DrawKind] === 1 ? 'click to place' : `click point ${placing + 1} of ${TOOL_POINTS[tool as DrawKind]}`}</span>
+              </span>
+              <button onClick={() => setTool('none')} className="rounded-full px-2.5 py-1 text-[11px] text-[var(--muted)] hover:bg-[var(--raise)]">Esc</button>
+            </div>
+          )}
+
+          {/* Selected drawing */}
+          {selDrawing && tool === 'none' && (
+            <div className="absolute left-1/2 -translate-x-1/2 top-3 z-20 flex items-center gap-1 rounded-full pl-3 pr-1 py-1 bg-[var(--panel)] border border-[var(--line2)] shadow-lg text-[12px]">
+              <span className="font-semibold mr-1.5">{DRAW_NAME[selDrawing.kind]}</span>
+              {SWATCHES.map(c => (
+                <button key={c} onClick={() => commit(drawings.map(d => (d.id === selDrawing.id ? { ...d, color: c } : d)))} aria-label={`Colour ${c}`}
+                  className={`w-5 h-5 rounded-full border ${selDrawing.color === c ? 'border-[var(--text)]' : 'border-transparent'}`}>
+                  <span className="block w-3 h-3 m-auto rounded-full" style={{ background: c }} />
+                </button>
+              ))}
+              {selDrawing.kind === 'text' && (
+                <button onClick={() => { const t = window.prompt('Note text', selDrawing.text ?? ''); if (t) commit(drawings.map(d => (d.id === selDrawing.id ? { ...d, text: t.slice(0, 200) } : d))); }}
+                  className="ml-1 px-2.5 h-7 rounded-full text-[var(--muted)] hover:bg-[var(--raise)]">Edit text</button>
+              )}
+              <button onClick={() => { commit(drawings.filter(d => d.id !== selDrawing.id)); setSelected(null); }} title="Delete  ·  ⌫"
+                className="ml-1 w-7 h-7 grid place-items-center rounded-full text-[var(--muted)] hover:text-[var(--down)] hover:bg-[var(--raise)]"><IconTrash /></button>
             </div>
           )}
 
           <div ref={boxRef} className={`absolute inset-0 ${tool !== 'none' ? 'cursor-crosshair' : ''}`} />
           {err && <div className="absolute inset-x-0 top-1/3 z-10 text-center text-[13px] text-[var(--down)]">{err}</div>}
           {!err && !bars.length && <div className="absolute inset-x-0 top-1/3 z-10 text-center text-[13px] text-[var(--muted)]">Loading {sym}…</div>}
+          </div>
         </main>
 
         {/* ---------------- CTT panel ---------------- */}
@@ -776,15 +1038,17 @@ export default function CttChart() {
             </Section>
 
             <Section title={`Drawings · ${sym}`}>
-              {drawings.length === 0 ? <p className="text-[var(--muted)]">None. Pick a line tool, then click the chart.</p> : (
+              {drawings.length === 0 ? <p className="text-[var(--muted)]">None. Pick a tool on the left rail, then click the chart.</p> : (
                 <>
                   {drawings.map(d => (
-                    <Row key={d.id} onDelete={() => saveDrawings(drawings.filter(x => x.id !== d.id))}>
+                    <Row key={d.id} onDelete={() => commit(drawings.filter(x => x.id !== d.id))}>
                       <span className="w-2.5 h-2.5 rounded-sm" style={{ background: d.color }} />
-                      <span className="tabular-nums">{d.kind === 'h' ? `Line at ${fmt(d.a.p)}` : `Trend ${fmt(d.a.p)} → ${fmt(d.b?.p)}`}</span>
+                      <button onClick={() => setSelected(d.id)} className={`tabular-nums text-left ${selected === d.id ? 'text-[var(--accent)]' : ''}`}>
+                        {DRAW_NAME[d.kind]} {d.kind === 'text' ? `“${d.text}”` : d.pts.length > 1 && d.kind !== 'long' && d.kind !== 'short' ? `${fmt(d.pts[0].p)} → ${fmt(d.pts[1].p)}` : fmt(d.pts[0].p)}
+                      </button>
                     </Row>
                   ))}
-                  <button onClick={() => window.confirm(`Delete all ${drawings.length} drawings on ${sym}?`) && saveDrawings([])} className="mt-1.5 text-[var(--faint)] hover:text-[var(--down)]">Clear all</button>
+                  <button onClick={() => window.confirm(`Delete all ${drawings.length} drawings on ${sym}?`) && commit([])} className="mt-1.5 text-[var(--faint)] hover:text-[var(--down)]">Clear all</button>
                 </>
               )}
             </Section>
@@ -804,6 +1068,19 @@ export default function CttChart() {
         {ctx?.rsAsOf && <span>RS as of {ctx.rsAsOf}</span>}
         <span className="ml-auto hidden md:inline text-[var(--faint)]">Type a ticker · 1–6 timeframes · Esc cancels</span>
       </footer>
+
+      {layersOpen && (
+        <IndicatorDialog
+          onClose={() => setLayersOpen(false)}
+          onAdd={def => { setStudies(st => [...st, newInst(def)]); setLayersOpen(false); }}
+          ctt={LAYERS.map(([k, name, desc]) => ({ key: k, name, desc, on: toggles[k] }))}
+          onToggleCtt={k => setToggles(t => ({ ...t, [k]: !t[k as keyof Toggles] }))}
+        />
+      )}
+      {editing && studies.find(x => x.uid === editing) && (
+        <SettingsDialog inst={studies.find(x => x.uid === editing)!} onClose={() => setEditing(null)}
+          onSave={inputs => { setStudies(st => st.map(x => (x.uid === editing ? { ...x, inputs } : x))); setEditing(null); }} />
+      )}
 
       {/* ---------------- summary cards ---------------- */}
       {drawer && (
@@ -837,6 +1114,19 @@ function HeadBtn({ children, onClick, active, label }: { children: React.ReactNo
   return (
     <button onClick={onClick} title={label} aria-label={label} aria-pressed={active}
       className={`w-8 h-8 grid place-items-center rounded-lg transition-colors ${active ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
+      {children}
+    </button>
+  );
+}
+
+function LegendBtn({ children, onClick, label }: { children: React.ReactNode; onClick: () => void; label: string }) {
+  return <button onClick={onClick} title={label} aria-label={label} className="w-5 h-5 grid place-items-center rounded text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]">{children}</button>;
+}
+
+function RailBtn({ children, onClick, active, label }: { children: React.ReactNode; onClick: () => void; active?: boolean; label: string }) {
+  return (
+    <button onClick={onClick} title={label} aria-label={label} aria-pressed={active}
+      className={`w-8 h-8 shrink-0 grid place-items-center rounded-lg transition-colors ${active ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
       {children}
     </button>
   );

@@ -3,37 +3,65 @@
  *
  * Drawing times are bar times in the chart's own time axis: UTC seconds of the New York wall
  * clock (lib/chart/indicators etClock), so a line drawn on the phone lands on the same bar on the
- * desktop. Prices are plain prices.
+ * desktop. Prices are plain prices. A point past the last bar keeps a time extrapolated by the
+ * bar interval.
+ *
+ * 1 Dec 2026: drawings moved from {a, b} to a list of points so every tool shares one shape;
+ * cleanDrawings still reads the old shape.
  */
 
 export interface DrawPoint { t: number; p: number }
-export interface Drawing { id: string; kind: 'h' | 'trend'; a: DrawPoint; b?: DrawPoint; color: string }
 
-export const MAX_DRAWINGS = 60;
+export type DrawKind =
+  | 'h' | 'v' | 'trend' | 'ray' | 'ext' | 'channel'
+  | 'rect' | 'fib' | 'text' | 'measure' | 'long' | 'short';
+
+export interface Drawing { id: string; kind: DrawKind; pts: DrawPoint[]; color: string; text?: string }
+
+/** Clicks needed to place each tool (long / short: entry, then stop; the target starts at
+ *  twice the stop distance and is dragged from there). */
+export const TOOL_POINTS: Record<DrawKind, number> = {
+  h: 1, v: 1, text: 1, trend: 2, ray: 2, ext: 2, rect: 2, fib: 2, measure: 2, long: 2, short: 2, channel: 3,
+};
+
+/** Points each kind is stored with (long / short gain the target as a third point). */
+const STORED_POINTS: Record<DrawKind, number> = { ...TOOL_POINTS, long: 3, short: 3 };
+
+export const MAX_DRAWINGS = 80;
 export const drawKey = (s: string) => `chart_draw_v1:${s}`;
 
+const KINDS = new Set<DrawKind>(Object.keys(TOOL_POINTS) as DrawKind[]);
 const ID = /^[a-z0-9]{4,20}$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
-const pt = (v: any): DrawPoint | null => {
-  const t = Number(v?.t), p = Number(v?.p);
+const pt = (v: unknown): DrawPoint | null => {
+  const o = v as { t?: unknown; p?: unknown } | null;
+  const t = Number(o?.t), p = Number(o?.p);
   return Number.isFinite(t) && t > 0 && Number.isFinite(p) && p > 0 ? { t: Math.round(t), p } : null;
 };
 
 export function cleanDrawings(raw: unknown): Drawing[] {
   if (!Array.isArray(raw)) return [];
   const out: Drawing[] = [];
-  for (const r of raw.slice(0, MAX_DRAWINGS) as any[]) {
-    const kind = r?.kind === 'trend' ? 'trend' : r?.kind === 'h' ? 'h' : null;
-    const a = pt(r?.a), b = kind === 'trend' ? pt(r?.b) : null;
-    if (!kind || !a || (kind === 'trend' && !b)) continue;
-    out.push({
+  for (const r of raw.slice(0, MAX_DRAWINGS) as Record<string, unknown>[]) {
+    const kind = r?.kind as DrawKind;
+    if (!KINDS.has(kind)) continue;
+    // Old shape (30 Nov): { a, b }.
+    const rawPts = Array.isArray(r.pts) ? r.pts : [r.a, r.b].filter(Boolean);
+    const pts = (rawPts as unknown[]).map(pt).filter((x): x is DrawPoint => !!x).slice(0, STORED_POINTS[kind]);
+    if (pts.length < TOOL_POINTS[kind]) continue;
+    const d: Drawing = {
       id: typeof r.id === 'string' && ID.test(r.id) ? r.id : Math.random().toString(36).slice(2, 12),
-      kind, a, ...(b ? { b } : {}),
+      kind, pts,
       color: typeof r.color === 'string' && COLOR.test(r.color) ? r.color : '#facc15',
-    });
+    };
+    if (kind === 'text') d.text = String(r.text ?? '').slice(0, 200) || 'Note';
+    out.push(d);
   }
   return out;
 }
+
+/** A long / short position's target, from its entry and stop: twice the stop distance. */
+export const defaultTarget = (entry: number, stop: number) => entry + 2 * (entry - stop);
 
 // ---- price alerts ----
 

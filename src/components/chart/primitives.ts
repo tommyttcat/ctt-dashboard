@@ -15,7 +15,8 @@ export type Shape =
   | { kind: 'band'; pts: { t: number; a: number; b: number; color: string }[] }
   | { kind: 'rect'; t1: number; t2: number; p1: number; p2: number; color: string }
   | { kind: 'seg'; t1: number; p1: number; t2: number; p2: number; color: string; width?: number; dash?: number[]; ends?: boolean }
-  | { kind: 'cols'; pts: { t: number; color: string }[] };
+  | { kind: 'cols'; pts: { t: number; color: string }[] }
+  | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number };
 
 export class ShapesPrimitive implements ISeriesPrimitive<Time> {
   private chart: IChartApi | null = null;
@@ -75,6 +76,21 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
           if (s.ends) {
             ctx.fillStyle = s.color;
             for (const [x, y] of [[x1, y1], [x2, y2]]) { ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill(); }
+          }
+        } else if (s.kind === 'profile') {
+          // Volume profile: horizontal bars from the right edge of the plot area, longest = frac of it.
+          const right = ts.width(), maxV = Math.max(1, ...s.bins.map(b => b.vol)), span = right * (s.frac ?? 0.22);
+          for (const b of s.bins) {
+            const y1 = Y(b.hi), y2 = Y(b.lo);
+            if (y1 == null || y2 == null || b.vol <= 0) continue;
+            const h = Math.max(1, Math.abs(y2 - y1) - 1), top = Math.min(y1, y2) + 0.5;
+            const wUp = (b.upVol / maxV) * span, wAll = (b.vol / maxV) * span;
+            ctx.fillStyle = s.down; ctx.fillRect(right - wAll, top, wAll - wUp, h);
+            ctx.fillStyle = s.up; ctx.fillRect(right - wUp, top, wUp, h);
+          }
+          if (s.poc != null) {
+            const y = Y(s.poc);
+            if (y != null) { ctx.strokeStyle = s.pocColor; ctx.lineWidth = 1; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(right - span, y); ctx.lineTo(right, y); ctx.stroke(); ctx.setLineDash([]); }
           }
         } else if (s.kind === 'cols') {
           const spacing = Math.max(1, ts.options().barSpacing);
