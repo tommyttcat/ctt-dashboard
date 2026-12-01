@@ -349,7 +349,13 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   }, [lists, favorites]);
   const [catTickers, setCatTickers] = useState<string[]>([]);
   // One sorted, de-duplicated list: the same URL every poll, so the edge cache holds (see route).
-  const symKey = useMemo(() => Array.from(new Set([...catTickers, ...shown.flatMap(l => l.tickers)])).sort().slice(0, 100).join(','), [shown, catTickers]);
+  /* Webull's snapshot takes 100 symbols: the open lists (and Favorites) get them first, then the
+     catalysts, then the rest — before, an alphabetical cut left open lists blank past ~M. Sorted
+     afterwards so the URL (edge-cache key) only changes when the set does. */
+  const symKey = useMemo(() => {
+    const first = shown.filter(l => opened.has(l.label) || l.label === FAV).flatMap(l => l.tickers);
+    return Array.from(new Set([...first, ...catTickers, ...shown.flatMap(l => l.tickers)])).slice(0, 100).sort().join(',');
+  }, [shown, catTickers, opened]);
 
   useEffect(() => {
     if (fixture || !symKey) return;
@@ -370,13 +376,20 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
       if (tag === 'INPUT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;   // ⌘↑↓ zoom, ⇧↑↓ chart tabs
       const list = shown.find(l => opened.has(l.label) && l.tickers.includes(current)) ?? shown.find(l => opened.has(l.label));
       if (!list) return;
-      const i = list.tickers.indexOf(current);
-      const next = list.tickers[i < 0 ? 0 : Math.max(0, Math.min(list.tickers.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+      // The order on screen (the list's sort), not the card's own order — else ↓ seems to skip rows.
+      const rows = ordered(list);
+      const i = rows.indexOf(current);
+      const next = rows[i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
       if (next && next !== current) { e.preventDefault(); onPick(next); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [shown, opened, current, onPick]);
+  }, [shown, opened, current, onPick, ordered]);
+
+  // Keep the charted row in view while stepping through a list.
+  useEffect(() => {
+    document.querySelector<HTMLElement>('[data-wl-current="1"]')?.scrollIntoView({ block: 'nearest' });
+  }, [current]);
 
   return (
     <div className="text-[12px]">
@@ -448,9 +461,9 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                       const on = t === current;
                       const tier = l.tiers[t];
                       return (
-                        <button key={t} onClick={() => onPick(t)} title={tier ? `${tier[0].toUpperCase()}${tier.slice(1)} on the ${l.label} checklist` : undefined}
+                        <button key={t} data-wl-current={on ? '1' : undefined} onClick={ev => { onPick(t); ev.currentTarget.blur(); }} title={tier ? `${tier[0].toUpperCase()}${tier.slice(1)} on the ${l.label} checklist` : undefined}
                           style={{ background: on ? 'var(--accent-soft)' : tier ? TINT[tier] : undefined }}
-                          className={`w-full grid ${ROW_COLS} items-center gap-1.5 px-3 h-[26px] text-left text-[11px] tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
+                          className={`w-full grid ${ROW_COLS} items-center gap-1.5 px-3 h-[26px] text-left outline-none text-[11px] tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
                           <span className="w-1.5 h-1.5 rounded-full" style={{ background: tier === 'green' ? 'var(--up)' : tier === 'red' ? 'var(--down)' : tier === 'yellow' ? 'var(--warn)' : 'transparent' }} />
                           <span className={`group/fav relative font-medium ${on ? 'text-[var(--accent)]' : ''}`}>
                             {t}

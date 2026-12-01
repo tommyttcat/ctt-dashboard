@@ -16,7 +16,7 @@
 
 import { webullConfigured, webullBars, webullDailyBarsWithToday, type WebullTimespan } from '@/lib/webull';
 import { etClock, type Bar } from './indicators';
-import { RESAMPLED, resampleIntraday } from './resample';
+import { RESAMPLED, resampleIntraday, dropBadTicks } from './resample';
 
 /* The chart offers 3m 5m 15m 45m 65m D W (owner, 30 Nov 2026). 1m is still served for the indicators
    that read 1-minute bars (BDRD, VPCI, the exact opening range); 1h for older saved layouts. */
@@ -95,6 +95,7 @@ export async function feedBars(sym: string, tf: ChartTf, before?: number): Promi
     try {
       let bars = await f.bars(sym, tf, before);
       if (tf === 'W') bars = toWeekly(bars);
+      if (isIntraday(tf)) bars = dropBadTicks(bars);   // before resampling, so a bad print can't enter a 45 / 65m bar
       if (RESAMPLED[tf]) bars = resampleIntraday(bars, RESAMPLED[tf].n);
       if (bars.length) return { bars, source: f.name, delayed: f.delayed, errors };
       errors.push(`${f.name}: no bars`);

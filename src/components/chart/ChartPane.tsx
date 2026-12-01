@@ -1036,7 +1036,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (fitNext.current && shown.length) {
       fitNext.current = false;
       const n = shown.length;
-      let from = Math.max(0, n - (window.innerWidth < 768 ? 90 : 200));
+      /* A new ticker opens framed (owner, 1 Dec 2026 — skimming charts fast): as many bars as the
+         pane shows at a readable ~7 px each (40-200), room on the right for the level names, and the
+         price scale fitted again even if it was dragged on the last ticker. */
+      const fitBars = Math.max(40, Math.min(200, Math.round(chart.timeScale().width() / 7)));
+      let from = Math.max(0, n - (window.innerWidth < 768 ? Math.min(90, fitBars) : fitBars));
+      chart.priceScale('right').applyOptions({ autoScale: true });
       const r = rangeRef.current;
       if (r && r.tf === tf) {
         rangeRef.current = null;
@@ -1049,7 +1054,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           from = Math.max(0, view.findIndex(b => etClock(b.t).date === startDate));
         }
       }
-      chart.timeScale().setVisibleLogicalRange({ from, to: n + 6 });
+      chart.timeScale().setVisibleLogicalRange({ from, to: n + Math.max(6, Math.round((n - from) * 0.12)) });
     }
   }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut]);
 

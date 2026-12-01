@@ -44,3 +44,28 @@ export function resampleIntraday(bars: Bar[], n: number): Bar[] {
 export const RESAMPLED: Record<string, { base: '1m' | '5m' | '15m'; n: number }> = {
   '3m': { base: '1m', n: 3 }, '45m': { base: '15m', n: 45 }, '65m': { base: '5m', n: 65 },
 };
+
+/** Bad ticks out of intraday bars (owner, 1 Dec 2026: a new listing's first bars carried a print
+ *  three times the price, so the chart scaled to it and squashed every candle). A bad tick is far
+ *  from the bars on BOTH sides of it; a real gap is near one side. So each bar is compared with the
+ *  median close of up to three bars before it and of up to three after (one side at the ends):
+ *  more than 30% from every side it has → dropped; a wick more than 30% past its body and every
+ *  side → clipped to the body. */
+export function dropBadTicks(bars: Bar[], k = 0.3): Bar[] {
+  const n = bars.length;
+  if (n < 4) return bars;
+  const med = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y); const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+  const out: Bar[] = [];
+  for (let i = 0; i < n; i++) {
+    const refs = [bars.slice(Math.max(0, i - 3), i), bars.slice(i + 1, i + 4)].filter(s => s.length).map(s => med(s.map(b => b.c))).filter(r => r > 0);
+    const b = bars[i];
+    if (!refs.length) { out.push(b); continue; }
+    const farAll = (p: number) => refs.every(r => Math.abs(p / r - 1) > k);
+    if (farAll(b.o) || farAll(b.c)) continue;
+    const top = Math.max(b.o, b.c), bot = Math.min(b.o, b.c);
+    const h = b.h > top * (1 + k) && refs.every(r => b.h > r * (1 + k)) ? top : b.h;
+    const l = b.l < bot * (1 - k) && refs.every(r => b.l < r * (1 - k)) ? bot : b.l;
+    out.push(h === b.h && l === b.l ? b : { ...b, h, l });
+  }
+  return out;
+}

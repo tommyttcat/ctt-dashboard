@@ -1,6 +1,6 @@
 // scripts/resample.test.mts — 3m / 45m / 65m chart bars start at 9:30 ET and never straddle the open or close.
 import assert from 'node:assert/strict';
-import { resampleIntraday, bucketStart } from '../src/lib/chart/resample';
+import { resampleIntraday, bucketStart, dropBadTicks } from '../src/lib/chart/resample';
 import { etClock } from '../src/lib/chart/indicators';
 
 const day = Date.UTC(2026, 10, 30, 9, 0);   // 4:00 ET on a winter (EST) day
@@ -21,4 +21,14 @@ assert.equal(b.o, 330); assert.equal(b.c, 390.5); assert.equal(b.h, 391); assert
 assert.equal(bucketStart(569, 3), 567); assert.equal(bucketStart(570, 3), 570);
 assert.equal(bucketStart(959, 65), 895); assert.equal(bucketStart(960, 65), 960);
 assert.equal(bucketStart(241, 65), 240);   // never before 4:00
+// Bad ticks: an isolated spike bar goes, a wild wick is clipped, a real gap stays.
+const mk = (cs: number[], hs?: Record<number, number>) => cs.map((c, i) => ({ t: i, o: c, h: hs?.[i] ?? c + 0.5, l: c - 0.5, c, v: 1 }));
+const spike = dropBadTicks(mk([100, 101, 100, 340, 101, 100, 102]));
+assert.equal(spike.length, 6); assert.ok(spike.every(b => b.c < 200));
+const wick = dropBadTicks(mk([100, 101, 100, 101, 100, 101], { 2: 340 }));
+assert.equal(wick[2].h, 100);
+const gap = dropBadTicks(mk([10, 10, 10, 16, 16, 16, 16]));
+assert.equal(gap.length, 7);
+const first = dropBadTicks(mk([340, 104, 105, 104, 106, 105]));   // a bad first print (the new-listing case)
+assert.equal(first.length, 5); assert.equal(first[0].c, 104);
 console.log('resample: ok');
