@@ -996,8 +996,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (!z) continue;
         const pad = Math.max(0, lastPx * 0.0006 - (z.hi - z.lo) / 2);
         const hi = z.hi + pad, lo = z.lo - pad;
-        shapes.push({ kind: 'rect', t1: firstT, t2: lastT, p1: hi, p2: lo, color: `rgba(${rgb},0.09)` });
-        for (const p of [hi, lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: `rgba(${rgb},0.45)`, width: 1 });
+        shapes.push({ kind: 'rect', t1: firstT, t2: lastT, p1: hi, p2: lo, color: `rgba(${rgb},0.045)` });   // halved (owner, 1 Dec 2026)
+        for (const p of [hi, lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: `rgba(${rgb},0.22)`, width: 1 });
         axisLabels.push({ price: (hi + lo) / 2, color: `rgba(${rgb},0.95)`, title: `● ${name}`, col: 0, zone: true });   // RES / SUP (owner, 1 Dec 2026); the right panel has the detail
       }
     }
