@@ -346,6 +346,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   useEffect(() => {
     const sig = { stale: false };
     sigRef.current = sig;
+    // Keep the candle size the owner had when flipping to another ticker / timeframe (1 Dec 2026).
+    { const ts = chartRef.current?.timeScale(), r = ts?.getVisibleLogicalRange(), w = ts?.width();
+      if (r && w && r.to > r.from) keepSpacing.current = w / (r.to - r.from); }
     setBars([]); setBarsKey(''); setExact(null); setHover({ bar: null, marks: [] }); fitNext.current = true; older.current = { loading: false, end: fixture };
     loadBars(sym, tf, sig);
     if (tf !== 'D') {
@@ -622,6 +625,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const extraRef = useRef<ISeriesApi<'Line' | 'Histogram'>[]>([]);
   const linesRef = useRef<IPriceLine[]>([]);
   const fitNext = useRef(true);
+  const keepSpacing = useRef<number | null>(null);   // px per bar before a ticker / timeframe flip
   const barsRef = useRef<Bar[]>([]);
   const marksByTime = useRef<Map<number, string[]>>(new Map());
   const layerRef = useRef<DrawLayer | null>(null);
@@ -1068,7 +1072,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       /* A new ticker opens framed (owner, 1 Dec 2026 — skimming charts fast): as many bars as the
          pane shows at a readable ~7 px each (40-200), room on the right for the level names, and the
          price scale fitted again even if it was dragged on the last ticker. */
-      const fitBars = Math.max(40, Math.min(200, Math.round(chart.timeScale().width() / 7)));
+      // The candle size carried over from the last ticker / timeframe, else ~7 px on first load;
+      // either way the view lands on the latest bars, re-centred (owner, 1 Dec 2026).
+      const spacing = keepSpacing.current && keepSpacing.current > 0.5 ? keepSpacing.current : 7;
+      const fitBars = Math.max(10, Math.min(2000, Math.round(Math.max(60, chart.timeScale().width() - 130) / spacing)));
       let from = Math.max(0, n - (window.innerWidth < 768 ? Math.min(90, fitBars) : fitBars));
       chart.priceScale('right').applyOptions({ autoScale: true });
       manualYRef.current = false;
