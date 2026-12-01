@@ -63,7 +63,9 @@ const ORDER = [...CARD_ORDER, ...SCAN_ORDER];
 const isScan = (label: string) => SCAN_ORDER.some(k => label === k);
 const FAV = 'Favorites';
 
-const ROW_COLS = 'grid-cols-[8px_minmax(38px,1fr)_46px_44px_42px_40px_42px_34px]';   // + Ext% (extended hours, 1 Dec 2026)
+/* Ext% (extended hours) only outside regular hours (owner, 1 Dec 2026: "make it dynamic"). */
+const ROW_COLS_EXT = 'grid-cols-[8px_minmax(38px,1fr)_46px_44px_42px_40px_42px_34px]';
+const ROW_COLS_RTH = 'grid-cols-[8px_minmax(38px,1fr)_46px_44px_40px_42px_34px]';
 const fmtBig = (v: number | null) => (v == null ? '—' : v >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}K` : String(Math.round(v)));
 const rvolColor = (v: number | null) => (v == null ? 'var(--faint)' : v >= 2 ? 'var(--up)' : v >= 1.2 ? 'var(--text)' : 'var(--muted)');
 
@@ -290,6 +292,9 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   const [lists, setLists] = useState<CardList[]>(fixture ? FIXTURE_LISTS : []);
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const [live, setLive] = useState<boolean | null>(null);
+  const [session, setSession] = useState<string | null>(null);   // live-quotes' market session
+  const showExt = session !== 'Open';
+  const ROW_COLS = showExt ? ROW_COLS_EXT : ROW_COLS_RTH;
   const [opened, setOpened] = useState<Set<string>>(new Set());   // every list starts collapsed (owner, 1 Dec 2026)
   const [sorts, setSorts] = useState<Record<string, Sort>>({});
   const cycle = (label: string, key: SortKey) => setSorts(prev => {
@@ -363,7 +368,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     let on = true;
     const load = () => fetch(`/api/live-quotes?s=${symKey}`).then(r => (r.ok ? r.json() : null)).then(j => {
       if (!on || !j) return;
-      setQuotes(j.quotes ?? {}); setLive(!!j.live);
+      setQuotes(j.quotes ?? {}); setLive(!!j.live); if (typeof j.session === 'string') setSession(j.session);
     }).catch(() => {});
     load();
     const stop = poll(load, pollMs.marketHours(30_000, 300_000));
@@ -445,7 +450,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                 {open && (
                   <div className="pb-2">
                     <div className={`grid ${ROW_COLS} items-center gap-1.5 px-3 h-6 text-[9px] uppercase tracking-[0.08em] text-[var(--faint)] select-none`}>
-                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Change'], ['ext', 'Ext%', 'Extended hours: pre-market vs yesterday’s close, after-hours vs today’s close'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).map(([k, txt, tip]) => {
+                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Change'], ['ext', 'Ext%', 'Extended hours: pre-market vs yesterday’s close, after-hours vs today’s close'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).filter(([k]) => k !== 'ext' || showExt).map(([k, txt, tip]) => {
                         const so = l.label in sorts ? sorts[l.label] : { key: 'dvol' as SortKey, dir: -1 as const };
                         const arrow = so?.key === k ? (so.dir === 1 ? (k === 'ticker' || k === 'tier' ? ' ↑' : ' ↑') : ' ↓') : '';
                         return (
@@ -481,10 +486,10 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                           <span className="text-right font-medium" style={{ color: q ? (q.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
                             {q ? `${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(1)}%` : '—'}
                           </span>
-                          <span className="text-right" title={q?.ext ? `Extended hours ${fmt(q.ext.price)}` : 'No extended-hours trade (or regular hours)'}
+                          {showExt && <span className="text-right" title={q?.ext ? `Extended hours ${fmt(q.ext.price)}` : 'No extended-hours trade'}
                             style={{ color: q?.ext ? (q.ext.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
                             {q?.ext ? `${q.ext.pct >= 0 ? '+' : ''}${q.ext.pct.toFixed(1)}%` : '—'}
-                          </span>
+                          </span>}
                           <span className="text-right text-[var(--muted)]">{fmtBig(metric(t, 'vol'))}</span>
                           <span className="text-right text-[var(--muted)]">{fmtBig(metric(t, 'dvol'))}</span>
                           <span className="text-right" style={{ color: rvolColor(metric(t, 'rvol')) }}>{metric(t, 'rvol') != null ? `${(metric(t, 'rvol') as number).toFixed(1)}x` : '—'}</span>
