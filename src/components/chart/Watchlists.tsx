@@ -25,6 +25,14 @@ import { MarketDataProvider } from '@/components/MarketDataContext';
 
 const MarketSummary = dynamic(() => import('@/components/MarketSummary'), { ssr: false });
 const Scorecard = dynamic(() => import('@/components/Scorecard'), { ssr: false });
+/* The Scanners page's tables, so every scan is a watchlist too (owner, 1 Dec 2026). */
+const SCANS = [
+  dynamic(() => import('@/components/StocksInPlay'), { ssr: false }), dynamic(() => import('@/components/DailySetups'), { ssr: false }),
+  dynamic(() => import('@/components/Ep9m'), { ssr: false }), dynamic(() => import('@/components/Vcp'), { ssr: false }),
+  dynamic(() => import('@/components/SwingCandidates'), { ssr: false }), dynamic(() => import('@/components/Consolidation1021'), { ssr: false }),
+  dynamic(() => import('@/components/HiddenRelativeStrength'), { ssr: false }), dynamic(() => import('@/components/Multibagger'), { ssr: false }),
+  dynamic(() => import('@/components/DollarVolumeScanner'), { ssr: false }),
+];
 
 type Quote = { price: number; pct: number };
 
@@ -48,15 +56,20 @@ const TIER_RANK: Record<Tier, number> = { green: 0, yellow: 1, red: 2 };
 type SortKey = 'ticker' | 'price' | 'chg' | 'tier';
 type Sort = { key: SortKey; dir: 1 | -1 } | null;
 
+const CARD_ORDER = ['Setups Summary', 'Top Movers', '$Vol Summary', 'Oversold Bounce', 'Liquid Leaders', 'Social Sentiment', 'ETF Flow', 'Money Flow'];
+const SCAN_ORDER = ['Stocks in Play', 'Daily Setups', 'EP9M', 'VCP', 'Swing', '10/21', 'HRS', '100-Bagger', '$Vol Scanner'];
+const ORDER = [...CARD_ORDER, ...SCAN_ORDER];
+const isScan = (label: string) => SCAN_ORDER.some(k => label === k);
+
 const fmt = (v: number) => (v >= 1000 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : v.toFixed(4));
 
-/** The dashboard's summary cards, rendered hidden with every card open so each publishes its list
+/** The dashboard's summary cards and the Scanners page's tables, rendered hidden with every card open so each publishes its list
  *  (lib/cardsBus). Mount once per page; costs what an open dashboard tab costs (CDN-cached). */
 export function CardsHarvester() {
   return (
     <div className="hidden" aria-hidden>
       <CardsHarvestCtx.Provider value={true}>
-        <WatchlistProvider><MarketDataProvider><ActiveChartProvider><Scorecard /><MarketSummary /></ActiveChartProvider></MarketDataProvider></WatchlistProvider>
+        <WatchlistProvider><MarketDataProvider><ActiveChartProvider><Scorecard /><MarketSummary />{SCANS.map((Scan, i) => <Scan key={i} />)}</ActiveChartProvider></MarketDataProvider></WatchlistProvider>
       </CardsHarvestCtx.Provider>
     </div>
   );
@@ -308,7 +321,11 @@ export default function Watchlists({ current, onPick, fixture }: { current: stri
     return next;
   });
 
-  const shown = useMemo(() => lists.filter(l => l.tickers.length), [lists]);
+  // Fixed order: the dashboard's cards as the dashboard lists them, then the scans as the Scanners page does.
+  const shown = useMemo(() => {
+    const rank = (label: string) => { const i = ORDER.findIndex(k => label.startsWith(k)); return i < 0 ? ORDER.length : i; };
+    return lists.filter(l => l.tickers.length).sort((a, b) => rank(a.label) - rank(b.label) || a.label.localeCompare(b.label));
+  }, [lists]);
   const [catTickers, setCatTickers] = useState<string[]>([]);
   // One sorted, de-duplicated list: the same URL every poll, so the edge cache holds (see route).
   const symKey = useMemo(() => Array.from(new Set([...catTickers, ...shown.flatMap(l => l.tickers)])).sort().slice(0, 100).join(','), [shown, catTickers]);
@@ -357,10 +374,13 @@ export default function Watchlists({ current, onPick, fixture }: { current: stri
         </div>
         {shown.length === 0 && <p className="px-1 py-2 text-[var(--muted)]">Loading the summary cards…</p>}
         <div className="space-y-2.5">
-          {shown.map(l => {
+          {shown.map((l, li) => {
+            const groupHead = isScan(l.label) && (li === 0 || !isScan(shown[li - 1].label));
             const open = !closed.has(l.label);
             return (
-              <section key={l.label} className="rounded-xl bg-[var(--raise)] overflow-hidden">
+              <React.Fragment key={l.label}>
+              {groupHead && <h3 className="px-1 pt-3 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Scanners</h3>}
+              <section className="rounded-xl bg-[var(--raise)] overflow-hidden">
                 <button onClick={() => toggle(l.label)} className="w-full flex items-center gap-2.5 px-3.5 h-10 text-left">
                   <span className="w-2 h-2 rounded-full shrink-0" style={{ background: cardColor(l.label) }} />
                   <span className="font-semibold text-[13px] truncate">{l.label}</span>
@@ -401,6 +421,7 @@ export default function Watchlists({ current, onPick, fixture }: { current: stri
                   </div>
                 )}
               </section>
+              </React.Fragment>
             );
           })}
         </div>

@@ -1,5 +1,6 @@
 'use client';
 
+import { publishCard } from '@/lib/cardsBus';
 import InfoDot from './InfoDot';
 
 // Consolidation1021 — v3.2
@@ -652,6 +653,8 @@ export default function Consolidation1021() {
       return 0;
     });
   }, [candidates, rdyBySymbol, sortConfig, showStage2Only, marketCapFilter, cnfFilter, rdyFilter, adrFilter, statFilter, volFilter, vwapFilter, edge.key]);
+  /* The CTT chart's watchlists (lib/cardsBus): the rows this table shows, with their colour. No-op unless the chart is open. */
+  { const rows: any[] = Array.isArray(filteredAndSorted) ? filteredAndSorted : (((filteredAndSorted as any)?.rows ?? (filteredAndSorted as any)?.list ?? []) as any[]); publishCard('10/21', rows.map((r: any) => String(r?.symbol ?? '')), Object.fromEntries(rows.map((c: any) => [String(c?.symbol ?? '').toUpperCase(), consolidationTier(c)]))); }
 
   const handleCopyTickers = async (e: React.MouseEvent) => {
     e.stopPropagation();

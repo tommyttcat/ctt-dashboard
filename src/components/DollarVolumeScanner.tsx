@@ -1,5 +1,6 @@
 'use client';
 
+import { publishCard } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { cachedJson } from '@/lib/scannerLatest';
 import TickerChartHover, { useFreezeWhileChartOpen, WatchlistBtn } from './TickerChartHover';
@@ -321,6 +322,8 @@ export default function DollarVolumeScanner() {
       return (av - bv) * mult;
     });
   }, [raw, minDvol, cap, vwapFilter, sort]);
+  /* The CTT chart's watchlists (lib/cardsBus): the rows this table shows, with their colour. No-op unless the chart is open. */
+  { const rows: any[] = Array.isArray(computed) ? computed : (((computed as any)?.rows ?? (computed as any)?.list ?? []) as any[]); publishCard('$Vol Scanner', rows.map((r: any) => String(r?.ticker ?? ''))); }
 
   const rows = useFreezeWhileChartOpen(computed);
 
