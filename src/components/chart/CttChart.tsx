@@ -61,6 +61,7 @@ const LAYERS: [keyof Toggles, string, string][] = [
   ['rmv', 'RMV', 'V1.0 · volatility rank 0–100'],
   ['brief', 'Brief levels', 'Levels the analyst brief names (read from its prose)'],
   ['vol', 'Volume', ''],
+  ['bdrd', 'BDRD', 'Full V1.4 · Buy / Red dots and levels, 2-3-5-15-45-65-D-W cluster, weekly green line'],
 ];
 
 const TIER: Record<string, { dot: string; word: string }> = {
@@ -680,6 +681,23 @@ export default function CttChart() {
               {lastReg?.live && <p className="mt-1.5 text-[var(--muted)]">{lastReg.live}.</p>}
             </Section>
 
+            {pi?.bdrdCluster && pi.bdrdCluster.some(r => r.role !== 'off') && (
+              <Section title="BDRD cluster">
+                <div className="space-y-0.5">
+                  {pi.bdrdCluster.filter(r => r.role !== 'off').map(r => (
+                    <div key={r.slot} title={r.tip} className="grid grid-cols-[38px_44px_1fr] items-center gap-2 tabular-nums">
+                      <span className="text-[var(--muted)]">{r.tf}</span>
+                      <span className="font-semibold" style={{ color: r.state === 'BD' ? '#5b8dff' : r.state === 'RD' ? 'var(--down)' : 'var(--faint)' }}>
+                        {r.state === 'base' ? 'chart' : r.state === 'none' ? '—' : r.state}
+                      </span>
+                      <span className="text-[var(--muted)] truncate">
+                        {r.level != null ? fmt(r.level) : ''}{(r.state === 'BD' && r.bdBroken) || (r.state === 'RD' && r.rdBroken) ? ' ✕' : ''}{r.alignedBuy ? ' · aligned buy' : r.alignedSell ? ' · aligned sell' : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </Section>
+            )}
             {today && (
               <Section title={`Levels today${pi?.exact ? ' · 1-min exact' : ''}`}>
                 <div className="grid grid-cols-2 gap-x-6">

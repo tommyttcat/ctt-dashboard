@@ -21,6 +21,7 @@
  * "Chart engine by TradingView" link (see CttChart.tsx). Do not remove that link while the logo is off.
  */
 
+import { bdrd as runBdrd, type BdrdResult, type BdrdClusterRow } from '@/lib/chart/bdrd';
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   createChart, createSeriesMarkers, CandlestickSeries, BarSeries, AreaSeries, BaselineSeries, HistogramSeries, LineSeries, CrosshairMode, LineStyle, PriceScaleMode,
@@ -59,8 +60,8 @@ export const RANGES: { label: string; tf: Tf; span: number | 'ytd' | 'all' }[] =
 export type Range = (typeof RANGES)[number];
 export const COMPARE_COLORS = ['#f5b94a', '#38bdf8', '#e879f9', '#a3e635'];
 
-export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean };
-export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true };
+export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean };
+export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true };
 
 export type Tool = 'none' | 'alert' | DrawKind;
 
@@ -220,6 +221,7 @@ export interface PaneInfo {
   lastReg: RmveBar | undefined; lastRmv: number | null | undefined; lastRme: number | null | undefined;
   today: OrResult['today'] | undefined; exact: ExactLevels | null; bLevels: BriefLevel[];
   drawings: Drawing[]; selected: string | null;
+  bdrdCluster: BdrdClusterRow[] | null;
   deleteDrawing: (id: string) => void; selectDrawing: (id: string | null) => void; clearDrawings: () => void;
 }
 
@@ -309,6 +311,28 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     }
     return () => { sig.stale = true; };
   }, [sym, tf, loadBars, fixture, bus]);
+
+  /* BDRD's timeframe cluster (2, 3, 5, 15, 45, 65 min) is built from 1-minute and 5-minute bars.
+     Fetched only while BDRD is on; the active pane refreshes them every 60 s, others load once
+     (Webull's 60 calls a minute are shared). A chart already on 1m / 5m reuses its own bars. */
+  const [m1, setM1] = useState<Bar[]>([]);
+  const [m5, setM5] = useState<Bar[]>([]);
+  useEffect(() => {
+    setM1([]); setM5([]);
+    if (!toggles.bdrd) return;
+    let stale = false;
+    const load = () => {
+      for (const [t, set] of [['1m', setM1], ['5m', setM5]] as const) {
+        if (tf === t) continue;
+        if (fixture) { set(fixtureIntraday(sym, t === '1m' ? 1 : 5)); continue; }
+        bus.get(`/api/admin/chart/bars?s=${encodeURIComponent(sym)}&tf=${t}`)
+          .then(r => { const j = r.json as BarsResp | null; if (!stale && r.ok && Array.isArray(j?.bars)) set(unpack(j!.bars)); }).catch(() => {});
+      }
+    };
+    load();
+    const stop = active && !fixture ? poll(load, pollMs.marketHours(60_000, 600_000)) : () => {};
+    return () => { stale = true; stop(); };
+  }, [sym, tf, toggles.bdrd, active, fixture, bus]);
 
   // Poll: the active pane at the old cadence, the others once a minute (Webull's 60/min is shared).
   useEffect(() => {
@@ -414,6 +438,19 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   }, [view, bars, daily, exact, toggles.clouds, toggles.or, isDaily]);
 
   const studyOut = useMemo(() => studies.map(st => ({ st, out: st.id === 'vp' ? null : computeInst(st, view) })), [studies, view]);
+
+  // CTT BDRD Full V1.4 (lib/chart/bdrd): base + MTF Buy / Red dots and levels.
+  const bdrdOut = useMemo<BdrdResult | null>(() => {
+    if (!toggles.bdrd || !view.length) return null;
+    const chartTf = tf === 'D' || tf === 'W' ? tf : TF_MIN[tf];
+    try {
+      return runBdrd({
+        chart: view, chartTf, daily: daily.length ? daily : undefined,
+        m1: tf === '1m' ? view : m1.length ? m1 : undefined, m5: tf === '5m' ? view : m5.length ? m5 : undefined,
+        now: Date.now(), opts: { extendedHours: ext },
+      });
+    } catch { return null; }
+  }, [toggles.bdrd, view, tf, daily, m1, m5, ext]);
 
   const refPrice = daily.length ? daily[daily.length - 1].c : bars.length ? bars[bars.length - 1].c : null;
   const effBrief = useMemo(() => (fixture && refPrice ? fixtureBrief(sym, refPrice) : brief), [fixture, refPrice, sym, brief]);
@@ -746,6 +783,39 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       chart.panes().forEach((p, i) => p.setStretchFactor(i === 0 ? 4 : 1));
     }
 
+    // BDRD: dots as markers, levels as lines (active ones with an axis label), the weekly green line.
+    if (bdrdOut && shown.length) {
+      const lastT = shown[shown.length - 1].t, firstT = shown[0].t;
+      const BD = '#2b5bf9', RD = '#ef4444';
+      for (const d of bdrdOut.baseDots) {
+        if (!d.visible) continue;
+        const t = T(d.t);
+        if (!timeSet.has(t)) continue;
+        marks.push({ time: t as UTCTimestamp, position: d.kind === 'BD' ? 'belowBar' : 'aboveBar', shape: 'circle', color: d.kind === 'BD' ? BD : RD, size: 0.7 });
+        addMarkTip(t, d.tip);
+      }
+      for (const d of bdrdOut.mtfDots) {
+        if (!d.visible) continue;
+        const t = T(d.t);
+        if (!timeSet.has(t)) continue;
+        marks.push({ time: t as UTCTimestamp, position: d.kind === 'BD' ? 'belowBar' : 'aboveBar', shape: 'circle', color: d.kind === 'BD' ? 'rgba(96,165,250,0.75)' : 'rgba(248,113,113,0.75)', size: 0.4 });
+        addMarkTip(t, d.tip);
+      }
+      for (const l of bdrdOut.levels) {
+        if (!l.visible) continue;
+        const t1 = Math.max(firstT, T(l.fromT)), t2 = l.toT != null ? Math.min(lastT, T(l.toT)) : lastT;
+        if (t2 < t1) continue;
+        const col = l.kind === 'BD' ? (l.broken ? 'rgba(43,91,249,0.45)' : 'rgba(43,91,249,0.9)') : (l.broken ? 'rgba(239,68,68,0.45)' : 'rgba(239,68,68,0.9)');
+        topShapes.push({ kind: 'seg', t1, p1: l.price, t2, p2: l.price, color: col, width: l.active ? 1.5 : 1, dash: l.active ? (l.scope === 'mtf' ? [6, 3] : []) : [2, 3] });
+        if (l.active) linesRef.current.push(candle.createPriceLine({ price: l.price, color: col, lineVisible: false, axisLabelVisible: true, title: l.label ?? `${l.tf} ${l.kind}`, lineWidth: 1 }));
+      }
+      const g = bdrdOut.glb;
+      if (g?.visible) {
+        topShapes.push({ kind: 'seg', t1: Math.max(firstT, T(g.fromT)), p1: g.price, t2: lastT, p2: g.price, color: 'rgba(34,197,94,0.85)', width: 1.5 });
+        linesRef.current.push(candle.createPriceLine({ price: g.price, color: 'rgba(34,197,94,0.85)', lineVisible: false, axisLabelVisible: true, title: g.label || 'GLB', lineWidth: 1 }));
+      }
+    }
+
     if (toggles.brief) {
       for (const l of bLevels) {
         linesRef.current.push(candle.createPriceLine({ price: l.price, color: light ? 'rgba(109,92,232,0.7)' : 'rgba(180,167,255,0.7)', lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: true, title: `Brief · ${l.label}` }));
@@ -785,7 +855,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       }
       chart.timeScale().setVisibleLogicalRange({ from, to: n + 6 });
     }
-  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey]);
+  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut]);
 
   // Scroll-back: one older page at a time, until the feed has no more.
   const loadOlderRef = useRef<(() => void) | null>(null);
@@ -1035,8 +1105,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const today = calc?.or?.today;
   const lastC = last?.c ?? null;
   const info = useMemo<PaneInfo>(() => ({
-    id, sym, tf, isDaily, last: lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, ...actions,
-  }), [id, sym, tf, isDaily, lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, actions]);
+    id, sym, tf, isDaily, last: lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdCluster: bdrdOut?.cluster ?? null, ...actions,
+  }), [id, sym, tf, isDaily, lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdOut, actions]);
   const onInfoRef = useRef(onInfo);
   useEffect(() => { onInfoRef.current = onInfo; }, [onInfo]);
   useEffect(() => { if (active) onInfoRef.current(info); }, [active, info]);
