@@ -366,7 +366,7 @@ const Note = ({ children }: { children: React.ReactNode }) => (
   <p className="text-[12px] text-slate-500 bg-[#111827] border border-[#1e293b] rounded-2xl px-4 py-3.5">{children}</p>
 );
 
-export default function NewsPage() {
+export default function NewsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [pool, setPool] = React.useState<PoolItem[]>([]);
   const [stats, setStats] = React.useState<Record<string, StatRow>>({});
   const [poolCount, setPoolCount] = React.useState(0);
@@ -458,51 +458,9 @@ export default function NewsPage() {
   // 'General' is not a type anyone filters by.
   const tagPillOrder = counts.filter(c => c.tag !== 'general');
 
-  return (
-    <div className="news-v2 min-h-screen bg-[#05080f] text-slate-300 font-sans md:py-10 flex justify-center">
-      {/* No MarketDataProvider here on purpose. It polls /api/scanner/latest —
-          178 KB — every 60 seconds for the quote engine the scanner tables
-          need, and nothing on this page reads it. An open news tab would cost
-          ~10 MB an hour to display a headline list. The chart hover and the
-          watchlist do not touch that context; they were the only reason the
-          scanners page wraps all three. */}
-      <WatchlistProvider>
-          <ActiveChartProvider>
-            <div className="w-full max-w-[1200px] bg-[#0b0f1a] md:rounded-[2rem] md:border md:border-white/5 overflow-hidden md:shadow-2xl relative pb-20">
-
-              <div className="px-4 md:px-10 pt-6 md:pt-8 pb-4 md:pb-6 border-b border-white/5 flex flex-wrap justify-between items-center gap-3">
-                <a href="https://confluencetradingtools.com" className="flex items-center gap-3.5 md:gap-5 no-underline" style={{ textDecoration: 'none' }}>
-                  <img src="/logo.svg" alt="CTT" className="ctt-logo h-9 md:h-10 w-auto drop-shadow-[0_2px_10px_rgba(124,139,250,0.18)]" />
-                  <div className="leading-none">
-                    <h2 className="text-xl md:text-[1.75rem] font-bold text-slate-50 tracking-[-0.025em] leading-[1.05] antialiased">
-                      Confluence Trading Tools
-                    </h2>
-                    <p className="text-[10px] font-semibold text-slate-500 tracking-[0.22em] uppercase mt-1.5">
-                      News On Your Names
-                    </p>
-                  </div>
-                </a>
-                <div className="flex items-center gap-2">
-                  <ThemeToggle />
-                  <WatchlistPanel hideToggle />
-                  <button
-                    onClick={() => setHelpOpen(true)}
-                    className="w-8 h-8 flex items-center justify-center rounded-lg text-sm font-bold bg-slate-700/60 hover:bg-slate-600 text-slate-400 hover:text-slate-200 transition-colors shrink-0"
-                    aria-label="Help"
-                  >
-                    ?
-                  </button>
-                </div>
-                {/* The links get their own centred row on a phone: they are the
-                    width of the screen, so sharing a line with the brand and the
-                    controls is what pushed the theme toggle onto a line of its own.
-                    From md up `order-none` puts them back inline. */}
-                <div className="w-full flex justify-center order-last md:w-auto md:order-none">
-                  <DashNav />
-                </div>
-              </div>
-
-              <div className="px-4 md:px-10 py-6 space-y-6">
+  /* The feed itself — the CTT chart's Dash tab shows it under the scorecard (owner, 1 Dec 2026). */
+  const body = (
+              <div className={embedded ? 'news-v2 space-y-6' : 'px-4 md:px-10 py-6 space-y-6'}>
 
                 <div>
                   <h1 className="text-[22px] font-bold text-slate-100 tracking-[-0.01em]">Today&apos;s news</h1>
@@ -630,6 +588,54 @@ export default function NewsPage() {
                   </span>
                 </div>
               </div>
+  );
+  if (embedded) return body;
+
+  return (
+    <div className="news-v2 min-h-screen bg-[#05080f] text-slate-300 font-sans md:py-10 flex justify-center">
+      {/* No MarketDataProvider here on purpose. It polls /api/scanner/latest —
+          178 KB — every 60 seconds for the quote engine the scanner tables
+          need, and nothing on this page reads it. An open news tab would cost
+          ~10 MB an hour to display a headline list. The chart hover and the
+          watchlist do not touch that context; they were the only reason the
+          scanners page wraps all three. */}
+      <WatchlistProvider>
+          <ActiveChartProvider>
+            <div className="w-full max-w-[1200px] bg-[#0b0f1a] md:rounded-[2rem] md:border md:border-white/5 overflow-hidden md:shadow-2xl relative pb-20">
+
+              <div className="px-4 md:px-10 pt-6 md:pt-8 pb-4 md:pb-6 border-b border-white/5 flex flex-wrap justify-between items-center gap-3">
+                <a href="https://confluencetradingtools.com" className="flex items-center gap-3.5 md:gap-5 no-underline" style={{ textDecoration: 'none' }}>
+                  <img src="/logo.svg" alt="CTT" className="ctt-logo h-9 md:h-10 w-auto drop-shadow-[0_2px_10px_rgba(124,139,250,0.18)]" />
+                  <div className="leading-none">
+                    <h2 className="text-xl md:text-[1.75rem] font-bold text-slate-50 tracking-[-0.025em] leading-[1.05] antialiased">
+                      Confluence Trading Tools
+                    </h2>
+                    <p className="text-[10px] font-semibold text-slate-500 tracking-[0.22em] uppercase mt-1.5">
+                      News On Your Names
+                    </p>
+                  </div>
+                </a>
+                <div className="flex items-center gap-2">
+                  <ThemeToggle />
+                  <WatchlistPanel hideToggle />
+                  <button
+                    onClick={() => setHelpOpen(true)}
+                    className="w-8 h-8 flex items-center justify-center rounded-lg text-sm font-bold bg-slate-700/60 hover:bg-slate-600 text-slate-400 hover:text-slate-200 transition-colors shrink-0"
+                    aria-label="Help"
+                  >
+                    ?
+                  </button>
+                </div>
+                {/* The links get their own centred row on a phone: they are the
+                    width of the screen, so sharing a line with the brand and the
+                    controls is what pushed the theme toggle onto a line of its own.
+                    From md up `order-none` puts them back inline. */}
+                <div className="w-full flex justify-center order-last md:w-auto md:order-none">
+                  <DashNav />
+                </div>
+              </div>
+
+              {body}
 
               <div className="text-center text-[10px] text-slate-600 pt-10 pb-4 px-4">
                 Confluence Trading Tools LLC © {new Date().getFullYear()} • Not investment advice. • <a href="mailto:info@confluencetradingtools.com" className="text-slate-500 hover:text-slate-400" style={{ textDecoration: 'none' }}>info@confluencetradingtools.com</a>
