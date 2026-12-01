@@ -73,6 +73,29 @@ const fmt = (v: number) => (v >= 1000 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : v
 
 /** The dashboard's summary cards and the Scanners page's tables, rendered hidden with every card open so each publishes its list
  *  (lib/cardsBus). Mount once per page; costs what an open dashboard tab costs (CDN-cached). */
+/* The article behind a catalyst read — its headline and summary, the same as the side panel's
+   Catalyst box (owner, 1 Dec 2026). Loaded when the hover opens, cached for the page's life. */
+const articleCache = new Map<string, Promise<{ title: string | null; summary: string | null } | null>>();
+function ArticleBlurb({ s, url, fixture }: { s: string; url: string; fixture: boolean }) {
+  const [a, setA] = useState<{ title: string | null; summary: string | null } | null | undefined>(undefined);
+  useEffect(() => {
+    if (fixture) { setA({ title: 'Sample article headline', summary: 'Sample summary of the article behind the catalyst read.' }); return; }
+    const k = `${s}|${url}`;
+    if (!articleCache.has(k)) articleCache.set(k, fetch(`/api/admin/chart/article?s=${encodeURIComponent(s)}&url=${encodeURIComponent(url)}`).then(r => (r.ok ? r.json() : null)).catch(() => null));
+    let on = true;
+    articleCache.get(k)!.then(v => { if (on) setA(v); });
+    return () => { on = false; };
+  }, [s, url, fixture]);
+  if (a === undefined) return <div className="mt-2 text-slate-500">Loading the article…</div>;
+  if (!a || (!a.title && !a.summary)) return null;
+  return (
+    <div className="mt-2 pt-2 border-t border-white/10">
+      {a.title && <div className="font-semibold text-slate-200">{a.title}</div>}
+      {a.summary && <div className="mt-1 text-slate-300">{a.summary}</div>}
+    </div>
+  );
+}
+
 export function CardsHarvester() {
   return (
     <div className="hidden" aria-hidden>
@@ -266,6 +289,7 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers }: {
                     <div>
                       <div className="font-semibold text-slate-100">{c.ticker}{c.name ? ` — ${c.name}` : ''}</div>
                       <div className="mt-1">{c.summary}</div>
+                      {c.url && <ArticleBlurb s={c.ticker} url={c.url} fixture={fixture} />}
                       {c.tags.length > 0 && <div className="mt-1 text-slate-400">{c.tags.join(' · ')}{c.source === 'earnings' ? ' · earnings' : c.source === 'both' ? ' · gapper + earnings' : ''}</div>}
                       <div className="mt-1 text-slate-400">{GRADE_TIP[c.grade]}</div>
                       <div className="mt-1 text-slate-500">{c.url ? 'Click to open the filing or article.' : 'No source link on this read.'}</div>

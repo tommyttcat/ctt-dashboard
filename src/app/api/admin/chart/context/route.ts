@@ -23,6 +23,7 @@ import { loadRsRatings } from '@/lib/indicators/rs';
 import { CATALYSTS_KEY, type CatalystsPayload } from '@/lib/catalysts';
 import { pickBestNews, polygonNewsPath } from '@/lib/indicators/news';
 import { fetchFmpNewsIndex } from '@/lib/indicators/newsAlt';
+import { clip, pageMeta } from '@/lib/chart/article';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 20;
@@ -123,25 +124,4 @@ export async function GET(req: NextRequest) {
     { s, hits, catalyst, rs: rs.get(s), rsAsOf: rs.asOf, rsReason: rs.reason },
     { headers: { 'Cache-Control': 'private, max-age=60' } },
   );
-}
-
-/** Up to 280 characters of a summary, cut on a word. */
-function clip(t: string | null | undefined): string | null {
-  const x = (t ?? '').replace(/\s+/g, ' ').trim();
-  return x ? (x.length > 280 ? `${x.slice(0, 277).replace(/\s\S*$/, '')}…` : x) : null;
-}
-
-/** The article page's own headline and description (og: / <title>), for a scan catalyst that is
- *  only a link. One fetch, 5 s, the first 200 KB; nothing about the owner is sent. */
-async function pageMeta(url: string): Promise<{ title: string | null; description: string | null }> {
-  try {
-    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ctt-chart)' }, cache: 'no-store', signal: AbortSignal.timeout(5000), redirect: 'follow' });
-    if (!res.ok) return { title: null, description: null };
-    const html = (await res.text()).slice(0, 200_000);
-    const meta = (prop: string) => html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]*content=["']([^"']+)["']`, 'i'))?.[1]
-      ?? html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']${prop}["']`, 'i'))?.[1] ?? null;
-    const decode = (x: string | null) => x?.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim() || null;
-    const title = decode(meta('og:title') ?? html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] ?? null);
-    return { title, description: decode(meta('og:description') ?? meta('description')) };
-  } catch { return { title: null, description: null }; }
 }
