@@ -186,7 +186,8 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
       const ts = chartRef.current?.timeScale();
       if (ts) ts.applyOptions({ barSpacing: Math.max(0.5, Math.min(60, ts.options().barSpacing * (dir > 0 ? 1.3 : 1 / 1.3))) });
     },
-    resetView: () => { const c = chartRef.current; if (!c) return; c.timeScale().resetTimeScale(); c.panes().forEach((_, i) => c.priceScale('right', i).applyOptions({ autoScale: true })); },
+    // ⌥R: back to the pane's default framing (owner, 1 Dec 2026), price scales fitted.
+    resetView: () => { const c = chartRef.current; if (!c) return; touchedRef.current = false; frameRef.current(); c.panes().forEach((_, i) => c.priceScale('right', i).applyOptions({ autoScale: true })); },
     toggleInvert: () => false,
   }), []);
 

@@ -1515,11 +1515,15 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       ts.applyOptions({ barSpacing: Math.max(0.5, Math.min(60, bs * (dir > 0 ? 1.3 : 1 / 1.3))) });
     },
     resetView: () => {
+      /* ⌥R = the chart's own default view (owner, 1 Dec 2026): the same framing a freshly opened chart gets —
+         today + the previous session at ~10 px a candle or more, ~130 px clear on the right — and the price
+         scale fitted. Was the library's reset (its 7 px / 22-bar default), which ignored that framing. */
       const c = chartRef.current;
       if (!c) return;
-      c.timeScale().resetTimeScale();
+      keepSpacing.current = null; rangeRef.current = null; touchedRef.current = false; fitNext.current = true;
       c.panes().forEach((_, i) => c.priceScale('right', i).applyOptions({ autoScale: true }));
       manualYRef.current = false;
+      setRangeTick(x => x + 1);   // re-runs the draw effect, which frames on fitNext
     },
     toggleInvert: () => {
       const c = chartRef.current;
