@@ -755,7 +755,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     linesRef.current = [];
     chart.timeScale().applyOptions({ timeVisible: !isDaily, secondsVisible: false });
 
-    const axisLabels: { price: number; color: string; title: string; col?: 0 | 1 }[] = [];   // level names, drawn right of the last bar
+    const axisLabels: { price: number; color: string; title: string; col?: 0 | 1; zone?: boolean }[] = [];   // level names, drawn right of the last bar
     const T = (ms: number) => toChartTime(ms, isDaily);
     // `view` is empty until bars for this ticker and timeframe arrive, and strictly ordered.
     const shown = view.map(b => ({ ...b, t: T(b.t) as number }));
@@ -961,7 +961,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         const hi = z.hi + pad, lo = z.lo - pad;
         shapes.push({ kind: 'rect', t1: firstT, t2: lastT, p1: hi, p2: lo, color: `rgba(${rgb},0.09)` });
         for (const p of [hi, lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: `rgba(${rgb},0.45)`, width: 1 });
-        axisLabels.push({ price: (hi + lo) / 2, color: `rgba(${rgb},0.95)`, title: `${name} · ${z.tfs.length} tf`, col: 0 });
+        axisLabels.push({ price: (hi + lo) / 2, color: `rgba(${rgb},0.95)`, title: `● ${name} · ${z.tfs.length} tf`, col: 0, zone: true });
       }
     }
 
@@ -989,7 +989,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const merged = new Map<string, { p: number; text: string; color: string; col: 0 | 1 }>();
       for (const a of axisLabels) {
         const k = a.price.toFixed(2), m = merged.get(k);
-        if (m) m.text = `${m.text} · ${a.title}`; else merged.set(k, { p: a.price, text: a.title, color: a.color, col: a.col ?? 0 });
+        // A Support / Resistance zone leads its tag and sets the colour: red resistance, blue support.
+        if (m) { if (a.zone) { m.text = `${a.title} · ${m.text}`; m.color = a.color; } else m.text = `${m.text} · ${a.title}`; }
+        else merged.set(k, { p: a.price, text: a.title, color: a.color, col: a.col ?? 0 });
       }
       /* The two nearest levels above and below price also get a tag on the price axis (owner, 30 Nov
          2026: "two levels up and down") — they follow price as it moves; the rest stay as text. */
