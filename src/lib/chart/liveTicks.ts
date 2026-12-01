@@ -1,5 +1,5 @@
 /* lib/chart/liveTicks.ts — real-time last prices for the stock charts (owner, 1 Dec 2026: "charts need to be
- * real time"). One shared poller for every pane: once a second, in regular hours, while the tab is visible,
+ * real time"). One shared poller for every pane: once a second, 4:00-20:00 ET, while the tab is visible,
  * ONE request (/api/admin/chart/ticks, FMP batch quote) for all the stocks on screen; each pane patches its
  * forming candle from it (ChartPane). The panes' bar reloads (15 s active / 60 s others) keep history and
  * indicators right. Crypto has its own WebSocket and never comes through here.
@@ -21,11 +21,12 @@ function etMinute(d = new Date()): number {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d).map(x => [x.type, x.value]));
   return (+p.hour % 24) * 60 + +p.minute;
 }
-export const regularSession = (d = new Date()) => { const m = etMinute(d); return m >= 570 && m < 960 && isTradingDay(d); };
+/** 4:00-20:00 ET on a trading day: regular hours from FMP's quote, pre / post from its after-market trade. */
+export const tickSession = (d = new Date()) => { const m = etMinute(d); return m >= 240 && m < 1200 && isTradingDay(d); };
 
 async function pull() {
   const syms = [...subs.keys()].sort();
-  if (!syms.length || busy || !regularSession()) return;
+  if (!syms.length || busy || !tickSession()) return;
   busy = true;
   try {
     const r = await fetch(`/api/admin/chart/ticks?s=${encodeURIComponent(syms.join(','))}`, { cache: 'no-store' });
@@ -39,7 +40,7 @@ export function subscribeTick(sym: string, f: (t: Tick) => void): () => void {
   let set = subs.get(sym);
   if (!set) { set = new Set(); subs.set(sym, set); }
   set.add(f);
-  if (!stop) stop = poll(pull, () => (regularSession() ? 1000 : 60_000));
+  if (!stop) stop = poll(pull, () => (tickSession() ? 1000 : 60_000));
   return () => {
     set!.delete(f);
     if (!set!.size) subs.delete(sym);

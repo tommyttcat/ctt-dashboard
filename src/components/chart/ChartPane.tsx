@@ -1218,7 +1218,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   }, [sym, tf, chartType, fixture, isDaily]);
 
   /* Stocks tick in real time too (owner, 1 Dec 2026: "charts need to be real time"): FMP's last price once a
-     second (lib/chart/liveTicks — one shared request for every pane), regular hours only. Each tick patches the
+     second (lib/chart/liveTicks — one shared request for every pane), 4:00-20:00 ET (pre / post when extended hours show). Each tick patches the
      forming candle (or opens the next, session-anchored like the 3 / 45 / 65m bars) through update(), one paint
      per frame; the 15 s / 60 s bar reloads keep history, volume and indicators in step. */
   useEffect(() => {
@@ -1232,7 +1232,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       pending = null;
       if (!tk || !candle || !bars.length) return;
       const { mins } = etClock(tk.t);
-      if (mins < 570 || mins >= 960) return;
+      // Pre / post ticks only where the chart shows extended hours; daily candles move with the regular session only.
+      if ((mins < 570 || mins >= 960) && (isDaily || !ext)) return;
+      if (mins < 240 || mins >= 1200) return;
       const bucketMs = isDaily ? tk.t : Math.floor(tk.t / 60000) * 60000 - (mins - bucketStart(mins, n)) * 60000;
       const time = toChartTime(bucketMs, isDaily) as number;
       const last = bars[bars.length - 1];
@@ -1247,7 +1249,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     };
     const unsub = subscribeTick(sym, tk => { pending = tk; if (!raf) raf = requestAnimationFrame(flush); });
     return () => { unsub(); if (raf) cancelAnimationFrame(raf); };
-  }, [sym, tf, chartType, fixture, isDaily]);
+  }, [sym, tf, chartType, fixture, isDaily, ext]);
 
   // Scroll-back: one older page at a time, until the feed has no more.
   const loadOlderRef = useRef<(() => void) | null>(null);

@@ -1,6 +1,7 @@
 // app/api/admin/chart/ticks/route.ts — real-time last prices for the CTT chart's stock panes (lib/chart/liveTicks),
-// admin cookie only. One FMP batch quote for up to 30 tickers (FMP Ultimate: real time, 3,000 calls / min);
-// the chart asks once a second in regular hours. No cache (each answer is a second old at most), no KV.
+// admin cookie only. FMP (Ultimate: real time, 3,000 calls / min), one call for up to 30 tickers: the batch quote in
+// regular hours, the batch after-market trade before 9:30 and after 16:00 (owner, 1 Dec 2026 — pre / post candles
+// tick too). The chart asks once a second 4:00-20:00 ET. No cache (each answer is a second old at most), no KV.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
@@ -17,11 +18,15 @@ export async function GET(req: NextRequest) {
   const key = process.env.FMP_API_KEY;
   const noStore = { 'Cache-Control': 'no-store' };
   if (!syms.length || !key) return NextResponse.json({ quotes: {} }, { headers: noStore });
-  const r = await fetch(`https://financialmodelingprep.com/stable/batch-quote?symbols=${syms.join(',')}&apikey=${key}`, { cache: 'no-store', signal: AbortSignal.timeout(4000) }).catch(() => null);
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date()).map(x => [x.type, x.value]));
+  const m = (+p.hour % 24) * 60 + +p.minute, rth = m >= 570 && m < 960;
+  // batch-quote's timestamp is seconds; batch-aftermarket-trade's is milliseconds (both checked 1 Dec 2026).
+  const path = rth ? 'batch-quote' : 'batch-aftermarket-trade';
+  const r = await fetch(`https://financialmodelingprep.com/stable/${path}?symbols=${syms.join(',')}&apikey=${key}`, { cache: 'no-store', signal: AbortSignal.timeout(4000) }).catch(() => null);
   const j = r?.ok ? await r.json().catch(() => null) : null;
   const quotes: Record<string, { p: number; t: number }> = {};
   for (const q of Array.isArray(j) ? j : []) {
-    const p = Number(q?.price), t = Number(q?.timestamp) * 1000;
+    const p = Number(q?.price), t = rth ? Number(q?.timestamp) * 1000 : Number(q?.timestamp);
     if (q?.symbol && p > 0 && t > 0) quotes[String(q.symbol)] = { p, t };
   }
   return NextResponse.json({ quotes }, { headers: noStore });
