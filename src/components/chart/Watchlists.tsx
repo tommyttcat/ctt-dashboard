@@ -18,6 +18,7 @@ import dynamic from 'next/dynamic';
 import { CardsHarvestCtx, subscribeCards, subscribeData, type CardList, type Tier } from '@/lib/cardsBus';
 import { poll, pollMs } from '@/lib/poll';
 import InfoDot from '@/components/InfoDot';
+import { paceOf, etMinuteNow } from '@/lib/scans/checklist';
 import type { CatalystsPayload, CatalystItem, Grade } from '@/lib/catalysts';
 import { ActiveChartProvider } from '@/components/TickerChartHover';
 import { WatchlistProvider } from '@/components/WatchlistContext';
@@ -475,6 +476,10 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   const tierAll = useMemo(() => { const m: Record<string, Tier> = {}; for (const l of lists) for (const [t, v] of Object.entries(l.tiers ?? {})) if (m[t] == null) m[t] = v; return m; }, [lists]);
   const tierOf = useCallback((t: string) => tierAll[t], [tierAll]);
   const cnfAll = useMemo(() => { const m: Record<string, number> = {}; for (const l of lists) for (const [t, v] of Object.entries(l.cnf ?? {})) if (m[t] == null) m[t] = v; return m; }, [lists]);
+  /* RVOL for rows no scan card carries (owner, 1 Dec 2026: blank on most Top Catalysts rows): live volume over
+     the 20-session average (api/admin/chart/avgvol), paced to the time of day like the scans (paceOf). */
+  const [avgVol, setAvgVol] = useState<Record<string, number>>({});
+  const etNow = etMinuteNow();
   const metric = (t: string, k: SortKey): number | null => {
     if (k === 'cnf') return cnfAll[t] ?? null;
     const q = quotes[t];
@@ -483,7 +488,11 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     if (k === 'ext') return q?.ext?.pct ?? null;
     if (k === 'vol') return q?.vol ?? null;
     if (k === 'dvol') return q?.vol != null && q.price ? q.vol * q.price : null;
-    if (k === 'rvol') return rvolAll[t] ?? null;
+    if (k === 'rvol') {
+      if (rvolAll[t] != null) return rvolAll[t];
+      const a = avgVol[t];
+      return a && q?.vol ? paceOf(q.vol / a, etNow) : null;
+    }
     return null;
   };
   const ordered = (l: CardList): string[] => {
@@ -543,6 +552,22 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     const first = shown.filter(l => opened.has(openKey(l.label)) || l.label === FAV).flatMap(l => l.tickers);
     return Array.from(new Set([...first, ...catTickers, ...shown.flatMap(l => l.tickers)])).slice(0, 100).sort().join(',');
   }, [shown, catTickers, opened]);
+
+  // The usual volume for the quoted names without a card RVOL; sorted so the browser cache key only moves with the set.
+  // Only names not asked for yet, after the lists settle (1.5 s), so cards arriving one by one don't re-ask.
+  const [avgAsked, setAvgAsked] = useState<Set<string>>(() => new Set());
+  const avgKey = useMemo(() => symKey.split(',').filter(t => t && rvolAll[t] == null && !avgAsked.has(t)).sort().join(','), [symKey, rvolAll, avgAsked]);
+  useEffect(() => {
+    if (fixture || !avgKey) return;
+    // No cancel flag: marking the names as asked re-runs this effect, and the answer must still land.
+    const t = setTimeout(() => {
+      const ask = avgKey.split(',');
+      setAvgAsked(prev => new Set([...prev, ...ask]));
+      fetch(`/api/admin/chart/avgvol?s=${avgKey}`).then(r => (r.ok ? r.json() : null))
+        .then(j => { if (j?.avg) setAvgVol(prev => ({ ...prev, ...j.avg })); }).catch(() => {});
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [avgKey, fixture]);
 
   const flagKey = useMemo(() => Array.from(new Set(shown.flatMap(l => l.tickers))).sort().join(','), [shown]);
   useEffect(() => {
