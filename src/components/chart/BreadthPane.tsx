@@ -111,7 +111,7 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
     const hi = chart.addSeries(LineSeries, { color: c.candleUp, lineWidth: 2, priceLineVisible: false, title: 'ATHI' });
     const lo = chart.addSeries(LineSeries, { color: c.candleDown, lineWidth: 2, priceLineVisible: false, title: 'ATLO' });
     // Lower pane: Adv Breadth Mom — columns, orange signal, dashed zero, dotted ±50 (the Pine's hlines).
-    const mom = chart.addSeries(HistogramSeries, { priceLineVisible: false, title: 'Breadth Mom', base: 0 }, 1);
+    const mom = chart.addSeries(HistogramSeries, { priceLineVisible: false, title: 'BRD Mom', base: 0 }, 1);
     const sig = chart.addSeries(LineSeries, { color: BREADTH_MOM_COLORS.signal, lineWidth: 2, priceLineVisible: false, lastValueVisible: false }, 1);
     mom.createPriceLine({ price: 0, color: '#787B86', lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: false });
     mom.createPriceLine({ price: BREADTH_MOM.ob, color: '#B71C1C', lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: false });
@@ -121,7 +121,7 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
     chart.panes()[1]?.setStretchFactor(1);
     const wm = chart.panes()[0] ? createTextWatermark(chart.panes()[0], {
       horzAlign: 'center', vertAlign: 'center',
-      lines: [{ text: `${sym.toUpperCase()}, ${tf.replace('m', '')}`, color: 'rgba(148,163,184,0.10)', fontSize: 64 }, { text: 'Stocks at today’s high / low · Adv Breadth Mom', color: 'rgba(148,163,184,0.10)', fontSize: 26 }],
+      lines: [{ text: `${sym.toUpperCase()}, ${tf.replace('m', '')}`, color: 'rgba(148,163,184,0.10)', fontSize: 64 }, { text: 'Stocks at today’s high / low · BRD Mom', color: 'rgba(148,163,184,0.10)', fontSize: 26 }],
     }) : null;
     const onMove = (p: MouseEventParams<Time>) => setHover(p.time == null ? null : (p.time as number));
     chart.subscribeCrosshairMove(onMove);
@@ -141,16 +141,46 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
       ...mk.ob.map(i => ({ time: T(bars[i].t), position: 'atPriceMiddle' as const, price: mk.val[i], shape: 'circle' as const, color: BREADTH_MOM_COLORS.obDot, size: 0.6 })),
       ...mk.os.map(i => ({ time: T(bars[i].t), position: 'atPriceMiddle' as const, price: mk.val[i], shape: 'circle' as const, color: BREADTH_MOM_COLORS.osDot, size: 0.6 })),
     ].sort((a, b) => a.time - b.time));
-  }, [bars, mk]);
+    frame();
+  }, [bars, mk]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* Framed like the price charts (owner, 1 Dec 2026: "some spacing from the right"): the latest bars that fit at
+     ~10 px or more, ~130 px clear of the axis; re-applied as samples arrive or the pane resizes, until the owner
+     drags, scrolls or zooms it. */
+  const touchedRef = useRef(false);
+  const frame = () => {
+    const chart = chartRef.current, n = bars.length;
+    if (!chart || !n || touchedRef.current) return;
+    const W = chart.timeScale().width();
+    if (W < 200) return;
+    const from = Math.max(0, n - Math.floor((W - 130) / 10));
+    const pad = Math.max(2, Math.ceil((130 * (n - from)) / (W - 130)));
+    chart.timeScale().setVisibleLogicalRange({ from, to: n - 1 + pad });
+  };
+  const frameRef = useRef(frame);
+  frameRef.current = frame;
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    touchedRef.current = false;
+    const touch = () => { touchedRef.current = true; };
+    el.addEventListener('wheel', touch, { passive: true });
+    el.addEventListener('pointerdown', touch);
+    const ro = new ResizeObserver(() => frameRef.current());
+    ro.observe(el);
+    return () => { ro.disconnect(); el.removeEventListener('wheel', touch); el.removeEventListener('pointerdown', touch); };
+  }, [sym, tf]);
 
   useImperativeHandle(ref, () => ({
     undo: () => {}, redo: () => {}, deleteSelected: () => {}, screenshot: () => {}, pickRange: () => {},
     pan: (dir: 1 | -1) => {
+      touchedRef.current = true;
       const ts = chartRef.current?.timeScale(), r = ts?.getVisibleLogicalRange();
       if (!ts || !r) return;
       ts.scrollToPosition(ts.scrollPosition() + dir * Math.max(3, Math.round((r.to - r.from) / 10)), false);
     },
     zoom: (dir: 1 | -1) => {
+      touchedRef.current = true;
       const ts = chartRef.current?.timeScale();
       if (ts) ts.applyOptions({ barSpacing: Math.max(0.5, Math.min(60, ts.options().barSpacing * (dir > 0 ? 1.3 : 1 / 1.3))) });
     },
@@ -187,7 +217,7 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
             {hb && <>
               <span>At high <b className="font-medium" style={{ color: pal.chart.candleUp }}>{hb.h}</b></span>
               <span>At low <b className="font-medium text-[var(--text)]">{hb.l}</b></span>
-              {mv != null && <span>Breadth mom <b className="font-medium" style={{ color: mk.color[i] }}>{mv.toFixed(1)} {rising ? '↑' : '↓'}</b>{sv != null && <span style={{ color: BREADTH_MOM_COLORS.signal }}> · sig {sv.toFixed(1)}</span>}</span>}
+              {mv != null && <span>BRD Mom <b className="font-medium" style={{ color: mk.color[i] }}>{mv.toFixed(1)} {rising ? '↑' : '↓'}</b>{sv != null && <span style={{ color: BREADTH_MOM_COLORS.signal }}> · sig {sv.toFixed(1)}</span>}</span>}
             </>}
           </div>
           <div className="text-[10px] text-[var(--faint)]">All US stocks{lag != null && lag > 5 ? ` · data ${lag} min behind` : ''}</div>
