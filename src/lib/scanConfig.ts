@@ -296,7 +296,7 @@ export const TOPMOVERS_META: ScanConfigMeta = {
   gates: [
     { label: 'Price', value: `\u2265 ${usd(SCANNER.minPrice)}`, why: 'The site-wide floor.' },
     { label: 'Volume', value: `\u2265 ${shares(SCANNER.minVolume)}`, why: 'Something has to have traded.' },
-    { label: 'Gainers', value: `\u2265 +${SCANNER.minChange}%, not Stage 3/4`, why: 'A gainer in a Stage 3/4 stock is a bounce, not a leader. No RS floor since 1 Dec 2026 (it hid big low-RS movers like FCEL). The Losers tab has no move floor \u2014 the worst performers are the point.' },
+    { label: 'Gainers', value: `\u2265 +${SCANNER.minChange}%`, why: 'The biggest % movers trading $20M+ a day, whatever their RS or stage (RS 50+ and not-Stage-3/4 gates dropped 1 Dec 2026: they hid big movers like FCEL). A gainer in a broken stock can be a bounce \u2014 check STG and RS. The Losers tab has no move floor \u2014 the worst performers are the point.' },
     { label: 'Avg $ volume', value: `\u2265 ${usd(SCANNER.minAvgDollarVol)} (20d)`, why: 'The site-wide quality floor, on every tab.' },
     { label: 'Market cap', value: `\u2265 ${usd(SCANNER.minMarketCap)}`, why: 'Excludes shells.' },
   ],
