@@ -263,6 +263,7 @@ export interface PaneInfo {
 export interface PaneHandle {
   undo(): void; redo(): void; deleteSelected(): void; screenshot(): void; pickRange(r: Range): void;
   /** ⌘↑ / ⌘↓: zoom the time axis in (+1) or out (−1), keeping the latest bar in place. */ zoom(dir: 1 | -1): void;
+  /** ⌘← / ⌘→: scroll back (−1) or forward (+1) by a tenth of the bars in view. */ pan(dir: 1 | -1): void;
   /** ⌥R: back to the latest bars, price scale fitted. */ resetView(): void;
   /** ⌥I: flip the price scale upside down; returns the new state. */ toggleInvert(): boolean;
 }
@@ -1257,6 +1258,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   useEffect(() => { selectedRef.current = selected; }, [selected]);
   useImperativeHandle(ref, () => ({
     undo, redo, screenshot, pickRange,
+    pan: (dir: 1 | -1) => {
+      const ts = chartRef.current?.timeScale();
+      const r = ts?.getVisibleLogicalRange();
+      if (!ts || !r) return;
+      const step = Math.max(3, Math.round((r.to - r.from) / 10));
+      ts.scrollToPosition(ts.scrollPosition() + dir * step, false);
+    },
     zoom: (dir: 1 | -1) => {
       const ts = chartRef.current?.timeScale();
       if (!ts) return;
