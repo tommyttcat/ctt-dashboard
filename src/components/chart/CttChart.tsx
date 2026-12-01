@@ -649,7 +649,7 @@ export default function CttChart() {
                   <span style={{ color: stage ? stageHex(stage.label) : 'var(--faint)' }}>{stage?.short || '—'}</span>
                 </Stat>
                 <Stat label="RMVE" tip={lastReg?.live || ''}>
-                  <span style={{ color: lastReg ? TONE[lastReg.tone] : 'var(--faint)' }}>{lastReg?.regime || '—'}</span>
+                  <span style={{ color: lastReg ? TONE[lastReg.tone] : 'var(--faint)' }}>{regimeWord(lastReg?.regime)}</span>
                 </Stat>
               </div>
               {!ctx ? <p className="text-[var(--muted)]">Loading scan data…</p>
@@ -688,7 +688,7 @@ export default function CttChart() {
                 zones={[{ to: -70, color: 'rgba(34,197,94,0.5)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(239,68,68,0.5)' }]}
                 word={lastRme == null ? '—' : lastRme >= 70 ? 'Overbought' : lastRme <= -70 ? 'Oversold' : lastRme >= 0 ? 'Above the 50 SMA' : 'Below the 50 SMA'}
                 tip="RME — stretch from the 50 SMA, scaled to the biggest stretch of the last 250 bars (−100 to +100). Beyond ±70 is stretched." />
-              {lastReg?.live && <p className="mt-2 text-[var(--muted)]"><span className="font-semibold" style={{ color: TONE[lastReg.tone] }}>{lastReg.regime}</span> · {lastReg.live}.</p>}
+              {lastReg?.live && <p className="mt-2 text-[var(--muted)]"><span className="font-semibold" style={{ color: TONE[lastReg.tone] }}>{regimeWord(lastReg.regime)}</span> · {lastReg.live}.</p>}
             </Section>
 
             {pi?.bdrdCluster && pi.bdrdCluster.some(r => r.role !== 'off') && (() => {
@@ -944,6 +944,18 @@ function Meter({ label, value, min, max, zones, word, tip }: { label: string; va
       </div>
     </div>
   );
+}
+
+/* RMVE regime codes in words (owner, 1 Dec 2026: "CIL and others can be full word here"). */
+const REGIME_WORD: Record<string, string> = {
+  CIL: 'Coiling', SPR: 'Spring', LDD: 'Loaded', BRK: 'Breakout', TRD: 'Trending', CLX: 'Climax', STR: 'Stretched', DFT: 'Drifting',
+};
+export function regimeWord(code: string | undefined | null): string {
+  if (!code) return '—';
+  const m = code.match(/^([A-Z]{3})(.*)$/);
+  if (!m) return code;
+  const rest = m[2].replace('↑', ' up').replace('↓', ' down');
+  return `${REGIME_WORD[m[1]] ?? m[1]}${rest}`;
 }
 
 function HeadBtn({ children, onClick, active, label }: { children: React.ReactNode; onClick: () => void; active?: boolean; label: string }) {

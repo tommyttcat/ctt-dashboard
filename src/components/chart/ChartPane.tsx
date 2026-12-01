@@ -94,6 +94,23 @@ export const fmt = (v: number | null | undefined) => (v == null ? '—' : v >= 1
 export const fmtVol = (v: number) => (v >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}K` : String(Math.round(v)));
 export const rid = () => Math.random().toString(36).slice(2, 12);
 
+/* Price-axis level labels, quiet (owner, 1 Dec 2026: "a lot to look at"): a faint box in the
+   level's colour with the text in that colour at full strength, instead of a solid block. */
+const rgbOf = (c: string): [number, number, number] | null => {
+  const m = c.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/);
+  if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
+  const h = c.match(/^#([0-9a-f]{6})/i);
+  return h ? [parseInt(h[1].slice(0, 2), 16), parseInt(h[1].slice(2, 4), 16), parseInt(h[1].slice(4, 6), 16)] : null;
+};
+/* The library drops alpha from label boxes ("no alpha" in its contrast-colour code), so the faint
+   box is pre-mixed with the chart background into a solid colour. */
+export const quietLabel = (c: string, bg: string) => {
+  const r = rgbOf(c), b = rgbOf(bg);
+  if (!r || !b) return {};
+  const a = 0.2, mix = (i: number) => Math.round(b[i] * (1 - a) + r[i] * a);
+  return { axisLabelColor: `rgb(${mix(0)},${mix(1)},${mix(2)})`, axisLabelTextColor: `rgb(${r[0]},${r[1]},${r[2]})` };
+};
+
 /** Heikin Ashi bars from real bars. */
 function heikinAshi(b: Bar[]): Bar[] {
   const out: Bar[] = [];
@@ -776,7 +793,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         for (const l of levelLines(d)) {
           const color = l.kind === 'pm' ? (l.name.startsWith('PMH') ? 'rgba(8,153,129,0.75)' : 'rgba(242,54,69,0.75)') : l.kind === 'atr' ? 'rgba(179,157,219,0.75)' : c.level;
           topShapes.push({ kind: 'seg', t1: dayStart, p1: l.price, t2: lastT, p2: l.price, color, width: 1, dash: l.kind === 'atr' ? [2, 3] : [5, 4] });
-          linesRef.current.push(candle.createPriceLine({ price: l.price, color, lineVisible: false, axisLabelVisible: true, title: l.name, lineWidth: 1 }));
+          linesRef.current.push(candle.createPriceLine({ price: l.price, color, lineVisible: false, axisLabelVisible: true, title: l.name, lineWidth: 1, ...quietLabel(color, c.bg) }));
         }
         const MARK: Record<OrMark['kind'], { pos: 'aboveBar' | 'belowBar'; shape: 'arrowUp' | 'arrowDown' | 'circle'; color: string; text: string }> = {
           ORB_UP: { pos: 'belowBar', shape: 'circle', color: '#22d3ee', text: 'ORB' }, ORB_DN: { pos: 'aboveBar', shape: 'circle', color: '#fb923c', text: 'ORB' },
@@ -876,18 +893,18 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (t2 < t1) continue;
         const col = l.kind === 'BD' ? (l.broken ? 'rgba(43,91,249,0.45)' : 'rgba(43,91,249,0.9)') : (l.broken ? 'rgba(239,68,68,0.45)' : 'rgba(239,68,68,0.9)');
         topShapes.push({ kind: 'seg', t1, p1: l.price, t2, p2: l.price, color: col, width: l.active ? 1.5 : 1, dash: l.active ? (l.scope === 'mtf' ? [6, 3] : []) : [2, 3] });
-        if (l.active) linesRef.current.push(candle.createPriceLine({ price: l.price, color: col, lineVisible: false, axisLabelVisible: true, title: l.label ?? `${l.tf} ${l.kind}`, lineWidth: 1 }));
+        if (l.active) linesRef.current.push(candle.createPriceLine({ price: l.price, color: col, lineVisible: false, axisLabelVisible: true, title: l.label ?? `${l.tf} ${l.kind}`, lineWidth: 1, ...quietLabel(col, c.bg) }));
       }
       const g = bdrdOut.glb;
       if (g?.visible) {
         topShapes.push({ kind: 'seg', t1: Math.max(firstT, T(g.fromT)), p1: g.price, t2: lastT, p2: g.price, color: 'rgba(34,197,94,0.85)', width: 1.5 });
-        linesRef.current.push(candle.createPriceLine({ price: g.price, color: 'rgba(34,197,94,0.85)', lineVisible: false, axisLabelVisible: true, title: g.label || 'GLB', lineWidth: 1 }));
+        linesRef.current.push(candle.createPriceLine({ price: g.price, color: 'rgba(34,197,94,0.85)', lineVisible: false, axisLabelVisible: true, title: g.label || 'GLB', lineWidth: 1, ...quietLabel('rgba(34,197,94,0.85)', c.bg) }));
       }
     }
 
     if (toggles.brief) {
       for (const l of bLevels) {
-        linesRef.current.push(candle.createPriceLine({ price: l.price, color: light ? 'rgba(109,92,232,0.7)' : 'rgba(180,167,255,0.7)', lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: true, title: `Brief · ${l.label}` }));
+        linesRef.current.push(candle.createPriceLine({ price: l.price, color: light ? 'rgba(109,92,232,0.7)' : 'rgba(180,167,255,0.7)', lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: true, title: `Brief · ${l.label}` , ...quietLabel(light ? 'rgba(109,92,232,0.7)' : 'rgba(180,167,255,0.7)', c.bg)}));
       }
     }
     // Drawings layer: bar times for the time ↔ logical map, OHLC for the magnet.
@@ -898,7 +915,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     }
     ohlcRef.current = new Map(shown.map(b => [b.t, [b.o, b.h, b.l, b.c] as [number, number, number, number]]));
     for (const a of alerts.alerts.filter(x => x.s === sym)) {
-      linesRef.current.push(candle.createPriceLine({ price: a.price, color: 'rgba(245,185,74,0.9)', lineStyle: LineStyle.LargeDashed, lineWidth: 1, axisLabelVisible: true, title: `Alert ${a.dir === 'above' ? '↑' : '↓'}` }));
+      linesRef.current.push(candle.createPriceLine({ price: a.price, color: 'rgba(245,185,74,0.9)', lineStyle: LineStyle.LargeDashed, lineWidth: 1, axisLabelVisible: true, title: `Alert ${a.dir === 'above' ? '↑' : '↓'}` , ...quietLabel('rgba(245,185,74,0.9)', c.bg)}));
     }
 
     shapesRef.current?.set(shapes);
@@ -1292,7 +1309,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
                   <InfoDot key={c.key} content={<div className="whitespace-pre-line">{c.tip}</div>}>
                     <div className={`${narrowT ? 'px-1' : 'px-2'} text-center`}>
                       <div className={`${narrowT ? 'text-[9px]' : 'text-[11px]'} uppercase tracking-[0.04em] text-[var(--muted)] pb-1 border-b border-dotted border-[var(--line2)]`}>{c.key}</div>
-                      <div className={`pt-1 ${narrowT ? 'text-[9px]' : 'text-[11px]'} font-semibold tabular-nums whitespace-nowrap`} style={{ color: VPCI_TONE_COLOR[cur.tone] }}>{cur.text}</div>
+                      <div className={`pt-1 ${narrowT ? 'text-[9px]' : 'text-[11px]'} font-normal tracking-[0.04em] tabular-nums whitespace-nowrap`} style={{ color: VPCI_TONE_COLOR[cur.tone] }}>{cur.text}</div>
                     </div>
                   </InfoDot>
                 );
