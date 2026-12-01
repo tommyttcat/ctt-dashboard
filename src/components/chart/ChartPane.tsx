@@ -61,6 +61,8 @@ export const fixtureBars = (s: string, t: Tf): Bar[] =>
   t === 'D' || t === 'W' ? fixtureDaily(s) : RESAMPLED[t] ? resampleIntraday(fixtureIntraday(s, parseInt(RESAMPLED[t].base, 10)), RESAMPLED[t].n) : fixtureIntraday(s, TF_MIN[t]);
 /** An rgba colour with its alpha scaled (lines lighter than their names; owner, 1 Dec 2026). */
 const fade = (c: string, k: number) => c.replace(/rgba\(([^)]+),\s*([\d.]+)\)/, (_, rgb, al) => `rgba(${rgb},${Math.round(Number(al) * k * 100) / 100})`);
+/** Every level line is drawn in the ATR line's small dash (owner, 1 Dec 2026). */
+const SMALL_DASH = [2, 3];
 const LINE_FADE = 0.65;
 /** Crypto symbols (Coinbase feed, lib/chart/feed isCrypto). */
 const CRYPTO = /^(BTC|ETH|SOL|XRP|DOGE|LTC|AVAX|LINK|ADA)USD$/;
@@ -883,7 +885,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         }
         for (const l of levelLines(d)) {
           const color = l.kind === 'pm' ? (l.name.startsWith('PMH') ? 'rgba(8,153,129,0.75)' : 'rgba(242,54,69,0.75)') : l.kind === 'atr' ? 'rgba(179,157,219,0.75)' : c.level;
-          topShapes.push({ kind: 'seg', t1: dayStart, p1: l.price, t2: lastT, p2: l.price, color: fade(color, LINE_FADE), width: 1, dash: l.kind === 'atr' ? [2, 3] : [5, 4] });
+          topShapes.push({ kind: 'seg', t1: dayStart, p1: l.price, t2: lastT, p2: l.price, color: fade(color, LINE_FADE), width: 1, dash: SMALL_DASH });
           axisLabels.push({ price: l.price, color, title: l.name });
         }
         const MARK: Record<OrMark['kind'], { pos: 'aboveBar' | 'belowBar'; shape: 'arrowUp' | 'arrowDown' | 'circle'; color: string; text: string }> = {
@@ -985,12 +987,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         const t1 = Math.max(firstT, T(l.fromT)), t2 = l.toT != null ? Math.min(lastT, T(l.toT)) : lastT;
         if (t2 < t1) continue;
         const col = l.kind === 'BD' ? (l.broken ? 'rgba(43,91,249,0.45)' : 'rgba(43,91,249,0.9)') : (l.broken ? 'rgba(239,68,68,0.45)' : 'rgba(239,68,68,0.9)');
-        topShapes.push({ kind: 'seg', t1, p1: l.price, t2, p2: l.price, color: fade(col, LINE_FADE), width: l.active ? 1.5 : 1, dash: l.active ? (l.scope === 'mtf' ? [6, 3] : []) : [2, 3] });
+        topShapes.push({ kind: 'seg', t1, p1: l.price, t2, p2: l.price, color: fade(col, LINE_FADE), width: l.active ? 1.5 : 1, dash: SMALL_DASH });
         if (l.active) axisLabels.push({ price: l.price, color: col, title: l.label ?? `${l.tf} ${l.kind}`, col: 1 });
       }
       const g = bdrdOut.glb;
       if (g?.visible) {
-        topShapes.push({ kind: 'seg', t1: Math.max(firstT, T(g.fromT)), p1: g.price, t2: lastT, p2: g.price, color: 'rgba(34,197,94,0.85)', width: 1.5 });
+        topShapes.push({ kind: 'seg', t1: Math.max(firstT, T(g.fromT)), p1: g.price, t2: lastT, p2: g.price, color: 'rgba(34,197,94,0.85)', width: 1.5, dash: SMALL_DASH });
         axisLabels.push({ price: g.price, color: 'rgba(34,197,94,0.85)', title: g.label || 'GLB', col: 1 });
       }
       /* The strongest support and resistance (the right panel's BDRD summary), marked on the chart
