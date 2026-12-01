@@ -62,6 +62,7 @@ const LAYERS: [keyof Toggles, string, string][] = [
   ['brief', 'Brief levels', 'Levels the analyst brief names (read from its prose)'],
   ['vol', 'Volume', ''],
   ['bdrd', 'BDRD', 'Full V1.4 · Buy / Red dots and levels, 2-3-5-15-45-65-D-W cluster, weekly green line'],
+  ['vpci', 'VPCI', 'V12.3 · coil bar colours and the RVOL · VOL · $VOL · CNF · TRD · VM · MST · RHY / CHG% · VTR · MF tables'],
 ];
 
 const TIER: Record<string, { dot: string; word: string }> = {

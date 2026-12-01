@@ -21,6 +21,8 @@
  * "Chart engine by TradingView" link (see CttChart.tsx). Do not remove that link while the logo is off.
  */
 
+import { vpci as runVpci, VPCI_TONE_COLOR, type VpciResult } from '@/lib/chart/vpci';
+import InfoDot from '@/components/InfoDot';
 import { bdrd as runBdrd, type BdrdResult, type BdrdClusterRow } from '@/lib/chart/bdrd';
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
@@ -60,8 +62,8 @@ export const RANGES: { label: string; tf: Tf; span: number | 'ytd' | 'all' }[] =
 export type Range = (typeof RANGES)[number];
 export const COMPARE_COLORS = ['#f5b94a', '#38bdf8', '#e879f9', '#a3e635'];
 
-export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean };
-export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true };
+export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean };
+export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true };
 
 export type Tool = 'none' | 'alert' | DrawKind;
 
@@ -319,7 +321,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const [m5, setM5] = useState<Bar[]>([]);
   useEffect(() => {
     setM1([]); setM5([]);
-    if (!toggles.bdrd) return;
+    if (!toggles.bdrd && !toggles.vpci) return;
     let stale = false;
     const load = () => {
       for (const [t, set] of [['1m', setM1], ['5m', setM5]] as const) {
@@ -332,7 +334,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     load();
     const stop = active && !fixture ? poll(load, pollMs.marketHours(60_000, 600_000)) : () => {};
     return () => { stale = true; stop(); };
-  }, [sym, tf, toggles.bdrd, active, fixture, bus]);
+  }, [sym, tf, toggles.bdrd, toggles.vpci, active, fixture, bus]);
 
   // Poll: the active pane at the old cadence, the others once a minute (Webull's 60/min is shared).
   useEffect(() => {
@@ -438,6 +440,19 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   }, [view, bars, daily, exact, toggles.clouds, toggles.or, isDaily]);
 
   const studyOut = useMemo(() => studies.map(st => ({ st, out: st.id === 'vp' ? null : computeInst(st, view) })), [studies, view]);
+
+  // CTT VPCI V12.3 (lib/chart/vpci): an overlay — coil bar colours and the two tables
+  // (RVOL VOL $VOL CNF TRD VM MST RHY · CHG% VTR MF). V12.3 draws no GO / STP marks; neither do we.
+  const vpciOut = useMemo<VpciResult | null>(() => {
+    if (!toggles.vpci || !view.length) return null;
+    const chartTf = tf === 'D' || tf === 'W' ? tf : TF_MIN[tf];
+    try {
+      return runVpci({
+        bars: view, chartTf, daily: daily.length ? daily : undefined,
+        m1: tf === '1m' ? view : m1.length ? m1 : undefined, m5: tf === '5m' ? view : m5.length ? m5 : undefined,
+      });
+    } catch { return null; }
+  }, [toggles.vpci, view, tf, daily, m1, m5]);
 
   // CTT BDRD Full V1.4 (lib/chart/bdrd): base + MTF Buy / Red dots and levels.
   const bdrdOut = useMemo<BdrdResult | null>(() => {
@@ -646,7 +661,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (chartType === 'baseline' && shown.length) candle.applyOptions({ baseValue: { type: 'price', price: prevClose ?? shown[0].c } });
       candle.setData(src.map(b => ({ time: b.t as UTCTimestamp, value: b.c })) as never);
     } else {
-      candle.setData(src.map(b => ({ time: b.t as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c })) as never);
+      // VPCI's coil bars take its colour (the Pine's barcolor); every other bar keeps the chart's.
+      const bc = vpciOut?.barColor;
+      candle.setData(src.map((b, i) => (bc?.[i]
+        ? { time: b.t as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c, color: bc[i], borderColor: bc[i], wickColor: bc[i] }
+        : { time: b.t as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c })) as never);
     }
     // Older history arrived on the left: keep the view where it was.
     if (!fitNext.current && prevFirst && prevRange && shown.length && shown[0].t < prevFirst) {
@@ -855,7 +874,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       }
       chart.timeScale().setVisibleLogicalRange({ from, to: n + 6 });
     }
-  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut]);
+  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut]);
 
   // Scroll-back: one older page at a time, until the feed has no more.
   const loadOlderRef = useRef<(() => void) | null>(null);
@@ -1205,6 +1224,34 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         )}
 
         <div ref={boxRef} className={`absolute inset-0 ${tool !== 'none' ? 'cursor-crosshair' : ''}`} />
+        {vpciOut && vpciOut.cells.length > 0 && (() => {
+          /* The VPCI tables, bottom right as on TradingView. MST / TRD / VM / CNF follow the bar under
+             the crosshair (perBar); the rest are the last bar's. */
+          const hi = hover.bar ? view.findIndex(b => toChartTime(b.t, isDaily) === hover.bar!.t) : -1;
+          const per: Record<string, { text: string; tone: keyof typeof VPCI_TONE_COLOR } | undefined> = hi >= 0
+            ? { MST: vpciOut.perBar.mst[hi], TRD: vpciOut.perBar.trd[hi], VM: vpciOut.perBar.vm[hi], CNF: vpciOut.perBar.cnf[hi] } : {};
+          const table = (which: 'volume' | 'metrics') => (
+            <div className="flex rounded-md overflow-hidden border border-[var(--line)] bg-[var(--panel)]/90 backdrop-blur-sm">
+              {vpciOut.cells.filter(c => c.table === which).map(c => {
+                const cur = per[c.key] ?? c;
+                return (
+                  <InfoDot key={c.key} content={<div className="whitespace-pre-line">{c.tip}</div>}>
+                    <div className="px-1.5 py-0.5 text-center min-w-[34px] border-r border-[var(--line)] last:border-r-0">
+                      <div className="text-[8px] uppercase tracking-[0.08em] text-[var(--faint)]">{c.key}</div>
+                      <div className="text-[11px] font-semibold tabular-nums whitespace-nowrap" style={{ color: VPCI_TONE_COLOR[cur.tone] }}>{cur.text}</div>
+                    </div>
+                  </InfoDot>
+                );
+              })}
+            </div>
+          );
+          return (
+            <div className="absolute right-[72px] bottom-[34px] z-20 flex flex-col items-end gap-1 select-none">
+              {table('volume')}
+              {table('metrics')}
+            </div>
+          );
+        })()}
         {err && <div className="absolute inset-x-0 top-1/3 z-10 text-center text-[13px] text-[var(--down)]">{err}</div>}
         {!err && !bars.length && <div className="absolute inset-x-0 top-1/3 z-10 text-center text-[13px] text-[var(--muted)]">Loading {sym}…</div>}
       </div>
