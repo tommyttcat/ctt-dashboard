@@ -6,7 +6,7 @@
 // return on capital, low debt, market cap (room to multiply), valuation,
 // and cash generation. Updated daily from SEC filings.
 
-import { publishCard, rvolOf } from '@/lib/cardsBus';
+import { publishCard, rvolOf, cnfOf } from '@/lib/cardsBus';
 import React, { useState, useEffect, useMemo } from 'react';
 import { cachedJson } from '@/lib/scannerLatest';
 import { MULTIBAGGER } from '@/lib/scanConfig';
@@ -341,7 +341,7 @@ export default function Multibagger() {
     return rows;
   }, [candidates, gradeFilter, mcapFilter, hideDecline, minRvol, minRs, vwapFilter, sortKey, sortDir, edge.key, mbTierOf]);
   /* The CTT chart's watchlists (lib/cardsBus): the rows this table shows, with their colour. No-op unless the chart is open. */
-  { const rows: any[] = Array.isArray(filtered) ? filtered : (((filtered as any)?.rows ?? (filtered as any)?.list ?? []) as any[]); publishCard('100-Bagger', rows.map((r: any) => String(r?.ticker ?? '')), Object.fromEntries(rows.map((c: any) => [String(c?.ticker ?? '').toUpperCase(), mbTierOf(c)])), Object.fromEntries(rows.map((r: any) => [String(r?.ticker ?? '').toUpperCase(), rvolOf(r)]))); }
+  { const rows: any[] = Array.isArray(filtered) ? filtered : (((filtered as any)?.rows ?? (filtered as any)?.list ?? []) as any[]); publishCard('100-Bagger', rows.map((r: any) => String(r?.ticker ?? '')), Object.fromEntries(rows.map((c: any) => [String(c?.ticker ?? '').toUpperCase(), mbTierOf(c)])), Object.fromEntries(rows.map((r: any) => [String(r?.ticker ?? '').toUpperCase(), rvolOf(r)])), Object.fromEntries(rows.map((r: any) => [String(r?.ticker ?? '').toUpperCase(), cnfOf(r)]))); }
 
   const buildBreakdownTip = (c: Candidate): string => {
     const lines = Object.entries(c.breakdown).map(([k, v]) => {

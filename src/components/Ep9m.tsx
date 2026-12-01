@@ -1,6 +1,6 @@
 'use client';
 
-import { publishCard, rvolOf } from '@/lib/cardsBus';
+import { publishCard, rvolOf, cnfOf } from '@/lib/cardsBus';
 import InfoDot from './InfoDot';
 
 // Ep9m — 9 Million Episodic Pivot (Pradeep Bonde / Stockbee) — v2.7
@@ -620,7 +620,7 @@ export default function Ep9m() {
     });
   }, [candidates, sortConfig, epFilter, rvolFilter, catalystFilter, chopFilter, showUnprecedentedOnly, showSugarBabyOnly, showStage2Only, marketCapFilter, vwapFilter, epTypeFilter, edge.key]);
   /* The CTT chart's watchlists (lib/cardsBus): the rows this table shows, with their colour. No-op unless the chart is open. */
-  { const rows: any[] = Array.isArray(filteredAndSorted) ? filteredAndSorted : (((filteredAndSorted as any)?.rows ?? (filteredAndSorted as any)?.list ?? []) as any[]); publishCard('EP9M', rows.map((r: any) => String(r?.ticker ?? '')), Object.fromEntries(rows.map((c: any) => [String(c?.ticker ?? '').toUpperCase(), ep9mTier(c)])), Object.fromEntries(rows.map((r: any) => [String(r?.ticker ?? '').toUpperCase(), rvolOf(r)]))); }
+  { const rows: any[] = Array.isArray(filteredAndSorted) ? filteredAndSorted : (((filteredAndSorted as any)?.rows ?? (filteredAndSorted as any)?.list ?? []) as any[]); publishCard('EP9M', rows.map((r: any) => String(r?.ticker ?? '')), Object.fromEntries(rows.map((c: any) => [String(c?.ticker ?? '').toUpperCase(), ep9mTier(c)])), Object.fromEntries(rows.map((r: any) => [String(r?.ticker ?? '').toUpperCase(), rvolOf(r)])), Object.fromEntries(rows.map((r: any) => [String(r?.ticker ?? '').toUpperCase(), cnfOf(r)]))); }
 
   const handleCopyTickers = async (e: React.MouseEvent) => {
     e.stopPropagation();

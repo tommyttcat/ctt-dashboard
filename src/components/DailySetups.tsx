@@ -1,6 +1,6 @@
 'use client';
 
-import { publishCard, rvolOf } from '@/lib/cardsBus';
+import { publishCard, rvolOf, cnfOf } from '@/lib/cardsBus';
 import InfoDot from './InfoDot';
 
 // DailySetups — v2.5
@@ -599,7 +599,7 @@ export default function DailySetups() {
     });
   }, [setups, sortConfig, postureFilter, chopFilter, holdFilter, marketCapFilter, cnfFilter, adrFilter, vwapFilter, edge.key]);
   /* The CTT chart's watchlists (lib/cardsBus): the rows this table shows, with their colour. No-op unless the chart is open. */
-  { const rows: any[] = Array.isArray(computedSetups) ? computedSetups : (((computedSetups as any)?.rows ?? (computedSetups as any)?.list ?? []) as any[]); publishCard('Daily Setups', rows.map((r: any) => String(r?.ticker ?? '')), Object.fromEntries(rows.map((s: any) => [String(s?.ticker ?? '').toUpperCase(), edgeTier(s)])), Object.fromEntries(rows.map((r: any) => [String(r?.ticker ?? '').toUpperCase(), rvolOf(r)]))); }
+  { const rows: any[] = Array.isArray(computedSetups) ? computedSetups : (((computedSetups as any)?.rows ?? (computedSetups as any)?.list ?? []) as any[]); publishCard('Daily Setups', rows.map((r: any) => String(r?.ticker ?? '')), Object.fromEntries(rows.map((s: any) => [String(s?.ticker ?? '').toUpperCase(), edgeTier(s)])), Object.fromEntries(rows.map((r: any) => [String(r?.ticker ?? '').toUpperCase(), rvolOf(r)])), Object.fromEntries(rows.map((r: any) => [String(r?.ticker ?? '').toUpperCase(), cnfOf(r)]))); }
 
   /* The 60s poll must not reorder these rows while a chart opened from one of
      them is on screen — see useFreezeWhileChartOpen. */

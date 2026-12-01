@@ -1,6 +1,6 @@
 'use client';
 
-import { publishCard, rvolOf } from '@/lib/cardsBus';
+import { publishCard, rvolOf, cnfOf } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { cachedJson } from '@/lib/scannerLatest';
 import TickerChartHover, { useFreezeWhileChartOpen, WatchlistBtn } from './TickerChartHover';
@@ -323,7 +323,7 @@ export default function DollarVolumeScanner() {
     });
   }, [raw, minDvol, cap, vwapFilter, sort]);
   /* The CTT chart's watchlists (lib/cardsBus): the rows this table shows, with their colour. No-op unless the chart is open. */
-  { const rows: any[] = Array.isArray(computed) ? computed : (((computed as any)?.rows ?? (computed as any)?.list ?? []) as any[]); publishCard('$Vol Scanner', rows.map((r: any) => String(r?.ticker ?? '')), undefined, Object.fromEntries(rows.map((r: any) => [String(r?.ticker ?? '').toUpperCase(), rvolOf(r)]))); }
+  { const rows: any[] = Array.isArray(computed) ? computed : (((computed as any)?.rows ?? (computed as any)?.list ?? []) as any[]); publishCard('$Vol Scanner', rows.map((r: any) => String(r?.ticker ?? '')), undefined, Object.fromEntries(rows.map((r: any) => [String(r?.ticker ?? '').toUpperCase(), rvolOf(r)])), Object.fromEntries(rows.map((r: any) => [String(r?.ticker ?? '').toUpperCase(), cnfOf(r)]))); }
 
   const rows = useFreezeWhileChartOpen(computed);
 

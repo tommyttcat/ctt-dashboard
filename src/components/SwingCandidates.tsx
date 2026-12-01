@@ -1,6 +1,6 @@
 'use client';
 
-import { publishCard, rvolOf } from '@/lib/cardsBus';
+import { publishCard, rvolOf, cnfOf } from '@/lib/cardsBus';
 import InfoDot from './InfoDot';
 
 // SwingCandidates — v2.5
@@ -701,7 +701,7 @@ export default function SwingCandidates() {
     });
   }, [candidates, sortConfig, showReadyOnly, showUROnly, postureFilter, chopFilter, marketCapFilter, cnfFilter, adrFilter, vwapFilter, edge.key]);
   /* The CTT chart's watchlists (lib/cardsBus): the rows this table shows, with their colour. No-op unless the chart is open. */
-  { const rows: any[] = Array.isArray(filteredAndSorted) ? filteredAndSorted : (((filteredAndSorted as any)?.rows ?? (filteredAndSorted as any)?.list ?? []) as any[]); publishCard('Swing', rows.map((r: any) => String(r?.symbol ?? '')), Object.fromEntries(rows.map((c: any) => [String(c?.symbol ?? '').toUpperCase(), swingTier(c)])), Object.fromEntries(rows.map((r: any) => [String(r?.symbol ?? '').toUpperCase(), rvolOf(r)]))); }
+  { const rows: any[] = Array.isArray(filteredAndSorted) ? filteredAndSorted : (((filteredAndSorted as any)?.rows ?? (filteredAndSorted as any)?.list ?? []) as any[]); publishCard('Swing', rows.map((r: any) => String(r?.symbol ?? '')), Object.fromEntries(rows.map((c: any) => [String(c?.symbol ?? '').toUpperCase(), swingTier(c)])), Object.fromEntries(rows.map((r: any) => [String(r?.symbol ?? '').toUpperCase(), rvolOf(r)])), Object.fromEntries(rows.map((r: any) => [String(r?.symbol ?? '').toUpperCase(), cnfOf(r)]))); }
 
   /* Header count, from the FULL scan rather than the filtered view. Unlike
      Daily and SIPs this table already has a readiness filter (STAT), so the

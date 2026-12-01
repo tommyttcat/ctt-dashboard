@@ -36,10 +36,12 @@ const SCANS = [
 type Quote = { price: number; pct: number; vol?: number | null; ext?: { price: number; pct: number } | null };
 
 const FIXTURE_LISTS: CardList[] = [
-  { label: 'Setups Summary', tickers: ['NVDA', 'AVGO', 'MU', 'TSM', 'DELL', 'ANF'], tiers: { NVDA: 'green', AVGO: 'green', MU: 'yellow', TSM: 'yellow', DELL: 'red' }, rvol: { NVDA: 1.4, AVGO: 0.8, MU: 2.1 } },
-  { label: 'Top Movers', tickers: ['MRVL', 'CRDO', 'RBRK', 'CRWV'], tiers: { MRVL: 'green', RBRK: 'red' }, rvol: { MRVL: 3.2 } },
-  { label: 'Liquid Leaders · Gainers', tickers: ['GOOGL', 'WDC', 'SNDK', 'STX'], tiers: { GOOGL: 'green', WDC: 'yellow' }, rvol: {} },
-  { label: 'Oversold Bounce', tickers: ['TTD', 'TGLS'], tiers: { TTD: 'yellow' }, rvol: {} },
+  { label: 'Setups Summary', tickers: ['NVDA', 'AVGO', 'MU', 'TSM', 'DELL', 'ANF'], tiers: { NVDA: 'green', AVGO: 'green', MU: 'yellow', TSM: 'yellow', DELL: 'red' }, rvol: { NVDA: 1.4, AVGO: 0.8, MU: 2.1 }, cnf: { NVDA: 82, AVGO: 71, MU: 64, TSM: 55, DELL: 38 } },
+  { label: 'Top Movers', tickers: ['MRVL', 'CRDO', 'RBRK', 'CRWV'], tiers: { MRVL: 'green', RBRK: 'red' }, rvol: { MRVL: 3.2 }, cnf: { MRVL: 75, CRDO: 58, RBRK: 41 } },
+  { label: 'Top Movers · Losers', tickers: ['PCVX', 'BEZ'], tiers: { PCVX: 'red' }, rvol: {}, cnf: { PCVX: 22 } },
+  { label: 'Top Movers · ETF', tickers: ['SOXL', 'KOLD'], tiers: {}, rvol: {}, cnf: {} },
+  { label: 'Liquid Leaders · Gainers', tickers: ['GOOGL', 'WDC', 'SNDK', 'STX'], tiers: { GOOGL: 'green', WDC: 'yellow' }, rvol: {}, cnf: { GOOGL: 77 } },
+  { label: 'Oversold Bounce', tickers: ['TTD', 'TGLS'], tiers: { TTD: 'yellow' }, rvol: {}, cnf: {} },
 ];
 
 /* Each card's dot takes its colour on the dashboard (MarketSummary BRIEFING_SECTIONS). */
@@ -54,7 +56,7 @@ const TINT: Record<Tier, string> = { green: 'rgba(16,185,129,0.11)', yellow: 'rg
 /* Header tint: much fainter than a row's, so a column of lists stays calm. */
 const HEAD_TINT: Record<Tier, string> = { green: 'rgba(16,185,129,0.035)', yellow: 'rgba(251,191,36,0.03)', red: 'rgba(244,63,94,0.035)' };
 const TIER_RANK: Record<Tier, number> = { green: 0, yellow: 1, red: 2 };
-type SortKey = 'ticker' | 'price' | 'chg' | 'ext' | 'tier' | 'vol' | 'dvol' | 'rvol';
+type SortKey = 'ticker' | 'cnf' | 'price' | 'chg' | 'ext' | 'tier' | 'vol' | 'dvol' | 'rvol';
 type Sort = { key: SortKey; dir: 1 | -1 } | null;
 
 const CARD_ORDER = ['Setups Summary', 'Top Movers', '$Vol Summary', 'Oversold Bounce', 'Liquid Leaders', 'Social Sentiment', 'ETF Flow', 'Money Flow'];
@@ -64,9 +66,15 @@ const isScan = (label: string) => SCAN_ORDER.some(k => label === k);
 const FAV = 'Favorites';
 
 /* Ext% (extended hours) only outside regular hours (owner, 1 Dec 2026: "make it dynamic"). */
-const ROW_COLS_EXT = 'grid-cols-[8px_minmax(38px,1fr)_46px_44px_42px_40px_42px_34px]';
-const ROW_COLS_RTH = 'grid-cols-[8px_minmax(38px,1fr)_46px_44px_40px_42px_34px]';
+const ROW_COLS_EXT = 'grid-cols-[8px_minmax(38px,1fr)_22px_46px_44px_42px_40px_42px_34px]';   // CNF after the ticker (owner, 1 Dec 2026)
+const ROW_COLS_RTH = 'grid-cols-[8px_minmax(38px,1fr)_22px_46px_44px_40px_42px_34px]';
 const fmtBig = (v: number | null) => (v == null ? '—' : v >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}K` : String(Math.round(v)));
+/* CNF the dashboard's way: 70+ green, 50-69 amber, under 50 grey. */
+const cnfColor = (v: number | null) => (v == null ? 'var(--faint)' : v >= 70 ? 'var(--up)' : v >= 50 ? 'var(--warn)' : 'var(--muted)');
+/* Top Movers' three views live in one list, picked by tabs in its header (owner, 1 Dec 2026). */
+const MOVER_TABS: [string, string][] = [['Top Movers', 'Gainers'], ['Top Movers · Losers', 'Losers'], ['Top Movers · ETF', 'ETF']];
+const isMover = (label: string) => MOVER_TABS.some(([k]) => k === label);
+const openKey = (label: string) => (isMover(label) ? 'Top Movers' : label);
 const rvolColor = (v: number | null) => (v == null ? 'var(--faint)' : v >= 2 ? 'var(--up)' : v >= 1.2 ? 'var(--text)' : 'var(--muted)');
 
 const fmt = (v: number) => (v >= 1000 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : v.toFixed(4));
@@ -355,6 +363,9 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   /* Colour filter per list (owner, 1 Dec 2026): click the green / yellow / red count in a list's header
      to show only those rows; click it again for all. Remembered in this browser. */
   const [tierOnly, setTierOnly] = useState<Record<string, Tier>>({});
+  const [moverTab, setMoverTab] = useState('Top Movers');
+  useEffect(() => { const v = localStorage.getItem('ctt_chart_wl_mover'); if (v && isMover(v)) setMoverTab(v); }, []);
+  const pickMover = (k: string) => { setMoverTab(k); localStorage.setItem('ctt_chart_wl_mover', k); };
   useEffect(() => { try { const v = JSON.parse(localStorage.getItem('ctt_chart_wl_tier') || '{}'); if (v && typeof v === 'object') setTierOnly(v); } catch { /* none */ } }, []);
   const pickTier = (label: string, k: Tier) => setTierOnly(prev => {
     const next = { ...prev };
@@ -371,7 +382,9 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   });
   // One RVOL per ticker, from whichever card's rows carry it (the scans, Liquid Leaders …).
   const rvolAll = useMemo(() => { const m: Record<string, number> = {}; for (const l of lists) for (const [t, v] of Object.entries(l.rvol ?? {})) if (m[t] == null) m[t] = v; return m; }, [lists]);
+  const cnfAll = useMemo(() => { const m: Record<string, number> = {}; for (const l of lists) for (const [t, v] of Object.entries(l.cnf ?? {})) if (m[t] == null) m[t] = v; return m; }, [lists]);
   const metric = (t: string, k: SortKey): number | null => {
+    if (k === 'cnf') return cnfAll[t] ?? null;
     const q = quotes[t];
     if (k === 'price') return q?.price ?? null;
     if (k === 'chg') return q?.pct ?? null;
@@ -415,12 +428,15 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   // Fixed order: the dashboard's cards as the dashboard lists them, then the scans as the Scanners page does.
   const shown = useMemo(() => {
     const rank = (label: string) => { const i = ORDER.findIndex(k => label.startsWith(k)); return i < 0 ? ORDER.length : i; };
-    const cards = lists.filter(l => l.tickers.length).sort((a, b) => rank(a.label) - rank(b.label) || a.label.localeCompare(b.label));
+    const all = lists.filter(l => l.tickers.length).sort((a, b) => rank(a.label) - rank(b.label) || a.label.localeCompare(b.label));
+    const movers = all.filter(l => isMover(l.label));
+    const pick = movers.find(l => l.label === moverTab) ?? movers.find(l => l.label === 'Top Movers') ?? movers[0];
+    const cards = all.filter(l => !isMover(l.label) || l === pick);
     /* Favorites first, always shown (owner, 30 Nov 2026). A ticker's colour is the one a card gives it. */
     const tiers: Record<string, Tier> = {};
     for (const t of favorites) for (const l of cards) { const tr = l.tiers[t]; if (tr) { tiers[t] = tr; break; } }
-    return [{ label: FAV, tickers: favorites, tiers, rvol: {} }, ...cards];
-  }, [lists, favorites]);
+    return [{ label: FAV, tickers: favorites, tiers, rvol: {}, cnf: {} }, ...cards];
+  }, [lists, favorites, moverTab]);
   const [catTickers, setCatTickers] = useState<string[]>([]);
   /* ★ = news behind the move (CTT's own: scan article / headline, catalyst read) — one batch lookup
      every 10 min for the shown tickers (api/admin/chart/news-flags). */
@@ -430,7 +446,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
      catalysts, then the rest — before, an alphabetical cut left open lists blank past ~M. Sorted
      afterwards so the URL (edge-cache key) only changes when the set does. */
   const symKey = useMemo(() => {
-    const first = shown.filter(l => opened.has(l.label) || l.label === FAV).flatMap(l => l.tickers);
+    const first = shown.filter(l => opened.has(openKey(l.label)) || l.label === FAV).flatMap(l => l.tickers);
     return Array.from(new Set([...first, ...catTickers, ...shown.flatMap(l => l.tickers)])).slice(0, 100).sort().join(',');
   }, [shown, catTickers, opened]);
 
@@ -461,7 +477,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;   // ⌘↑↓ zoom, ⇧↑↓ chart tabs
-      const list = shown.find(l => opened.has(l.label) && l.tickers.includes(current)) ?? shown.find(l => opened.has(l.label));
+      const list = shown.find(l => opened.has(openKey(l.label)) && l.tickers.includes(current)) ?? shown.find(l => opened.has(openKey(l.label)));
       if (!list) return;
       // The order on screen (the list's sort), not the card's own order — else ↓ seems to skip rows.
       const rows = ordered(list);
@@ -497,7 +513,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
         <div className="space-y-2.5">
           {shown.map((l, li) => {
             const groupHead = isScan(l.label) && (li === 0 || !isScan(shown[li - 1].label));
-            const open = opened.has(l.label);
+            const open = opened.has(openKey(l.label));
             return (
               <React.Fragment key={l.label}>
               {groupHead && <h3 className="px-1 pt-3 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Scanners</h3>}
@@ -511,14 +527,22 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                   const lead: Tier | null = !total ? null : n.green >= n.yellow && n.green >= n.red ? 'green' : n.red >= n.yellow ? 'red' : 'yellow';
                   const C: Record<Tier, string> = { green: 'var(--up)', yellow: 'var(--warn)', red: 'var(--down)' };
                   return (
-                    <button onClick={() => toggle(l.label)} style={{ background: lead ? HEAD_TINT[lead] : undefined }}
+                    <button onClick={() => toggle(openKey(l.label))} style={{ background: lead ? HEAD_TINT[lead] : undefined }}
                       className="relative w-full flex items-center gap-2 px-3.5 h-10 text-left">
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ background: lead ? C[lead] : cardColor(l.label) }} />
-                      <span className="font-medium text-[13px] truncate">{l.label}</span>
+                      <span className="font-medium text-[13px] truncate">{openKey(l.label)}</span>
+                      {isMover(l.label) && (
+                        <span className="flex items-center gap-0.5 text-[10px] font-medium shrink-0">
+                          {MOVER_TABS.filter(([k]) => lists.some(x => x.label === k && x.tickers.length)).map(([k, txt]) => (
+                            <span key={k} role="button" onClick={e => { e.stopPropagation(); pickMover(k); if (!open) toggle('Top Movers'); }}
+                              className={`px-1.5 h-[18px] grid place-items-center rounded-md cursor-pointer ${l.label === k ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--faint)] hover:text-[var(--muted)]'}`}>{txt}</span>
+                          ))}
+                        </span>
+                      )}
                       <span className="ml-auto flex items-center gap-1.5 text-[11px] tabular-nums whitespace-nowrap shrink-0 opacity-75">
                         {(['green', 'yellow', 'red'] as Tier[]).map(k => n[k] > 0 && (
                           <span key={k} role="button" title={tierOnly[l.label] === k ? 'Show every row' : `Show only ${k}`}
-                            onClick={e => { e.stopPropagation(); pickTier(l.label, k); if (!open) toggle(l.label); }}
+                            onClick={e => { e.stopPropagation(); pickTier(l.label, k); if (!open) toggle(openKey(l.label)); }}
                             style={{ color: C[k], opacity: tierOnly[l.label] && tierOnly[l.label] !== k ? 0.35 : 1 }}
                             className={`px-1 -mx-0.5 rounded hover:bg-white/10 cursor-pointer ${tierOnly[l.label] === k ? 'underline underline-offset-2 font-semibold' : ''}`}>{n[k]}</span>
                         ))}
@@ -536,7 +560,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                 {open && (
                   <div className="pb-2">
                     <div className={`grid ${ROW_COLS} items-center gap-1.5 px-3 h-6 text-[9px] uppercase tracking-[0.08em] text-[var(--faint)] select-none`}>
-                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Change'], ['ext', 'Ext%', 'Extended hours: pre-market vs yesterday’s close, after-hours vs today’s close'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).filter(([k]) => k !== 'ext' || showExt).map(([k, txt, tip]) => {
+                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['cnf', 'CNF', 'CNF score'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Change'], ['ext', 'Ext%', 'Extended hours: pre-market vs yesterday’s close, after-hours vs today’s close'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).filter(([k]) => k !== 'ext' || showExt).map(([k, txt, tip]) => {
                         const so = l.label in sorts ? sorts[l.label] : defaultSort(l.label);
                         const arrow = so?.key === k ? (so.dir === 1 ? (k === 'ticker' || k === 'tier' ? ' ↑' : ' ↑') : ' ↓') : '';
                         return (
@@ -575,6 +599,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                             <span className="grid place-items-center">{newsFlags[t] && <span title="News behind the move — hover the row for it" className="text-[8px] leading-none text-[#facc15]">★</span>}</span>
                           )}
                           <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{t}</span>
+                          <span className="text-right font-medium" style={{ color: cnfColor(metric(t, 'cnf')) }}>{metric(t, 'cnf') ?? '—'}</span>
                           <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
                           <span className="text-right font-medium" style={{ color: q ? (q.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
                             {q ? `${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(1)}%` : '—'}
