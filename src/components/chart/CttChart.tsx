@@ -1116,6 +1116,9 @@ function MarketStrip({ fixture, onPick }: { fixture: boolean; onPick: (s: string
   const fmtP = (k: string, v: number) => (k === 'BTC' || k === 'ETH' ? Math.round(v).toLocaleString('en-US') : v.toFixed(2));
   return (
     <div className="hidden xl:flex items-center gap-4 ml-4 pl-4 border-l border-[var(--line)] min-w-0 overflow-hidden text-[12px] tabular-nums">
+      {/* ATHI (owner, 1 Dec 2026): opens our stocks-at-today's-high / low breadth chart, as typing ATHI does. First, so the strip's right-hand clip never hides it. */}
+      <button onClick={() => onPick('ATHI')} title="Chart ATHI / ATLO — stocks at today's high / low, with MKM"
+        className="shrink-0 px-2 h-6 rounded-md bg-[var(--raise)] text-[var(--muted)] font-medium hover:text-[var(--text)] outline-none">ATHI</button>
       {keys.map(k => {
         const x = q?.[k];
         // VIX up is risk off: colour it the other way round.
