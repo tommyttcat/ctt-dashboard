@@ -149,6 +149,18 @@ type Market = {
   tone: 'BULLISH' | 'NEUTRAL' | 'BEARISH';
 };
 type Tone = 'green' | 'amber' | 'red' | 'slate';
+type ScoreTiles = { tiles: { label: string; value: string; sub: string | null; color: Tone; subColor: Tone | null }[]; adv: number | null; dec: number | null; nh: number | null; nl: number | null };
+/** Short tile names for the narrow column; the full name is in the hover. */
+const TILE_SHORT: Record<string, string> = { 'FEAR (VIX)': 'FEAR', PARTICIPATION: 'PARTICIP.', 'ABOVE 40-DAY': 'ABOVE 40D', 'STAGE 2 (S2)': 'STAGE 2', 'HIGHS/LOWS TREND': 'H/L TREND', 'BIG MOVERS': 'BIG MOVERS' };
+const FIXTURE_TILES: ScoreTiles = {
+  tiles: [
+    { label: 'TONE', value: 'BULLISH', sub: null, color: 'green', subColor: null }, { label: 'DIRECTION', value: 'BULLS', sub: 'ALGO BUY', color: 'green', subColor: 'slate' },
+    { label: 'FEAR (VIX)', value: '19.52', sub: '-11.11%', color: 'green', subColor: 'green' }, { label: 'PARTICIPATION', value: '5/6', sub: 'GREEN', color: 'green', subColor: 'slate' },
+    { label: 'BIG MOVERS', value: '545 / 107', sub: '3.39× · 2/5d', color: 'green', subColor: 'green' }, { label: 'ABOVE 40-DAY', value: '35%', sub: 'OVERSOLD', color: 'red', subColor: 'slate' },
+    { label: 'STAGE 2 (S2)', value: '29%', sub: '▲ 4.1 in 5d', color: 'amber', subColor: 'slate' },
+  ],
+  adv: 6580, dec: 3729, nh: 125, nl: 124,
+};
 const TONE_COLOR: Record<Tone, string> = { green: 'var(--up)', amber: 'var(--warn)', red: 'var(--down)', slate: 'var(--muted)' };
 const FIXTURE_MARKET: Market = {
   mkm: 42, mkmSignal: 31, mkmRising: true, mkmTone: 'green', chop: 47, chopZone: 'Mixed', chopTone: 'slate', trendMax: 38.2, chopMin: 61.8,
@@ -161,6 +173,12 @@ const FIXTURE_MARKET: Market = {
 function MarketCard({ fixture }: { fixture: boolean }) {
   const [m, setM] = useState<Market | null>(fixture ? FIXTURE_MARKET : null);
   useEffect(() => { if (fixture) { setM(FIXTURE_MARKET); return; } return subscribeData<Market>('market', setM); }, [fixture]);
+  /* The scorecard's tiles and breadth bars, compact (owner, 1 Dec 2026), from components/MacroScorecardPanel. */
+  const [st, setSt] = useState<ScoreTiles | null>(null);
+  useEffect(() => {
+    if (fixture) { setSt(FIXTURE_TILES); return; }
+    return subscribeData<string>('scoreTiles', v => { try { setSt(v ? JSON.parse(v) : null); } catch { setSt(null); } });
+  }, [fixture]);
   const pos = (v: number) => `${Math.max(0, Math.min(100, v))}%`;
   return (
     <section className="rounded-xl bg-[var(--raise)] overflow-hidden mb-2.5 px-3.5 py-3">
@@ -169,6 +187,39 @@ function MarketCard({ fixture }: { fixture: boolean }) {
         <span className="font-semibold text-[13px]">Market</span>
         <span className="ml-auto text-[10px] text-[var(--faint)]">{m?.tone ? m.tone.toLowerCase() : 'loading'}</span>
       </div>
+      {st && st.tiles.length > 0 && (
+        <div className="grid grid-cols-4 gap-1 mb-2.5">
+          {st.tiles.map(t => (
+            <div key={t.label} className="rounded-md bg-[var(--panel)] px-1.5 py-1 text-center min-w-0" title={`${t.label}: ${t.value}${t.sub ? ' · ' + t.sub : ''}`}>
+              <div className="text-[8px] uppercase tracking-[0.08em] text-[var(--faint)] truncate">{TILE_SHORT[t.label] ?? t.label}</div>
+              <div className="text-[12px] font-semibold tabular-nums truncate" style={{ color: TONE_COLOR[t.color] }}>{t.value}</div>
+              {t.sub && <div className="text-[9px] tabular-nums truncate" style={{ color: t.subColor ? TONE_COLOR[t.subColor] : 'var(--muted)' }}>{t.sub}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+      {st && (st.adv != null || st.nh != null) && (
+        <div className="space-y-1.5 mb-2.5">
+          {([['Up / down', st.adv, st.dec], ['Highs / lows', st.nh, st.nl]] as [string, number | null, number | null][]).filter(([, a, b]) => a != null && b != null && a + b > 0).map(([label, a, b]) => {
+            const pct = (a! / (a! + b!)) * 100;
+            return (
+              <div key={label} title={`${label}: ${a!.toLocaleString()} / ${b!.toLocaleString()} · ratio ${b! > 0 ? (a! / b!).toFixed(2) : '∞'}`}>
+                <div className="flex items-baseline gap-2 text-[11px] tabular-nums">
+                  <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[74px]">{label}</span>
+                  <span className="text-[var(--up)] font-semibold">{a!.toLocaleString()}</span>
+                  <span className="text-[var(--faint)]">/</span>
+                  <span className="text-[var(--down)] font-semibold">{b!.toLocaleString()}</span>
+                  <span className="ml-auto font-semibold" style={{ color: pct >= 60 ? 'var(--up)' : pct <= 40 ? 'var(--down)' : 'var(--warn)' }}>{pct.toFixed(0)}%</span>
+                </div>
+                <div className="mt-1 h-1 rounded-full overflow-hidden flex bg-[var(--line2)]">
+                  <span style={{ width: `${pct}%`, background: 'color-mix(in srgb, var(--up) 70%, transparent)' }} />
+                  <span style={{ width: `${100 - pct}%`, background: 'color-mix(in srgb, var(--down) 70%, transparent)' }} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
       {!m ? <p className="text-[var(--muted)]">Loading the scorecard…</p> : (
         <div className="space-y-3">
           <InfoDot block content={<div>

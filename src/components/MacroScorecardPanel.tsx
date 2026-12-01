@@ -47,6 +47,7 @@ import {
   largeOrdersReady, LARGE_ORDERS_READY_HOUR_ET,
 } from '@/lib/indicators/marketScorecard';
 import { mfLabelShort, mfArrow } from '@/lib/indicators/moneyflow';
+import { publishData } from '@/lib/cardsBus';
 
 /* S2 breadth — % of liquid US stocks in Weinstein Stage 2 (lib/stageBreadth), from the
    CDN-cached /api/exposure/latest. One request per page. */
@@ -618,6 +619,12 @@ export default function MacroScorecardPanel({
           });
         }
 
+        /* The CTT chart's Market card shows these tiles and the up/down, highs/lows counts compactly
+           (owner, 1 Dec 2026). A string, so an identical re-render publishes nothing. */
+        publishData('scoreTiles', JSON.stringify({
+          tiles: cells.filter(c => c.label !== 'CHOPPINESS').map(c => ({ label: c.label, value: c.value, sub: c.sub ?? null, color: c.color, subColor: c.subColor ?? null })),
+          adv: breadth?.advancers ?? null, dec: breadth?.decliners ?? null, nh: breadth?.newHighs ?? null, nl: breadth?.newLows ?? null,
+        }));
         return (
           <div className="mb-4 relative z-10">
             <div className={`grid grid-cols-3 md:grid-cols-5 gap-2 ${cells.length >= 9 ? 'xl:grid-cols-9' : cells.length === 8 ? 'xl:grid-cols-8' : 'xl:grid-cols-7'}`}>
