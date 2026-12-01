@@ -4,9 +4,8 @@
  * blue) and at today's low (ATLO, grey), with the owner's Adv Breadth Mom ("Market Breadth Analyzer"
  * [Highs vs Lows], lib/breadth/athi breadthMomentum) under it (owner, 1 Dec 2026).
  *
- * Type ATHI as a symbol in any pane. Counted every minute 9:30-16:00 ET from Webull real-time quotes
- * of the Liquid Leaders stocks (~920) — api/breadth/athi/tick, lib/breadth/athi. TradingView's
- * ATHI.US counts every US stock, so its numbers run bigger; the shape is what to compare.
+ * Type ATHI as a symbol in any pane. Counted every minute 7:00-16:00 ET from Polygon's snapshot of every
+ * US ticker — api/breadth/athi/tick, lib/breadth/athi (15 min delayed until the Advanced plan).
  * Intraday timeframes show the last five sessions; D / W the closed days (the list starts 1 Dec 2026).
  *
  * Cost: past sessions are fetched once (browser-cached a day); today's once a minute in market
@@ -163,6 +162,13 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
   const hb = i >= 0 ? bars[i] : null, mv = i >= 0 ? mk.val[i] : null, sv = i >= 0 ? mk.signal[i] : null;
   const rising = i > 0 && mv != null && mv > mk.val[i - 1];
   const empty = status === 'ready' && bars.length === 0;
+  /* How far the newest sample trails the clock (15 min on Polygon's delayed plan, ~0 on real time). */
+  const lag = useMemo(() => {
+    const today = days[etDay(Date.now())];
+    if (!isIntra || !today?.length) return null;
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date()).map(x => [x.type, x.value]));
+    return (+p.hour % 24) * 60 + +p.minute - Math.max(...today.map(x => x.m));
+  }, [days, isIntra]);
 
   return (
     <div onPointerDownCapture={() => { if (!active) onActivate(id); }}
@@ -184,7 +190,7 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
               {mv != null && <span>Breadth mom <b className="font-medium" style={{ color: mk.color[i] }}>{mv.toFixed(1)} {rising ? '↑' : '↓'}</b>{sv != null && <span style={{ color: BREADTH_MOM_COLORS.signal }}> · sig {sv.toFixed(1)}</span>}</span>}
             </>}
           </div>
-          <div className="text-[10px] text-[var(--faint)]">Liquid Leaders stocks (~920), Webull real time · TradingView counts all US stocks</div>
+          <div className="text-[10px] text-[var(--faint)]">All US stocks (Polygon){lag != null && lag > 5 ? ` · data ${lag} min behind` : ''}</div>
         </div>
         {(status !== 'ready' || empty) && (
           <div className="absolute inset-0 z-10 grid place-items-center pointer-events-none text-[12px] text-[var(--muted)] text-center px-6">

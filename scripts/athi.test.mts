@@ -17,13 +17,14 @@ assert.equal(decodeSample('x,1,2'), null);
 assert.deepEqual(decodeDaily(encodeDaily({ d: '2026-12-01', h: 40, l: 20 })), { d: '2026-12-01', h: 40, l: 20 });
 assert.equal(decodeDaily('2026-12,1,2'), null);
 
-// 5-minute buckets from 9:30; each takes the last sample; 16:00 joins 15:55; pre-open dropped.
-const s = [565, 570, 571, 574, 575, 959, 960].map((m, i) => ({ m, h: i, l: 100 - i, n: 1 }));
+// 5-minute buckets anchored on 9:30; each takes the last sample; 16:00 joins 15:55; pre-market from 7:00 kept, before dropped.
+const s = [400, 565, 570, 571, 574, 575, 959, 960].map((m, i) => ({ m, h: i, l: 100 - i, n: 1 }));
 const b5 = bucketSamples('2026-12-01', s, 5);
-assert.equal(b5.length, 3);
-assert.equal(b5[0].t, wallTime('2026-12-01', 570)); assert.equal(b5[0].h, 3);
-assert.equal(b5[1].t, wallTime('2026-12-01', 575));
-assert.equal(b5[2].t, wallTime('2026-12-01', 955)); assert.equal(b5[2].h, 6);
+assert.equal(b5.length, 4);
+assert.equal(b5[0].t, wallTime('2026-12-01', 565)); assert.equal(b5[0].h, 1);
+assert.equal(b5[1].t, wallTime('2026-12-01', 570)); assert.equal(b5[1].h, 4);
+assert.equal(b5[2].t, wallTime('2026-12-01', 575));
+assert.equal(b5[3].t, wallTime('2026-12-01', 955)); assert.equal(b5[3].h, 7);
 assert.equal(new Date(wallTime('2026-12-01', 570) * 1000).toISOString(), '2026-12-01T09:30:00.000Z', 'chart time reads the ET wall clock');
 
 // Weekly: the week's last day, keyed by Monday.

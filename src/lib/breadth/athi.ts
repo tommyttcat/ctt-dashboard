@@ -1,13 +1,15 @@
 /* lib/breadth/athi.ts — our own ATHI / ATLO: how many stocks trade at today's high / today's low.
  *
  * Owner, 1 Dec 2026: TradingView's ATHI.US / ATLO.US ("US stocks at today's high / low") exist only
- * on TradingView; no provider we have sells them. So we count them ourselves, in real time, from
- * Webull Level 1 snapshots of the Liquid Leaders universe (~920 stocks, NASDAQ + NYSE, $10+,
- * $100M+ a day; ETFs left out). TradingView counts every US stock, so its numbers are bigger — the
- * shape is what carries over, not the level.
+ * on TradingView; no provider we have sells them. So we count them ourselves from Polygon's snapshot of
+ * EVERY US ticker (one call, ~13,000; ETFs and all, like ATHI.US), once a minute from 7:00 ET.
+ * v1 (Webull, the ~920 Liquid Leaders stocks, real time) read 0-70 against TradingView's ~1,000 and looked
+ * nothing like it (owner, 1 Dec 2026); the all-US count read 1,207 / 650 against TV's ~1,000 / 590.
+ * Polygon is 15 minutes delayed on the Starter plan and real time on Advanced — the same code either way:
+ * each sample is stamped with the DATA's time, not the clock's.
  *
- * Stored (KV): one list per session day, one "minute,athi,atlo,quoted" string per sample
- * (ATHI_DAY_KEY), and one "YYYY-MM-DD,athi,atlo" line per closed day (ATHI_DAILY_KEY).
+ * Stored (KV): one list per session day, one "minute,athi,atlo,traded" string per sample
+ * (athiDayKey), and one field per closed day in a hash (ATHI_DAILY_HASH, "athi,atlo").
  *
  * MKM (market momentum) is the dashboard scorecard's formula (api/scanner/run), run here on whatever
  * series the chart shows: raw = 1000·(H−L)/(H+L), EMA10 − EMA21 of that, scaled 0-100 against the
@@ -15,14 +17,16 @@
  */
 
 export const ATHI_UNIVERSE_KEY = 'athi_universe_v1';
-export const ATHI_DAILY_KEY = 'athi_daily_v1';
-export const athiDayKey = (date: string) => `athi_day_v1:${date}`;
+export const ATHI_DAILY_KEY = 'athi_daily_v1';   // v1 list (1 Dec, never filled: the first close was due 16:00)
+export const ATHI_DAILY_HASH = 'athi_daily_v2';   // date → "athi,atlo", one field a day, so a re-run overwrites
+/* v2 = the all-US Polygon count. v1 (athi_day_v1, the Webull ~920-name count, 1 Dec 11:43-12:40 ET) is left to expire. */
+export const athiDayKey = (date: string) => `athi_day_v2:${date}`;
 export const ATHI_DAY_TTL = 45 * 86400;   // intraday samples kept 45 days
 
 export interface Sample { m: number; h: number; l: number; n: number }   // m = ET minute of the day
 export interface DailyPoint { d: string; h: number; l: number }
 
-/** A Webull snapshot reduced to what the count needs. */
+/** A snapshot row reduced to what the count needs. */
 export interface Px { price: number; high: number; low: number; volume: number }
 
 /** Count names at today's high / low. A name with no trade today, or a flat range, counts for neither. */
@@ -58,12 +62,12 @@ export function wallTime(date: string, minute: number): number {
 
 export interface BreadthBar { t: number; h: number; l: number }   // t: chart time (ET wall clock as UTC seconds), bar open
 
-/** Session-anchored buckets from 9:30 ET: each bar takes the LAST sample in it (a count is a level, not a flow). */
+/** Session-anchored buckets (9:30 ET, pre-market from 7:00): each bar takes the LAST sample in it (a count is a level, not a flow). */
 export function bucketSamples(date: string, samples: Sample[], minutes: number): BreadthBar[] {
-  const OPEN = 570;
+  const OPEN = 570, PRE = 420;   // pre-market from 7:00 ET, buckets anchored on 9:30 both ways
   const out = new Map<number, BreadthBar>();
   for (const s of [...samples].sort((a, b) => a.m - b.m)) {
-    if (s.m < OPEN) continue;
+    if (s.m < PRE) continue;
     const b = OPEN + Math.floor(Math.min(s.m - OPEN, 389) / minutes) * minutes;   // 16:00 joins the last bar
     out.set(b, { t: wallTime(date, b), h: s.h, l: s.l });
   }

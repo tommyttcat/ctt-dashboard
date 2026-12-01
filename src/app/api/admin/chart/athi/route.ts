@@ -2,14 +2,14 @@
 //
 //   ?d=YYYY-MM-DD   one session's samples (1 KV LRANGE). A past day never changes: browser-cached a day.
 //                   Today: browser-cached 30 s; the pane asks once a minute while it is open.
-//   ?daily=1        the closed-day list (1 KV LRANGE), browser-cached 5 min.
+//   ?daily=1        the closed days (1 KV HGETALL of athi_daily_v2), browser-cached 5 min.
 // Private, never on the CDN: only the owner opens the chart, so it is flat in subscribers.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import { kv } from '@vercel/kv';
 import { verifySession, SESSION_COOKIE } from '@/lib/auth';
-import { ATHI_DAILY_KEY, athiDayKey, decodeSample, decodeDaily, type Sample, type DailyPoint } from '@/lib/breadth/athi';
+import { ATHI_DAILY_HASH, athiDayKey, decodeSample, decodeDaily, type Sample, type DailyPoint } from '@/lib/breadth/athi';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,9 +20,9 @@ export async function GET(req: NextRequest) {
   if (!session?.isAdmin) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
 
   if (req.nextUrl.searchParams.get('daily')) {
-    const raw = await kv.lrange<string>(ATHI_DAILY_KEY, 0, -1);
+    const raw = await kv.hgetall<Record<string, string>>(ATHI_DAILY_HASH);
     const byDay = new Map<string, DailyPoint>();
-    for (const x of raw ?? []) { const p = decodeDaily(String(x)); if (p) byDay.set(p.d, p); }
+    for (const [d, v] of Object.entries(raw ?? {})) { const p = decodeDaily(`${d},${v}`); if (p) byDay.set(p.d, p); }
     return NextResponse.json({ days: [...byDay.values()].sort((a, b) => (a.d < b.d ? -1 : 1)) }, { headers: { 'Cache-Control': 'private, max-age=300' } });
   }
 

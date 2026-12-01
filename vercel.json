@@ -134,7 +134,7 @@
     },
     {
       "path": "/api/breadth/athi/tick",
-      "schedule": "* 13-21 * * 1-5"
+      "schedule": "* 11-21 * * 1-5"
     },
     {
       "path": "/api/sentiment/refresh",
