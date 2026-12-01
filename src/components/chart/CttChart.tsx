@@ -1365,9 +1365,25 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', children }: 
     /* Hide from the pointer's position too (owner, 1 Dec 2026: "sidebars get stuck"): a column opened by a flick
        past the edge, or by leaving the window, never saw a mouseleave when the pointer came back elsewhere. Now any
        move that lands clear of the open column (8 px slack) hides it after 0.25 s, however the pointer got there. */
+    /* iPad (any touch screen): Safari sends stray mouse events at x = 0, e.g. when the trackpad cursor fades,
+       which popped the LEFT column out by itself, or both at once (owner, 1 Dec 2026). There a column opens only
+       when the pointer travelled to the edge (last real move within 300 px of it) and is still there 0.15 s later;
+       the "left the page" path is off (an iPad cursor can't leave sideways). A desktop keeps the instant open. */
+    const touchy = window.matchMedia('(any-pointer: coarse)').matches;
+    let lastX = -1;
+    let dwell: ReturnType<typeof setTimeout> | null = null;
     const onMove = (e: MouseEvent) => {
       if (window.innerWidth < 768 || !mouse) return;
-      if (!e.buttons && nearEdge(e.clientX, 6)) { open(); return; }
+      if (e.clientX === 0 && e.clientY === 0) return;              // synthetic, carries no position
+      const prevX = lastX;
+      lastX = e.clientX;
+      if (!e.buttons && nearEdge(e.clientX, 6)) {
+        if (!touchy) { open(); return; }
+        if (!dwell && prevX >= 0 && nearEdge(prevX, 300)) {
+          dwell = setTimeout(() => { dwell = null; if (mouse && nearEdge(lastX, 6)) open(); }, 150);
+        }
+        return;
+      }
       if (!shownRef.current) return;
       // Judge against where the column comes to rest, not its live box: mid-slide it is still partly off-screen,
       // and a move inward from the edge during those 0.2 s would read as "off the column" and shut it again.
@@ -1379,7 +1395,7 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', children }: 
       if (over) { if (timer.current) { clearTimeout(timer.current); timer.current = null; } }
       else if (!timer.current) later(false, 250);
     };
-    const onOut = (e: MouseEvent) => { if (mouse && !e.relatedTarget && window.innerWidth >= 768 && nearEdge(e.clientX, 24)) open(); };
+    const onOut = (e: MouseEvent) => { if (!touchy && mouse && !e.relatedTarget && window.innerWidth >= 768 && nearEdge(e.clientX, 24)) open(); };
     // A tap outside the open column closes it (iPad), whether or not the browser also sends a mouse move.
     const onDown = (e: PointerEvent) => {
       if (e.pointerType === 'mouse' || !shownRef.current) return;
@@ -1391,6 +1407,7 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', children }: 
     window.addEventListener('pointermove', onPtr, true);
     window.addEventListener('pointerdown', onDown);
     return () => {
+      if (dwell) clearTimeout(dwell);
       window.removeEventListener('mousemove', onMove); document.removeEventListener('mouseout', onOut);
       window.removeEventListener('pointerdown', onPtr, true); window.removeEventListener('pointermove', onPtr, true);
       window.removeEventListener('pointerdown', onDown);
