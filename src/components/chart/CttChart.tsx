@@ -1136,15 +1136,16 @@ function Meter({ label, value, min, max, zones, word, tip }: { label: string; va
 }
 
 /* RMVE regime codes in words (owner, 1 Dec 2026: "CIL and others can be full word here"). */
+/* Short word + arrow (owner, 1 Dec 2026: "COIL ↑ — use arrows for up or down"). */
 const REGIME_WORD: Record<string, string> = {
-  CIL: 'Coiling', SPR: 'Spring', LDD: 'Loaded', BRK: 'Breakout', TRD: 'Trending', CLX: 'Climax', STR: 'Stretched', DFT: 'Drifting',
+  CIL: 'COIL', SPR: 'SPRING', LDD: 'LOADED', BRK: 'BREAKOUT', TRD: 'TREND', CLX: 'CLIMAX', STR: 'STRETCH', DFT: 'DRIFT',
 };
 export function regimeWord(code: string | undefined | null): string {
   if (!code) return '—';
   const m = code.match(/^([A-Z]{3})(.*)$/);
   if (!m) return code;
-  const rest = m[2].replace('↑', ' up').replace('↓', ' down');
-  return `${REGIME_WORD[m[1]] ?? m[1]}${rest}`;
+  const rest = m[2].trim();
+  return `${REGIME_WORD[m[1]] ?? m[1]}${rest ? ' ' + rest : ''}`;
 }
 
 function HeadBtn({ children, onClick, active, label }: { children: React.ReactNode; onClick: () => void; active?: boolean; label: string }) {
