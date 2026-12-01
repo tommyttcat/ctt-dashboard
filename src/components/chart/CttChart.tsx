@@ -85,44 +85,56 @@ function loadLocal<T>(k: string, d: T): T {
 
 /* ---- workspace layouts ---------------------------------------------------------------------- */
 
-type Grid = '1' | '2h' | '2v' | '3c' | '4c' | '2+1' | '2+2' | '2+3' | '2+4';
-const GRIDS: Grid[] = ['1', '2h', '2v', '3c', '4c', '2+1', '2+2', '2+3', '2+4'];   // 'one big + two' and 3×2 dropped, three side by side added (owner, 1 Dec 2026)
+type Grid = '1' | '2h' | '2v' | '3c' | '4c' | '2+1' | '2+2' | '2+3' | '2+4' | '1+1' | '1+2' | '1+3' | '1+4';
+const GRIDS: Grid[] = ['1', '2h', '2v', '3c', '4c', '2+1', '2+2', '2+3', '2+4', '1+1', '1+2', '1+3', '1+4'];   // 'one big + two' and 3×2 dropped, three side by side added (owner, 1 Dec 2026)
 /** The top row's right chart in the 2+n layouts: our ATHI / ATLO breadth (owner, 1 Dec 2026; was SPY). */
 const TOP_RIGHT = 'ATHI';
 /* "2+n" (owner, 30 Nov 2026): QQQ and SPY side by side on top, n charts side by side below. The old
    2×2 ('4') is the same picture as 2+2, so it became 2+2. */
-const TOP_BOTTOM: Partial<Record<Grid, number>> = { '2+1': 1, '2+2': 2, '2+3': 3, '2+4': 4 };
+const TOP_BOTTOM: Partial<Record<Grid, number>> = { '2+1': 1, '2+2': 2, '2+3': 3, '2+4': 4, '1+1': 1, '1+2': 2, '1+3': 3, '1+4': 4 };
+/* The locked top row of each top-and-bottom layout: QQQ + ATHI in 2+n; ATHI / ATLO with its breadth pane
+   alone across the top in 1+n (owner, 1 Dec 2026: "one over one, two, 3 and 4 … just HI/LO with breadth"). */
+const TOP_SYMS: Partial<Record<Grid, string[]>> = {
+  '2+1': ['QQQ', TOP_RIGHT], '2+2': ['QQQ', TOP_RIGHT], '2+3': ['QQQ', TOP_RIGHT], '2+4': ['QQQ', TOP_RIGHT],
+  '1+1': [TOP_RIGHT], '1+2': [TOP_RIGHT], '1+3': [TOP_RIGHT], '1+4': [TOP_RIGHT],
+};
+/** How many charts the locked top row holds (0 = no locked row). */
+const topN = (g: Grid) => TOP_SYMS[g]?.length ?? 0;
+/** A top-row chart's timeframe when it is first put there: QQQ 45m, ATHI 5m (its daily list is new). */
+const topTf = (sym: string): Tf => (sym === 'QQQ' ? '45m' : '5m');
 /** Stored layouts from before 30 Nov 2026. */
 const OLD_GRID: Record<string, Grid> = { '4': '2+2', '3': '3c', '6': '2+4' };   // layouts the chart no longer offers
 const gridOf = (g: unknown): Grid | null => OLD_GRID[g as string] ?? (GRIDS.includes(g as Grid) ? (g as Grid) : null);
-const GRID_N: Record<Grid, number> = { '1': 1, '2h': 2, '2v': 2, '3c': 3, '4c': 4, '2+1': 3, '2+2': 4, '2+3': 5, '2+4': 6 };
+const GRID_N: Record<Grid, number> = { '1': 1, '2h': 2, '2v': 2, '3c': 3, '4c': 4, '2+1': 3, '2+2': 4, '2+3': 5, '2+4': 6, '1+1': 2, '1+2': 3, '1+3': 4, '1+4': 5 };
 const below = (n: number) => (n === 1 ? 'one below' : `${['', '', 'two', 'three', 'four'][n]} side by side below`);
 const GRID_LABEL: Record<Grid, string> = {
   '1': 'One chart', '2h': 'Two side by side', '2v': 'Two stacked', '3c': 'Three side by side', '4c': 'Four side by side',
   '2+1': `QQQ and ATHI on top, ${below(1)}`, '2+2': `QQQ and ATHI on top, ${below(2)}`, '2+3': `QQQ and ATHI on top, ${below(3)}`, '2+4': `QQQ and ATHI on top, ${below(4)}`,
+  '1+1': `ATHI / ATLO across the top, ${below(1)}`, '1+2': `ATHI / ATLO across the top, ${below(2)}`, '1+3': `ATHI / ATLO across the top, ${below(3)}`, '1+4': `ATHI / ATLO across the top, ${below(4)}`,
 };
 const lcm2 = (n: number) => (n % 2 ? n * 2 : n);   // columns that both 2 and n divide
+const colsOf = (g: Grid) => (topN(g) === 2 ? lcm2(TOP_BOTTOM[g]!) : TOP_BOTTOM[g]!);
 const GRID_CSS: Record<Grid, React.CSSProperties> = {
   '1': { gridTemplateColumns: 'minmax(0,1fr)', gridTemplateRows: 'minmax(0,1fr)' },
   '2h': { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1fr)' },
   '2v': { gridTemplateColumns: 'minmax(0,1fr)', gridTemplateRows: 'repeat(2,minmax(0,1fr))' },
   '3c': { gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1fr)' },
   '4c': { gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gridTemplateRows: 'minmax(0,1fr)' },
-  ...Object.fromEntries(Object.entries(TOP_BOTTOM).map(([g, n]) => [g, { gridTemplateColumns: `repeat(${lcm2(n!)},minmax(0,1fr))`, gridTemplateRows: 'repeat(2,minmax(0,1fr))' }])),
+  ...Object.fromEntries(Object.keys(TOP_BOTTOM).map(g => [g, { gridTemplateColumns: `repeat(${colsOf(g as Grid)},minmax(0,1fr))`, gridTemplateRows: 'repeat(2,minmax(0,1fr))' }])),
 } as Record<Grid, React.CSSProperties>;
-/** Where pane i sits in a "2+n" layout: the top two span half the columns, the bottom n share the rest. */
+/** Where pane i sits in a top-and-bottom layout: the top chart(s) share the columns, the bottom n share them too. */
 const cellStyle = (grid: Grid, i: number): React.CSSProperties | undefined => {
-  const n = TOP_BOTTOM[grid];
+  const n = TOP_BOTTOM[grid], top = topN(grid);
   if (!n) return undefined;
-  const cols = lcm2(n);
-  return { gridColumn: `span ${i < 2 ? cols / 2 : cols / n}` };
+  const cols = colsOf(grid);
+  return { gridColumn: `span ${i < top ? cols / top : cols / n}` };
 };
 /** Layouts with a top and a bottom row: these get the draggable line between them. */
-const TWO_ROWS = new Set<Grid>(['2v', '2+1', '2+2', '2+3', '2+4']);
+const TWO_ROWS = new Set<Grid>(['2v', '2+1', '2+2', '2+3', '2+4', '1+1', '1+2', '1+3', '1+4']);
 /* The 2+n layouts share one row split (owner, 1 Dec 2026: "whatever the other is locked at") —
    a short top row by default; dragging it in one moves it in all four. */
-const splitKey = (g: Grid): string => (TOP_BOTTOM[g] ? '2+n' : g);
-const DEFAULT_SPLIT: Record<string, number> = { '2+n': 0.27 };
+const splitKey = (g: Grid): string => (topN(g) === 2 ? '2+n' : topN(g) === 1 ? '1+n' : g);
+const DEFAULT_SPLIT: Record<string, number> = { '2+n': 0.27, '1+n': 0.3 };
 const ROW_SPLIT_KEY = 'ctt_chart_row_split_v1';
 /** The little layout pictures: rectangles in a 20×14 box. */
 const row = (n: number, y: number): [number, number, number, number][] => {
@@ -137,6 +149,8 @@ const GRID_ICON: Record<Grid, [number, number, number, number][]> = {
   '4c': [[1, 1, 3.75, 12], [5.75, 1, 3.75, 12], [10.5, 1, 3.75, 12], [15.25, 1, 3.75, 12]],
   '2+1': [...row(2, 1), ...row(1, 7.5)], '2+2': [...row(2, 1), ...row(2, 7.5)],
   '2+3': [...row(2, 1), ...row(3, 7.5)], '2+4': [...row(2, 1), ...row(4, 7.5)],
+  '1+1': [...row(1, 1), ...row(1, 7.5)], '1+2': [...row(1, 1), ...row(2, 7.5)],
+  '1+3': [...row(1, 1), ...row(3, 7.5)], '1+4': [...row(1, 1), ...row(4, 7.5)],
 };
 /** Timeframes new panes take, in order, skipping ones already on screen. */
 const GROW_TFS: Tf[] = ['D', '65m', '15m', '5m', '3m', '45m', 'W'];
@@ -199,11 +213,13 @@ export default function CttChart() {
      whatever set the workspace (a saved layout, a chart tab, a link toggle, a typed ticker). The
      timeframes stay the owner's to change. */
   useEffect(() => {
-    if (!TOP_BOTTOM[ws.grid] || ws.panes.length < 2) return;
-    if (ws.panes[0].sym === 'QQQ' && ws.panes[1].sym === TOP_RIGHT) return;
-    setWs(w => (!TOP_BOTTOM[w.grid] || w.panes.length < 2 ? w : {
-      ...w, panes: w.panes.map((p, i) => (i === 0 ? { ...p, sym: 'QQQ' } : i === 1 && p.sym !== TOP_RIGHT ? { ...p, sym: TOP_RIGHT, tf: '5m' as Tf } : p)),
-    }));
+    const syms = TOP_SYMS[ws.grid];
+    if (!syms || ws.panes.length < syms.length || syms.every((x, i) => ws.panes[i].sym === x)) return;
+    setWs(w => {
+      const top = TOP_SYMS[w.grid];
+      if (!top || w.panes.length < top.length) return w;
+      return { ...w, panes: w.panes.map((p, i) => (i < top.length && p.sym !== top[i] ? { ...p, sym: top[i], tf: topTf(top[i]) } : p)) };
+    });
   }, [ws.grid, ws.panes]);
   const [info, setInfo] = useState<PaneInfo | null>(null);
   const [query, setQuery] = useState('');
@@ -342,10 +358,10 @@ export default function CttChart() {
         panes: stored.panes.map((p, i) => ({
           ...p,
           // 2+n: the top row is the market — always QQQ / ATHI, never the URL's ticker.
-          sym: TOP_BOTTOM[stored.grid] && i < 2 ? (i === 0 ? 'QQQ' : TOP_RIGHT)
+          sym: i < topN(stored.grid) ? TOP_SYMS[stored.grid]![i]
             : urlS && (stored.linkSym || p.id === stored.active) ? urlS : p.sym,
-          // SPY → ATHI on the top right (1 Dec 2026): ATHI opens on 5m (its daily list is new).
-          tf: TOP_BOTTOM[stored.grid] && i === 1 && p.sym !== TOP_RIGHT ? '5m' as Tf
+          // A chart newly locked into the top row (SPY → ATHI, 1 Dec 2026) opens on its own timeframe.
+          tf: i < topN(stored.grid) && p.sym !== TOP_SYMS[stored.grid]![i] ? topTf(TOP_SYMS[stored.grid]![i])
             : urlTf && tfOf(urlTf) && (stored.linkTf || p.id === stored.active) ? tfOf(urlTf)! : p.tf,
         })),
       });
@@ -436,41 +452,44 @@ export default function CttChart() {
   const lastBottom = useRef<string | null>(null);
   useEffect(() => {
     const i = ws.panes.findIndex(p => p.id === ws.active);
-    if (TOP_BOTTOM[ws.grid] && i >= 2) lastBottom.current = ws.active;
+    if (topN(ws.grid) && i >= topN(ws.grid)) lastBottom.current = ws.active;
   }, [ws.active, ws.grid, ws.panes]);
   /** Chart a ticker: the active pane, or every pane when symbols are linked. */
   const go = useCallback((s: string) => {
     const v = s.trim().toUpperCase();
     if (!TICKER.test(v)) return;
     setWs(w => {
-      if (!TOP_BOTTOM[w.grid]) return { ...w, panes: w.panes.map(p => (w.linkSym || p.id === w.active ? { ...p, sym: v } : p)) };
-      const bottom = w.panes.slice(2);
+      const top = topN(w.grid);
+      if (!top) return { ...w, panes: w.panes.map(p => (w.linkSym || p.id === w.active ? { ...p, sym: v } : p)) };
+      const bottom = w.panes.slice(top);
       const target = bottom.some(p => p.id === w.active) ? w.active : bottom.find(p => p.id === lastBottom.current)?.id ?? bottom[0]?.id;
       if (!target) return w;
-      return { ...w, active: target, panes: w.panes.map((p, i) => (i >= 2 && (w.linkSym || p.id === target) ? { ...p, sym: v } : p)) };
+      return { ...w, active: target, panes: w.panes.map((p, i) => (i >= top && (w.linkSym || p.id === target) ? { ...p, sym: v } : p)) };
     });
     setQuery(''); setSearchOpen(false); setDrawer(false); setTool('none');
   }, []);
 
   const setGrid = (g: Grid) => setWs(w => {
-    const fit = fitPanes(w.panes, w.active, g);
-    if (!TOP_BOTTOM[g]) return { ...w, grid: g, ...fit };
-    if (TOP_BOTTOM[w.grid]) {   // 2+n → 2+n: the bottom row stays, the market row is QQQ / ATHI again
-      const panes = fit.panes.map((p, i) => (i === 0 ? { ...p, sym: 'QQQ' } : i === 1 ? { ...p, sym: TOP_RIGHT, tf: p.sym === TOP_RIGHT ? p.tf : '5m' as Tf } : p));
-      return { ...w, grid: g, panes, active: fit.panes.slice(2).some(p => p.id === fit.active) ? fit.active : panes[2].id };
+    const syms = TOP_SYMS[g];
+    if (!syms) {   // leaving a locked top row: the charts below carry on, the top ones go
+      const rest = topN(w.grid) ? [...w.panes.slice(topN(w.grid)), ...w.panes.slice(0, topN(w.grid))] : w.panes;
+      return { ...w, grid: g, ...fitPanes(rest, w.active, g) };
     }
-    /* QQQ and SPY across the top, the four below keep the tickers in play (owner, 30 Nov 2026).
-       Linked symbols would turn all six into one ticker, so linking goes off. */
-    const below = fit.panes.slice(2).map((p, i) => ({ ...p, sym: w.panes[i]?.sym ?? p.sym }));
-    const panes = [{ ...fit.panes[0], sym: 'QQQ' }, { ...fit.panes[1], sym: TOP_RIGHT, tf: '5m' as Tf }, ...below];
-    return { ...w, grid: g, panes, active: panes[2].id, linkSym: false };
+    /* The locked row on top (QQQ + ATHI, or ATHI alone); the charts below keep the tickers in play
+       (owner, 30 Nov 2026). Linked symbols would turn them all into one ticker, so linking goes off. */
+    const oldTop = w.panes.slice(0, topN(w.grid)), oldBelow = w.panes.slice(topN(w.grid));
+    const top = syms.map(x => oldTop.find(p => p.sym === x) ?? { id: rid(), sym: x, tf: topTf(x) });
+    const n = TOP_BOTTOM[g]!, act = oldBelow.find(p => p.id === w.active) ?? oldBelow[0] ?? w.panes[0];
+    const below = oldBelow.slice(0, n);
+    while (below.length < n) { const used = new Set(below.map(p => p.tf)); below.push({ id: rid(), sym: act.sym, tf: GROW_TFS.find(t => !used.has(t)) ?? act.tf }); }
+    return { ...w, grid: g, panes: [...top, ...below], active: below.some(p => p.id === w.active) ? w.active : below[0].id, linkSym: topN(w.grid) ? w.linkSym : false };
   });
   const setLink = (k: 'linkSym' | 'linkTf' | 'syncCross') => setWs(w => {
     const on = !w[k];
     const act = w.panes.find(p => p.id === w.active) ?? w.panes[0];
     // Linking makes every pane follow the active one at once.
-    const market = TOP_BOTTOM[w.grid] ? 2 : 0;   // linking never rewrites the 2+n market row
-    const src = market && w.panes.findIndex(p => p.id === act.id) < 2 ? w.panes[2] ?? act : act;
+    const market = topN(w.grid);   // linking never rewrites the locked top row
+    const src = market && w.panes.findIndex(p => p.id === act.id) < market ? w.panes[market] ?? act : act;
     const panes = !on ? w.panes : k === 'linkSym' ? w.panes.map((p, i) => (i < market ? p : { ...p, sym: src.sym })) : k === 'linkTf' ? w.panes.map(p => ({ ...p, tf: act.tf })) : w.panes;
     return { ...w, [k]: on, panes };
   });
@@ -583,7 +602,7 @@ export default function CttChart() {
   const gridRef = useRef<HTMLDivElement | null>(null);
   const [splits, setSplits] = useState<Record<string, number>>({});
   useEffect(() => { try { const v = JSON.parse(localStorage.getItem(ROW_SPLIT_KEY) || '{}'); if (v && typeof v === 'object') setSplits(v); } catch { /* none saved */ } }, []);
-  const rowSplit = typeof splits[splitKey(grid)] === 'number' ? splits[splitKey(grid)] : typeof splits['2+3'] === 'number' && TOP_BOTTOM[grid] ? splits['2+3'] : DEFAULT_SPLIT[splitKey(grid)] ?? 0.5;
+  const rowSplit = typeof splits[splitKey(grid)] === 'number' ? splits[splitKey(grid)] : typeof splits['2+3'] === 'number' && topN(grid) === 2 ? splits['2+3'] : DEFAULT_SPLIT[splitKey(grid)] ?? 0.5;
   const rowSplitRef = useRef(rowSplit);
   rowSplitRef.current = rowSplit;
   const setRowSplitFor = useCallback((g: Grid, f: number, save = true) => {
@@ -699,7 +718,7 @@ export default function CttChart() {
               <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Layout</div>
               {/* Two rows (owner, 1 Dec 2026): charts side by side 1-4 (and two stacked), then the
                   market-on-top layouts 2+1 … 2+4. */}
-              {([['Side by side', ['1', '2h', '3c', '4c', '2v']], ['QQQ · ATHI on top', ['2+1', '2+2', '2+3', '2+4']]] as [string, Grid[]][]).map(([head, gs]) => (
+              {([['Side by side', ['1', '2h', '3c', '4c', '2v']], ['QQQ · ATHI on top', ['2+1', '2+2', '2+3', '2+4']], ['ATHI / ATLO on top', ['1+1', '1+2', '1+3', '1+4']]] as [string, Grid[]][]).map(([head, gs]) => (
                 <div key={head} className="mb-2 last:mb-0">
                   <div className="mb-1 text-[10px] text-[var(--faint)]">{head}</div>
                   <div className="grid grid-cols-5 gap-1">
