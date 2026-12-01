@@ -21,6 +21,7 @@
  * "Chart engine by TradingView" link (see CttChart.tsx). Do not remove that link while the logo is off.
  */
 
+import { subscribeData } from '@/lib/cardsBus';
 import { vpci as runVpci, VPCI_TONE_COLOR, type VpciResult } from '@/lib/chart/vpci';
 import InfoDot from '@/components/InfoDot';
 import { bdrd as runBdrd, type BdrdResult, type BdrdClusterRow } from '@/lib/chart/bdrd';
@@ -339,6 +340,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const [pane0H, setPane0H] = useState<number | null>(null);   // the price pane's height: VPCI's tables sit at its foot
   const [paneW, setPaneW] = useState<number | null>(null);
   const [legendOpen, setLegendOpen] = useState(true);
+  /* MKM for VPCI's metrics table: the dashboard scorecard's Market Momentum (lib/cardsBus 'market'). */
+  const [mkm, setMkm] = useState<{ mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null } | null>(null);
+  useEffect(() => {
+    if (fixture) { setMkm({ mkm: 57, mkmSignal: 61, mkmRising: false, mkmTone: 'red' }); return; }
+    return subscribeData<{ mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null }>('market', setMkm);
+  }, [fixture]);
   useEffect(() => { setLegendOpen(localStorage.getItem('ctt_chart_legend_open') !== '0'); }, []);
   const paneKeyRef = useRef('');
   const measurePane0 = useCallback(() => {
@@ -867,7 +874,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const paneKey = `${chart.panes().length}|${toggles.vol}|${toggles.rmve}|${toggles.rmv}|${studies.map(x => x.id).join(',')}`;
       const same = paneKeyRef.current === paneKey && prevStretch.length === chart.panes().length;
       paneKeyRef.current = paneKey;
-      chart.panes().forEach((p, i) => p.setStretchFactor(same ? prevStretch[i] : i === 0 ? 4 : toggles.vol && i === 1 ? 1.1 : 1));
+      chart.panes().forEach((p, i) => p.setStretchFactor(same ? prevStretch[i] : i === 0 ? 3.6 : 1));   // default: tall price pane, the rest a quarter of it each (owner, 1 Dec 2026)
       measurePane0();
     }
 
@@ -1313,7 +1320,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           const narrowT = paneW != null && paneW < 760;
           const table = (which: 'volume' | 'metrics') => (
             <div className="flex select-none">
-              {vpciOut.cells.filter(c => c.table === which).map(c => {
+              {[...vpciOut.cells.filter(c => c.table === which), ...(which === 'metrics' && mkm?.mkm != null ? [{
+                key: 'MKM' as const, table: 'metrics' as const,
+                text: `${Math.round(mkm.mkm)} ${mkm.mkmRising ? '↑' : '↓'}`,
+                tone: (mkm.mkmTone === 'green' ? 'up' : mkm.mkmTone === 'red' ? 'down' : 'neutral') as keyof typeof VPCI_TONE_COLOR,
+                tip: `MKM — market momentum: the trend in new highs vs new lows (McClellan: EMA 10 − EMA 21 of the highs / lows spread), from the dashboard scorecard.\nNow ${Math.round(mkm.mkm)} vs signal ${mkm.mkmSignal.toFixed(0)}, ${mkm.mkmRising ? 'rising' : 'falling'}.\nGreen: above signal and rising · Red: below and falling.\nDaily reading on every timeframe (TradingView's VPCI recomputes it per chart timeframe).`,
+              }] : [])].map(c => {
                 const cur = per[c.key] ?? c;
                 return (
                   <InfoDot key={c.key} content={<div className="whitespace-pre-line">{c.tip}</div>}>
