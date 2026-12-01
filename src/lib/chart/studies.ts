@@ -261,10 +261,10 @@ const RAW: RawDef[] = [
     inputs: [iInt('len', 'Length', 20), iSel('maType', 'Basis MA type', MA_TYPES, 'SMA'), iSrc('close'), iFlt('mult', 'StdDev', 2, 0.1, 0.001, 50)],
     plots: [
       { key: 'basis', label: 'Basis', kind: 'line', color: C.orange, width: 1 },
-      { key: 'upper', label: 'Upper', kind: 'line', color: C.blue, width: 1 },
-      { key: 'lower', label: 'Lower', kind: 'line', color: C.blue, width: 1 },
+      // No fill and a lighter outer line (owner, 1 Dec 2026: "get rid of the cloud and lighten the outer a little").
+      { key: 'upper', label: 'Upper', kind: 'line', color: '#8fb0f3', width: 1 },
+      { key: 'lower', label: 'Lower', kind: 'line', color: '#8fb0f3', width: 1 },
     ],
-    fills: [{ a: 'upper', b: 'lower', color: 'rgba(91,141,239,0.08)' }],
     compute: (bars, p) => {
       const src = source(bars, srcIn(p)), len = int(p, 'len', 20), mult = flt(p, 'mult', 2);
       const basis = maBy(sel(p, 'maType', MA_TYPES, 'SMA'), src, len, vols(bars));

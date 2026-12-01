@@ -375,13 +375,36 @@ export default function CttChart() {
   /* The charted ticker's news (owner, 1 Dec 2026): headlines, press releases and analyst moves from FMP
      (api/admin/chart/news) — fetched when the ticker changes, browser-cached 5 minutes. */
   const [tkNews, setTkNews] = useState<{ s: string; items: StreetItem[] } | null>(null);
+  /* Re-checked every 5 minutes while the tab is visible (lib/poll), so fresh headlines show without changing
+     ticker (owner, 1 Dec 2026). The route's browser cache is 5 minutes, so this is one FMP round per ticker per 5 min. */
   useEffect(() => {
     if (fixture || isBreadthSym(sym) || /^(BTC|ETH)USD$/.test(sym)) { setTkNews(null); return; }
     let stale = false;
-    fetch(`/api/admin/chart/news?s=${encodeURIComponent(sym)}`).then(r => (r.ok ? r.json() : null))
+    const load = () => fetch(`/api/admin/chart/news?s=${encodeURIComponent(sym)}`).then(r => (r.ok ? r.json() : null))
       .then(j => { if (!stale && j && Array.isArray(j.items)) setTkNews({ s: sym, items: j.items }); }).catch(() => {});
-    return () => { stale = true; };
+    load();
+    const stop = poll(load, 5 * 60_000);
+    return () => { stale = true; stop(); };
   }, [sym, fixture]);
+  /* The News section folds away by default; its header counts headlines newer than the last time it was opened
+     for that ticker, only within the last 24 h (owner, 1 Dec 2026: "collapsible and show if there's new news").
+     Seen times live in this browser (ctt_chart_news_seen: ticker -> newest publishedUtc seen, ms). */
+  const [newsOpen, setNewsOpen] = useState(false);
+  const [newsSeen, setNewsSeen] = useState<Record<string, number>>({});
+  useEffect(() => { try { setNewsSeen(JSON.parse(localStorage.getItem('ctt_chart_news_seen') || '{}')); } catch { /* none */ } }, []);
+  const newsTimes = tkNews && tkNews.s === sym ? tkNews.items.map(it => Date.parse(it.publishedUtc)).filter(Number.isFinite) : [];
+  const newsFresh = newsTimes.filter(t => t > (newsSeen[sym] ?? 0) && Date.now() - t < 86_400_000).length;
+  useEffect(() => {
+    if (!newsOpen || !newsTimes.length) return;
+    const top = Math.max(...newsTimes);
+    if ((newsSeen[sym] ?? 0) >= top) return;
+    setNewsSeen(prev => {
+      const next = { ...prev, [sym]: top };
+      const keep = Object.fromEntries(Object.entries(next).sort((a, b) => b[1] - a[1]).slice(0, 300));
+      try { localStorage.setItem('ctt_chart_news_seen', JSON.stringify(keep)); } catch { /* storage off */ }
+      return keep;
+    });
+  });
   const wsRef = useRef(ws);
   useEffect(() => { wsRef.current = ws; }, [ws]);
   const activeHandle = useCallback(() => handles.current.get(wsRef.current.active) ?? null, []);
@@ -1035,7 +1058,16 @@ export default function CttChart() {
             </Section>
 
             {tkNews && tkNews.s === sym && (
-              <Section title={`News · ${sym}`}>
+              <section className="px-4 py-4 border-b border-[var(--line)] text-[12px] leading-[1.55]">
+                <button onClick={() => setNewsOpen(o => !o)} aria-expanded={newsOpen} className="w-full flex items-center gap-2 text-left outline-none">
+                  <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">{`News · ${sym}`}</h3>
+                  {newsFresh > 0 && (
+                    <span title={`${newsFresh} new since you last opened this`} className="px-1.5 rounded-full text-[10px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)] tabular-nums">{newsFresh} new</span>
+                  )}
+                  <span className="ml-auto text-[10px] text-[var(--faint)] tabular-nums">{tkNews.items.length || ''}</span>
+                  <span className={`text-[10px] text-[var(--faint)] transition-transform ${newsOpen ? 'rotate-90' : ''}`}>›</span>
+                </button>
+                {newsOpen && <div className="mt-2.5">
                 {tkNews.items.length === 0 ? <p className="text-[var(--muted)]">No recent headlines, press releases or analyst moves.</p> : (
                   <div className="space-y-2">
                     {tkNews.items.slice(0, 8).map(it => {
@@ -1057,7 +1089,8 @@ export default function CttChart() {
                     })}
                   </div>
                 )}
-              </Section>
+                </div>}
+              </section>
             )}
 
             <Section title="Volatility & stretch">
