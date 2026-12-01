@@ -133,6 +133,10 @@
       "schedule": "*/5 12-21 * * 1-5"
     },
     {
+      "path": "/api/breadth/athi/tick",
+      "schedule": "* 13-21 * * 1-5"
+    },
+    {
       "path": "/api/sentiment/refresh",
       "schedule": "*/15 11-23 * * 1-5"
     },

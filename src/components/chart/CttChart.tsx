@@ -34,6 +34,7 @@
 import { subscribeData } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { bdrdZones, type Zone } from '@/lib/chart/bdrdZones';
+import BreadthPane, { isBreadthSym } from './BreadthPane';
 import TradeBar, { type TradeHandle } from './TradeBar';
 import DashPanel from './DashPanel';
 import dynamic from 'next/dynamic';
@@ -532,7 +533,7 @@ export default function CttChart() {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       // ⇧B buy · ⇧S sell · ⇧F flatten (owner, 1 Dec 2026) — TradeStation, the active chart's ticker
       // (TradeBar). Checked before the type-a-ticker shortcut, so Shift + those letters never opens search.
-      if (e.shiftKey && /^[bsfBSF]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); const c = e.key.toUpperCase(); tradeRef.current?.send(c === 'B' ? 'buy' : c === 'S' ? 'sell' : 'flatten'); return; }
+      if (e.shiftKey && /^[bsfBSF]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); const c = e.key.toUpperCase(); if (isBreadthSym(sym)) { setFlash('ATHI is a breadth chart — nothing to trade'); return; } tradeRef.current?.send(c === 'B' ? 'buy' : c === 'S' ? 'sell' : 'flatten'); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && piRef.current?.selected) { e.preventDefault(); h?.deleteSelected(); return; }
       if (e.key === 'Escape') { setTfType(''); setTool('none'); piRef.current?.selectDrawing(null); setMenu(null); setLayersOpen(false); setSearchOpen(false); setDrawer(false); return; }
       if (drawer) return;
@@ -552,7 +553,7 @@ export default function CttChart() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [drawer, activeHandle, setTimeframe, toggleFav]);
+  }, [drawer, activeHandle, setTimeframe, toggleFav, sym]);
 
   const ctx = pi?.ctx ?? null, stage = pi?.stage ?? null, lastReg = pi?.lastReg, lastRmv = pi?.lastRmv, lastRme = pi?.lastRme, today = pi?.today;
   const drawings = pi?.drawings ?? [];
@@ -602,7 +603,7 @@ export default function CttChart() {
             className={`px-1 text-[15px] leading-none ${favorites.includes(sym) ? 'text-[var(--warn)]' : 'text-[var(--faint)] hover:text-[var(--muted)]'}`}>
             {favorites.includes(sym) ? '★' : '☆'}
           </button>
-          <TradeBar ref={tradeRef} sym={sym} fixture={fixture} onNote={setFlash} />
+          {!isBreadthSym(sym) && <TradeBar ref={tradeRef} sym={sym} fixture={fixture} onNote={setFlash} />}
           {searchOpen && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setSearchOpen(false)} />
@@ -826,6 +827,13 @@ export default function CttChart() {
               )}
               {shown.map((p, i) => (
                 <div key={p.id} className="min-w-0 min-h-0 flex flex-col" style={cellStyle(grid, i)}>
+                  {isBreadthSym(p.sym) ? (
+                  <BreadthPane
+                    ref={h => { if (h) handles.current.set(p.id, h); else handles.current.delete(p.id); }}
+                    id={p.id} sym={p.sym} tf={p.tf} active={p.id === activePane.id} multi={multi}
+                    onActivate={onActivate} pal={pal} fixture={fixture}
+                  />
+                  ) : (
                   <ChartPane
                     ref={h => { if (h) handles.current.set(p.id, h); else handles.current.delete(p.id); }}
                     id={p.id} sym={p.sym} tf={p.tf} active={p.id === activePane.id} multi={multi}
@@ -838,6 +846,7 @@ export default function CttChart() {
                     compares={compares} setCompares={setCompares}
                     bus={bus} syncCross={ws.syncCross}
                   />
+                  )}
                 </div>
               ))}
             </div>

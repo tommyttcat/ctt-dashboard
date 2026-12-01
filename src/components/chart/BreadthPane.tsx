@@ -1,0 +1,191 @@
+'use client';
+
+/* components/chart/BreadthPane.tsx — the "ATHI" chart: our own count of stocks at today's high (ATHI,
+ * blue) and at today's low (ATLO, grey), with MKM (market momentum) under it (owner, 1 Dec 2026).
+ *
+ * Type ATHI as a symbol in any pane. Counted every minute 9:30-16:00 ET from Webull real-time quotes
+ * of the Liquid Leaders stocks (~920) — api/breadth/athi/tick, lib/breadth/athi. TradingView's
+ * ATHI.US counts every US stock, so its numbers run bigger; the shape is what to compare.
+ * Intraday timeframes show the last five sessions; D / W the closed days (the list starts 1 Dec 2026).
+ *
+ * Cost: past sessions are fetched once (browser-cached a day); today's once a minute in market
+ * hours while the pane is open (lib/poll, paused in a hidden tab). One KV LRANGE a request, owner only.
+ */
+
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { createChart, createTextWatermark, LineSeries, LineStyle, type IChartApi, type ISeriesApi, type UTCTimestamp, type MouseEventParams, type Time } from 'lightweight-charts';
+import { poll, pollMs } from '@/lib/poll';
+import { isTradingDay } from '@/lib/marketCalendar';
+import { bucketSamples, weeklyOf, mkmSeries, type Sample, type DailyPoint, type BreadthBar } from '@/lib/breadth/athi';
+import { TF_MIN, intraday, type Tf, type Pal, type PaneHandle } from './ChartPane';
+
+export const BREADTH_SYMS = ['ATHI', 'ATLO', 'MKM'];
+export const isBreadthSym = (s: string) => BREADTH_SYMS.includes(s.toUpperCase());
+
+const SESSIONS = 5;
+const etDay = (ms: number) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+
+/** The last `n` trading days through today (ET), oldest first. */
+function lastSessions(n: number): string[] {
+  const out: string[] = [];
+  for (let i = 0; out.length < n && i < 20; i++) {
+    const d = etDay(Date.now() - i * 86400_000);
+    if (isTradingDay(d)) out.unshift(d);
+  }
+  return out;
+}
+
+/* Sample mode: a made-up day per session, so the pane can be looked at without production data. */
+function fixtureSamples(d: string): Sample[] {
+  let seed = [...d].reduce((a, ch) => a + ch.charCodeAt(0), 0);
+  const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+  const out: Sample[] = [];
+  let h = 20, l = 20;
+  for (let m = 570; m <= 960; m++) { h = Math.max(0, h + Math.round((rnd() - 0.48) * 6)); l = Math.max(0, l + Math.round((rnd() - 0.52) * 6)); out.push({ m, h, l, n: 920 }); }
+  return out;
+}
+
+interface Props {
+  id: string; sym: string; tf: Tf; active: boolean; multi: boolean;
+  onActivate: (id: string) => void; pal: Pal; fixture: boolean;
+}
+
+const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym, tf, active, multi, onActivate, pal, fixture }, ref) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const sRef = useRef<{ hi: ISeriesApi<'Line'>; lo: ISeriesApi<'Line'>; mkm: ISeriesApi<'Line'>; sig: ISeriesApi<'Line'> } | null>(null);
+  const [days, setDays] = useState<Record<string, Sample[]>>({});
+  const [daily, setDaily] = useState<DailyPoint[]>([]);
+  const [hover, setHover] = useState<number | null>(null);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const isIntra = intraday(tf);
+
+  // ---- data ----
+  const loadDay = useCallback(async (d: string) => {
+    if (fixture) return fixtureSamples(d);
+    const r = await fetch(`/api/admin/chart/athi?d=${d}`);
+    if (!r.ok) throw new Error(String(r.status));
+    return ((await r.json()).samples ?? []) as Sample[];
+  }, [fixture]);
+
+  useEffect(() => {
+    let stale = false;
+    setStatus('loading');
+    if (!isIntra) {
+      const load = () => (fixture ? Promise.resolve(lastSessions(60).map(d => { const s = fixtureSamples(d).at(-1)!; return { d, h: s.h, l: s.l }; }))
+        : fetch('/api/admin/chart/athi?daily=1').then(r => (r.ok ? r.json() : Promise.reject(r.status))).then(j => (j.days ?? []) as DailyPoint[]))
+        .then(x => { if (!stale) { setDaily(x); setStatus('ready'); } }).catch(() => { if (!stale) setStatus('error'); });
+      load();
+      return () => { stale = true; };
+    }
+    const dates = lastSessions(SESSIONS);
+    Promise.all(dates.map(d => loadDay(d).then(s => [d, s] as const).catch(() => [d, [] as Sample[]] as const)))
+      .then(rows => { if (!stale) { setDays(Object.fromEntries(rows)); setStatus('ready'); } });
+    const today = etDay(Date.now());
+    if (fixture || !dates.includes(today)) return () => { stale = true; };
+    const stop = poll(() => { loadDay(today).then(s => { if (!stale) setDays(p => ({ ...p, [today]: s })); }).catch(() => {}); }, pollMs.marketHours(60_000, 900_000));
+    return () => { stale = true; stop(); };
+  }, [isIntra, fixture, loadDay]);
+
+  const bars: BreadthBar[] = useMemo(() => {
+    if (!isIntra) {
+      const b = daily.map(p => ({ t: Date.UTC(+p.d.slice(0, 4), +p.d.slice(5, 7) - 1, +p.d.slice(8, 10)) / 1000, h: p.h, l: p.l }));
+      return tf === 'W' ? weeklyOf(daily) : b;
+    }
+    return Object.keys(days).sort().flatMap(d => bucketSamples(d, days[d], TF_MIN[tf]));
+  }, [isIntra, daily, days, tf]);
+  const mk = useMemo(() => mkmSeries(bars), [bars]);
+
+  // ---- chart ----
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const c = pal.chart;
+    const chart = createChart(el, {
+      autoSize: true,
+      layout: { background: { color: c.bg }, textColor: c.text, fontSize: 10, attributionLogo: false, fontFamily: 'ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif', panes: { separatorColor: c.border, separatorHoverColor: c.cross } },
+      grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
+      rightPriceScale: { borderColor: c.border }, timeScale: { borderColor: c.border, rightOffset: 8, barSpacing: 7, timeVisible: true },
+      crosshair: { vertLine: { color: c.cross, labelBackgroundColor: c.crossLabel }, horzLine: { color: c.cross, labelBackgroundColor: c.crossLabel } },
+    });
+    const hi = chart.addSeries(LineSeries, { color: c.candleUp, lineWidth: 2, priceLineVisible: false, title: 'ATHI' });
+    const lo = chart.addSeries(LineSeries, { color: c.candleDown, lineWidth: 2, priceLineVisible: false, title: 'ATLO' });
+    const mkm = chart.addSeries(LineSeries, { color: pal.vars['--accent'], lineWidth: 2, priceLineVisible: false, title: 'MKM' }, 1);
+    const sig = chart.addSeries(LineSeries, { color: pal.vars['--warn'], lineWidth: 1, priceLineVisible: false, lastValueVisible: false }, 1);
+    for (const [p, st] of [[50, LineStyle.Solid], [80, LineStyle.Dashed], [20, LineStyle.Dashed]] as const) mkm.createPriceLine({ price: p, color: c.border, lineStyle: st, lineWidth: 1, axisLabelVisible: false });
+    chart.panes()[0]?.setStretchFactor(2.2);
+    chart.panes()[1]?.setStretchFactor(1);
+    const wm = chart.panes()[0] ? createTextWatermark(chart.panes()[0], {
+      horzAlign: 'center', vertAlign: 'center',
+      lines: [{ text: `${sym.toUpperCase()}, ${tf.replace('m', '')}`, color: 'rgba(148,163,184,0.10)', fontSize: 64 }, { text: 'Stocks at today’s high / low · MKM', color: 'rgba(148,163,184,0.10)', fontSize: 26 }],
+    }) : null;
+    const onMove = (p: MouseEventParams<Time>) => setHover(p.time == null ? null : (p.time as number));
+    chart.subscribeCrosshairMove(onMove);
+    chartRef.current = chart; sRef.current = { hi, lo, mkm, sig };
+    return () => { chart.unsubscribeCrosshairMove(onMove); wm?.detach(); chart.remove(); chartRef.current = null; sRef.current = null; };
+  }, [pal, sym, tf]);
+
+  useEffect(() => {
+    const s = sRef.current;
+    if (!s) return;
+    const T = (t: number) => t as UTCTimestamp;
+    s.hi.setData(bars.map(b => ({ time: T(b.t), value: b.h })));
+    s.lo.setData(bars.map(b => ({ time: T(b.t), value: b.l })));
+    s.mkm.setData(bars.flatMap((b, i) => (mk.mkm[i] == null ? [] : [{ time: T(b.t), value: mk.mkm[i] as number }])));
+    s.sig.setData(bars.flatMap((b, i) => (mk.signal[i] == null ? [] : [{ time: T(b.t), value: mk.signal[i] as number }])));
+  }, [bars, mk]);
+
+  useImperativeHandle(ref, () => ({
+    undo: () => {}, redo: () => {}, deleteSelected: () => {}, screenshot: () => {}, pickRange: () => {},
+    pan: (dir: 1 | -1) => {
+      const ts = chartRef.current?.timeScale(), r = ts?.getVisibleLogicalRange();
+      if (!ts || !r) return;
+      ts.scrollToPosition(ts.scrollPosition() + dir * Math.max(3, Math.round((r.to - r.from) / 10)), false);
+    },
+    zoom: (dir: 1 | -1) => {
+      const ts = chartRef.current?.timeScale();
+      if (ts) ts.applyOptions({ barSpacing: Math.max(0.5, Math.min(60, ts.options().barSpacing * (dir > 0 ? 1.3 : 1 / 1.3))) });
+    },
+    resetView: () => { const c = chartRef.current; if (!c) return; c.timeScale().resetTimeScale(); c.panes().forEach((_, i) => c.priceScale('right', i).applyOptions({ autoScale: true })); },
+    toggleInvert: () => false,
+  }), []);
+
+  const i = hover != null ? bars.findIndex(b => b.t === hover) : bars.length - 1;
+  const hb = i >= 0 ? bars[i] : null, mv = i >= 0 ? mk.mkm[i] : null, sv = i >= 0 ? mk.signal[i] : null;
+  const rising = i > 0 && mv != null && mk.mkm[i - 1] != null && mv > (mk.mkm[i - 1] as number);
+  const empty = status === 'ready' && bars.length === 0;
+
+  return (
+    <div onPointerDownCapture={() => { if (!active) onActivate(id); }}
+      className={`relative flex-1 min-w-0 min-h-0 flex flex-col ${multi ? `border ${active ? 'border-[var(--accent)]' : 'border-[var(--line)]'}` : ''}`}>
+      {multi && (
+        <div className="h-[26px] shrink-0 flex items-center gap-2 px-2.5 border-b border-[var(--line)] bg-[var(--panel)] text-[11px] tabular-nums select-none">
+          <span className="font-semibold text-[var(--text)]">ATHI / ATLO</span>
+          <span className="text-[var(--muted)]">{tf}</span>
+        </div>
+      )}
+      <div className="relative flex-1 min-h-0">
+        <div className="absolute left-3 top-2.5 z-10 pointer-events-none select-none text-[11px] leading-[1.6] tabular-nums">
+          <div className="flex items-center gap-3 text-[var(--muted)]">
+            <span className="font-semibold text-[var(--text)]">ATHI / ATLO</span>
+            <span>{tf}</span>
+            {hb && <>
+              <span>At high <b className="font-medium" style={{ color: pal.chart.candleUp }}>{hb.h}</b></span>
+              <span>At low <b className="font-medium text-[var(--text)]">{hb.l}</b></span>
+              {mv != null && <span>MKM <b className="font-medium" style={{ color: sv != null && mv >= sv && rising ? 'var(--up)' : sv != null && mv < sv && !rising ? 'var(--down)' : 'var(--text)' }}>{Math.round(mv)} {rising ? '↑' : '↓'}</b>{sv != null && <span className="text-[var(--faint)]"> · sig {Math.round(sv)}</span>}</span>}
+            </>}
+          </div>
+          <div className="text-[10px] text-[var(--faint)]">Liquid Leaders stocks (~920), Webull real time · TradingView counts all US stocks</div>
+        </div>
+        {(status !== 'ready' || empty) && (
+          <div className="absolute inset-0 z-10 grid place-items-center pointer-events-none text-[12px] text-[var(--muted)] text-center px-6">
+            {status === 'loading' ? 'Loading…' : status === 'error' ? 'Breadth data did not load.' : isIntra ? 'No samples yet — counting runs every minute 9:30-16:00 ET on trading days.' : 'No closed days yet — the first lands at 16:00 ET.'}
+          </div>
+        )}
+        <div ref={boxRef} className="absolute inset-0" />
+      </div>
+    </div>
+  );
+});
+
+export default BreadthPane;

@@ -28,9 +28,9 @@ import InfoDot from '@/components/InfoDot';
 import { bdrd as runBdrd, type BdrdResult, type BdrdClusterRow } from '@/lib/chart/bdrd';
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  createChart, createSeriesMarkers, CandlestickSeries, BarSeries, AreaSeries, BaselineSeries, HistogramSeries, LineSeries, CrosshairMode, LineStyle, PriceScaleMode,
+  createChart, createSeriesMarkers, createTextWatermark, CandlestickSeries, BarSeries, AreaSeries, BaselineSeries, HistogramSeries, LineSeries, CrosshairMode, LineStyle, PriceScaleMode,
   type IChartApi, type ISeriesApi, type IPriceLine, type ISeriesMarkersPluginApi, type SeriesMarker, type Time, type UTCTimestamp,
-  type MouseEventParams, type SeriesType,
+  type MouseEventParams, type SeriesType, type ITextWatermarkPluginApi,
 } from 'lightweight-charts';
 import { poll, pollMs } from '@/lib/poll';
 import {
@@ -150,6 +150,9 @@ function mergeLatest(prev: Bar[], latest: Bar[]): Bar[] {
   const first = latest[0].t;
   return [...prev.filter(b => b.t < first), ...latest];
 }
+
+/** Company names for the watermark, one request per symbol per page load. */
+const NAME_CACHE = new Map<string, Promise<string | null>>();
 
 /** Chart time: the New York wall clock, written as UTC seconds, so the axis reads ET. */
 const toChartTime = (ms: number, daily: boolean): UTCTimestamp => {
@@ -650,6 +653,31 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     editRef.current = onEditStudy; openIndRef.current = onOpenIndicators;
   });
 
+  /* Watermark (owner, 1 Dec 2026, TradingView's): "SOXL, 5" and the company name, faint in the middle
+     of the price pane. The name comes from /api/admin/chart/name (Polygon reference, cached a week). */
+  const wmRef = useRef<ITextWatermarkPluginApi<Time> | null>(null);
+  const [coName, setCoName] = useState<string | null>(null);
+  useEffect(() => {
+    let stale = false;
+    setCoName(null);
+    if (fixture) { setCoName('Sample data'); return; }
+    const hit = NAME_CACHE.get(sym);
+    (hit ?? (NAME_CACHE.set(sym, fetch(`/api/admin/chart/name?s=${encodeURIComponent(sym)}`).then(r => (r.ok ? r.json() : null)).then(j => (j?.name as string) ?? null).catch(() => null)), NAME_CACHE.get(sym)!))
+      .then(n => { if (!stale) setCoName(n); });
+    return () => { stale = true; };
+  }, [sym, fixture]);
+  useEffect(() => {
+    const chart = chartRef.current, pane = chart?.panes()[0];
+    if (!chart || !pane) return;
+    const color = light ? 'rgba(15,23,42,0.07)' : 'rgba(148,163,184,0.09)';
+    const lines = [
+      { text: `${sym}, ${tf.replace(/m$/, '')}`, color, fontSize: multi ? 40 : 64 },
+      ...(coName ? [{ text: coName, color, fontSize: multi ? 15 : 26 }] : []),
+    ];
+    if (wmRef.current) wmRef.current.applyOptions({ lines });
+    else wmRef.current = createTextWatermark(pane, { horzAlign: 'center', vertAlign: 'center', lines });
+  }, [sym, tf, coName, multi, light, chartGen]);
+
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
@@ -697,6 +725,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     chart.subscribeDblClick(onDbl);
     return () => {
       chart.unsubscribeCrosshairMove(onMove); chart.unsubscribeDblClick(onDbl); chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
+      wmRef.current?.detach(); wmRef.current = null;
       chart.remove(); chartRef.current = null; candleRef.current = null; extraRef.current = []; linesRef.current = [];
     };
   }, []);
