@@ -290,7 +290,7 @@ export default function Watchlists({ current, onPick, fixture }: { current: stri
   const [opened, setOpened] = useState<Set<string>>(new Set());   // every list starts collapsed (owner, 1 Dec 2026)
   const [sorts, setSorts] = useState<Record<string, Sort>>({});
   const cycle = (label: string, key: SortKey) => setSorts(prev => {
-    const cur = label in prev ? prev[label] : { key: 'chg' as SortKey, dir: -1 as const };
+    const cur = label in prev ? prev[label] : { key: 'dvol' as SortKey, dir: -1 as const };
     // First click: the natural direction (A→Z, high→low, green first); second flips; third resets.
     const first: 1 | -1 = key === 'ticker' || key === 'tier' ? 1 : -1;
     const next: Sort = !cur || cur.key !== key ? { key, dir: first } : cur.dir === first ? { key, dir: (first * -1) as 1 | -1 } : null;
@@ -308,9 +308,9 @@ export default function Watchlists({ current, onPick, fixture }: { current: stri
     return null;
   };
   const ordered = (l: CardList): string[] => {
-    // Default (owner, 1 Dec 2026): biggest % change first. A header click overrides it; the
+    // Default (owner, 1 Dec 2026): highest dollar volume first. A header click overrides it; the
     // third click returns to the card's own order.
-    const so = l.label in sorts ? sorts[l.label] : { key: 'chg' as SortKey, dir: -1 as const };
+    const so = l.label in sorts ? sorts[l.label] : { key: 'dvol' as SortKey, dir: -1 as const };
     if (!so) return l.tickers;
     const val = (t: string): number | string | null => {
       if (so.key === 'ticker') return t;
@@ -425,7 +425,7 @@ export default function Watchlists({ current, onPick, fixture }: { current: stri
                   <div className="pb-2">
                     <div className={`grid ${ROW_COLS} items-center gap-1.5 px-3 h-6 text-[9px] uppercase tracking-[0.08em] text-[var(--faint)] select-none`}>
                       {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Change'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).map(([k, txt, tip]) => {
-                        const so = l.label in sorts ? sorts[l.label] : { key: 'chg' as SortKey, dir: -1 as const };
+                        const so = l.label in sorts ? sorts[l.label] : { key: 'dvol' as SortKey, dir: -1 as const };
                         const arrow = so?.key === k ? (so.dir === 1 ? (k === 'ticker' || k === 'tier' ? ' ↑' : ' ↑') : ' ↓') : '';
                         return (
                           <button key={k} onClick={() => cycle(l.label, k)} title={`Sort by ${tip.toLowerCase()}`}
