@@ -62,6 +62,7 @@
 //   The result reads as one family without any bar claiming something false.
 
 import React, { useEffect, useState, useRef, useCallback } from 'react';
+import { publishData } from '@/lib/cardsBus';
 import MacroScorecardPanel from './MacroScorecardPanel';
 import BenchmarkStrips from './BenchmarkStrip';
 import TickerChartHover from './TickerChartHover';
@@ -81,6 +82,7 @@ import {
   type CapitalFlowRead,
   type TapeDirSetup,
   type TapeDirSignal,
+  mkmCellTone,
 } from '@/lib/indicators/marketScorecard';
 import {
   type ChopMode,
@@ -1087,6 +1089,20 @@ export default function MacroScorecard() {
     '',
     chopVerdict(chopVal, bands),
   ].filter(Boolean).join('\n');
+
+  /* The CTT chart's Market card (lib/cardsBus): Highs/Lows Trend (McClellan, "market momentum")
+     and the CHOP composite, exactly as this scorecard reads them. No-op unless the chart is open. */
+  const mkmV = (breadth as { mkm?: number } | null)?.mkm ?? null;
+  const mkmSig = Number((breadth as { mkmSignal?: number } | null)?.mkmSignal ?? 0);
+  const mkmUp = !!(breadth as { mkmRising?: boolean } | null)?.mkmRising;
+  useEffect(() => {
+    publishData('market', {
+      mkm: mkmV, mkmSignal: mkmSig, mkmRising: mkmUp, mkmTone: mkmV != null ? mkmCellTone(Number(mkmV), mkmSig, mkmUp) : null,
+      chop: chopVal, chopZone: chopVal != null ? chopZoneLabel(chopVal, bands) : null, chopTone: chopVal != null ? chopCellTone(chopVal, bands) : null,
+      trendMax: bands.trend, chopMin: bands.chop, bandsLabel: bands.label, chopTrend, intraday: intraVal, intraStale, hourly: hourVal != null,
+      divergence: divergence.label || null, tip: chopTooltipText, tone: marketTone,
+    });
+  }, [mkmV, mkmSig, mkmUp, chopVal, bands, chopTrend, intraVal, intraStale, hourVal, divergence.label, chopTooltipText, marketTone]);
 
   return (
     /* id is the capture hook for /api/social/scorecard, which screenshots this

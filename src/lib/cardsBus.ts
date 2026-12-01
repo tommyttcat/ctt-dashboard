@@ -12,9 +12,12 @@
 
 import { createContext } from 'react';
 
-export interface CardList { label: string; tickers: string[] }
+export type Tier = 'green' | 'yellow' | 'red';
+/** tiers: each ticker's checklist colour on that card (the row tint the dashboard shows). */
+export interface CardList { label: string; tickers: string[]; tiers: Record<string, Tier> }
 
 const lists = new Map<string, string[]>();
+const tierMaps = new Map<string, Record<string, Tier>>();
 const order: string[] = [];
 const subs = new Set<(l: CardList[]) => void>();
 let queued = false;
@@ -24,26 +27,29 @@ export const CardsHarvestCtx = createContext(false);
 export const cardsBusActive = () => subs.size > 0;
 
 /** A card's current tickers. Safe to call during render: it only stores, and notifies later. */
-export function publishCard(label: string, tickers: string[]): void {
+export function publishCard(label: string, tickers: string[], tiers?: Record<string, Tier | null | undefined>): void {
   if (!subs.size) return;
   const clean = Array.from(new Set(tickers.map(t => t.toUpperCase()).filter(t => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(t))));
-  const prev = lists.get(label);
-  if (prev && prev.length === clean.length && prev.every((t, i) => t === clean[i])) return;
+  const tclean: Record<string, Tier> = {};
+  for (const t of clean) { const v = tiers?.[t]; if (v === 'green' || v === 'yellow' || v === 'red') tclean[t] = v; }
+  const prev = lists.get(label), prevT = tierMaps.get(label) ?? {};
+  if (prev && prev.length === clean.length && prev.every((t, i) => t === clean[i] && prevT[t] === tclean[t])) return;
   if (!lists.has(label)) order.push(label);
   lists.set(label, clean);
+  tierMaps.set(label, tclean);
   if (queued) return;
   queued = true;
   queueMicrotask(() => {
     queued = false;
-    const snap = order.map(l => ({ label: l, tickers: lists.get(l) ?? [] }));
+    const snap = order.map(l => ({ label: l, tickers: lists.get(l) ?? [], tiers: tierMaps.get(l) ?? {} }));
     subs.forEach(f => f(snap));
   });
 }
 
 export function subscribeCards(f: (l: CardList[]) => void): () => void {
   subs.add(f);
-  f(order.map(l => ({ label: l, tickers: lists.get(l) ?? [] })));
-  return () => { subs.delete(f); if (!subs.size) { lists.clear(); order.length = 0; } };
+  f(order.map(l => ({ label: l, tickers: lists.get(l) ?? [], tiers: tierMaps.get(l) ?? {} })));
+  return () => { subs.delete(f); if (!subs.size) { lists.clear(); tierMaps.clear(); order.length = 0; } };
 }
 
 /* ---- non-ticker cards: Sector Performance / Concentration and Key Events --------------------
