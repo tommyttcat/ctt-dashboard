@@ -521,7 +521,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                         return (
                           <button key={k} onClick={() => cycle(l.label, k)} title={`Sort by ${tip.toLowerCase()}`}
                             className={`${k === 'ticker' || k === 'tier' ? 'text-left' : 'text-right'} ${so?.key === k ? 'text-[var(--accent)]' : 'hover:text-[var(--muted)]'}`}>
-                            {k === 'tier' ? '●' : txt}{arrow}
+                            {k === 'tier' ? '' : txt}{arrow}
                           </button>
                         );
                       })}
@@ -544,18 +544,16 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                           {l.label === FAV ? (
                             /* Favorites: the dot turns into a remove × while the row is hovered (owner, 1 Dec 2026). */
                             <span className="relative w-2 h-3 grid place-items-center">
-                              <span className="w-1.5 h-1.5 rounded-full group-hover/row:opacity-0" style={{ background: tier === 'green' ? 'var(--up)' : tier === 'red' ? 'var(--down)' : tier === 'yellow' ? 'var(--warn)' : 'transparent' }} />
+                              <span className="group-hover/row:opacity-0">{newsFlags[t] && <span title="News behind the move — hover the row for it" className="text-[8px] leading-none text-[#facc15]">★</span>}</span>
                               <span role="button" aria-label={`Remove ${t} from Favorites`} title={`Remove ${t} from Favorites`}
                                 onClick={e => { e.stopPropagation(); onRemoveFav(t); }}
                                 className="absolute inset-0 -m-1 grid place-items-center text-[13px] leading-none opacity-0 group-hover/row:opacity-100 text-[var(--muted)] hover:text-[var(--down)]">×</span>
                             </span>
                           ) : (
-                            <span className="w-1.5 h-1.5 rounded-full" style={{ background: tier === 'green' ? 'var(--up)' : tier === 'red' ? 'var(--down)' : tier === 'yellow' ? 'var(--warn)' : 'transparent' }} />
+                            /* No checklist dot (owner, 1 Dec 2026 — the row tint carries the colour); the news ★ lives here. */
+                            <span className="grid place-items-center">{newsFlags[t] && <span title="News behind the move — hover the row for it" className="text-[8px] leading-none text-[#facc15]">★</span>}</span>
                           )}
-                          <span className={`relative font-medium ${on ? 'text-[var(--accent)]' : ''}`}>
-                            {newsFlags[t] && <span title="News behind the move — hover for it" className="absolute -left-[7px] top-1/2 -translate-y-1/2 text-[7px] leading-none text-[#facc15]">★</span>}
-                            {t}
-                          </span>
+                          <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{t}</span>
                           <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
                           <span className="text-right font-medium" style={{ color: q ? (q.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
                             {q ? `${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(1)}%` : '—'}
