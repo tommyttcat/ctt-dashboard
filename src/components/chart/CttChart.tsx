@@ -1357,12 +1357,16 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', children }: 
   useEffect(() => {
     if (pinned) return;
     const open = () => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } setShown(true); };
+    /* Touch screens send copies of mouse events after taps and swipes, which popped the column out on its own
+       (owner, 1 Dec 2026, iPad). Only a real mouse or trackpad opens it at the edge; a finger uses the edge tab. */
+    let mouse = !window.matchMedia('(pointer: coarse)').matches;
+    const onPtr = (e: PointerEvent) => { mouse = e.pointerType === 'mouse'; };
     const nearEdge = (x: number, pad: number) => (side === 'left' ? x <= pad : x >= window.innerWidth - pad);
     /* Hide from the pointer's position too (owner, 1 Dec 2026: "sidebars get stuck"): a column opened by a flick
        past the edge, or by leaving the window, never saw a mouseleave when the pointer came back elsewhere. Now any
        move that lands clear of the open column (8 px slack) hides it after 0.25 s, however the pointer got there. */
     const onMove = (e: MouseEvent) => {
-      if (window.innerWidth < 768) return;
+      if (window.innerWidth < 768 || !mouse) return;
       if (!e.buttons && nearEdge(e.clientX, 6)) { open(); return; }
       if (!shownRef.current) return;
       // Judge against where the column comes to rest, not its live box: mid-slide it is still partly off-screen,
@@ -1375,7 +1379,7 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', children }: 
       if (over) { if (timer.current) { clearTimeout(timer.current); timer.current = null; } }
       else if (!timer.current) later(false, 250);
     };
-    const onOut = (e: MouseEvent) => { if (!e.relatedTarget && window.innerWidth >= 768 && nearEdge(e.clientX, 24)) open(); };
+    const onOut = (e: MouseEvent) => { if (mouse && !e.relatedTarget && window.innerWidth >= 768 && nearEdge(e.clientX, 24)) open(); };
     // A tap outside the open column closes it (iPad), whether or not the browser also sends a mouse move.
     const onDown = (e: PointerEvent) => {
       if (e.pointerType === 'mouse' || !shownRef.current) return;
@@ -1383,8 +1387,14 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', children }: 
     };
     window.addEventListener('mousemove', onMove);
     document.addEventListener('mouseout', onOut);
+    window.addEventListener('pointerdown', onPtr, true);
+    window.addEventListener('pointermove', onPtr, true);
     window.addEventListener('pointerdown', onDown);
-    return () => { window.removeEventListener('mousemove', onMove); document.removeEventListener('mouseout', onOut); window.removeEventListener('pointerdown', onDown); };
+    return () => {
+      window.removeEventListener('mousemove', onMove); document.removeEventListener('mouseout', onOut);
+      window.removeEventListener('pointerdown', onPtr, true); window.removeEventListener('pointermove', onPtr, true);
+      window.removeEventListener('pointerdown', onDown);
+    };
   }, [pinned, side]);
   const pin = (
     <button onClick={onPin} title={pinned ? 'Unpin — hide until the pointer reaches this edge' : 'Pin — keep this column open'} aria-pressed={pinned}
