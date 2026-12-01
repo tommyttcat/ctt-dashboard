@@ -527,7 +527,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     /* Favorites first, always shown (owner, 30 Nov 2026). A ticker's colour is the one a card gives it. */
     const tiers: Record<string, Tier> = {};
     for (const t of favorites) for (const l of cards) { const tr = l.tiers[t]; if (tr) { tiers[t] = tr; break; } }
-    // Social Sentiment first, under Top Catalysts (owner, 1 Dec 2026); then the Watchlists heading, Favorites, the rest.
+    // Favorites renders above Top Catalysts; under Catalysts come Social Sentiment, then the rest (owner, 1 Dec 2026).
     const SS = 'Social Sentiment';
     return [...cards.filter(l => l.label === SS), { label: FAV, tickers: favorites, tiers, rvol: {}, cnf: {} }, ...cards.filter(l => l.label !== SS)];
   }, [lists, favorites, moverTab]);
@@ -588,22 +588,12 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     document.querySelector<HTMLElement>('[data-wl-current="1"]')?.scrollIntoView({ block: 'nearest' });
   }, [current]);
 
-  return (
-    <div className="text-[12px]">
-      <div className="px-3 pt-3">
-        <MarketCard fixture={fixture} />
-        <SectorsCard onPick={onPick} current={current} fixture={fixture} />
-        <CatalystsCard onPick={onPick} current={current} quotes={quotes} fixture={fixture} onTickers={setCatTickers} metric={metric} showExt={showExt} tierOf={tierOf} />
-      </div>
-      <div className="px-3 pt-2 pb-3">
-        {shown.length === 0 && <p className="px-1 py-2 text-[var(--muted)]">Loading the summary cards…</p>}
-        <div className="space-y-2.5">
-          {shown.map((l, li) => {
+  const renderList = (l: CardList, li: number) => {
             const groupHead = isScan(l.label) && (li === 0 || !isScan(shown[li - 1].label));
             const open = opened.has(openKey(l.label));
             return (
               <React.Fragment key={l.label}>
-              {/* The Watchlists heading sits over Favorites; Social Sentiment rides above it, under Top Catalysts (owner, 1 Dec 2026). */}
+              {/* The Watchlists heading sits over Favorites, which renders above Top Catalysts (owner, 1 Dec 2026). */}
               {l.label === FAV && (
                 <div className="flex items-center px-1 pt-1">
                   <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Watchlists</h3>
@@ -718,7 +708,25 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
               </section>
               </React.Fragment>
             );
-          })}
+  };
+
+  return (
+    <div className="text-[12px]">
+      <div className="px-3 pt-3">
+        <MarketCard fixture={fixture} />
+        <SectorsCard onPick={onPick} current={current} fixture={fixture} />
+      </div>
+      {/* The Watchlists heading and Favorites sit above Top Catalysts (owner, 1 Dec 2026). */}
+      <div className="px-3 pb-2.5">
+        {shown.map((l, li) => (l.label === FAV ? renderList(l, li) : null))}
+      </div>
+      <div className="px-3">
+        <CatalystsCard onPick={onPick} current={current} quotes={quotes} fixture={fixture} onTickers={setCatTickers} metric={metric} showExt={showExt} tierOf={tierOf} />
+      </div>
+      <div className="px-3 pt-2 pb-3">
+        {shown.length === 0 && <p className="px-1 py-2 text-[var(--muted)]">Loading the summary cards…</p>}
+        <div className="space-y-2.5">
+          {shown.map((l, li) => (l.label === FAV ? null : renderList(l, li)))}
         </div>
       </div>
     </div>
