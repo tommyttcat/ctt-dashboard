@@ -406,6 +406,9 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     return [{ label: FAV, tickers: favorites, tiers, rvol: {} }, ...cards];
   }, [lists, favorites]);
   const [catTickers, setCatTickers] = useState<string[]>([]);
+  /* ★ = news behind the move (CTT's own: scan article / headline, catalyst read) — one batch lookup
+     every 10 min for the shown tickers (api/admin/chart/news-flags). */
+  const [newsFlags, setNewsFlags] = useState<Record<string, true>>({});
   // One sorted, de-duplicated list: the same URL every poll, so the edge cache holds (see route).
   /* Webull's snapshot takes 100 symbols: the open lists (and Favorites) get them first, then the
      catalysts, then the rest — before, an alphabetical cut left open lists blank past ~M. Sorted
@@ -415,6 +418,16 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     return Array.from(new Set([...first, ...catTickers, ...shown.flatMap(l => l.tickers)])).slice(0, 100).sort().join(',');
   }, [shown, catTickers, opened]);
 
+  const flagKey = useMemo(() => Array.from(new Set(shown.flatMap(l => l.tickers))).sort().join(','), [shown]);
+  useEffect(() => {
+    if (fixture) { setNewsFlags({ NVDA: true, MU: true, MRVL: true }); return; }
+    if (!flagKey) return;
+    let on = true;
+    const load = () => fetch(`/api/admin/chart/news-flags?s=${flagKey}`).then(r => (r.ok ? r.json() : null)).then(j => { if (on && j?.flags) setNewsFlags(j.flags); }).catch(() => {});
+    const t = setTimeout(load, 1500);   // after the lists settle
+    const stop = poll(load, 600_000);
+    return () => { on = false; clearTimeout(t); stop(); };
+  }, [flagKey, fixture]);
   useEffect(() => {
     if (fixture || !symKey) return;
     let on = true;
@@ -539,7 +552,10 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                           ) : (
                             <span className="w-1.5 h-1.5 rounded-full" style={{ background: tier === 'green' ? 'var(--up)' : tier === 'red' ? 'var(--down)' : tier === 'yellow' ? 'var(--warn)' : 'transparent' }} />
                           )}
-                          <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{t}</span>
+                          <span className={`relative font-medium ${on ? 'text-[var(--accent)]' : ''}`}>
+                            {newsFlags[t] && <span title="News behind the move — hover for it" className="absolute -left-[7px] top-1/2 -translate-y-1/2 text-[7px] leading-none text-[#facc15]">★</span>}
+                            {t}
+                          </span>
                           <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
                           <span className="text-right font-medium" style={{ color: q ? (q.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
                             {q ? `${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(1)}%` : '—'}
