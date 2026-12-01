@@ -117,8 +117,8 @@ import { fitScore, isLate } from '@/lib/scans/fit';
 import { NextResponse } from 'next/server';
 import { tightnessOf } from '@/lib/scans/tightness';
 
-/* Top Movers Gainers: RS floor (12 Oct 2026). */
-const TOPMOVER_MIN_RS = 50;
+/* Top Movers Gainers had an RS 50+ floor from 12 Oct 2026; the owner dropped it 1 Dec 2026 (FCEL +24% at RS 11
+   was missing). Gainers now rank on the move; Stage 3/4 and the $20M floor still apply. */
 import { neglectOf } from '@/lib/scans/neglect';
 import { kv } from '@vercel/kv';
 import { computeRMV } from '@/lib/indicators/rmv';
@@ -1209,14 +1209,13 @@ async function runScan(request: Request) {
     const etfGainersRaw = [...knownEtfsRaw].sort((a: any, b: any) => b._liveChg - a._liveChg).slice(0, 20);
     const etfLosersRaw = [...knownEtfsRaw].sort((a: any, b: any) => a._liveChg - b._liveChg).slice(0, 20);
     const regularStocksRaw = viableSetups.filter((t: any) => !ETF_TARGET_MAP[t.ticker] && !MEGA_CAP_TICKERS.has(t.ticker));
-    /* Gainers: RS 50+ first (12 Oct 2026, owner's call) — the rating is already loaded, so
-       the 40 that get enriched are ones that can pass; not-Stage-3/4 and the $20M floor are
-       checked after enrichment (finalTopMovers). */
+    /* Gainers: the 40 biggest % movers get enriched (no RS floor since 1 Dec 2026); not-Stage-3/4 and
+       the $20M floor are checked after enrichment (finalTopMovers). */
     /* A cheap liquidity screen BEFORE the 40-name cut (27 Oct 2026): yesterday's dollar volume
        at a fifth of the $20M floor. The biggest % losers are mostly illiquid small caps that the
        floor removes after enrichment, which left the Losers tab thin. */
     const liquidEnough = (t: { prevDay?: { c?: number; v?: number } }) => (t.prevDay?.c ?? 0) * (t.prevDay?.v ?? 0) >= SCANNER.minAvgDollarVol / 5;
-    let gainersRaw = [...regularStocksRaw].filter((t: any) => t._liveChg >= SCANNER.minChange && (rsLookup.get(t.ticker) ?? -1) >= TOPMOVER_MIN_RS && liquidEnough(t)).sort((a: any, b: any) => b._liveChg - a._liveChg).slice(0, 40);
+    let gainersRaw = [...regularStocksRaw].filter((t: any) => t._liveChg >= SCANNER.minChange && liquidEnough(t)).sort((a: any, b: any) => b._liveChg - a._liveChg).slice(0, 40);
     let losersRaw = [...regularStocksRaw].filter(liquidEnough).sort((a: any, b: any) => a._liveChg - b._liveChg).slice(0, 40);
     /* Surfaced to the Top Movers card via scan_meta so it can label the
        Gainers/Losers tabs as pre-market or after-hours when they come from
@@ -1887,10 +1886,10 @@ async function runScan(request: Request) {
     } catch (e) { console.error('[scanner] fundamental enrichment failed:', e); }
 
     /* Every tab gets the site-wide floor (12 Oct 2026): $3+ (the universe gate) and $20M+ a
-       day on the 20-day average. Gainers also need RS 50+ and not Stage 3/4, the $Vol bar.
+       day on the 20-day average. Gainers also need to be out of Stage 3/4 (the RS 50+ floor went 1 Dec 2026).
        Losers and the ETF tabs stay as awareness, floor only. */
     const floorOk = (r: any) => r !== undefined && r.vol >= SCANNER.minVolume * volShareNow && (r.avgDollarVol ?? (r.avgVol ?? 0) * (r.price ?? 0)) >= SCANNER.minAvgDollarVol;
-    const strongOk = (r: any) => (r.rsRating ?? -1) >= TOPMOVER_MIN_RS && !/^(stage\s*)?[34]/i.test(String(r.stage ?? '').trim());
+    const strongOk = (r: any) => !/^(stage\s*)?[34]/i.test(String(r.stage ?? '').trim());
     const finalTopMovers = {
       'Mega Caps': megaCapsRaw.map((t: any) => enrichedMap.get(t.ticker)).filter((r: any) => r !== undefined).slice(0, 10),
       'Gainers': gainersRaw.map((t: any) => enrichedMap.get(t.ticker)).filter((r: any) => floorOk(r) && strongOk(r)).slice(0, 10),
