@@ -18,14 +18,19 @@
  * pass comes next; until then narrow screens stack the panel under the chart.
  *
  * Dev only: /admin/chart?fixture=1 on localhost draws sample data and makes no network calls.
+ *
+ * Chart engine attribution (Apache-2.0 licence of lightweight-charts): the on-chart logo is off
+ * (owner, 1 Dec 2026), so the licence's link requirement is met by the "Chart engine by
+ * TradingView" link in the status bar. Do not remove that link while the logo is off.
+ * NOTICE: TradingView Lightweight Charts™ Copyright (c) 2025 TradingView, Inc. https://www.tradingview.com/
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
-  createChart, createSeriesMarkers, CandlestickSeries, HistogramSeries, LineSeries, CrosshairMode, LineStyle,
+  createChart, createSeriesMarkers, CandlestickSeries, BarSeries, AreaSeries, BaselineSeries, HistogramSeries, LineSeries, CrosshairMode, LineStyle, PriceScaleMode,
   type IChartApi, type ISeriesApi, type IPriceLine, type ISeriesMarkersPluginApi, type SeriesMarker, type Time, type UTCTimestamp,
-  type MouseEventParams,
+  type MouseEventParams, type SeriesType,
 } from 'lightweight-charts';
 import { poll, pollMs } from '@/lib/poll';
 import {
@@ -51,6 +56,35 @@ type Tf = '1m' | '5m' | '15m' | '1h' | 'D' | 'W';
 const TFS: Tf[] = ['1m', '5m', '15m', '1h', 'D', 'W'];
 const TF_MIN: Record<Tf, number> = { '1m': 1, '5m': 5, '15m': 15, '1h': 60, D: 0, W: 0 };
 const intraday = (tf: Tf) => tf !== 'D' && tf !== 'W';
+
+type ChartType = 'candles' | 'hollow' | 'ha' | 'bars' | 'line' | 'area' | 'baseline';
+const CHART_TYPES: [ChartType, string][] = [['candles', 'Candles'], ['hollow', 'Hollow candles'], ['ha', 'Heikin Ashi'], ['bars', 'Bars'], ['line', 'Line'], ['area', 'Area'], ['baseline', 'Baseline']];
+type ScaleMode = 'normal' | 'log' | 'pct';
+/* Date ranges: the timeframe each one picks and how much it shows. */
+const RANGES: { label: string; tf: Tf; span: number | 'ytd' | 'all' }[] = [
+  { label: '1D', tf: '1m', span: 1 }, { label: '5D', tf: '5m', span: 5 }, { label: '1M', tf: '1h', span: 22 },
+  { label: '3M', tf: 'D', span: 63 }, { label: '6M', tf: 'D', span: 126 }, { label: 'YTD', tf: 'D', span: 'ytd' },
+  { label: '1Y', tf: 'D', span: 252 }, { label: '5Y', tf: 'W', span: 260 }, { label: 'All', tf: 'W', span: 'all' },
+];
+const COMPARE_COLORS = ['#f5b94a', '#38bdf8', '#e879f9', '#a3e635'];
+
+/** Heikin Ashi bars from real bars. */
+function heikinAshi(b: Bar[]): Bar[] {
+  const out: Bar[] = [];
+  for (let i = 0; i < b.length; i++) {
+    const c = (b[i].o + b[i].h + b[i].l + b[i].c) / 4;
+    const o = i === 0 ? (b[i].o + b[i].c) / 2 : (out[i - 1].o + out[i - 1].c) / 2;
+    out.push({ t: b[i].t, o, h: Math.max(b[i].h, o, c), l: Math.min(b[i].l, o, c), c, v: b[i].v });
+  }
+  return out;
+}
+
+/** Poll results replace the newest bars but keep older history loaded by scroll-back. */
+function mergeLatest(prev: Bar[], latest: Bar[]): Bar[] {
+  if (!prev.length || !latest.length) return latest.length ? latest : prev;
+  const first = latest[0].t;
+  return [...prev.filter(b => b.t < first), ...latest];
+}
 
 type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean };
 const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true };
@@ -145,6 +179,9 @@ const IconRedo = () => <I d={<><path d="m15 14 5-5-5-5" /><path d="M20 9H10a6 6 
 const IconEye = () => <I d={<><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="2.5" /></>} />;
 const IconTrash = () => <I d={<><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13" /></>} />;
 const IconGear = () => <I className="w-3.5 h-3.5" d={<><circle cx="12" cy="12" r="3" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" /></>} />;
+const IconCandles = () => <I d={<><path d="M8 3v4M8 17v4M16 5v3M16 15v4" /><rect x="5.5" y="7" width="5" height="10" rx="1" /><rect x="13.5" y="8" width="5" height="7" rx="1" /></>} />;
+const IconCompare = () => <I d={<><path d="M3 17l5-6 4 3 5-7 4 4" /><path d="M3 20l5-3 4 1 5-4 4 1" strokeOpacity={0.5} /></>} />;
+const IconCamera = () => <I d={<><path d="M4 8h3l2-2.5h6L17 8h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></>} />;
 const IconX = () => <I className="w-3.5 h-3.5" d={<path d="M6 6l12 12M18 6 6 18" />} />;
 
 const TOOLS: { id: Tool; label: string; key?: string; icon: React.ReactNode }[][] = [
@@ -182,6 +219,7 @@ export default function CttChart() {
   const [editing, setEditing] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [bars, setBars] = useState<Bar[]>([]);
+  const [barsKey, setBarsKey] = useState('');   // which ticker|timeframe `bars` belongs to
   const [daily, setDaily] = useState<Bar[]>([]);
   const [meta, setMeta] = useState<{ source: string; delayed: boolean; at: number } | null>(null);
   const [exact, setExact] = useState<ExactLevels | null>(null);
@@ -199,6 +237,18 @@ export default function CttChart() {
   const [hover, setHover] = useState<{ bar: Bar | null; marks: string[] }>({ bar: null, marks: [] });
   const [ready, setReady] = useState(false);
   const [fixture, setFixture] = useState(false);
+  const [chartType, setChartType] = useState<ChartType>('candles');
+  const [scaleMode, setScaleMode] = useState<ScaleMode>('normal');
+  const [autoScale, setAutoScale] = useState(true);
+  const [ext, setExt] = useState(true);
+  const [compares, setCompares] = useState<string[]>([]);
+  const [compareBars, setCompareBars] = useState<Record<string, Bar[]>>({});
+  const [menu, setMenu] = useState<'type' | 'compare' | null>(null);
+  const [compareInput, setCompareInput] = useState('');
+  const [chartGen, setChartGen] = useState(0);
+  const [rangeTick, setRangeTick] = useState(0);
+  const rangeRef = useRef<(typeof RANGES)[number] | null>(null);
+  const older = useRef<{ loading: boolean; end: boolean }>({ loading: false, end: false });
   const searchRef = useRef<HTMLInputElement>(null);
 
   // ---- URL + saved settings ----
@@ -211,6 +261,9 @@ export default function CttChart() {
     setToggles(loadLocal('ctt_chart_toggles', DEFAULT_TOGGLES));
     try { setRecent(JSON.parse(localStorage.getItem('ctt_chart_recent') || '[]')); } catch { /* none */ }
     setPanelOpen(localStorage.getItem('ctt_chart_panel') !== '0');
+    const ct = localStorage.getItem('ctt_chart_type') as ChartType | null;
+    if (ct && CHART_TYPES.some(x => x[0] === ct)) setChartType(ct);
+    setExt(localStorage.getItem('ctt_chart_ext') !== '0');
     try { const st = JSON.parse(localStorage.getItem('ctt_chart_studies') || '[]'); if (Array.isArray(st)) setStudies(st.filter((x: StudyInst) => studyById(x?.id))); } catch { /* none */ }
     setReady(true);
   }, []);
@@ -225,12 +278,13 @@ export default function CttChart() {
   useEffect(() => { if (ready) localStorage.setItem('ctt_chart_toggles', JSON.stringify(toggles)); }, [toggles, ready]);
   useEffect(() => { if (ready) localStorage.setItem('ctt_chart_studies', JSON.stringify(studies)); }, [studies, ready]);
   useEffect(() => { if (ready) localStorage.setItem('ctt_chart_panel', panelOpen ? '1' : '0'); }, [panelOpen, ready]);
+  useEffect(() => { if (ready) { localStorage.setItem('ctt_chart_type', chartType); localStorage.setItem('ctt_chart_ext', ext ? '1' : '0'); } }, [chartType, ext, ready]);
 
   // ---- data ----
   const loadBars = useCallback(async (s: string, t: Tf, signal?: { stale: boolean }) => {
     if (fixture) {
       const b = t === 'D' ? fixtureDaily(s) : t === 'W' ? fixtureDaily(s) : fixtureIntraday(s, TF_MIN[t]);
-      setErr(null); setBars(b); setExact(null); setMeta({ source: 'sample data', delayed: false, at: Date.now() });
+      setErr(null); setBars(b); setBarsKey(`${s}|${t}`); setExact(null); setMeta({ source: 'sample data', delayed: false, at: Date.now() });
       if (t === 'D') setDaily(b);
       return;
     }
@@ -244,14 +298,15 @@ export default function CttChart() {
     const j = (await res.json()) as BarsResp;
     if (signal?.stale) return;
     setErr(null);
-    setBars(unpack(j.bars)); setExact(j.exact); setMeta({ source: j.source, delayed: j.delayed, at: Date.now() });
+    const latest = unpack(j.bars);
+    setBars(prev => mergeLatest(prev, latest)); setBarsKey(`${s}|${t}`); setExact(j.exact); setMeta({ source: j.source, delayed: j.delayed, at: Date.now() });
     if (t === 'D') setDaily(unpack(j.bars));
   }, [fixture]);
 
   useEffect(() => {
     if (!ready) return;
     const sig = { stale: false };
-    setBars([]); setExact(null); setHover({ bar: null, marks: [] }); fitNext.current = true;
+    setBars([]); setBarsKey(''); setExact(null); setHover({ bar: null, marks: [] }); fitNext.current = true; older.current = { loading: false, end: fixture };
     loadBars(sym, tf, sig);
     if (tf !== 'D') {
       if (fixture) setDaily(fixtureDaily(sym));
@@ -333,17 +388,31 @@ export default function CttChart() {
 
   // ---- indicators ----
   const isDaily = !intraday(tf);
+  // What the chart shows: with pre/post-market off, regular-hours bars only. Indicators read the
+  // shown bars; OR Levels reads every bar (it needs the pre-market).
+  const view = useMemo(() => {
+    if (barsKey !== `${sym}|${tf}`) return [];
+    const src = isDaily || ext ? bars : bars.filter(b => { const m = etClock(b.t).mins; return m >= 570 && m < 960; });
+    // Never two bars on one chart time (the chart refuses unordered data): keep the later one.
+    const out: Bar[] = [];
+    for (const b of src) {
+      const t = toChartTime(b.t, isDaily);
+      if (out.length && t <= toChartTime(out[out.length - 1].t, isDaily)) { if (t === toChartTime(out[out.length - 1].t, isDaily)) out[out.length - 1] = b; continue; }
+      out.push(b);
+    }
+    return out;
+  }, [bars, ext, isDaily, barsKey, sym, tf]);
   const calc = useMemo(() => {
-    if (!bars.length) return null;
-    const clouds = toggles.clouds ? emaClouds(bars) : [];
+    if (!view.length) return null;
+    const clouds = toggles.clouds ? emaClouds(view) : [];
     const or = toggles.or && !isDaily && daily.length ? orLevels(bars, daily, {}, exact) : null;
-    const rmv = rmvSeries(bars);
-    const { rme, ext } = rmeSeries(bars);
-    const regime = rmveRegime(bars, rmv, rme);
-    return { clouds, or, rmv, rme, ext, regime };
-  }, [bars, daily, exact, toggles.clouds, toggles.or, isDaily]);
+    const rmv = rmvSeries(view);
+    const { rme, ext: extPct } = rmeSeries(view);
+    const regime = rmveRegime(view, rmv, rme);
+    return { clouds, or, rmv, rme, ext: extPct, regime };
+  }, [view, bars, daily, exact, toggles.clouds, toggles.or, isDaily]);
 
-  const studyOut = useMemo(() => studies.map(st => ({ st, out: st.id === 'vp' ? null : computeInst(st, bars) })), [studies, bars]);
+  const studyOut = useMemo(() => studies.map(st => ({ st, out: st.id === 'vp' ? null : computeInst(st, view) })), [studies, view]);
 
   const refPrice = daily.length ? daily[daily.length - 1].c : bars.length ? bars[bars.length - 1].c : null;
   const effBrief = useMemo(() => (fixture && refPrice ? fixtureBrief(sym, refPrice) : brief), [fixture, refPrice, sym, brief]);
@@ -361,7 +430,7 @@ export default function CttChart() {
   // ---- chart ----
   const boxRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
-  const candleRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const candleRef = useRef<ISeriesApi<SeriesType> | null>(null);
   const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const shapesRef = useRef<ShapesPrimitive | null>(null);
   const topShapesRef = useRef<ShapesPrimitive | null>(null);
@@ -378,20 +447,14 @@ export default function CttChart() {
     if (!el) return;
     const chart = createChart(el, {
       autoSize: true,
-      layout: { fontFamily: 'ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif', fontSize: 11, attributionLogo: true },
+      layout: { fontFamily: 'ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif', fontSize: 11, attributionLogo: false },
       timeScale: { rightOffset: 8, barSpacing: 7 },
       crosshair: { mode: CrosshairMode.Normal },
     });
-    const candle = chart.addSeries(CandlestickSeries, {});
-    const shapes = new ShapesPrimitive('bottom');
-    const top = new ShapesPrimitive('top');
-    candle.attachPrimitive(shapes);
-    candle.attachPrimitive(top);
-    const layer = new DrawLayer();
-    candle.attachPrimitive(layer);
-    layerRef.current = layer;
-    chartRef.current = chart; candleRef.current = candle; shapesRef.current = shapes; topShapesRef.current = top;
-    markersRef.current = createSeriesMarkers(candle, []);
+    chartRef.current = chart;
+    // Scroll-back: near the left edge, load an older page.
+    const onRange = (r: { from: number; to: number } | null) => { if (r && r.from < 12) loadOlderRef.current?.(); };
+    chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
     const onMove = (p: MouseEventParams<Time>) => {
       if (!p.time) { setHover(h => (h.bar ? { bar: null, marks: [] } : h)); return; }
       const t = p.time as number;
@@ -401,8 +464,34 @@ export default function CttChart() {
       setHover(h => (h.bar === b && h.marks.length === marks.length ? h : { bar: b, marks }));
     };
     chart.subscribeCrosshairMove(onMove);
-    return () => { chart.unsubscribeCrosshairMove(onMove); chart.remove(); chartRef.current = null; candleRef.current = null; };
+    return () => { chart.unsubscribeCrosshairMove(onMove); chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange); chart.remove(); chartRef.current = null; candleRef.current = null; };
   }, []);
+
+  // The price series, by chart type; drawings and overlays ride on it.
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const main: ISeriesApi<SeriesType> =
+      chartType === 'bars' ? chart.addSeries(BarSeries, { thinBars: false })
+      : chartType === 'line' ? chart.addSeries(LineSeries, { lineWidth: 2 })
+      : chartType === 'area' ? chart.addSeries(AreaSeries, { lineWidth: 2 })
+      : chartType === 'baseline' ? chart.addSeries(BaselineSeries, { lineWidth: 2 })
+      : chart.addSeries(CandlestickSeries, {});
+    const shapes = new ShapesPrimitive('bottom');
+    const top = new ShapesPrimitive('top');
+    main.attachPrimitive(shapes);
+    main.attachPrimitive(top);
+    const layer = new DrawLayer();
+    main.attachPrimitive(layer);
+    layerRef.current = layer; candleRef.current = main; shapesRef.current = shapes; topShapesRef.current = top;
+    vpRef.current = null;
+    markersRef.current = createSeriesMarkers(main, []);
+    setChartGen(g => g + 1);
+    return () => {
+      linesRef.current = [];
+      try { chartRef.current?.removeSeries(main); } catch { /* chart already gone */ }
+    };
+  }, [chartType]);
 
   // Theme → chart colours.
   useEffect(() => {
@@ -419,8 +508,23 @@ export default function CttChart() {
         horzLine: { color: c.cross, width: 1, style: LineStyle.Dashed, labelBackgroundColor: c.crossLabel },
       },
     });
-    candle.applyOptions({ upColor: c.up, downColor: c.down, borderUpColor: c.up, borderDownColor: c.down, wickUpColor: c.up, wickDownColor: c.down });
-  }, [pal]);
+    const hollow = chartType === 'hollow';
+    if (chartType === 'line') candle.applyOptions({ color: pal.vars['--accent'] });
+    else if (chartType === 'area') candle.applyOptions({ lineColor: pal.vars['--accent'], topColor: pal.vars['--accent-soft'], bottomColor: 'rgba(0,0,0,0)' });
+    else if (chartType === 'baseline') candle.applyOptions({ topLineColor: c.up, bottomLineColor: c.down, topFillColor1: c.volUp, topFillColor2: 'rgba(0,0,0,0)', bottomFillColor1: 'rgba(0,0,0,0)', bottomFillColor2: c.volDn });
+    else if (chartType === 'bars') candle.applyOptions({ upColor: c.up, downColor: c.down });
+    else candle.applyOptions({ upColor: hollow ? 'rgba(0,0,0,0)' : c.up, downColor: c.down, borderUpColor: c.up, borderDownColor: c.down, wickUpColor: c.up, wickDownColor: c.down });
+  }, [pal, chartType, chartGen]);
+
+  // Price scale: normal / log / percent, auto-fit. Comparing tickers forces percent.
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const mode = compares.length || scaleMode === 'pct' ? PriceScaleMode.Percentage : scaleMode === 'log' ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal;
+    chart.priceScale('right', 0).applyOptions({ mode, autoScale });
+    // Indicator panes keep their own plain scale.
+    chart.panes().forEach((_, i) => { if (i > 0) chart.priceScale('right', i).applyOptions({ mode: PriceScaleMode.Normal, autoScale: true }); });
+  }, [scaleMode, autoScale, compares.length, chartGen, studies, toggles.rmve, toggles.rmv]);
 
   // Draw everything whenever data or settings change.
   useEffect(() => {
@@ -434,9 +538,32 @@ export default function CttChart() {
     chart.timeScale().applyOptions({ timeVisible: !isDaily, secondsVisible: false });
 
     const T = (ms: number) => toChartTime(ms, isDaily);
-    const shown = bars.map(b => ({ ...b, t: T(b.t) as number }));
+    // `view` is empty until bars for this ticker and timeframe arrive, and strictly ordered.
+    const shown = view.map(b => ({ ...b, t: T(b.t) as number }));
+    const prevFirst = barsRef.current[0]?.t, prevRange = chart.timeScale().getVisibleLogicalRange();
     barsRef.current = shown;
-    candle.setData(shown.map(b => ({ time: b.t as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c })));
+    const src = chartType === 'ha' ? heikinAshi(shown) : shown;
+    if (chartType === 'line' || chartType === 'area' || chartType === 'baseline') {
+      if (chartType === 'baseline' && shown.length) candle.applyOptions({ baseValue: { type: 'price', price: prevClose ?? shown[0].c } });
+      candle.setData(src.map(b => ({ time: b.t as UTCTimestamp, value: b.c })) as never);
+    } else {
+      candle.setData(src.map(b => ({ time: b.t as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c })) as never);
+    }
+    // Older history arrived on the left: keep the view where it was.
+    if (!fitNext.current && prevFirst && prevRange && shown.length && shown[0].t < prevFirst) {
+      const off = shown.findIndex(b => b.t === prevFirst);
+      if (off > 0) chart.timeScale().setVisibleLogicalRange({ from: prevRange.from + off, to: prevRange.to + off });
+    }
+
+    // Compared tickers: close as a line on the percent scale, only at this chart's bar times.
+    const timeSet = new Set(shown.map(b => b.t));
+    compares.forEach((cs, ci) => {
+      const cb = compareBars[cs];
+      if (!cb?.length) return;
+      const ls = chart.addSeries(LineSeries, { color: COMPARE_COLORS[ci % COMPARE_COLORS.length], lineWidth: 2, priceLineVisible: false, lastValueVisible: true, title: cs });
+      ls.setData(cb.flatMap(b => { const t = T(b.t); return timeSet.has(t) ? [{ time: t as UTCTimestamp, value: b.c }] : []; }));
+      extraRef.current.push(ls);
+    });
 
     if (toggles.vol) {
       const vol = chart.addSeries(HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
@@ -449,7 +576,7 @@ export default function CttChart() {
     const topShapes: Shape[] = [];
     // Pre- and post-market bars sit on a faintly shaded background, so the session reads at a glance.
     if (!isDaily) {
-      const ext = bars.flatMap((b, i) => { const m = etClock(b.t).mins; return m < 570 || m >= 960 ? [{ t: shown[i].t, color: c.ext }] : []; });
+      const ext = view.flatMap((b, i) => { const m = etClock(b.t).mins; return m < 570 || m >= 960 ? [{ t: shown[i].t, color: c.ext }] : []; });
       if (ext.length) shapes.push({ kind: 'cols', pts: ext });
     }
     const marks: SeriesMarker<Time>[] = [];
@@ -477,12 +604,12 @@ export default function CttChart() {
       if (calc.or?.today) {
         const d = calc.or.today;
         const lastT = shown[shown.length - 1].t;
-        const di = bars.findIndex(b => etClock(b.t).date === d.date);
+        const di = view.findIndex(b => etClock(b.t).date === d.date);
         const dayStart = di >= 0 ? shown[di].t : lastT;
         if (d.orh != null && d.orl != null && d.orStart != null && d.orh > d.orl) {
           const px = shown[shown.length - 1].c;
           const col = px > d.orh ? 'rgba(61,220,151,0.07)' : px < d.orl ? 'rgba(240,86,106,0.07)' : 'rgba(148,163,184,0.07)';
-          shapes.push({ kind: 'rect', t1: T(d.orStart), t2: lastT, p1: d.orh, p2: d.orl, color: col });
+          if (timeSet.has(T(d.orStart))) shapes.push({ kind: 'rect', t1: T(d.orStart), t2: lastT, p1: d.orh, p2: d.orl, color: col });
         }
         for (const l of levelLines(d)) {
           const color = l.kind === 'pm' ? (l.name.startsWith('PMH') ? 'rgba(8,153,129,0.75)' : 'rgba(242,54,69,0.75)') : l.kind === 'atr' ? 'rgba(179,157,219,0.75)' : c.level;
@@ -497,6 +624,7 @@ export default function CttChart() {
         };
         for (const m of calc.or.marks) {
           const s = MARK[m.kind], t = T(m.t);
+          if (!timeSet.has(t)) continue;
           marks.push({ time: t, position: s.pos, shape: s.shape, color: s.color, text: s.text, size: s.shape === 'circle' ? 0.4 : 0.8 });
           addMarkTip(t, m.tip);
         }
@@ -575,10 +703,59 @@ export default function CttChart() {
 
     if (fitNext.current && shown.length) {
       fitNext.current = false;
-      const n = shown.length, visible = window.innerWidth < 768 ? 90 : 200;
-      chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - visible), to: n + 6 });
+      const n = shown.length;
+      let from = Math.max(0, n - (window.innerWidth < 768 ? 90 : 200));
+      const r = rangeRef.current;
+      if (r && r.tf === tf) {
+        rangeRef.current = null;
+        if (r.span === 'all') from = 0;
+        else if (r.span === 'ytd') { const y = etClock(Date.now()).date.slice(0, 4); const i = view.findIndex(b => etClock(b.t).date >= `${y}-01-01`); from = Math.max(0, i); }
+        else if (isDaily) from = Math.max(0, n - r.span);
+        else {
+          const dates = Array.from(new Set(view.map(b => etClock(b.t).date)));
+          const startDate = dates[Math.max(0, dates.length - r.span)];
+          from = Math.max(0, view.findIndex(b => etClock(b.t).date === startDate));
+        }
+      }
+      chart.timeScale().setVisibleLogicalRange({ from, to: n + 6 });
     }
-  }, [bars, calc, isDaily, toggles, bLevels, alerts, sym, pal, theme, tf, studyOut]);
+  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, theme, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey]);
+
+  // Scroll-back: one older page at a time, until the feed has no more.
+  const loadOlderRef = useRef<(() => void) | null>(null);
+  loadOlderRef.current = () => {
+    const o = older.current;
+    if (o.loading || o.end || fixture || !bars.length) return;
+    o.loading = true;
+    const s = sym, t = tf, before = bars[0].t;
+    fetch(`/api/admin/chart/bars?s=${encodeURIComponent(s)}&tf=${t}&before=${before}`, { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then((j: (BarsResp & { end?: boolean }) | null) => {
+        if (s !== symRef.current || t !== tfRef.current) return;
+        const page = j ? unpack(j.bars).filter(b => b.t < before) : [];
+        if (!page.length) { older.current.end = true; return; }
+        setBars(prev => (prev.length && prev[0].t === before ? [...page, ...prev] : prev));
+      })
+      .catch(() => { older.current.end = true; })
+      .finally(() => { older.current.loading = false; });
+  };
+  const symRef = useRef(sym), tfRef = useRef(tf);
+  symRef.current = sym; tfRef.current = tf;
+
+  // Compared tickers: their bars at this timeframe, refreshed every minute (not 15 s: Webull's
+  // 60-a-minute limit is shared with the dashboard).
+  useEffect(() => {
+    if (!ready || !compares.length) { setCompareBars({}); return; }
+    let stale = false;
+    const load = () => Promise.all(compares.map(cs => (fixture
+      ? Promise.resolve([cs, t2fix(cs)] as const)
+      : fetch(`/api/admin/chart/bars?s=${encodeURIComponent(cs)}&tf=${tf}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then((j: BarsResp | null) => [cs, j ? unpack(j.bars) : []] as const))))
+      .then(rows => { if (!stale) setCompareBars(Object.fromEntries(rows)); }).catch(() => {});
+    const t2fix = (cs: string) => (tf === 'D' || tf === 'W' ? fixtureDaily(cs) : fixtureIntraday(cs, TF_MIN[tf]));
+    load();
+    const stop = fixture ? () => {} : poll(load, pollMs.marketHours(60_000, 300_000));
+    return () => { stale = true; stop(); };
+  }, [compares, tf, ready, fixture]);
 
   // Volume profile (library 'vp'): computed on the bars in view, redrawn as the view moves.
   const vpRef = useRef<ShapesPrimitive | null>(null);
@@ -588,20 +765,20 @@ export default function CttChart() {
     if (!vpRef.current) { vpRef.current = new ShapesPrimitive('bottom'); candle.attachPrimitive(vpRef.current); }
     const prim = vpRef.current;
     const inst = studies.find(x => x.id === 'vp' && !x.hidden);
-    if (!inst || !bars.length) { prim.set([]); return; }
+    if (!inst || !view.length) { prim.set([]); return; }
     let timer: ReturnType<typeof setTimeout> | null = null;
     const redraw = () => {
       const r = chart.timeScale().getVisibleLogicalRange();
       if (!r) return;
-      const from = Math.max(0, Math.floor(r.from)), to = Math.min(bars.length - 1, Math.ceil(r.to));
-      const out = computeInst(inst, bars.slice(from, to + 1));
+      const from = Math.max(0, Math.floor(r.from)), to = Math.min(view.length - 1, Math.ceil(r.to));
+      const out = computeInst(inst, view.slice(from, to + 1));
       prim.set(out?.profile ? [{ kind: 'profile', bins: out.profile, poc: out.poc ?? null, up: 'rgba(61,220,151,0.22)', down: 'rgba(240,86,106,0.22)', pocColor: pal.vars['--accent'] }] : []);
     };
     const onRange = () => { if (timer) clearTimeout(timer); timer = setTimeout(redraw, 60); };
     redraw();
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
     return () => { chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange); if (timer) clearTimeout(timer); };
-  }, [studies, bars, pal]);
+  }, [studies, view, pal, chartGen]);
 
   // Drawings → layer.
   useEffect(() => {
@@ -611,7 +788,7 @@ export default function CttChart() {
     layer.selected = selected;
     layer.theme = { bg: pal.chart.bg, text: pal.vars['--text'], muted: pal.vars['--muted'] };
     layer.update();
-  }, [drawings, selected, drawHidden, pal]);
+  }, [drawings, selected, drawHidden, pal, chartGen]);
 
   // Clicks on the chart: drawing tools and alerts.
   const addAlert = useCallback((pr: number, now: number) => {
@@ -770,7 +947,7 @@ export default function CttChart() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected) { e.preventDefault(); commit(drawingsRef.current.filter(d => d.id !== selected)); setSelected(null); return; }
-      if (e.key === 'Escape') { setTool('none'); setSelected(null); setLayersOpen(false); setSearchOpen(false); setDrawer(false); return; }
+      if (e.key === 'Escape') { setTool('none'); setSelected(null); setMenu(null); setLayersOpen(false); setSearchOpen(false); setDrawer(false); return; }
       if (drawer) return;
       if (/^[1-6]$/.test(e.key)) { setTf(TFS[Number(e.key) - 1]); return; }
       if (/^[a-zA-Z]$/.test(e.key)) { setQuery(e.key.toUpperCase()); setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 0); e.preventDefault(); }
@@ -778,6 +955,24 @@ export default function CttChart() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [drawer, selected, undo, redo, commit]);
+
+  const screenshot = () => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    chart.takeScreenshot().toBlob(b => {
+      if (!b) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = `${sym}-${tf}-${etClock(Date.now()).date}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+  };
+  const pickRange = (r: (typeof RANGES)[number]) => {
+    rangeRef.current = r;
+    fitNext.current = true;
+    if (r.tf !== tf) setTf(r.tf); else setRangeTick(x => x + 1);
+  };
 
   const selDrawing = selected ? drawings.find(d => d.id === selected) ?? null : null;
   const lastReg = calc?.regime[calc.regime.length - 1];
@@ -849,12 +1044,41 @@ export default function CttChart() {
           ))}
         </div>
 
-        {/* Tools */}
-        <div className="flex items-center gap-0.5">
+        {/* Chart type, compare, indicators, screenshot */}
+        <div className="relative flex items-center gap-0.5">
+          <HeadBtn active={menu === 'type'} onClick={() => setMenu(m => (m === 'type' ? null : 'type'))} label={`Chart type: ${CHART_TYPES.find(x => x[0] === chartType)?.[1]}`}><IconCandles /></HeadBtn>
+          <HeadBtn active={menu === 'compare' || compares.length > 0} onClick={() => setMenu(m => (m === 'compare' ? null : 'compare'))} label="Compare tickers"><IconCompare /></HeadBtn>
+          {menu && <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} />}
+          {menu === 'type' && (
+            <div className="absolute left-0 top-[calc(100%+8px)] z-50 w-[200px] rounded-xl border border-[var(--line2)] bg-[var(--panel)] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)] p-1.5">
+              {CHART_TYPES.map(([k, label]) => (
+                <button key={k} onClick={() => { setChartType(k); setMenu(null); }}
+                  className={`w-full text-left px-3 py-1.5 rounded-lg text-[13px] ${chartType === k ? 'text-[var(--accent)] bg-[var(--accent-soft)]' : 'hover:bg-[var(--raise)]'}`}>{label}</button>
+              ))}
+            </div>
+          )}
+          {menu === 'compare' && (
+            <div className="absolute left-0 top-[calc(100%+8px)] z-50 w-[260px] rounded-xl border border-[var(--line2)] bg-[var(--panel)] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)] p-3">
+              <form onSubmit={e => { e.preventDefault(); const v = compareInput.trim().toUpperCase(); if (/^[A-Z][A-Z0-9.\-]{0,9}$/.test(v) && v !== sym && !compares.includes(v) && compares.length < 4) setCompares(c => [...c, v]); setCompareInput(''); }}>
+                <input autoFocus value={compareInput} onKeyDown={e => { if (e.key === 'Escape') setMenu(null); }} onChange={e => setCompareInput(e.target.value.toUpperCase())} placeholder="Add a ticker, e.g. QQQ"
+                  className="w-full h-8 rounded-lg bg-[var(--raise)] px-3 text-[13px] font-medium outline-none placeholder:text-[var(--faint)] placeholder:font-normal" />
+              </form>
+              <p className="mt-2 text-[11px] text-[var(--muted)]">Shown as % change from the left edge. Up to 4.</p>
+              {compares.map((cs, i) => (
+                <div key={cs} className="flex items-center gap-2 mt-1.5 text-[13px]">
+                  <span className="w-2.5 h-2.5 rounded-full" style={{ background: COMPARE_COLORS[i % COMPARE_COLORS.length] }} />
+                  <span className="font-medium">{cs}</span>
+                  <button onClick={() => setCompares(c => c.filter(x => x !== cs))} className="ml-auto w-6 h-6 grid place-items-center rounded-md text-[var(--faint)] hover:text-[var(--down)] hover:bg-[var(--raise)]"><IconX /></button>
+                </div>
+              ))}
+            </div>
+          )}
+          <span className="w-px h-5 bg-[var(--line)] mx-1" />
           <button onClick={() => setLayersOpen(true)} title="Indicators" className={`flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[12px] font-medium transition-colors ${layersOpen ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}><IconLayers /> Indicators</button>
         </div>
 
         <div className="ml-auto flex items-center gap-1">
+          <HeadBtn onClick={screenshot} label="Download a picture of the chart"><IconCamera /></HeadBtn>
           <button onClick={() => setDrawer(true)} className="flex items-center gap-2 h-8 px-3 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] text-[12px] font-semibold hover:brightness-110 transition">
             <IconGrid /> Cards
           </button>
@@ -900,9 +1124,19 @@ export default function CttChart() {
                 <span>Vol <b className="font-medium text-[var(--text)]">{fmtVol(hb.v)}</b></span>
               </>}
             </div>
+            {compares.length > 0 && (
+              <div className="flex items-center gap-3">
+                {compares.map((cs, i) => (
+                  <span key={cs} className="group pointer-events-auto flex items-center gap-1" style={{ color: COMPARE_COLORS[i % COMPARE_COLORS.length] }}>
+                    {cs}
+                    <button onClick={() => setCompares(c => c.filter(x => x !== cs))} aria-label={`Remove ${cs}`} className="hidden group-hover:grid w-4 h-4 place-items-center rounded text-[var(--muted)] hover:bg-[var(--raise)]"><IconX /></button>
+                  </span>
+                ))}
+              </div>
+            )}
             {toggles.clouds && <div className="text-[var(--faint)]">EMA Clouds 8/9 · 5/12 · 34/50</div>}
             {studyOut.map(({ st, out }) => {
-              const idx = hover.bar ? bars.findIndex(b => toChartTime(b.t, isDaily) === hover.bar!.t) : bars.length - 1;
+              const idx = hover.bar ? view.findIndex(b => toChartTime(b.t, isDaily) === hover.bar!.t) : view.length - 1;
               return (
                 <div key={st.uid} className="group pointer-events-auto flex items-center gap-2 h-[20px] w-fit pr-1 rounded hover:bg-[var(--panel)]/80">
                   <span className={st.hidden ? 'text-[var(--faint)] line-through' : 'text-[var(--muted)]'}>{instLabel(st)}</span>
@@ -1065,8 +1299,20 @@ export default function CttChart() {
           </span>
         )}
         {meta && <span>Updated {etTime(meta.at)} ET</span>}
-        {ctx?.rsAsOf && <span>RS as of {ctx.rsAsOf}</span>}
-        <span className="ml-auto hidden md:inline text-[var(--faint)]">Type a ticker · 1–6 timeframes · Esc cancels</span>
+        {ctx?.rsAsOf && <span className="hidden lg:inline">RS as of {ctx.rsAsOf}</span>}
+        <span className="flex items-center gap-0.5 ml-2">
+          {RANGES.map(r => (
+            <button key={r.label} onClick={() => pickRange(r)} className="px-1.5 h-5 rounded text-[11px] text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]">{r.label}</button>
+          ))}
+        </span>
+        <span className="ml-auto hidden xl:inline text-[var(--faint)]">Type a ticker · 1–6 timeframes · ⌘Z undo · Esc cancels</span>
+        <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="text-[10px] text-[var(--faint)] hover:text-[var(--muted)] ml-3 xl:ml-3">Chart engine by TradingView</a>
+        <span className="flex items-center gap-0.5 ml-auto xl:ml-3">
+          {!isDaily && <FootBtn on={ext} onClick={() => setExt(e => !e)} label="Pre- and post-market bars">Ext hours</FootBtn>}
+          <FootBtn on={autoScale} onClick={() => setAutoScale(a => !a)} label="Fit the price scale to the bars in view">Auto</FootBtn>
+          <FootBtn on={scaleMode === 'log'} onClick={() => setScaleMode(m => (m === 'log' ? 'normal' : 'log'))} label="Logarithmic price scale">Log</FootBtn>
+          <FootBtn on={scaleMode === 'pct' || compares.length > 0} onClick={() => setScaleMode(m => (m === 'pct' ? 'normal' : 'pct'))} label="Percent scale (always on while comparing)">%</FootBtn>
+        </span>
       </footer>
 
       {layersOpen && (
@@ -1117,6 +1363,10 @@ function HeadBtn({ children, onClick, active, label }: { children: React.ReactNo
       {children}
     </button>
   );
+}
+
+function FootBtn({ children, onClick, on, label }: { children: React.ReactNode; onClick: () => void; on: boolean; label: string }) {
+  return <button onClick={onClick} title={label} aria-pressed={on} className={`px-1.5 h-5 rounded text-[11px] ${on ? 'text-[var(--accent)] bg-[var(--accent-soft)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>{children}</button>;
 }
 
 function LegendBtn({ children, onClick, label }: { children: React.ReactNode; onClick: () => void; label: string }) {

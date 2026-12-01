@@ -1,8 +1,9 @@
 // app/api/admin/chart/bars/route.ts — bars for the CTT chart (/admin/chart), admin cookie only.
 //
-// GET ?s=AAPL&tf=5m → { bars, source, delayed, exact? }
+// GET ?s=AAPL&tf=5m[&before=<ms>] → { bars, source, delayed, exact? }
 //
-// Cost (30 Nov 2026): 0 KV. One feed call (lib/chart/feed: Webull, else Polygon), plus one
+// Cost (30 Nov 2026): 0 KV. Scroll-back pages (?before, 1 Dec): one Polygon call each, only when the
+// owner scrolls past the loaded history. One feed call (lib/chart/feed: Webull, else Polygon), plus one
 // 1-minute call on 15m / 1h charts for today's exact opening range (the OR Levels port).
 // Private, browser-cached 10 s, never on the CDN: only the owner opens it, so it is flat in
 // subscribers. Before this is opened to subscribers it needs a shared edge cache per
@@ -32,8 +33,11 @@ export async function GET(req: NextRequest) {
   if (!TICKER.test(s)) return NextResponse.json({ error: 'ticker looks wrong' }, { status: 400 });
   if (!CHART_TFS.includes(tf)) return NextResponse.json({ error: 'timeframe looks wrong' }, { status: 400 });
 
-  const needExact = tf === '15m' || tf === '1h';
-  const [main, oneMin] = await Promise.all([feedBars(s, tf), needExact ? feedBars(s, '1m') : Promise.resolve(null)]);
+  // ?before=<ms>: one page of older history (scroll-back), Polygon only, no exact OR levels.
+  const beforeRaw = Number(req.nextUrl.searchParams.get('before'));
+  const before = Number.isFinite(beforeRaw) && beforeRaw > 0 ? beforeRaw : undefined;
+  const needExact = !before && (tf === '15m' || tf === '1h');
+  const [main, oneMin] = await Promise.all([feedBars(s, tf, before), needExact ? feedBars(s, '1m') : Promise.resolve(null)]);
 
   let exact = null;
   if (oneMin?.bars.length) {
@@ -42,6 +46,9 @@ export async function GET(req: NextRequest) {
     if (d) exact = { date: d.date, orh: d.orh, orl: d.orl, pmh: d.pmh, pml: d.pml, rthOpen: d.rthOpen };
   }
 
+  if (!main.bars.length && before) {
+    return NextResponse.json({ s, tf, bars: [], source: main.source, delayed: true, exact: null, end: true }, { headers: { 'Cache-Control': 'private, max-age=300' } });
+  }
   if (!main.bars.length) {
     console.error('[admin/chart/bars] no bars', s, tf, main.errors.join(' | '));
     return NextResponse.json({ error: 'no bars', detail: main.errors }, { status: 502, headers: { 'Cache-Control': 'no-store' } });

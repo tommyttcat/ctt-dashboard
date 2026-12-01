@@ -22,7 +22,7 @@ export const CHART_TFS: ChartTf[] = ['1m', '5m', '15m', '1h', 'D', 'W'];
 export const isIntraday = (tf: ChartTf) => tf !== 'D' && tf !== 'W';
 
 export interface FeedBars { bars: Bar[]; source: string; delayed: boolean }
-interface Feed { name: string; delayed: boolean; ready: () => boolean; bars: (sym: string, tf: ChartTf) => Promise<Bar[]> }
+interface Feed { name: string; delayed: boolean; ready: () => boolean; bars: (sym: string, tf: ChartTf, before?: number) => Promise<Bar[]>; pages?: boolean }
 
 const WB_TF: Record<string, WebullTimespan> = { '1m': 'M1', '5m': 'M5', '15m': 'M15', '1h': 'M60' };
 
@@ -45,12 +45,14 @@ const POLY: Record<ChartTf, { mult: number; span: string; days: number }> = {
 };
 
 const polygon: Feed = {
-  name: 'polygon', delayed: true, ready: () => !!process.env.POLYGON_API_KEY,
-  async bars(sym, tf) {
+  name: 'polygon', delayed: true, ready: () => !!process.env.POLYGON_API_KEY, pages: true,
+  async bars(sym, tf, before) {
     const p = POLY[tf];
-    const to = new Date(), from = new Date(Date.now() - p.days * 86400000);
-    const ymd = (d: Date) => d.toISOString().slice(0, 10);
-    const url = `https://api.polygon.io/v2/aggs/ticker/${encodeURIComponent(sym)}/range/${p.mult}/${p.span}/${ymd(from)}/${ymd(to)}?adjusted=true&sort=asc&limit=50000&apiKey=${process.env.POLYGON_API_KEY}`;
+    /* `before` (ms): one page of older history ending just before it (scroll-back). Polygon takes
+       millisecond timestamps for from / to. */
+    const toMs = before ? before - 1 : Date.now(), fromMs = toMs - p.days * 86400000;
+    const range = before ? `${fromMs}/${toMs}` : `${new Date(fromMs).toISOString().slice(0, 10)}/${new Date(toMs).toISOString().slice(0, 10)}`;
+    const url = `https://api.polygon.io/v2/aggs/ticker/${encodeURIComponent(sym)}/range/${p.mult}/${p.span}/${range}?adjusted=true&sort=asc&limit=50000&apiKey=${process.env.POLYGON_API_KEY}`;
     const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(12000) });
     if (!res.ok) throw new Error(`polygon ${res.status}`);
     const j = await res.json();
@@ -79,12 +81,14 @@ export function toWeekly(daily: Bar[]): Bar[] {
   return out;
 }
 
-export async function feedBars(sym: string, tf: ChartTf): Promise<FeedBars & { errors: string[] }> {
+/** Bars for a chart. With `before` (ms), one page of older history from a feed that can page
+ *  backwards (Polygon; Webull's bar API only serves the latest N). */
+export async function feedBars(sym: string, tf: ChartTf, before?: number): Promise<FeedBars & { errors: string[] }> {
   const errors: string[] = [];
   for (const f of FEEDS) {
-    if (!f.ready()) continue;
+    if (!f.ready() || (before && !f.pages)) continue;
     try {
-      let bars = await f.bars(sym, tf);
+      let bars = await f.bars(sym, tf, before);
       if (tf === 'W') bars = toWeekly(bars);
       if (bars.length) return { bars, source: f.name, delayed: f.delayed, errors };
       errors.push(`${f.name}: no bars`);
