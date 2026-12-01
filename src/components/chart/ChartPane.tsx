@@ -600,6 +600,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const boxRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<ISeriesApi<SeriesType> | null>(null);
+  const autoScaleRef = useRef(autoScale);
+  autoScaleRef.current = autoScale;
   const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const shapesRef = useRef<ShapesPrimitive | null>(null);
   const topShapesRef = useRef<ShapesPrimitive | null>(null);
@@ -636,7 +638,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     });
     chartRef.current = chart;
     // Scroll-back: near the left edge, load an older page.
-    const onRange = (r: { from: number; to: number } | null) => { if (r && r.from < 12) loadOlderRef.current?.(); };
+    /* Zooming or dragging the candles re-fits the price scale (owner, 1 Dec 2026): a drag on the
+       price axis turns the library's auto-scale off for good, so with "Auto" on it is switched back
+       on whenever the time range moves — no need to drag the axis after a zoom. */
+    const onRange = (r: { from: number; to: number } | null) => {
+      if (r && r.from < 12) loadOlderRef.current?.();
+      if (autoScaleRef.current) chart.panes().forEach((_, i) => { const ps = chart.priceScale('right', i); if (!ps.options().autoScale) ps.applyOptions({ autoScale: true }); });
+    };
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
     const onMove = (p: MouseEventParams<Time>) => {
       if (!p.time) {
