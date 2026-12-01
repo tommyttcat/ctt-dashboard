@@ -1067,6 +1067,48 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     }
   }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut]);
 
+  /* Crypto ticks in real time (owner, 1 Dec 2026: "it should be real time"): Coinbase's public
+     WebSocket ticker, straight from the browser (no key, no server, no KV). Each trade updates the
+     forming candle (or opens the next one) through the series' update(), coalesced to one paint per
+     frame; the 10 s bars refresh keeps the full history and indicators in step. Not for weekly or
+     Heikin Ashi, whose last bar can't be patched from a single price. */
+  useEffect(() => {
+    if (!CRYPTO.test(sym) || fixture || tf === 'W' || chartType === 'ha') return;
+    const n = tf === 'D' ? 1440 : TF_MIN[tf];
+    let ws: WebSocket | null = null, raf = 0, closed = false, retry: ReturnType<typeof setTimeout> | null = null;
+    let pending: { t: number; p: number } | null = null;
+    const flush = () => {
+      raf = 0;
+      const tk = pending, candle = candleRef.current, bars = barsRef.current;
+      pending = null;
+      if (!tk || !candle || !bars.length) return;
+      const day = Math.floor(tk.t / 86400000) * 86400000, m = Math.floor((tk.t - day) / 60000);
+      const time = toChartTime(n >= 1440 ? day : day + Math.floor(m / n) * n * 60000, isDaily) as number;
+      const last = bars[bars.length - 1];
+      if (time < last.t) return;
+      const b = time === last.t ? { ...last, h: Math.max(last.h, tk.p), l: Math.min(last.l, tk.p), c: tk.p } : { t: time, o: tk.p, h: tk.p, l: tk.p, c: tk.p, v: 0 };
+      if (time === last.t) bars[bars.length - 1] = b; else bars.push(b);
+      try {
+        if (chartType === 'line' || chartType === 'area' || chartType === 'baseline') candle.update({ time: time as UTCTimestamp, value: b.c } as never);
+        else candle.update({ time: time as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c } as never);
+      } catch { /* series rebuilt meanwhile — the next refresh catches up */ }
+    };
+    const open = () => {
+      ws = new WebSocket('wss://ws-feed.exchange.coinbase.com');
+      ws.onopen = () => ws?.send(JSON.stringify({ type: 'subscribe', product_ids: [`${sym.slice(0, -3)}-USD`], channels: ['ticker'] }));
+      ws.onmessage = ev => {
+        let j: { type?: string; price?: string; time?: string };
+        try { j = JSON.parse(ev.data as string); } catch { return; }
+        if (j.type !== 'ticker' || !j.price || !j.time) return;
+        pending = { t: Date.parse(j.time), p: Number(j.price) };
+        if (!raf) raf = requestAnimationFrame(flush);
+      };
+      ws.onclose = () => { if (!closed) retry = setTimeout(open, 3000); };   // dropped: reconnect
+    };
+    open();
+    return () => { closed = true; ws?.close(); if (raf) cancelAnimationFrame(raf); if (retry) clearTimeout(retry); };
+  }, [sym, tf, chartType, fixture, isDaily]);
+
   // Scroll-back: one older page at a time, until the feed has no more.
   const loadOlderRef = useRef<(() => void) | null>(null);
   const symRef = useRef(sym), tfRef = useRef(tf);
