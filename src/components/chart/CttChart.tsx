@@ -774,7 +774,7 @@ export default function CttChart() {
       <div className="flex-1 min-h-0 flex flex-col md:flex-row">
         {/* Watchlists */}
         {watchOpen && (
-          <aside className="hidden md:block shrink-0 w-[340px] border-r border-[var(--line)] bg-[var(--panel)] overflow-y-auto overscroll-contain">
+          <aside className="hidden md:block shrink-0 w-[380px] border-r border-[var(--line)] bg-[var(--panel)] overflow-y-auto overscroll-contain">
             <Watchlists current={sym} onPick={go} fixture={fixture} favorites={favorites} onRemoveFav={toggleFav} />
           </aside>
         )}

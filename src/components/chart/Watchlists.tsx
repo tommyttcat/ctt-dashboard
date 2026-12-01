@@ -33,7 +33,7 @@ const SCANS = [
   dynamic(() => import('@/components/DollarVolumeScanner'), { ssr: false }),
 ];
 
-type Quote = { price: number; pct: number; vol?: number | null };
+type Quote = { price: number; pct: number; vol?: number | null; ext?: { price: number; pct: number } | null };
 
 const FIXTURE_LISTS: CardList[] = [
   { label: 'Setups Summary', tickers: ['NVDA', 'AVGO', 'MU', 'TSM', 'DELL', 'ANF'], tiers: { NVDA: 'green', AVGO: 'green', MU: 'yellow', TSM: 'yellow', DELL: 'red' }, rvol: { NVDA: 1.4, AVGO: 0.8, MU: 2.1 } },
@@ -54,7 +54,7 @@ const TINT: Record<Tier, string> = { green: 'rgba(16,185,129,0.11)', yellow: 'rg
 /* Header tint: much fainter than a row's, so a column of lists stays calm. */
 const HEAD_TINT: Record<Tier, string> = { green: 'rgba(16,185,129,0.035)', yellow: 'rgba(251,191,36,0.03)', red: 'rgba(244,63,94,0.035)' };
 const TIER_RANK: Record<Tier, number> = { green: 0, yellow: 1, red: 2 };
-type SortKey = 'ticker' | 'price' | 'chg' | 'tier' | 'vol' | 'dvol' | 'rvol';
+type SortKey = 'ticker' | 'price' | 'chg' | 'ext' | 'tier' | 'vol' | 'dvol' | 'rvol';
 type Sort = { key: SortKey; dir: 1 | -1 } | null;
 
 const CARD_ORDER = ['Setups Summary', 'Top Movers', '$Vol Summary', 'Oversold Bounce', 'Liquid Leaders', 'Social Sentiment', 'ETF Flow', 'Money Flow'];
@@ -63,7 +63,7 @@ const ORDER = [...CARD_ORDER, ...SCAN_ORDER];
 const isScan = (label: string) => SCAN_ORDER.some(k => label === k);
 const FAV = 'Favorites';
 
-const ROW_COLS = 'grid-cols-[8px_minmax(38px,1fr)_46px_44px_40px_42px_34px]';
+const ROW_COLS = 'grid-cols-[8px_minmax(38px,1fr)_46px_44px_42px_40px_42px_34px]';   // + Ext% (extended hours, 1 Dec 2026)
 const fmtBig = (v: number | null) => (v == null ? '—' : v >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}K` : String(Math.round(v)));
 const rvolColor = (v: number | null) => (v == null ? 'var(--faint)' : v >= 2 ? 'var(--up)' : v >= 1.2 ? 'var(--text)' : 'var(--muted)');
 
@@ -305,6 +305,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     const q = quotes[t];
     if (k === 'price') return q?.price ?? null;
     if (k === 'chg') return q?.pct ?? null;
+    if (k === 'ext') return q?.ext?.pct ?? null;
     if (k === 'vol') return q?.vol ?? null;
     if (k === 'dvol') return q?.vol != null && q.price ? q.vol * q.price : null;
     if (k === 'rvol') return rvolAll[t] ?? null;
@@ -444,7 +445,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                 {open && (
                   <div className="pb-2">
                     <div className={`grid ${ROW_COLS} items-center gap-1.5 px-3 h-6 text-[9px] uppercase tracking-[0.08em] text-[var(--faint)] select-none`}>
-                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Change'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).map(([k, txt, tip]) => {
+                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Change'], ['ext', 'Ext%', 'Extended hours: pre-market vs yesterday’s close, after-hours vs today’s close'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).map(([k, txt, tip]) => {
                         const so = l.label in sorts ? sorts[l.label] : { key: 'dvol' as SortKey, dir: -1 as const };
                         const arrow = so?.key === k ? (so.dir === 1 ? (k === 'ticker' || k === 'tier' ? ' ↑' : ' ↑') : ' ↓') : '';
                         return (
@@ -479,6 +480,10 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                           <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
                           <span className="text-right font-medium" style={{ color: q ? (q.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
                             {q ? `${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(1)}%` : '—'}
+                          </span>
+                          <span className="text-right" title={q?.ext ? `Extended hours ${fmt(q.ext.price)}` : 'No extended-hours trade (or regular hours)'}
+                            style={{ color: q?.ext ? (q.ext.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
+                            {q?.ext ? `${q.ext.pct >= 0 ? '+' : ''}${q.ext.pct.toFixed(1)}%` : '—'}
                           </span>
                           <span className="text-right text-[var(--muted)]">{fmtBig(metric(t, 'vol'))}</span>
                           <span className="text-right text-[var(--muted)]">{fmtBig(metric(t, 'dvol'))}</span>
