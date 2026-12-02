@@ -118,7 +118,7 @@ const below = (n: number) => (n === 1 ? 'one below' : `${['', '', 'two', 'three'
 const GRID_LABEL: Record<Grid, string> = {
   '1': 'One chart', '2h': 'Two side by side', '2v': 'Two stacked', '3c': 'Three side by side', '4c': 'Four side by side',
   '2+1': `QQQ and ATHI on top, ${below(1)}`, '2+2': `QQQ and ATHI on top, ${below(2)}`, '2+3': `QQQ and ATHI on top, ${below(3)}`, '2+4': `QQQ and ATHI on top, ${below(4)}`,
-  '1+1': `ATHI / ATLO and new listings on top, ${below(1)}`, '1+2': `ATHI / ATLO and new listings on top, ${below(2)}`, '1+3': `ATHI / ATLO and new listings on top, ${below(3)}`, '1+4': `ATHI / ATLO and new listings on top, ${below(4)}`,
+  '1+1': `Tabs and ATHI / ATLO on top, ${below(1)}`, '1+2': `Tabs and ATHI / ATLO on top, ${below(2)}`, '1+3': `Tabs and ATHI / ATLO on top, ${below(3)}`, '1+4': `Tabs and ATHI / ATLO on top, ${below(4)}`,
 };
 const lcm2 = (n: number) => (n % 2 ? n * 2 : n);   // columns that both 2 and n divide
 const colsOf = (g: Grid) => (topN(g) === 2 ? lcm2(TOP_BOTTOM[g]!) : TOP_BOTTOM[g]!);
@@ -207,6 +207,26 @@ function fitPanes(panes: PaneSpec[], active: string, grid: Grid): { panes: PaneS
   return { panes: out, active: out.some(p => p.id === active) ? active : out[0].id };
 }
 
+/** A workspace in another layout: the charts below keep their tickers. */
+function toGrid(w: Workspace, g: Grid): Workspace {
+  const syms = TOP_SYMS[g];
+  if (!syms) {   // leaving a locked top row: the charts below carry on, the top ones go
+    const rest = topN(w.grid) ? [...w.panes.slice(topN(w.grid)), ...w.panes.slice(0, topN(w.grid))] : w.panes;
+    return { ...w, grid: g, ...fitPanes(rest, w.active, g) };
+  }
+  /* The locked row on top (QQQ + ATHI, or ATHI alone); the charts below keep the tickers in play
+     (owner, 30 Nov 2026). Linked symbols would turn them all into one ticker, so linking goes off. */
+  const oldTop = w.panes.slice(0, topN(w.grid)), oldBelow = w.panes.slice(topN(w.grid));
+  const top = syms.map(x => oldTop.find(p => p.sym === x) ?? { id: rid(), sym: x, tf: topTf(x) });
+  const n = TOP_BOTTOM[g]!, act = oldBelow.find(p => p.id === w.active) ?? oldBelow[0] ?? w.panes[0];
+  const below = oldBelow.slice(0, n);
+  while (below.length < n) { const used = new Set(below.map(p => p.tf)); below.push({ id: rid(), sym: act.sym, tf: GROW_TFS.find(t => !used.has(t)) ?? act.tf }); }
+  return { ...w, grid: g, panes: [...top, ...below], active: below.some(p => p.id === w.active) ? w.active : below[0].id, linkSym: topN(w.grid) ? w.linkSym : false };
+}
+/* The tabs + ATHI row is always there (owner, 2 Dec 2026: "locked and never go away"): every layout is ATHI on top with 1-4
+   charts below. A layout kept from before (saved, or in another chart tab) becomes the one with as many charts. */
+const LOCKED: Partial<Record<Grid, Grid>> = { '1': '1+1', '2h': '1+2', '2v': '1+2', '3c': '1+3', '4c': '1+4', '2+1': '1+1', '2+2': '1+2', '2+3': '1+3', '2+4': '1+4' };
+
 /* ---- component ------------------------------------------------------------------------------ */
 
 export default function CttChart() {
@@ -229,6 +249,8 @@ export default function CttChart() {
       return { ...w, panes: w.panes.map((p, i) => (i < top.length && p.sym !== top[i] ? { ...p, sym: top[i], tf: topTf(top[i]) } : p)) };
     });
   }, [ws.grid, ws.panes]);
+  // Any workspace without that row, however it was set, gets it (LOCKED).
+  useEffect(() => { if (LOCKED[ws.grid]) setWs(w => (LOCKED[w.grid] ? toGrid(w, LOCKED[w.grid]!) : w)); }, [ws.grid]);
   const [info, setInfo] = useState<PaneInfo | null>(null);
   const [readOpen, setReadOpen] = useState(false);   // the CTT read's reasons, collapsed by default
   /* Shares / market cap for the MCAP tile (api/admin/chart/name — browser-cached a week, so no extra calls). */
@@ -587,21 +609,7 @@ export default function CttChart() {
     setQuery(''); setSearchOpen(false); setDrawer(false); setTool('none');
   }, []);
 
-  const setGrid = (g: Grid) => setWs(w => {
-    const syms = TOP_SYMS[g];
-    if (!syms) {   // leaving a locked top row: the charts below carry on, the top ones go
-      const rest = topN(w.grid) ? [...w.panes.slice(topN(w.grid)), ...w.panes.slice(0, topN(w.grid))] : w.panes;
-      return { ...w, grid: g, ...fitPanes(rest, w.active, g) };
-    }
-    /* The locked row on top (QQQ + ATHI, or ATHI alone); the charts below keep the tickers in play
-       (owner, 30 Nov 2026). Linked symbols would turn them all into one ticker, so linking goes off. */
-    const oldTop = w.panes.slice(0, topN(w.grid)), oldBelow = w.panes.slice(topN(w.grid));
-    const top = syms.map(x => oldTop.find(p => p.sym === x) ?? { id: rid(), sym: x, tf: topTf(x) });
-    const n = TOP_BOTTOM[g]!, act = oldBelow.find(p => p.id === w.active) ?? oldBelow[0] ?? w.panes[0];
-    const below = oldBelow.slice(0, n);
-    while (below.length < n) { const used = new Set(below.map(p => p.tf)); below.push({ id: rid(), sym: act.sym, tf: GROW_TFS.find(t => !used.has(t)) ?? act.tf }); }
-    return { ...w, grid: g, panes: [...top, ...below], active: below.some(p => p.id === w.active) ? w.active : below[0].id, linkSym: topN(w.grid) ? w.linkSym : false };
-  });
+  const setGrid = (g: Grid) => setWs(w => toGrid(w, g));
   const setLink = (k: 'linkSym' | 'linkTf' | 'syncCross') => setWs(w => {
     const on = !w[k];
     const act = w.panes.find(p => p.id === w.active) ?? w.panes[0];
@@ -818,21 +826,28 @@ export default function CttChart() {
     });
   }, []);
 
-  return (
-    <div className="ctt-chart fixed inset-0 flex flex-col bg-[var(--bg)] text-[var(--text)] font-sans antialiased" style={pal.vars as React.CSSProperties}>
-      {!fixture && <CardsHarvester />}
-      {/* ---------------- header ---------------- */}
-      <header className="relative z-30 h-14 shrink-0 flex items-center gap-3 px-4 border-b border-[var(--line)] bg-[var(--panel)]">
-        <a href="/dashboard" title="Back to the dashboard" className="shrink-0 opacity-90 hover:opacity-100"><img src="/logo.svg" alt="CTT" className="ctt-logo h-6 w-auto" /></a>
-        <span className="w-px h-6 bg-[var(--line)]" />
-        <span className="hidden md:block"><HeadBtn active={watchOpen} onClick={() => setWatchOpen(o => !o)} label="Watchlists"><IconList /></HeadBtn></span>
+  const [barH, setBarH] = useState(42);
+  useEffect(() => {
+    const el = document.querySelector<HTMLElement>('[data-chart-bar]');
+    if (!el) return;
+    const ro = new ResizeObserver(() => setBarH(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [narrow, dash, grid, ready]);
 
-        {/* Ticker + search. Fixed widths from here to the tabs (owner, 1 Dec 2026: "static, no
-            movement") — a longer ticker or price never shifts the timeframes, tools or market strip. */}
+  /* The chart toolbar (ticker, price, timeframes, chart type, indicators, tabs) sits between the ATHI row and the charts
+     (owner, 2 Dec 2026). On phones it stays in the header. */
+  const barUp = narrow;
+  const barBetween = !barUp && topN(grid) > 0;
+  const toolbar = (
+    <>
+        {/* Ticker, search, star and price sit tight together in one box of fixed width (owner, 2 Dec 2026: "tightened up"),
+            so a longer ticker or price still never shifts the timeframes, tools or market strip (1 Dec: "static"). */}
+        <div className="w-[268px] shrink-0 flex items-center gap-1.5">
         <div className="relative flex items-center shrink-0">
           <button onClick={() => { setSearchOpen(true); setQuery(''); setTimeout(() => searchRef.current?.focus(), 0); }}
-            className="group w-[128px] flex items-baseline justify-between gap-2 rounded-lg px-2 py-1 hover:bg-[var(--raise)] transition-colors">
-            <span className="text-[19px] font-semibold tracking-[-0.01em] truncate">{sym}</span>
+            className="group flex items-baseline gap-1.5 rounded-lg px-1 py-1 hover:bg-[var(--raise)] transition-colors">
+            <span className="text-[19px] font-semibold tracking-[-0.01em] whitespace-nowrap">{sym}</span>
             <span className="text-[var(--faint)] group-hover:text-[var(--muted)]"><IconSearch /></span>
           </button>
           <button onClick={() => toggleFav(sym)} title={favorites.includes(sym) ? `Remove ${sym} from Favorites  ·  ⌥W` : `Add ${sym} to Favorites  ·  ⌥W`}
@@ -869,7 +884,7 @@ export default function CttChart() {
         </div>
 
         {/* Price */}
-        <div className="w-[170px] shrink-0 flex items-baseline gap-2 tabular-nums overflow-hidden">
+        <div className="min-w-0 flex items-baseline gap-1.5 tabular-nums overflow-hidden whitespace-nowrap">
           <span className="text-[17px] font-medium">{fmt(pi?.last)}</span>
           {chg != null && (
             <span className="text-[12px] font-semibold px-1.5 py-0.5 rounded-md" style={{ color: up ? 'var(--up)' : 'var(--down)', background: up ? 'color-mix(in srgb, var(--up) 12%, transparent)' : 'color-mix(in srgb, var(--down) 12%, transparent)' }}>
@@ -878,8 +893,10 @@ export default function CttChart() {
           )}
         </div>
 
+        </div>
+
         {/* Timeframes */}
-        <div className="ml-2 shrink-0 flex items-center rounded-lg bg-[var(--raise)] p-0.5">
+        <div className="shrink-0 flex items-center rounded-lg bg-[var(--raise)] p-0.5">
           {TFS.map((t, i) => (
             <button key={t} onClick={() => setTimeframe(t)} title={`${t}  ·  key ${i + 1}`}
               className={`px-2.5 h-7 rounded-md text-[12px] font-medium tabular-nums transition-colors ${tf === t ? 'bg-[var(--panel)] text-[var(--text)] shadow-[0_1px_2px_rgba(0,0,0,0.25)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>{t}</button>
@@ -891,7 +908,7 @@ export default function CttChart() {
           <HeadBtn active={menu === 'type'} onClick={() => setMenu(m => (m === 'type' ? null : 'type'))} label={`Chart type: ${CHART_TYPES.find(x => x[0] === chartType)?.[1]}`}><IconCandles /></HeadBtn>
           <HeadBtn active={menu === 'compare' || compares.length > 0} onClick={() => setMenu(m => (m === 'compare' ? null : 'compare'))} label="Compare tickers"><IconCompare /></HeadBtn>
           <HeadBtn active={menu === 'layout' || ws.grid !== '1'} onClick={() => setMenu(m => (m === 'layout' ? null : 'layout'))} label="Chart layout"><IconLayout /></HeadBtn>
-          {menu && <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} />}
+          {menu && menu !== 'alerts' && menu !== 'help' && <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} />}
           {menu === 'type' && (
             <div className="absolute left-0 top-[calc(100%+8px)] z-50 w-[200px] rounded-xl border border-[var(--line2)] bg-[var(--panel)] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)] p-1.5">
               {CHART_TYPES.map(([k, label]) => (
@@ -921,7 +938,7 @@ export default function CttChart() {
               <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Layout</div>
               {/* Two rows (owner, 1 Dec 2026): charts side by side 1-4 (and two stacked), then the
                   market-on-top layouts 2+1 … 2+4. */}
-              {([['Side by side', ['1', '2h', '3c', '4c', '2v']], ['QQQ · ATHI on top', ['2+1', '2+2', '2+3', '2+4']], ['ATHI / ATLO on top', ['1+1', '1+2', '1+3', '1+4']]] as [string, Grid[]][]).map(([head, gs]) => (
+              {([['Charts under the ATHI row', ['1+1', '1+2', '1+3', '1+4']]] as [string, Grid[]][]).map(([head, gs]) => (
                 <div key={head} className="mb-2 last:mb-0">
                   <div className="mb-1 text-[10px] text-[var(--faint)]">{head}</div>
                   <div className="grid grid-cols-5 gap-1">
@@ -971,7 +988,7 @@ export default function CttChart() {
         </div>
 
         {/* Chart tabs */}
-        <div className="flex-1 flex items-center gap-1 min-w-0 overflow-hidden ml-1 pl-2 border-l border-[var(--line)]">
+        <div className="flex-1 basis-[230px] flex items-center gap-1 min-w-0 overflow-hidden ml-1 pl-2 border-l border-[var(--line)]">
           <button onClick={() => setDash(true)} title="The Macro Scorecard"
             className={`w-[84px] shrink-0 outline-none flex items-center gap-1.5 pl-3 h-8 rounded-lg text-[12px] font-medium transition-colors ${dash ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dash ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />Dash
@@ -991,6 +1008,23 @@ export default function CttChart() {
           ))}
           <button onClick={addTab} title="New chart tab" aria-label="New chart tab" className="w-8 h-8 shrink-0 grid place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)] text-[16px] leading-none">+</button>
         </div>
+    </>
+  );
+  const barRow = (
+    <div data-chart-bar className="relative z-40 flex flex-wrap items-center gap-x-2 gap-y-1 border border-[var(--line)] bg-[var(--panel)] px-2 py-1" style={{ gridColumn: '1 / -1' }}>{toolbar}</div>
+  );
+
+  return (
+    <div className="ctt-chart fixed inset-0 flex flex-col bg-[var(--bg)] text-[var(--text)] font-sans antialiased" style={pal.vars as React.CSSProperties}>
+      {!fixture && <CardsHarvester />}
+      {/* ---------------- header ---------------- */}
+      <header className={`relative z-30 ${barUp ? 'h-14' : 'h-11'} shrink-0 flex items-center gap-2 px-3 border-b border-[var(--line)] bg-[var(--panel)]`}>
+        <a href="/dashboard" title="Back to the dashboard" className="shrink-0 opacity-90 hover:opacity-100"><img src="/logo.svg" alt="CTT" className="ctt-logo h-6 w-auto" /></a>
+        <span className="w-px h-6 bg-[var(--line)]" />
+        <span className="hidden md:block"><HeadBtn active={watchOpen} onClick={() => setWatchOpen(o => !o)} label="Watchlists"><IconList /></HeadBtn></span>
+
+        {barUp && toolbar}
+        {!barUp && <div className="flex-1" />}
 
         {/* Pinned to the right-hand buttons, so nothing to its left (ticker, price, trade strip, tabs)
             can shift it when a chart loads (owner, 1 Dec 2026). */}
@@ -998,6 +1032,7 @@ export default function CttChart() {
         <div className="min-w-0 flex"><MarketStrip fixture={fixture} onPick={go} /></div>
 
         <div className="shrink-0 flex items-center gap-1">
+          {(menu === 'alerts' || menu === 'help') && <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} />}
           <HeadBtn onClick={() => activeHandle()?.screenshot()} label="Download a picture of the chart"><IconCamera /></HeadBtn>
           {/* The price alerts (owner, 2 Dec 2026: moved here from the right panel). */}
           <span className="relative">
@@ -1055,7 +1090,7 @@ export default function CttChart() {
         )}
 
         <main className="relative flex-1 min-w-0 min-h-[60vh] md:min-h-0 flex">
-          {dash && <DashPanel fixture={fixture} onPick={t => { setDash(false); go(t); }} />}
+          {dash && !barBetween && <DashPanel fixture={fixture} onPick={t => { setDash(false); go(t); }} />}
           {(tfType || flash || qtyType != null) && (
             <div className="pointer-events-none absolute left-1/2 top-[28%] -translate-x-1/2 z-40 rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-4 py-2.5 text-[13px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
               {qtyType != null ? <span className="tabular-nums">Hotkey shares <b className="text-[var(--accent)]">{qtyType ? Number(qtyType).toLocaleString() : <span className="text-[var(--faint)] font-normal">{Number(localStorage.getItem('ctt_trade_qty')) || 0}</span>}</b> <span className="text-[var(--faint)]">⏎ · Esc</span></span>
@@ -1081,27 +1116,32 @@ export default function CttChart() {
           </nav>
 
           {ready && (
-            <div ref={gridRef} className={`relative flex-1 min-w-0 grid ${multi ? 'gap-1 p-1' : ''}`}
-              style={TWO_ROWS.has(grid) ? { ...GRID_CSS[grid], gridTemplateRows: `minmax(0,${rowSplit}fr) minmax(0,${1 - rowSplit}fr)` } : GRID_CSS[grid]}>
+            <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+            {!barUp && !barBetween && barRow}
+            <div ref={gridRef} className={`relative flex-1 min-w-0 min-h-0 grid ${multi ? 'gap-1 p-1' : ''}`}
+              style={TWO_ROWS.has(grid) ? { ...GRID_CSS[grid], gridTemplateRows: `minmax(0,${rowSplit}fr) ${barBetween ? 'auto ' : ''}minmax(0,${1 - rowSplit}fr)` } : GRID_CSS[grid]}>
               {TWO_ROWS.has(grid) && (
                 /* The one line between the top and bottom rows: drag to resize, double-click resets. */
                 <div role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"
-                  className="absolute left-0 right-0 z-20 h-[7px] cursor-row-resize group"
-                  style={{ top: `calc(4px + ${rowSplit} * (100% - 12px) - 1.5px)` }}
+                  className={`absolute left-0 right-0 h-[7px] cursor-row-resize group ${barBetween ? 'z-[41]' : 'z-20'}`}
+                  style={{ top: `calc(4px + ${rowSplit} * (100% - ${12 + (barBetween ? barH + 4 : 0)}px) - 1.5px)` }}
                   onDoubleClick={() => setRowSplitFor(grid, DEFAULT_SPLIT[splitKey(grid)] ?? 0.5)}
                   onPointerDown={e => {
                     e.preventDefault();
                     const el = e.currentTarget; el.setPointerCapture(e.pointerId);
-                    const box = gridRef.current!.getBoundingClientRect();
-                    const move = (ev: PointerEvent) => setRowSplitFor(grid, Math.min(0.85, Math.max(0.15, (ev.clientY - box.top - 4) / (box.height - 12))), false);
+                    const box = gridRef.current!.getBoundingClientRect(), fixed = 12 + (barBetween ? barH + 4 : 0);
+                    const move = (ev: PointerEvent) => setRowSplitFor(grid, Math.min(0.85, Math.max(0.15, (ev.clientY - box.top - 4) / (box.height - fixed))), false);
                     const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); setRowSplitFor(grid, rowSplitRef.current); };
                     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
                   }}>
                   <div className="mx-auto mt-[3px] h-px w-full bg-transparent group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
                 </div>
               )}
+              {dash && barBetween && <div className="absolute inset-0" style={{ gridColumn: '1 / -1', gridRow: '3 / 4' }}><DashPanel fixture={fixture} onPick={t => { setDash(false); go(t); }} /></div>}
               {shown.map((p, i) => (
-                <div key={p.id} className="min-w-0 min-h-0 flex flex-col" style={cellStyle(grid, i)}>
+                <React.Fragment key={p.id}>
+                {barBetween && i === topN(grid) && barRow}
+                <div className="min-w-0 min-h-0 flex flex-col" style={cellStyle(grid, i)}>
                   {isBreadthSym(p.sym) ? (
                   /* ATHI alone on top doesn't need the whole width: a window with three tabs sits on its left (owner, 2 Dec 2026). */
                   <div className="flex-1 min-h-0 flex gap-1">
@@ -1129,7 +1169,9 @@ export default function CttChart() {
                   />
                   )}
                 </div>
+                </React.Fragment>
               ))}
+            </div>
             </div>
           )}
         </main>
