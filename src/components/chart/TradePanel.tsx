@@ -111,23 +111,36 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
         <div className="rounded-lg bg-[var(--raise)] px-2.5 py-2 min-w-0"><div className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Buying pwr</div><div className="text-[13px] font-semibold tabular-nums truncate">{money(a.buyingPower, 0)}</div></div>
       </div>
 
-      {/* Every position, under the account (owner, 1 Dec 2026: "positions should be listed here, under equity"):
-          ticker · qty @ avg · P&L · Close. The charted one is highlighted; a ticker click charts it. */}
+      {/* Every position, under the account (owner, 1 Dec 2026): line 1 the summary — ticker · qty · value · P&L · %;
+          line 2 the actual order — "Long 100 @ 224.20" and any working orders on it — with Close (= ⇧F flatten).
+          The charted one is highlighted; a ticker click charts it. */}
       {(d.positions ?? []).length > 0 && (
         <div className="rounded-lg bg-[var(--raise)] px-2.5 py-1.5">
           <div className="mb-0.5 text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Positions · {(d.positions ?? []).length}</div>
-          {(d.positions ?? []).map(p => (
-            <div key={p.symbol} className={`flex items-center gap-2 py-1 text-[12px] tabular-nums ${p.symbol === sym ? 'text-[var(--accent)]' : ''}`}>
-              <button onClick={() => onPick?.(p.symbol)} title={`Chart ${p.symbol}`} className="font-semibold w-12 text-left truncate hover:underline">{p.symbol}</button>
-              <span className={p.symbol === sym ? '' : 'text-[var(--muted)]'}>{p.qty} @ {p.avg?.toFixed(2)}</span>
-              <span className="ml-auto whitespace-nowrap" style={{ color: tone(p.pl) }} title={p.plPct != null ? `${p.plPct >= 0 ? '+' : ''}${p.plPct.toFixed(2)}% on the position` : undefined}>{signed(p.pl)}</span>
-              {/* Close = ⇧F flatten (owner, 1 Dec 2026): cancels the ticker's open orders, then market in regular hours,
-                  an extended-hours limit at last − offset otherwise (api/admin/broker/hotkey). */}
-              <button disabled={busy} onClick={() => send({ method: 'POST', body: JSON.stringify({ symbol: p.symbol, intent: 'flatten', price: p.symbol === sym ? last ?? p.last : p.last }) }, '/api/admin/broker/hotkey')}
-                title={`Flatten ${p.symbol} (⇧F): cancel its open orders and close the position`}
-                className="h-6 px-2 rounded-md text-[11px] font-semibold text-[var(--down)] border border-[var(--line)] hover:bg-[var(--panel)] disabled:opacity-40">Close</button>
-            </div>
-          ))}
+          {(d.positions ?? []).map(p => {
+            const working = orders.filter(o => o.symbol === p.symbol);
+            const here = p.symbol === sym;
+            return (
+              <div key={p.symbol} className="py-1 border-t border-[var(--line)] first-of-type:border-t-0">
+                <div className={`flex items-baseline gap-2 text-[12px] tabular-nums ${here ? 'text-[var(--accent)]' : ''}`}>
+                  <button onClick={() => onPick?.(p.symbol)} title={`Chart ${p.symbol}`} className="font-semibold w-11 text-left truncate hover:underline">{p.symbol}</button>
+                  <span className="w-9 text-right">{p.qty != null ? Math.abs(p.qty) : '—'}</span>
+                  <span className={`flex-1 text-right ${here ? '' : 'text-[var(--muted)]'}`} title="Market value">{money(p.value != null ? Math.abs(p.value) : null, 0)}</span>
+                  <span className="w-[68px] text-right whitespace-nowrap" style={{ color: tone(p.pl) }}>{signed(p.pl)}</span>
+                  <span className="w-12 text-right whitespace-nowrap" style={{ color: tone(p.pl) }}>{p.plPct != null ? `${p.plPct >= 0 ? '+' : ''}${p.plPct.toFixed(1)}%` : '—'}</span>
+                </div>
+                <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--muted)] tabular-nums">
+                  <span className="min-w-0 truncate">
+                    {(p.qty ?? 0) < 0 ? 'Short' : 'Long'} {p.qty != null ? Math.abs(p.qty) : ''} @ {p.avg?.toFixed(2)}
+                    {working.map(o => ` · ${o.side === 'buy' ? 'Buy' : 'Sell'} ${(o.qty ?? 0) - (o.filled ?? 0)} ${o.type.replace('_', ' ')}${o.stop != null ? ` ${o.stop.toFixed(2)}` : ''}${o.limit != null ? ` ${o.limit.toFixed(2)}` : ''}`).join('')}
+                  </span>
+                  <button disabled={busy} onClick={() => send({ method: 'POST', body: JSON.stringify({ symbol: p.symbol, intent: 'flatten', price: here ? last ?? p.last : p.last }) }, '/api/admin/broker/hotkey')}
+                    title={`Flatten ${p.symbol} (⇧F): cancel its open orders and close the position`}
+                    className="ml-auto h-5 px-2 rounded-md text-[10px] font-semibold text-[var(--down)] border border-[var(--line)] hover:bg-[var(--panel)] disabled:opacity-40">Close</button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
