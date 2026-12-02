@@ -13,7 +13,8 @@
  * Keyboard: ↑ / ↓ move through the list holding the charted ticker.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import { CardsHarvestCtx, subscribeCards, subscribeData, type CardList, type Tier } from '@/lib/cardsBus';
 import { poll, pollMs } from '@/lib/poll';
@@ -515,7 +516,33 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     });
   };
 
-  useEffect(() => { if (fixture) { setLists(FIXTURE_LISTS); return; } return subscribeCards(setLists); }, [fixture]);
+  /* New-ticker pop-ups (owner, 2 Dec 2026: "alerts pop on the screen when a new stock is listed in a summary card").
+     Diffed here from the lists the dashboard cards already publish — no extra requests. A card's first list only
+     seeds; after that a ticker that wasn't on it (or left it 15+ min ago, so a reload flicker never re-alerts) pops
+     up for 20 s. Favorites are the owner's own and never alert. */
+  type NewAlert = { id: string; label: string; tickers: string[] };
+  const [newAlerts, setNewAlerts] = useState<NewAlert[]>([]);
+  const seen = useRef(new Map<string, Map<string, number | null>>());   // card → ticker → left-the-card time (null = on it)
+  const dismiss = useCallback((id: string) => setNewAlerts(a => a.filter(x => x.id !== id)), []);
+  useEffect(() => {
+    if (fixture) { setLists(FIXTURE_LISTS); return; }
+    return subscribeCards(ls => {
+      setLists(ls);
+      const now = Date.now(), fresh: NewAlert[] = [];
+      for (const l of ls) {
+        if (l.label === FAV || !l.tickers.length) continue;   // an empty list is a card still loading
+        const m = seen.current.get(l.label);
+        if (!m) { seen.current.set(l.label, new Map(l.tickers.map(t => [t, null]))); continue; }
+        const on = new Set(l.tickers), added: string[] = [];
+        for (const t of l.tickers) { const gone = m.get(t); if (gone === undefined || (gone !== null && now - gone > 15 * 60_000)) added.push(t); m.set(t, null); }
+        for (const [t, gone] of m) if (!on.has(t) && gone === null) m.set(t, now);
+        if (added.length) fresh.push({ id: `${l.label}·${now}`, label: l.label, tickers: added });
+      }
+      if (!fresh.length) return;
+      setNewAlerts(a => [...fresh, ...a].slice(0, 5));
+      for (const f of fresh) setTimeout(() => dismiss(f.id), 20_000);
+    });
+  }, [fixture, dismiss]);
   useEffect(() => {
     try { setOpened(new Set(JSON.parse(localStorage.getItem('ctt_chart_wl_open') || '[]'))); } catch { /* none */ }
   }, []);
@@ -754,6 +781,32 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
           {shown.map((l, li) => (l.label === FAV ? null : renderList(l, li)))}
         </div>
       </div>
+      {/* On document.body: the column slides with a transform, which would pin a fixed child to the column. */}
+      {newAlerts.length > 0 && typeof document !== 'undefined' && createPortal(
+        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[9999] flex w-[min(92vw,360px)] flex-col gap-2 pointer-events-none">
+          {newAlerts.map(a => (
+            <div key={a.id} className="pointer-events-auto rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-3 py-2 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]" style={{ borderLeft: `3px solid ${cardColor(a.label)}` }}>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] truncate">New in {a.label}</span>
+                <button onClick={() => dismiss(a.id)} aria-label="Dismiss" className="ml-auto w-5 h-5 grid place-items-center rounded text-[var(--faint)] hover:text-[var(--text)] hover:bg-[var(--raise)]">×</button>
+              </div>
+              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                {a.tickers.slice(0, 8).map(t => {
+                  const q = quotes[t];
+                  return (
+                    <button key={t} onClick={() => { onPick(t); dismiss(a.id); }} title={`Chart ${t}`} className="flex items-baseline gap-1 tabular-nums hover:underline">
+                      <span className="text-[13px] font-semibold">{t}</span>
+                      {q && <span className="text-[11px]" style={{ color: q.pct >= 0 ? 'var(--up)' : 'var(--down)' }}>{q.pct >= 0 ? '+' : ''}{q.pct.toFixed(1)}%</span>}
+                    </button>
+                  );
+                })}
+                {a.tickers.length > 8 && <span className="text-[11px] text-[var(--muted)]">+{a.tickers.length - 8} more</span>}
+              </div>
+            </div>
+          ))}
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }
