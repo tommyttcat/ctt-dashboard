@@ -6,6 +6,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { subscribeData } from '@/lib/cardsBus';
+import { poll } from '@/lib/poll';
 import { parseEtDateTime, etDayKey, type EconEvent } from '@/lib/summary/insights';
 
 type Ev = EconEvent & { unit?: string | null };
@@ -40,7 +41,7 @@ export default function EconBody({ fixture }: { fixture: boolean }) {
   const [live, setLive] = useState<Ev[] | null>(null);
   useEffect(() => (fixture ? undefined : subscribeData<{ econ: Ev[] }>('keyEvents', v => setLive(v?.econ ?? null))), [fixture]);
   const [, tick] = useState(0);
-  useEffect(() => { const id = setInterval(() => tick(n => n + 1), 30_000); return () => clearInterval(id); }, []);   // the countdown
+  useEffect(() => poll(() => tick(n => n + 1), 30_000), []);   // the countdown
 
   const et = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
   const nowMin = et.getHours() * 60 + et.getMinutes(), today = etDayKey(0);

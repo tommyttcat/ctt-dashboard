@@ -15,6 +15,7 @@ import { eq, done } from './testkit.mts';
 // ---- 1. no raw timers in components ------------------------------------------
 const ALLOWED = [
   'setSession(getMarketSession())',   // AnalystBrief's session clock — no fetch
+  'setInterval(look, live ? 3000 : 10_000)',   // SquawkControls: messages to the owner's add-on, no fetch; must run in a hidden tab to put the sound back
 ];
 const walk = (d: string): string[] => readdirSync(d).flatMap(f => {
   const p = join(d, f);
