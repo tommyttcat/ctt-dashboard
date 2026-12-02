@@ -643,7 +643,7 @@ export default function CttChart() {
         const on = localStorage.getItem('ctt_trade_limit') !== '1';
         localStorage.setItem('ctt_trade_limit', on ? '1' : '0');
         window.dispatchEvent(new Event('ctt-broker-refresh'));
-        setFlash(on ? 'Limit mode ON — ⇧B / ⇧S send limits at the last price' : 'Limit mode OFF — ⇧B / ⇧S send market orders');
+        setFlash(on ? 'Limit mode ON — ⇧B / ⇧S send limits at last ± 0.05%' : 'Limit mode OFF — ⇧B / ⇧S send market orders');
         return;
       }
       if (e.shiftKey && /^[bsfBSF]$/.test(e.key) && !tfTypeRef.current) {

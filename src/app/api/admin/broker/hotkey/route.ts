@@ -1,16 +1,16 @@
 // app/api/admin/broker/hotkey/route.ts — the chart's ⇧B / ⇧S / ⇧F on the Alpaca PAPER account (owner, 1 Dec 2026).
 // POST { symbol, intent: 'buy' | 'sell' | 'flatten', qty, limit?: boolean }:
-//   buy / sell — qty shares (sell shorts when flat): at market, or with `limit` (⇧L mode) a limit at the LAST
-//                price (owner, 1 Dec 2026: "these should always be last price") — the chart's own last trade,
-//                sent by the page as `price`, so the order is priced at what's on screen.
+//   buy / sell — qty shares (sell shorts when flat): at market, or with `limit` (⇧L mode) a marketable limit off
+//                the LAST price — the chart's own last trade, sent by the page as `price` — buys at last + offset,
+//                sells at last − offset, offset 0.05% of price, min 1¢ (lib/alpaca limitFromLast; owner, 1 Dec 2026).
 //   flatten — cancels the symbol's open orders, then closes the position at market.
-// Outside regular hours every order is a DAY extended-hours LIMIT at the last price, the only kind Alpaca takes then.
+// Outside regular hours every order is a DAY extended-hours LIMIT priced the same way, the only kind Alpaca takes then.
 // Admin cookie + same origin; fires at once (the owner's choice: no confirm). Alpaca calls only, no KV.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifySession, SESSION_COOKIE } from '@/lib/auth';
-import { alpaca, alpacaConfig, toAlpacaOrder } from '@/lib/alpaca';
+import { alpaca, alpacaConfig, toAlpacaOrder, limitFromLast } from '@/lib/alpaca';
 import { getMarketSession } from '@/lib/indicators/marketScorecard';
 
 export const dynamic = 'force-dynamic';
@@ -52,8 +52,9 @@ export async function POST(req: NextRequest) {
       const c = await alpaca<any>(`positions/${encodeURIComponent(sym)}`, { method: 'DELETE' });
       return c.ok ? out(`Flatten ${sym}: ${long ? 'sell' : 'buy'} ${qty} at market${cancelled}`) : out(`Flatten failed: ${why(c.data)}`, false, 502);
     }
-    const px = await lastPrice();
-    if (!px) return out(`Flatten ${sym}: no last price for the after-hours limit`, false, 502);
+    const lp = await lastPrice();
+    if (!lp) return out(`Flatten ${sym}: no last price for the after-hours limit`, false, 502);
+    const px = limitFromLast(lp, long ? 'sell' : 'buy');
     const shaped = toAlpacaOrder({ symbol: sym, side: long ? 'sell' : 'buy', qty, type: 'limit', limit: r2(px), tif: 'day', ext: true });
     if ('error' in shaped) return out(shaped.error, false, 400);
     const o = await alpaca<any>('orders', { method: 'POST', body: shaped.body });
@@ -63,8 +64,9 @@ export async function POST(req: NextRequest) {
   const qty = Number(b?.qty);
   if (!Number.isInteger(qty) || qty <= 0) return out('set the hotkey shares first', false, 400);
   const asLimit = !!b?.limit || !rth;
-  const px = asLimit ? await lastPrice() : null;
-  if (asLimit && !px) return out(`No last price for ${sym}`, false, 502);
+  const lp = asLimit ? await lastPrice() : null;
+  if (asLimit && !lp) return out(`No last price for ${sym}`, false, 502);
+  const px = lp != null ? limitFromLast(lp, intent) : null;
   const shaped = toAlpacaOrder(asLimit
     ? { symbol: sym, side: intent, qty, type: 'limit', limit: r2(px as number), tif: 'day', ext: !rth }
     : { symbol: sym, side: intent, qty, type: 'market', tif: 'day' });

@@ -31,6 +31,13 @@ export async function alpaca<T = unknown>(path: string, init: { method?: string;
 }
 
 export type OrderSide = 'buy' | 'sell';
+
+/** A marketable limit from the last price (owner, 1 Dec 2026): buys at last + offset, sells at last − offset, the
+ *  offset 0.05% of the price and never under 1¢ ($10 → 1¢, $50 → 3¢, $223 → 11¢, $670 → 34¢). */
+export function limitFromLast(last: number, side: OrderSide): number {
+  const off = Math.max(0.01, Math.round(last * 0.0005 * 100) / 100);
+  return Math.round((side === 'buy' ? last + off : last - off) * 100) / 100;
+}
 export type OrderType = 'market' | 'limit' | 'stop' | 'stop_limit';
 
 export interface OrderInput {

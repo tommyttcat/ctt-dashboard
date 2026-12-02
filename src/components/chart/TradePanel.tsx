@@ -7,7 +7,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { poll } from '@/lib/poll';
-import type { OrderType } from '@/lib/alpaca';
+import { limitFromLast, type OrderType } from '@/lib/alpaca';
 import { publishBroker } from '@/lib/chart/brokerBus';
 
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
@@ -35,7 +35,8 @@ export default function TradePanel({ sym, last, fixture }: { sym: string; last: 
   // Typed prices belong to the symbol they were typed for; a new symbol starts from its last trade.
   const [limitIn, setLimitIn] = useState<{ s: string; v: string } | null>(null);
   const [stopIn, setStopIn] = useState<{ s: string; v: string } | null>(null);
-  const limit = limitIn?.s === sym ? limitIn.v : last != null ? last.toFixed(2) : '';
+  // Untouched, the limit follows the last trade with the side's offset (buy +, sell −; lib/alpaca limitFromLast).
+  const limit = limitIn?.s === sym ? limitIn.v : last != null ? limitFromLast(last, side).toFixed(2) : '';
   const stop = stopIn?.s === sym ? stopIn.v : '';
   const setLimit = (v: string) => setLimitIn({ s: sym, v });
   const setStop = (v: string) => setStopIn({ s: sym, v });
@@ -197,10 +198,10 @@ export default function TradePanel({ sym, last, fixture }: { sym: string; last: 
             onChange={e => { const v = e.target.value.replace(/[^0-9]/g, ''); setHotQty(v); try { localStorage.setItem('ctt_trade_qty', v); } catch { /* storage off */ } }}
             className="h-7 w-16 rounded-md bg-[var(--raise)] border border-[var(--line)] px-2 text-right text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" /></label>
         <button onClick={() => { const v = !limitMode; setLimitMode(v); try { localStorage.setItem('ctt_trade_limit', v ? '1' : '0'); } catch { /* storage off */ } }}
-          title="⇧L — limit mode: ⇧B / ⇧S send limits at the last price instead of market orders. Outside regular hours they are always limits at the last price."
+          title="⇧L — limit mode: ⇧B / ⇧S send limits at the last price ± 0.05% (min 1¢: buys above, sells below) instead of market orders. Outside regular hours they are always limits priced that way."
           className={`h-6 px-1.5 rounded-md text-[10px] font-semibold tracking-[0.06em] ${limitMode ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--faint)]'}`}>{limitMode ? 'LMT' : 'MKT'}</button>
       </div>
-      <p className="-mt-1 text-[11px] text-[var(--muted)]" title="Fire at once, no confirm, on the active chart's ticker. Market orders, or limits at the last price in ⇧L mode; outside regular hours always a day extended-hours limit at the last price. ⇧F cancels the ticker's open orders and closes the position.">⇧B buy · ⇧S sell · ⇧F flatten · ⇧L limit mode</p>
+      <p className="-mt-1 text-[11px] text-[var(--muted)]" title="Fire at once, no confirm, on the active chart's ticker. Market orders, or limits at last ± 0.05% in ⇧L mode; outside regular hours always a day extended-hours limit priced that way. ⇧F cancels the ticker's open orders and closes the position.">⇧B buy · ⇧S sell · ⇧F flatten · ⇧L limit mode</p>
       <p className="text-[10px] text-[var(--faint)]">Alpaca paper account: simulated money.</p>
     </div>
   );
