@@ -8,6 +8,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { poll } from '@/lib/poll';
 import { limitFromLast, type OrderType } from '@/lib/alpaca';
+import EquityLine from './EquityLine';
 import { publishBroker } from '@/lib/chart/brokerBus';
 
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
@@ -55,6 +56,8 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
   }, [fixture]);
   useEffect(() => () => publishBroker({ orders: [], positions: [] }), []);   // panel closed: no stale lines
   useEffect(() => { load(); return poll(load, 15_000); }, [load]);
+  /* Shares per ⇧B / ⇧S press, remembered in this browser (ctt_trade_qty, read by CttChart's hotkeys). */
+  const [hotQty, setHotQty] = useState(() => (typeof window === 'undefined' ? '' : localStorage.getItem('ctt_trade_qty') || ''));
   // The chart's hotkeys refresh this at once (CttChart dispatches ctt-broker-refresh after each press).
   /* ⇧L limit mode (ctt_trade_limit), flipped by CttChart's hotkey or the chip below. */
   const [limitMode, setLimitMode] = useState(() => typeof window !== 'undefined' && localStorage.getItem('ctt_trade_limit') === '1');
@@ -63,8 +66,6 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
     window.addEventListener('ctt-broker-refresh', on);
     return () => window.removeEventListener('ctt-broker-refresh', on);
   }, [load]);
-  /* Shares per ⇧B / ⇧S press, remembered in this browser (ctt_trade_qty, read by CttChart's hotkeys). */
-  const [hotQty, setHotQty] = useState(() => (typeof window === 'undefined' ? '' : localStorage.getItem('ctt_trade_qty') || ''));
 
 
   const [closing, setClosing] = useState<Set<string>>(() => new Set());
@@ -121,6 +122,7 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
           </div>
         ))}
       </div>
+      <EquityLine equity={a.equity} lastClose={a.lastEquity} />
 
       {/* Every position, under the account (owner, 1 Dec 2026): line 1 the summary — ticker · qty · value · P&L · %;
           line 2 the actual order — "Long 100 @ 224.20" and any working orders on it — with Close (= ⇧F flatten).
