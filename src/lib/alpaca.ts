@@ -45,6 +45,18 @@ export async function alpacaLastTrade(sym: string): Promise<{ p: number; t: numb
   return Number.isFinite(p) && p > 0 ? { p, t: Number.isFinite(t) ? t : 0 } : null;
 }
 
+const DONE = ['canceled', 'filled', 'expired', 'replaced', 'rejected', 'done_for_day'];
+/** Waits (≤ ~5 s) until every order id has left Alpaca's working states — it cancels asynchronously and keeps the
+ *  shares held until then (2 Dec 2026: closes refused "insufficient qty"). */
+export async function alpacaSettled(ids: string[]): Promise<void> {
+  let left = ids;
+  for (let i = 0; left.length && i < 20; i++) {
+    await new Promise(res => setTimeout(res, 250));
+    const st = await Promise.all(left.map(id => alpaca<{ status?: string }>(`orders/${id}`)));
+    left = left.filter((_, k) => st[k].ok && !DONE.includes(String((st[k].data as { status?: string })?.status)));
+  }
+}
+
 export type OrderSide = 'buy' | 'sell';
 
 /** A marketable limit from the last price (owner, 1 Dec 2026): buys at last + offset, sells at last − offset, the

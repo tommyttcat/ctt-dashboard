@@ -10,7 +10,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifySession, SESSION_COOKIE } from '@/lib/auth';
-import { alpaca, alpacaConfig, toAlpacaOrder, limitFromLast, alpacaLastTrade } from '@/lib/alpaca';
+import { alpaca, alpacaConfig, toAlpacaOrder, limitFromLast, alpacaLastTrade, alpacaSettled } from '@/lib/alpaca';
 import { getMarketSession } from '@/lib/indicators/marketScorecard';
 
 export const dynamic = 'force-dynamic';
@@ -21,16 +21,6 @@ const out = (message: string, ok = true, status = 200) => NextResponse.json({ ok
 const why = (d: unknown) => (d && typeof d === 'object' && 'message' in d ? String((d as { message?: unknown }).message ?? '') : '') || 'Alpaca refused it';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Alpaca payloads */
-const DONE = ['canceled', 'filled', 'expired', 'replaced', 'rejected', 'done_for_day'];
-/** Waits (≤ ~5 s) until every order id has left Alpaca's working states. */
-async function settled(ids: string[]) {
-  let left = ids;
-  for (let i = 0; left.length && i < 20; i++) {
-    await new Promise(res => setTimeout(res, 250));
-    const st = await Promise.all(left.map(id => alpaca<any>(`orders/${id}`)));
-    left = left.filter((_, k) => st[k].ok && !DONE.includes((st[k].data as any)?.status));
-  }
-}
 export async function POST(req: NextRequest) {
   const s = await verifySession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!s?.isAdmin) return out('unauthorized', false, 401);
@@ -67,7 +57,7 @@ export async function POST(req: NextRequest) {
     const parents = (Array.isArray(open.data) ? open.data : []);
     const ids = parents.map((o: any) => o.id as string);
     await Promise.all(ids.map(id => alpaca(`orders/${id}`, { method: 'DELETE' })));
-    await settled(parents.flatMap((o: any) => [o.id as string, ...(Array.isArray(o.legs) ? o.legs.map((l: any) => l.id as string) : [])]));
+    await alpacaSettled(parents.flatMap((o: any) => [o.id as string, ...(Array.isArray(o.legs) ? o.legs.map((l: any) => l.id as string) : [])]));
     const pos = await alpaca<any>(`positions/${encodeURIComponent(sym)}`);
     const cancelled = ids.length ? ` · ${ids.length} order${ids.length === 1 ? '' : 's'} cancelled` : '';
     if (!pos.ok) return out(`No ${sym} position${cancelled}`);
@@ -99,36 +89,40 @@ export async function POST(req: NextRequest) {
   /* SL / TP dragged off a position's tag (owner, 2 Dec 2026, TradingView's hover options): an exit for the whole
      position at `at`. Alpaca holds the shares for one working exit, so when the other side is already working both
      are re-sent as one OCO (filling one cancels the other). GTC. */
-  if (intent === 'sl' || intent === 'tp') {
-    const at = r2(Number(b?.at));
+  /* ⇧X while holding the name is a stop LOSS: same path as the SL tag, so it replaces / pairs with a working exit
+     instead of being refused "insufficient qty" (review, 2 Dec 2026). */
+  let exitKind: 'sl' | 'tp' | null = intent === 'sl' || intent === 'tp' ? intent : null;
+  if (intent === 'stop') {
+    const held0 = await alpaca<any>(`positions/${encodeURIComponent(sym)}`);
+    if (held0.ok && Number((held0.data as any).qty)) exitKind = 'sl';
+  }
+  if (exitKind) {
+    const kind = exitKind;
+    const at = r2(Number(intent === 'stop' ? b?.stop : b?.at));
     if (!(at > 0)) return out('no price', false, 400);
     const pos = await alpaca<any>(`positions/${encodeURIComponent(sym)}`);
     const held = pos.ok ? Number((pos.data as any).qty) || 0 : 0;
     if (!held) return out(`No ${sym} position`, false, 400);
     const long = held > 0, side: 'buy' | 'sell' = long ? 'sell' : 'buy', n = Math.abs(held);
-    const wrong = intent === 'sl' ? (long ? at >= last : at <= last) : (long ? at <= last : at >= last);
-    if (wrong) return out(`${intent === 'sl' ? 'Stop loss' : 'Take profit'} has to be ${(intent === 'sl') === long ? 'below' : 'above'} the last price (${last.toFixed(2)})`, false, 400);
+    const wrong = kind === 'sl' ? (long ? at >= last : at <= last) : (long ? at <= last : at >= last);
+    if (wrong) return out(`${kind === 'sl' ? 'Stop loss' : 'Take profit'} has to be ${(kind === 'sl') === long ? 'below' : 'above'} the last price (${last.toFixed(2)})`, false, 400);
     const open = await alpaca<any[]>(`orders?status=open&symbols=${encodeURIComponent(sym)}&limit=100&nested=true`);
     const exits = (Array.isArray(open.data) ? open.data : []).flatMap((o: any) => [o, ...(Array.isArray(o.legs) ? o.legs : [])]).filter((o: any) => o.status !== 'pending_cancel' && o.status !== 'canceled').filter((o: any) => o.side === side);
     const oldStop = exits.find((o: any) => o.type === 'stop' || o.type === 'stop_limit');
     const oldTp = exits.find((o: any) => o.type === 'limit');
-    const slPx = intent === 'sl' ? at : oldStop ? Number(oldStop.stop_price) : null;
-    const tpPx = intent === 'tp' ? at : oldTp ? Number(oldTp.limit_price) : null;
+    const slPx = kind === 'sl' ? at : oldStop ? Number(oldStop.stop_price) : null;
+    const tpPx = kind === 'tp' ? at : oldTp ? Number(oldTp.limit_price) : null;
     // Cancel the top-level orders only: cancelling an OCO's parent takes its leg with it.
     const parents = (Array.isArray(open.data) ? open.data : []).filter((o: any) => o.side === side && o.status !== 'pending_cancel');
     await Promise.all(parents.map((o: any) => alpaca(`orders/${o.id}`, { method: 'DELETE' })));
-    for (let i = 0; exits.length && i < 16; i++) {
-      await new Promise(res => setTimeout(res, 250));
-      const still = await alpaca<any[]>(`orders?status=open&symbols=${encodeURIComponent(sym)}&limit=100`);
-      if (!(Array.isArray(still.data) && still.data.some((o: any) => o.side === side))) break;
-    }
+    await alpacaSettled(parents.flatMap((o: any) => [o.id as string, ...(Array.isArray(o.legs) ? o.legs.map((l: any) => l.id as string) : [])]));
     const base = { symbol: sym, side, qty: String(n), time_in_force: 'gtc' };
     const body = slPx != null && tpPx != null
-      ? { ...base, type: 'limit', limit_price: String(tpPx), order_class: 'oco', take_profit: { limit_price: String(tpPx) }, stop_loss: { stop_price: String(slPx) } }
+      ? { ...base, type: 'limit', order_class: 'oco', take_profit: { limit_price: String(tpPx) }, stop_loss: { stop_price: String(slPx) } }
       : slPx != null ? { ...base, type: 'stop', stop_price: String(slPx) } : { ...base, type: 'limit', limit_price: String(tpPx) };
     const o = await alpaca<any>('orders', { method: 'POST', body });
-    if (!o.ok) return out(`${intent === 'sl' ? 'Stop loss' : 'Take profit'} failed: ${why(o.data)}`, false, 502);
-    return out(`${intent === 'sl' ? 'Stop loss' : 'Take profit'} ${n} ${sym} @ ${at.toFixed(2)}${slPx != null && tpPx != null ? ` · OCO with ${intent === 'sl' ? `TP ${tpPx.toFixed(2)}` : `SL ${slPx.toFixed(2)}`}` : ''}${rth ? '' : ' · works from the open'}`);
+    if (!o.ok) return out(`${kind === 'sl' ? 'Stop loss' : 'Take profit'} failed: ${why(o.data)}`, false, 502);
+    return out(`${kind === 'sl' ? 'Stop loss' : 'Take profit'} ${n} ${sym} @ ${at.toFixed(2)}${slPx != null && tpPx != null ? ` · OCO with ${kind === 'sl' ? `TP ${tpPx.toFixed(2)}` : `SL ${slPx.toFixed(2)}`}` : ''}${rth ? '' : ' · works from the open'}`);
   }
 
   /* ⇧X + click: a STOP order at `stop` (owner, 1 Dec 2026). Holding the name, it protects the whole position (sell

@@ -9,7 +9,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifySession, SESSION_COOKIE } from '@/lib/auth';
-import { alpaca, alpacaConfig, toAlpacaOrder } from '@/lib/alpaca';
+import { alpaca, alpacaConfig, toAlpacaOrder, alpacaSettled } from '@/lib/alpaca';
 
 export const dynamic = 'force-dynamic';
 
@@ -92,6 +92,22 @@ export async function PATCH(req: NextRequest) {
   if (lim) body.limit_price = lim;
   if (stp) body.stop_price = stp;
   if (!lim && !stp) return NextResponse.json({ error: 'no new price' }, { status: 400, headers: NO_STORE });
+  /* A dragged SL / TP that is half of a pair (OCO): re-send the pair with the new price (review, 2 Dec 2026). */
+  const all = await alpaca<any[]>('orders?status=open&limit=200&nested=true');
+  const top = (Array.isArray(all.data) ? all.data : []).find((o: any) => o.id === id || (Array.isArray(o.legs) && o.legs.some((l: any) => l.id === id)));
+  if (top && top.order_class === 'oco') {
+    const legs: any[] = Array.isArray(top.legs) ? top.legs : [];
+    const members = [top, ...legs];
+    const tpO = members.find(o => o.type === 'limit'), slO = members.find(o => o.type === 'stop' || o.type === 'stop_limit');
+    const tp = tpO?.id === id && lim ? lim : tpO?.limit_price, sl = slO?.id === id && stp ? stp : slO?.stop_price;
+    if (!tp || !sl) return NextResponse.json({ error: 'could not read the SL / TP pair' }, { status: 502, headers: NO_STORE });
+    const c = await alpaca<any>(`orders/${top.id}`, { method: 'DELETE' });
+    if (!c.ok) return NextResponse.json({ error: msg(c.data) }, { status: c.status >= 400 && c.status < 500 ? c.status : 502, headers: NO_STORE });
+    await alpacaSettled(members.map(o => o.id as string));
+    const re = await alpaca<any>('orders', { method: 'POST', body: { symbol: top.symbol, side: top.side, qty: String(top.qty), time_in_force: 'gtc', type: 'limit', order_class: 'oco', take_profit: { limit_price: String(tp) }, stop_loss: { stop_price: String(sl) } } });
+    if (!re.ok) return NextResponse.json({ error: `SL / TP cancelled but not re-sent: ${msg(re.data)} — set them again` }, { status: 502, headers: NO_STORE });
+    return NextResponse.json({ ok: true, id: (re.data as any).id, status: (re.data as any).status }, { headers: NO_STORE });
+  }
   const r = await alpaca<any>(`orders/${id}`, { method: 'PATCH', body });
   if (!r.ok) return NextResponse.json({ error: msg(r.data) }, { status: r.status >= 400 && r.status < 500 ? r.status : 502, headers: NO_STORE });
   return NextResponse.json({ ok: true, id: (r.data as any).id, status: (r.data as any).status }, { headers: NO_STORE });
@@ -104,6 +120,27 @@ export async function DELETE(req: NextRequest) {
   const close = (req.nextUrl.searchParams.get('close') || '').toUpperCase();
   const path = id && ID.test(id) ? `orders/${id}` : close && SYM.test(close) ? `positions/${encodeURIComponent(close)}` : null;
   if (!path) return NextResponse.json({ error: 'nothing to cancel' }, { status: 400, headers: NO_STORE });
+  /* Half of an SL / TP pair (OCO): Alpaca cancels the pair together, so cancel it and re-send the half that should
+     stay as a plain GTC order (review, 2 Dec 2026). */
+  if (id && ID.test(id)) {
+    const all = await alpaca<any[]>('orders?status=open&limit=200&nested=true');
+    const top = (Array.isArray(all.data) ? all.data : []).find((o: any) => o.id === id || (Array.isArray(o.legs) && o.legs.some((l: any) => l.id === id)));
+    if (top && top.order_class === 'oco') {
+      const legs: any[] = Array.isArray(top.legs) ? top.legs : [];
+      const keep = top.id === id ? legs[0] : top;
+      const c = await alpaca<any>(`orders/${top.id}`, { method: 'DELETE' });
+      if (!c.ok) return NextResponse.json({ error: msg(c.data) }, { status: c.status >= 400 && c.status < 500 ? c.status : 502, headers: NO_STORE });
+      await alpacaSettled([top.id, ...legs.map(l => l.id as string)]);
+      if (keep) {
+        const body: Record<string, string> = { symbol: keep.symbol, side: keep.side, qty: String(keep.qty), time_in_force: 'gtc', type: keep.type };
+        if (keep.limit_price) body.limit_price = String(keep.limit_price);
+        if (keep.stop_price) body.stop_price = String(keep.stop_price);
+        const re = await alpaca<any>('orders', { method: 'POST', body });
+        if (!re.ok) return NextResponse.json({ error: `Cancelled, but the other half (${keep.type} ${keep.limit_price ?? keep.stop_price}) could not be re-sent: ${msg(re.data)}` }, { status: 502, headers: NO_STORE });
+      }
+      return NextResponse.json({ ok: true }, { headers: NO_STORE });
+    }
+  }
   const r = await alpaca<any>(path, { method: 'DELETE' });
   if (!r.ok) return NextResponse.json({ error: msg(r.data) }, { status: r.status >= 400 && r.status < 500 ? r.status : 502, headers: NO_STORE });
   // Alpaca cancels asynchronously: wait (≤ 2 s) until the order has really left, so the panel's refresh doesn't still show it.
