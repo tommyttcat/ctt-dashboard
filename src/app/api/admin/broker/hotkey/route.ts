@@ -21,6 +21,16 @@ const out = (message: string, ok = true, status = 200) => NextResponse.json({ ok
 const why = (d: unknown) => (d && typeof d === 'object' && 'message' in d ? String((d as { message?: unknown }).message ?? '') : '') || 'Alpaca refused it';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Alpaca payloads */
+const DONE = ['canceled', 'filled', 'expired', 'replaced', 'rejected', 'done_for_day'];
+/** Waits (≤ ~5 s) until every order id has left Alpaca's working states. */
+async function settled(ids: string[]) {
+  let left = ids;
+  for (let i = 0; left.length && i < 20; i++) {
+    await new Promise(res => setTimeout(res, 250));
+    const st = await Promise.all(left.map(id => alpaca<any>(`orders/${id}`)));
+    left = left.filter((_, k) => st[k].ok && !DONE.includes((st[k].data as any)?.status));
+  }
+}
 export async function POST(req: NextRequest) {
   const s = await verifySession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!s?.isAdmin) return out('unauthorized', false, 401);
@@ -51,16 +61,13 @@ export async function POST(req: NextRequest) {
   const lastPrice = async () => last;
 
   if (intent === 'flatten') {
-    const open = await alpaca<any[]>(`orders?status=open&symbols=${encodeURIComponent(sym)}&limit=100`);
-    const ids = (Array.isArray(open.data) ? open.data : []).map((o: any) => o.id as string);
+    // Every working order on the name, OCO / bracket legs included; cancel the parents and wait until each one is
+    // really cancelled — Alpaca keeps the shares held until then and the close is refused "insufficient qty" (2 Dec 2026).
+    const open = await alpaca<any[]>(`orders?status=open&symbols=${encodeURIComponent(sym)}&limit=100&nested=true`);
+    const parents = (Array.isArray(open.data) ? open.data : []);
+    const ids = parents.map((o: any) => o.id as string);
     await Promise.all(ids.map(id => alpaca(`orders/${id}`, { method: 'DELETE' })));
-    /* Alpaca cancels asynchronously and keeps the shares held for a working sell until it is gone, so closing straight
-       after the cancel was refused ("insufficient qty available") — wait for the orders to clear, up to ~4 s. */
-    for (let i = 0; ids.length && i < 16; i++) {
-      await new Promise(res => setTimeout(res, 250));
-      const still = await alpaca<any[]>(`orders?status=open&symbols=${encodeURIComponent(sym)}&limit=100`);
-      if (!(Array.isArray(still.data) && still.data.length)) break;
-    }
+    await settled(parents.flatMap((o: any) => [o.id as string, ...(Array.isArray(o.legs) ? o.legs.map((l: any) => l.id as string) : [])]));
     const pos = await alpaca<any>(`positions/${encodeURIComponent(sym)}`);
     const cancelled = ids.length ? ` · ${ids.length} order${ids.length === 1 ? '' : 's'} cancelled` : '';
     if (!pos.ok) return out(`No ${sym} position${cancelled}`);
@@ -68,8 +75,17 @@ export async function POST(req: NextRequest) {
     const long = Number((pos.data as any).qty) > 0;
     if (!qty) return out(`No ${sym} position${cancelled}`);
     if (rth) {
-      const c = await alpaca<any>(`positions/${encodeURIComponent(sym)}`, { method: 'DELETE' });
-      return c.ok ? out(`Flatten ${sym}: ${long ? 'sell' : 'buy'} ${qty} at market${cancelled}`) : out(`Flatten failed: ${why(c.data)}`, false, 502);
+      let c = await alpaca<any>(`positions/${encodeURIComponent(sym)}`, { method: 'DELETE' });
+      for (let i = 0; !c.ok && /insufficient/i.test(why(c.data)) && i < 4; i++) {   // shares still held a beat after the cancel
+        await new Promise(res => setTimeout(res, 500));
+        c = await alpaca<any>(`positions/${encodeURIComponent(sym)}`, { method: 'DELETE' });
+      }
+      if (c.ok) return out(`Flatten ${sym}: ${long ? 'sell' : 'buy'} ${qty} at market${cancelled}`);
+      // Say what is still holding the shares, so the refusal can be acted on.
+      const left = await alpaca<any[]>(`orders?status=open&symbols=${encodeURIComponent(sym)}&limit=100&nested=true`);
+      const still = (Array.isArray(left.data) ? left.data : []).flatMap((o: any) => [o, ...(Array.isArray(o.legs) ? o.legs : [])])
+        .map((o: any) => `${o.side} ${o.qty} ${o.type}${o.limit_price ? ` ${o.limit_price}` : ''}${o.stop_price ? ` ${o.stop_price}` : ''} (${o.status})`).join(', ');
+      return out(`Flatten failed: ${why(c.data)}${still ? ` · still working: ${still}` : ''}`, false, 502);
     }
     const lp = await lastPrice();
     if (!lp) return out(`Flatten ${sym}: no last price for the after-hours limit`, false, 502);
