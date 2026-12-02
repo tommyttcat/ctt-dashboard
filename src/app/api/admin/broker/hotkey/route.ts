@@ -12,8 +12,11 @@ import { cookies } from 'next/headers';
 import { verifySession, SESSION_COOKIE } from '@/lib/auth';
 import { alpaca, alpacaConfig, toAlpacaOrder, limitFromLast, alpacaLastTrade, alpacaSettled } from '@/lib/alpaca';
 import { getMarketSession } from '@/lib/indicators/marketScorecard';
+import { tsConfigured } from '@/lib/broker/tradestation';
+import { tsHotkey } from '@/lib/broker/tsBroker';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 30;   // a flatten waits for cancels
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const SYM = /^[A-Z][A-Z0-9.\-]{0,9}$/;
@@ -26,9 +29,10 @@ export async function POST(req: NextRequest) {
   if (!s?.isAdmin) return out('unauthorized', false, 401);
   const origin = req.headers.get('origin');
   if (origin && origin !== req.nextUrl.origin) return out('wrong origin', false, 403);
+  const b = await req.json().catch(() => ({}));
+  if (tsConfigured()) { const r = await tsHotkey(b ?? {}); return out(r.message, r.ok, r.ok ? 200 : 409); }
   if (!alpacaConfig()) return out('Alpaca paper is not set up', false, 503);
 
-  const b = await req.json().catch(() => ({}));
   const sym = String(b?.symbol ?? '').toUpperCase();
   const intent = b?.intent;
   if (!SYM.test(sym)) return out('ticker looks wrong', false, 400);

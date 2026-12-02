@@ -42,7 +42,6 @@ import BreadthPane, { isBreadthSym } from './BreadthPane';
 import SquawkControls from './SquawkControls';
 import TopTabs from './TopTabs';
 import { sampleListings, watchListings } from '@/lib/chart/newListings';
-import TradeBar, { type TradeHandle } from './TradeBar';
 import DashPanel from './DashPanel';
 import dynamic from 'next/dynamic';
 import type { RmveBar } from '@/lib/chart/indicators';
@@ -278,7 +277,6 @@ export default function CttChart() {
     const cur = favRef.current;
     saveFavs(cur.includes(t) ? cur.filter(x => x !== t) : [...cur, t]);
   }, [saveFavs]);
-  const tradeRef = useRef<TradeHandle | null>(null);
   const [flash, setFlash] = useState<string | null>(null);   // a one-line note for a hotkey that did something you can't see
   useEffect(() => { if (!flash) return; const id = setTimeout(() => setFlash(null), 2600); return () => clearTimeout(id); }, [flash]);
   const [tfType, setTfType] = useState('');   // TradingView-style interval typing: 65 ⏎ → 65m
@@ -517,7 +515,7 @@ export default function CttChart() {
     setFlash(`Moving order to ${at}…`);
     fetch(`/api/admin/broker?id=${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(prices) })
       .then(r => r.json().then(j => ({ ok: r.ok, j })))
-      .then(({ ok, j }) => setFlash(ok ? `Order moved to ${at}` : `Not moved: ${j.error || 'Alpaca refused it'}`))
+      .then(({ ok, j }) => setFlash(ok ? `Order moved to ${at}` : `Not moved: ${j.error || 'the broker refused it'}`))
       .catch(() => setFlash('Not moved — network error'))
       .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
   }, []);
@@ -531,7 +529,7 @@ export default function CttChart() {
       setFlash('Cancelling order…');
       fetch(`/api/admin/broker?id=${encodeURIComponent(a.id)}`, { method: 'DELETE' })
         .then(r => r.json().then(j => ({ ok: r.ok, j })))
-        .then(({ ok, j }) => setFlash(ok ? 'Order cancelled' : `Not cancelled: ${j.error || 'Alpaca refused it'}`))
+        .then(({ ok, j }) => setFlash(ok ? 'Order cancelled' : `Not cancelled: ${j.error || 'the broker refused it'}`))
         .catch(() => setFlash('Not cancelled — network error')).finally(done);
       return;
     }
@@ -778,6 +776,22 @@ export default function CttChart() {
 
   const ctx = pi?.ctx ?? null, stage = pi?.stage ?? null, lastReg = pi?.lastReg, lastRmv = pi?.lastRmv, lastRme = pi?.lastRme, today = pi?.today;
   const [ticketHost, setTicketHost] = useState<HTMLDivElement | null>(null);   // the pinned bottom of the right column: the Trade panel
+  /* The pinned Trade panel's height: drag the strip above it (owner, 2 Dec 2026: "make this slidable"). null = as tall as it
+     needs. It never gets shorter than the ticket; the account part above the ticket scrolls instead. */
+  const [tradeH, setTradeH] = useState<number | null>(() => { if (typeof window === 'undefined') return null; try { return Number(localStorage.getItem('ctt_trade_h')) || null; } catch { return null; } });
+  const keepTradeH = (h: number | null) => { setTradeH(h); try { if (h == null) localStorage.removeItem('ctt_trade_h'); else localStorage.setItem('ctt_trade_h', String(Math.round(h))); } catch { /* storage off */ } };
+  const dragTrade = (e: React.PointerEvent<HTMLDivElement>) => {
+    const host = ticketHost, col = host?.parentElement;
+    if (!host || !col) return;
+    e.preventDefault();
+    const el = e.currentTarget, bottom = host.getBoundingClientRect().bottom, max = col.getBoundingClientRect().height * 0.85;
+    const min = Math.min(max, (host.querySelector<HTMLElement>('[data-ticket]')?.offsetHeight ?? 320) + 60);
+    el.setPointerCapture(e.pointerId);
+    const at = (ev: PointerEvent) => Math.max(min, Math.min(max, bottom - ev.clientY + 8));
+    const move = (ev: PointerEvent) => setTradeH(at(ev));
+    const up = (ev: PointerEvent) => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); keepTradeH(at(ev)); };
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
+  };
   const drawings = pi?.drawings ?? [];
   const bz = pi?.bdrdCluster?.some(r => r.role !== 'off') ? bdrdZones(pi.bdrdCluster, pi.bdrdBase ?? [], pi.tf, pi.last, pi.today?.atr ?? null) : null;
   const bLevels = pi?.bLevels ?? [];
@@ -826,7 +840,6 @@ export default function CttChart() {
             className={`px-1 text-[15px] leading-none ${favorites.includes(sym) ? 'text-[var(--warn)]' : 'text-[var(--faint)] hover:text-[var(--muted)]'}`}>
             {favorites.includes(sym) ? '★' : '☆'}
           </button>
-          {!isBreadthSym(sym) && <TradeBar ref={tradeRef} sym={sym} fixture={fixture} onNote={setFlash} />}
           {searchOpen && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setSearchOpen(false)} />
@@ -1125,7 +1138,7 @@ export default function CttChart() {
         {panelOpen && (
           <DockAside side="right" pinned={dockPin.right} onPin={() => setDockPin(p => ({ ...p, right: !p.right }))} widthCls="md:w-[340px]"
             className="border-t md:border-t-0 md:border-l border-[var(--line)]"
-            footer={<div ref={setTicketHost} className="flex shrink-0 flex-col bg-[var(--panel)] text-[12px] leading-[1.55] empty:hidden md:max-h-[85%]" />}>
+            footer={<div ref={setTicketHost} style={tradeH != null ? { height: tradeH } : undefined} className="flex shrink-0 flex-col bg-[var(--panel)] text-[12px] leading-[1.55] empty:hidden md:max-h-[85%]" />}>
             {/* In the ATHI-on-top layouts these are tabs in the top row instead (owner, 2 Dec 2026). */}
             {topN(grid) !== 1 && <TodayEvents current={sym} onPick={go} fixture={fixture} />}
             <Section title="On CTT today">
@@ -1241,8 +1254,8 @@ export default function CttChart() {
               </section>
             )}
 
-            {/* Volatility and BDRD, one section (owner, 2 Dec 2026). Folded: the BDRD support / resistance rows. Open: both in full,
-                as they were as two sections. With no BDRD levels, folded shows the volatility line instead. */}
+            {/* Volatility and BDRD, one section (owner, 2 Dec 2026). Folded: the BDRD support / resistance rows and one RMVE line.
+                Open: both in full, as they were as two sections. */}
             {(() => {
               const zone = (kind: 'S' | 'R', x: Zone | null) => {
                 const note = x ? `${x.tfs.join(' · ')} ${x.tfs.length > 1 ? 'agree' : 'only'}${x.strength >= 6 ? ' · strong' : x.strength >= 3 ? ' · moderate' : ' · light'}` : '';
@@ -1260,11 +1273,11 @@ export default function CttChart() {
               const rows = bz && <div className="space-y-0.5">{zone('R', bz.resistance)}{zone('S', bz.support)}</div>;
               return (
                 <FoldSection id="ctt_fold_vol" title="Volatility & stretch" foldedTitle={bz ? 'BDRD support & resistance' : 'Volatility & stretch'}
-                  folded={rows || <div className="flex items-baseline justify-between gap-2 whitespace-nowrap text-[10px] text-[var(--muted)] tabular-nums">
+                  folded={<>{rows}<div className="mt-1 flex items-baseline justify-between gap-2 whitespace-nowrap text-[10px] text-[var(--muted)] tabular-nums">
               {lastReg && <span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span>}
               <span title="RMV: how busy price is (0–100)">RMV <b className="font-semibold text-[var(--text)]">{lastRmv == null ? '—' : lastRmv.toFixed(0)}</b></span>
               <span title="RME: stretch from the 50 SMA (−100 to +100)">RME <b className="font-semibold text-[var(--text)]">{lastRme == null ? '—' : lastRme.toFixed(0)}</b></span>
-                  </div>}>
+                  </div></>}>
               <Meter label="RMV" value={lastRmv ?? null} min={0} max={100}
                 zones={[{ to: 20, color: 'rgba(168,85,247,0.55)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(249,115,22,0.55)' }]}
                 word={lastRmv == null ? '—' : lastReg?.squeeze ? `Squeeze · ${lastReg.sqzBars} bars` : lastRmv >= 70 ? 'Expanding' : 'Normal'}
@@ -1297,9 +1310,11 @@ export default function CttChart() {
                 break above it (owner, 2 Dec 2026: "always in the same spot", "this should stay with it"). */}
             {!isBreadthSym(sym) && ticketHost && createPortal(
               <>
-                <div className="h-4 shrink-0 border-y border-[var(--line)] bg-[var(--bg)]" aria-hidden />
-                <div className="flex min-h-0 flex-col px-4 pt-2 pb-1">
-                  <h3 title="Alpaca paper account: simulated money" className="mb-1 shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Trade · paper</h3>
+                <div role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset" onPointerDown={dragTrade} onDoubleClick={() => keepTradeH(null)}
+                  className="group grid h-4 shrink-0 cursor-row-resize touch-none place-items-center border-y border-[var(--line)] bg-[var(--bg)]">
+                  <span className="h-[3px] w-10 rounded-full bg-[var(--line2)] group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
+                </div>
+                <div className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-1">
                   <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} />
                 </div>
               </>, ticketHost)}
@@ -1462,7 +1477,7 @@ export function regimeWord(code: string | undefined | null): string {
 /** The Help list. Keep it in step with the key handler above. */
 const HELP: [string, [string, string][]][] = [
   ['Chart', [['Type letters', 'Find a ticker'], ['65 then ⏎', 'Change timeframe'], ['↑ ↓', 'Next ticker in the open list'], ['⌘ ↑ ↓', 'Zoom in / out'], ['⌘ ← →', 'Scroll the chart'], ['⇧ ↑ ↓', 'Switch chart tabs'], ['/', 'Indicators'], ['Esc', 'Cancel or close']]],
-  ['Trade (paper)', [['⇧ B', 'Buy'], ['⇧ S', 'Sell'], ['⇧ F', 'Flatten (close the position)'], ['⇧ L', 'Limit mode on / off'], ['⇧ X then click', 'Stop order at that price'], ['⇧ Q', 'Set hotkey shares']]],
+  ['Trade', [['⇧ B', 'Buy'], ['⇧ S', 'Sell'], ['⇧ F', 'Flatten (close the position)'], ['⇧ L', 'Limit mode on / off'], ['⇧ X then click', 'Stop order at that price'], ['⇧ Q', 'Set hotkey shares']]],
   ['Draw', [['⌥ T', 'Trend line'], ['⌥ H', 'Horizontal line'], ['⌥ V', 'Vertical line'], ['⌥ F', 'Fib retracement'], ['Delete', 'Remove the selected drawing'], ['⌘ Z / ⇧⌘ Z', 'Undo / redo']]],
   ['More', [['⌥ A', 'Alert at a price'], ['⌥ W', 'Add or remove favorite'], ['⌥ R', 'Reset all charts'], ['⌥ L', 'Log scale'], ['⌥ P', 'Percent scale'], ['⌥ I', 'Flip the scale'], ['⌥ S', 'Save a picture']]],
 ];

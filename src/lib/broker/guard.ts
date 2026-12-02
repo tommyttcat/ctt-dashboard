@@ -15,6 +15,3 @@ export async function brokerGuard(req: NextRequest, write: boolean): Promise<Nex
   }
   return null;
 }
-
-/** The OAuth redirect URI: this deployment's own callback (register it on the TradeStation API key). */
-export const redirectUri = (req: NextRequest) => `${req.nextUrl.origin}/api/admin/broker/ts/callback`;

@@ -1,6 +1,6 @@
 'use client';
 
-/* The CTT chart's order ticket and account (owner, 1 Dec 2026): Alpaca PAPER (simulated money) through
+/* The CTT chart's order ticket and account (owner, 1 Dec 2026): TradeStation, or Alpaca paper until its keys are set, through
    /api/admin/broker. Account, the charted symbol's position, a ticket, and every open order with cancel.
    Polls every 15 s while the tab is visible (lib/poll); refreshes at once after each order or cancel.
    Outside regular hours a limit order goes in as a DAY extended-hours order, the only kind Alpaca takes then. */
@@ -9,12 +9,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { poll } from '@/lib/poll';
 import { limitFromLast, type OrderType } from '@/lib/alpaca';
 import EquityLine from './EquityLine';
+import ConnectTradeStation from './ConnectTradeStation';
 import { publishBroker } from '@/lib/chart/brokerBus';
 
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
 type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null };
 type Ord = { id: string; symbol: string; side: string; qty: number | null; filled: number | null; type: string; limit: number | null; stop: number | null; tif: string; ext: boolean; status: string };
-type Data = { configured: boolean; error?: string; account?: Acct; positions?: Pos[]; orders?: Ord[] };
+type Data = { configured: boolean; broker?: string; env?: string; connected?: boolean; maxOrderUsd?: number | null; error?: string; account?: Acct; positions?: Pos[]; orders?: Ord[] };
 
 const money = (v: number | null | undefined, dp = 2) => (v == null ? '—' : `${v < 0 ? '−' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })}`);
 const signed = (v: number | null | undefined) => (v == null ? '—' : `${v >= 0 ? '+' : '−'}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
@@ -82,12 +83,18 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
     } finally { if (lock) setBusy(false); }
   };
 
-  if (fixture) return <p className="text-[var(--muted)]">Paper trading is off in sample mode.</p>;
-  if (!d) return <p className="text-[var(--muted)]">Loading the paper account…</p>;
-  if (!d.configured) return (
-    <p className="text-[var(--muted)]">Not connected. Add <span className="font-mono text-[11px]">ALPACA_KEY_ID</span> and <span className="font-mono text-[11px]">ALPACA_SECRET_KEY</span> (paper) to the Vercel env, then redeploy.</p>
+  // Which account this is, always in sight: real money reads LIVE in red.
+  const live = d?.env === 'live', where = d?.broker === 'tradestation' ? (live ? 'TradeStation LIVE' : 'TradeStation practice') : 'Alpaca paper';
+  const head = (
+    <h3 title={live ? 'TradeStation live account: real money' : 'Simulated money'} className="mb-1 flex shrink-0 items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">
+      Trade<span className={live ? 'rounded bg-[var(--down)] px-1.5 text-white' : ''}>{live ? where : `· ${where}`}</span>
+    </h3>
   );
-  if (d.error && !d.account) return <p className="text-[var(--down)]">Alpaca: {d.error}</p>;
+  if (fixture) return <>{head}<p className="text-[var(--muted)]">Trading is off in sample mode.</p></>;
+  if (!d) return <>{head}<p className="text-[var(--muted)]">Loading the account…</p></>;
+  if (d.broker === 'tradestation' && d.connected === false) return <>{head}<ConnectTradeStation env={d.env ?? 'sim'} onDone={load} /></>;
+  if (!d.configured) return <>{head}<p className="text-[var(--muted)]">No broker is set up.</p></>;
+  if (d.error && !d.account) return <>{head}<p className="text-[var(--down)]">{d.error}</p></>;
 
   const a = d.account!;
   const dayPl = a.equity != null && a.lastEquity != null ? a.equity - a.lastEquity : null;
@@ -101,7 +108,7 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
   const lim = Number(limit), stp = Number(stop);
   const ok = Number.isInteger(n) && n > 0 && (!needsLimit || lim > 0) && (!needsStop || stp > 0) && !blockedExt && !busy && !a.blocked;
   const estPx = needsLimit ? lim : last;
-  const label = `${side === 'buy' ? 'Buy' : 'Sell'} ${Number.isInteger(n) && n > 0 ? n : '…'} ${sym}`
+  const label = `${live ? 'LIVE · ' : ''}${side === 'buy' ? 'Buy' : 'Sell'} ${Number.isInteger(n) && n > 0 ? n : '…'} ${sym}`
     + (type === 'market' ? ' · market' : type === 'limit' ? ` · limit ${lim > 0 ? lim.toFixed(2) : '…'}` : type === 'stop' ? ` · stop ${stp > 0 ? stp.toFixed(2) : '…'}` : ` · stop ${stp > 0 ? stp.toFixed(2) : '…'} lmt ${lim > 0 ? lim.toFixed(2) : '…'}`)
     + (ext ? ' · ext' : '');
   const field = 'h-7 w-full rounded-md bg-[var(--raise)] border border-[var(--line)] px-2 text-[12px] tabular-nums outline-none focus:border-[var(--accent)]';
@@ -181,9 +188,11 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
   );
 
   return (
-    <div className="flex min-h-0 flex-col gap-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {head}
+      {live && !d.maxOrderUsd && <p className="shrink-0 text-[11px] text-[var(--down)]">Opening orders are off: TS_MAX_ORDER_USD is not set.</p>}
       {/* On a short window this part scrolls, never the ticket under it. */}
-      <div className="min-h-0 space-y-2 overflow-y-auto overscroll-contain">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain">
       {/* Account */}
       <div className="grid grid-cols-2 gap-1.5">
         {([
@@ -241,7 +250,7 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
       )}
 
       </div>
-      <div className="shrink-0">{ticket}</div>
+      <div data-ticket className="shrink-0">{ticket}</div>
     </div>
   );
 }
