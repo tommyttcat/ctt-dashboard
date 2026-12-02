@@ -231,7 +231,6 @@ export default function CttChart() {
     });
   }, [ws.grid, ws.panes]);
   const [info, setInfo] = useState<PaneInfo | null>(null);
-  const [openHits, setOpenHits] = useState<Set<string>>(new Set());   // scan checklist cards opened in the side panel
   const [readOpen, setReadOpen] = useState(false);   // the CTT read's reasons, collapsed by default
   /* Shares / market cap for the MCAP tile (api/admin/chart/name — browser-cached a week, so no extra calls). */
   const [coInfo, setCoInfo] = useState<{ s: string; shares: number | null; mcap: number | null } | null>(null);
@@ -1163,6 +1162,20 @@ export default function CttChart() {
                       </div>
                       <p className="mt-1 text-[12px] leading-[1.5]">{rd.line}</p>
                     </button>
+                    {/* The scans it is on, one line each, nothing to open (owner, 2 Dec 2026). */}
+                    <div className="mt-1.5 grid gap-0.5 text-[11px] text-[var(--muted)]">
+                      {ctx.hits.length === 0 ? 'Not on any scan list today.' : ctx.hits.map(h => {
+                        const decided = h.checks.filter(([l, ok]) => ok != null && !/\(info/.test(l));
+                        return (
+                          <div key={h.src} className="flex items-center gap-2">
+                            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: h.tier ? TIER[h.tier].dot : 'var(--faint)' }} />
+                            <span className="font-semibold text-[var(--text)]">{h.label}</span>
+                            <span>{h.tier ? TIER[h.tier].word : 'No colour'}</span>
+                            {decided.length > 0 && <span className="tabular-nums">{decided.filter(([, ok]) => ok).length}/{decided.length}</span>}
+                          </div>
+                        );
+                      })}
+                    </div>
                     {readOpen && <>
                     {(rd.cons.length > 0 || rd.pros.length > 0) && (
                       <div className="mt-1.5 grid gap-0.5 text-[11px] text-[var(--muted)]">
@@ -1189,39 +1202,7 @@ export default function CttChart() {
                   {ctx.catalyst.summary && <p className="mt-1.5 text-[11px] leading-[1.55] text-[var(--muted)]">{ctx.catalyst.summary}</p>}
                 </div>
               )}
-              {!ctx ? <p className="text-[var(--muted)]">Loading scan data…</p>
-                : ctx.hits.length === 0 ? <p className="text-[var(--muted)]">Not on any scan list today.</p>
-                : (
-                  <div className="space-y-2.5">
-                    {ctx.hits.map(h => {
-                      /* Collapsed by default (owner, 1 Dec 2026): the header says the colour and checks passed; click for the list. */
-                      const open = openHits.has(h.src);
-                      const decided = h.checks.filter(([l, ok]) => ok != null && !/\(info/.test(l)), passed = decided.filter(([, ok]) => ok).length;
-                      return (
-                      <div key={h.src} className="rounded-lg bg-[var(--raise)] px-3 py-2.5">
-                        <button onClick={() => setOpenHits(prev => { const n = new Set(prev); if (n.has(h.src)) n.delete(h.src); else n.add(h.src); return n; })}
-                          className="w-full flex items-center gap-2 text-left outline-none" aria-expanded={open}>
-                          <span className="w-2 h-2 rounded-full" style={{ background: h.tier ? TIER[h.tier].dot : 'var(--faint)' }} />
-                          <span className="font-semibold">{h.label}</span>
-                          <span className="ml-auto text-[var(--muted)]">{h.tier ? TIER[h.tier].word : 'No colour'}</span>
-                          {decided.length > 0 && <span className="text-[11px] tabular-nums text-[var(--faint)]">{passed}/{decided.length}</span>}
-                          <span className={`text-[10px] text-[var(--faint)] transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
-                        </button>
-                        {open && h.checks.length > 0 && (
-                          <div className="mt-2 grid grid-cols-1 gap-0.5 text-[var(--muted)]">
-                            {h.checks.map(([l, ok], i) => (
-                              <div key={i} className="flex items-center gap-2">
-                                <span className="w-3 text-center" style={{ color: ok == null ? 'var(--faint)' : ok ? 'var(--up)' : 'var(--down)' }}>{ok == null ? '·' : ok ? '✓' : '✕'}</span>
-                                <span>{l}</span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                      );
-                    })}
-                  </div>
-                )}
+              {!ctx && <p className="text-[var(--muted)]">Loading scan data…</p>}
             </Section>
 
             {tkNews && tkNews.s === sym && (
