@@ -32,7 +32,7 @@
  */
 
 import { subscribeData } from '@/lib/cardsBus';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { bdrdZones, type Zone } from '@/lib/chart/bdrdZones';
 import { cttRead } from '@/lib/chart/rating';
 import type { StreetItem } from '@/lib/news/street';
@@ -1239,7 +1239,11 @@ export default function CttChart() {
               </section>
             )}
 
-            <Section tight title="Volatility & stretch">
+            <FoldSection id="ctt_fold_vol" title="Volatility & stretch" short="Volatility" summary={<>
+              {lastReg && <span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span>}
+              <span title="RMV: how busy price is (0–100)">RMV <b className="font-semibold text-[var(--text)]">{lastRmv == null ? '—' : lastRmv.toFixed(0)}</b></span>
+              <span title="RME: stretch from the 50 SMA (−100 to +100)">RME <b className="font-semibold text-[var(--text)]">{lastRme == null ? '—' : lastRme.toFixed(0)}</b></span>
+            </>}>
               <Meter label="RMV" value={lastRmv ?? null} min={0} max={100}
                 zones={[{ to: 20, color: 'rgba(168,85,247,0.55)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(249,115,22,0.55)' }]}
                 word={lastRmv == null ? '—' : lastReg?.squeeze ? `Squeeze · ${lastReg.sqzBars} bars` : lastRmv >= 70 ? 'Expanding' : 'Normal'}
@@ -1249,7 +1253,7 @@ export default function CttChart() {
                 word={lastRme == null ? '—' : lastRme >= 70 ? 'Overbought' : lastRme <= -70 ? 'Oversold' : lastRme >= 0 ? 'Above the 50 SMA' : 'Below the 50 SMA'}
                 tip="RME — stretch from the 50 SMA, scaled to the biggest stretch of the last 250 bars (−100 to +100). Beyond ±70 is stretched." />
               {lastReg?.live && <p className="mt-1 text-[10px] leading-[1.45] text-[var(--muted)]"><span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span> · {lastReg.live}.</p>}
-            </Section>
+            </FoldSection>
 
             {pi?.bdrdCluster && pi.bdrdCluster.some(r => r.role !== 'off') && (() => {
               const z = bdrdZones(pi.bdrdCluster, pi.bdrdBase ?? [], pi.tf, pi.last, pi.today?.atr ?? null);
@@ -1269,7 +1273,11 @@ export default function CttChart() {
                 );
               };
               return (
-                <Section tight title="BDRD support & resistance">
+                <FoldSection id="ctt_fold_bdrd" title="BDRD support & resistance" short="BDRD" summary={<>
+                  {([['Res', z.resistance, 'var(--down)'], ['Sup', z.support, '#5b8dff']] as const).map(([k, x, c]) => (
+                    <span key={k}>{k} {x ? <><b className="font-semibold" style={{ color: c }}>{fmt(k === 'Res' ? x.lo : x.hi)}</b> {x.dist >= 0 ? '+' : '−'}{Math.abs(x.dist).toFixed(1)}%</> : '—'}</span>
+                  ))}
+                </>}>
                   <div className="space-y-0.5">
                     {zone('R', z.resistance)}
                     {zone('S', z.support)}
@@ -1286,7 +1294,7 @@ export default function CttChart() {
                       ))}
                     </div>
                   </details>
-                </Section>
+                </FoldSection>
               );
             })()}
 
@@ -1496,11 +1504,30 @@ function Switch({ on }: { on: boolean }) {
   );
 }
 
-function Section({ title, children, tight }: { title: string; children: React.ReactNode; tight?: boolean }) {
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className={`px-4 ${tight ? 'py-2.5' : 'py-4'} border-b border-[var(--line)] text-[12px] leading-[1.55]`}>
-      <h3 className={`${tight ? 'mb-1' : 'mb-2.5'} text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]`}>{title}</h3>
+    <section className="px-4 py-4 border-b border-[var(--line)] text-[12px] leading-[1.55]">
+      <h3 className="mb-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">{title}</h3>
       {children}
+    </section>
+  );
+}
+
+/* A section that folds to one line (owner, 2 Dec 2026: "collapsable but with summary"). Open or folded is remembered in
+   this browser; the server always draws it open, so the page hydrates cleanly. */
+const foldSubs = new Set<() => void>();
+const onFold = (f: () => void) => { foldSubs.add(f); return () => { foldSubs.delete(f); }; };
+function FoldSection({ id, title, short, summary, children }: { id: string; title: string; short: string; summary: React.ReactNode; children: React.ReactNode }) {
+  const open = useSyncExternalStore(onFold, () => { try { return localStorage.getItem(id) !== '0'; } catch { return true; } }, () => true);
+  const toggle = () => { try { localStorage.setItem(id, open ? '0' : '1'); } catch { /* storage off */ } foldSubs.forEach(f => f()); };
+  return (
+    <section className="px-4 py-2.5 border-b border-[var(--line)] text-[12px] leading-[1.55]">
+      <button onClick={toggle} aria-expanded={open} className={`flex w-full items-baseline gap-2 text-left outline-none ${open ? 'mb-1' : ''}`}>
+        <h3 className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">{open ? title : short}</h3>
+        {!open && <span className="ml-auto flex min-w-0 items-baseline gap-2.5 overflow-hidden whitespace-nowrap text-[10px] text-[var(--muted)] tabular-nums">{summary}</span>}
+        <span className={`${open ? 'ml-auto' : ''} shrink-0 text-[10px] text-[var(--faint)] transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
+      </button>
+      {open && children}
     </section>
   );
 }
