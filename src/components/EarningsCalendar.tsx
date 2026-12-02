@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import TickerChartHover from './TickerChartHover';
+import InfoDot from './InfoDot';
 import { getMarketSession } from '@/lib/indicators/marketScorecard';
 import { poll } from '@/lib/poll';
 
@@ -27,6 +28,7 @@ interface EarningEvent {
   mktCap: number | null;
   epsEst: number | null;
   revEst: number | null;
+  revActual: number | null;
   epsActual: number | null;
   epsSurprisePct: number | null;
   result: 'BEAT' | 'MISS' | 'INLINE' | null;
@@ -139,6 +141,19 @@ const fridayOf = (mon: Date): Date => {
   return fri;
 };
 
+/* The result badge's hover: EPS and revenue, actual against the estimate, with the surprise. */
+function resultTip(r: EarningEvent): string {
+  const pct = (a: number, e: number) => (e !== 0 ? ` (${a >= e ? '+' : ''}${(((a - e) / Math.abs(e)) * 100).toFixed(1)}%)` : '');
+  const usd = (v: number) => `$${v.toFixed(2)}`;
+  const big = (v: number) => (Math.abs(v) >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : `$${(v / 1e6).toFixed(1)}M`);
+  const lines = [`${r.ticker} · ${r.date}`];
+  if (r.epsActual != null) lines.push(`EPS ${usd(r.epsActual)} vs ${r.epsEst != null ? `${usd(r.epsEst)} est${pct(r.epsActual, r.epsEst)}` : 'no estimate'}`);
+  else lines.push(`EPS estimate ${r.epsEst != null ? usd(r.epsEst) : '—'} · not reported yet`);
+  if (r.revActual != null) lines.push(`Revenue ${big(r.revActual)} vs ${r.revEst != null ? `${big(r.revEst)} est${pct(r.revActual, r.revEst)}` : 'no estimate'}`);
+  else if (r.revEst != null) lines.push(`Revenue estimate ${big(r.revEst)}${r.epsActual != null ? ' · actual not in yet' : ''}`);
+  return lines.join('\n');
+}
+
 const fetchSafeJson = async (url: string, fallback: any, timeoutMs = 30000) => {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeoutMs);
@@ -232,6 +247,7 @@ export default function EarningsCalendar() {
             mktCap: e.mktCap ?? null,
             epsEst: typeof epsEst === 'number' ? epsEst : null,
             revEst: typeof revEst === 'number' ? revEst : null,
+            revActual: typeof e.revenueActual === 'number' ? e.revenueActual : null,
             epsActual: typeof epsActual === 'number' ? epsActual : null,
             epsSurprisePct: typeof epsSurprisePct === 'number' ? epsSurprisePct : null,
             result,
@@ -531,6 +547,8 @@ export default function EarningsCalendar() {
                         </td>
 
                         <td className="pt-2.5 pb-1.5 whitespace-nowrap" style={{ textAlign: 'left', paddingLeft: '16px' }}>
+                          {/* Hover: the numbers behind the badge (owner, 1 Dec 2026). */}
+                          <InfoDot text={resultTip(row)}>
                           {row.result ? (
                             <span className={`inline-block text-[8px] font-bold uppercase tracking-wider px-1.5 py-[2px] rounded border ${getResultBadge(row.result)}`}>
                               {row.result}{row.epsSurprisePct !== null ? ` ${row.epsSurprisePct > 0 ? '+' : ''}${row.epsSurprisePct.toFixed(1)}%` : ''}
@@ -538,6 +556,7 @@ export default function EarningsCalendar() {
                           ) : (
                             <span className="text-[10px] text-slate-600 font-medium tracking-wide">Upcoming</span>
                           )}
+                          </InfoDot>
                         </td>
 
                         <td className={`pt-2.5 pb-1.5 text-[10px] font-medium whitespace-nowrap tabular-nums ${isToday ? 'text-slate-300' : 'text-slate-400'}`} style={{ textAlign: 'left', paddingLeft: '16px' }}>

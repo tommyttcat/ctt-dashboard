@@ -80,7 +80,8 @@ const fridayOf = (d: Date): Date => {
 /* ---- KV keys ---------------------------------------------------------- */
 
 /* Per-window TTL cache (same as before). */
-const windowCacheKey = (from: string, to: string) => `earnings_fmp2_${from}_${to}`;
+// fmp3 (1 Dec 2026): rows now carry revenueActual; the new key skips cached payloads without it.
+const windowCacheKey = (from: string, to: string) => `earnings_fmp3_${from}_${to}`;
 const CACHE_TTL_MS = 4 * 60 * 60 * 1000;
 
 /* Durable "last good" key — NOT window-scoped, no TTL. Overwritten every
@@ -289,6 +290,7 @@ export async function GET(request: Request) {
       name: e.name || e.symbol,
       epsEstimated: numOrNull(e.epsEstimated),
       revenueEstimated: numOrNull(e.revenueEstimated),
+      revenueActual: numOrNull(e.revenueActual),   // the result badge's hover (1 Dec 2026)
       epsActual: numOrNull(e.epsActual),
       epsSurprisePct: (() => {
         const actual = numOrNull(e.epsActual);
