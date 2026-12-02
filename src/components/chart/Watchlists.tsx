@@ -404,24 +404,26 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
               return (
                 /* One line per name; the news is in the hover only (owner, 1 Dec 2026: clicking the headline opened
                    the article instead of the chart). A click anywhere on the row charts it; ↗ opens the source. */
-                <InfoDot key={c.ticker} block place="above" content={
-                  <div className="max-w-[320px]">
-                    <div className="font-semibold text-slate-100">{c.ticker}{c.name ? ` — ${c.name}` : ''}</div>
-                    <div className="mt-1">{c.summary}</div>
-                    {c.url && <ArticleBlurb s={c.ticker} url={c.url} fixture={fixture} />}
-                    {c.tags.length > 0 && <div className="mt-1 text-slate-400">{c.tags.join(' · ')}{c.source === 'earnings' ? ' · earnings' : c.source === 'both' ? ' · gapper + earnings' : ''}</div>}
-                    <div className="mt-1 text-slate-400">{GRADE_TIP[c.grade]}</div>
-                    <div className="mt-1 text-slate-500">{c.url ? 'Click the grade badge to open the filing or article.' : 'No source link on this read.'}</div>
-                  </div>
-                }>
-                  <div role="button" tabIndex={-1} data-wl-row={c.ticker} data-wl-list="Top Catalysts" onClick={() => onPick(c.ticker)}
+                  <div key={c.ticker} role="button" tabIndex={-1} data-wl-row={c.ticker} data-wl-list="Top Catalysts" onClick={() => onPick(c.ticker)}
                     className={`px-3 h-[26px] grid ${COLS} items-center gap-1.5 text-[11px] tabular-nums cursor-pointer outline-none transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}
                     style={{ background: on ? 'var(--accent-soft)' : tier && tier !== 'red' ? TINT[tier] : undefined }}>
-                    {/* The grade badge opens the filing / article; the rest of the row charts the name. */}
+                    {/* The grade badge opens the filing / article; the rest of the row charts the name. The read opens only over the
+                        badge, the full height of the row (owner, 2 Dec 2026: "only when you hover to the left"). */}
+                    <InfoDot block place="above" className="-ml-3 flex h-[26px] w-[34px] items-center pl-3" content={
+                      <div className="max-w-[320px]">
+                        <div className="font-semibold text-slate-100">{c.ticker}{c.name ? ` — ${c.name}` : ''}</div>
+                        <div className="mt-1">{c.summary}</div>
+                        {c.url && <ArticleBlurb s={c.ticker} url={c.url} fixture={fixture} />}
+                        {c.tags.length > 0 && <div className="mt-1 text-slate-400">{c.tags.join(' · ')}{c.source === 'earnings' ? ' · earnings' : c.source === 'both' ? ' · gapper + earnings' : ''}</div>}
+                        <div className="mt-1 text-slate-400">{GRADE_TIP[c.grade]}</div>
+                        <div className="mt-1 text-slate-500">{c.url ? 'Click the grade badge to open the filing or article.' : 'No source link on this read.'}</div>
+                      </div>
+                    }>
                     {c.url
-                      ? <a href={c.url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} title={`${GRADE_TIP[c.grade]} — click to open the source`}
-                          className="text-[9px] font-bold text-center rounded border leading-[14px] hover:brightness-150" style={{ color: GRADE_COLOR[c.grade], borderColor: `${GRADE_COLOR[c.grade]}55` }}>{c.grade}</a>
-                      : <span title={GRADE_TIP[c.grade]} className="text-[9px] font-bold text-center rounded border leading-[14px]" style={{ color: GRADE_COLOR[c.grade], borderColor: `${GRADE_COLOR[c.grade]}55` }}>{c.grade}</span>}
+                      ? <a href={c.url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
+                          className="block w-[22px] text-[9px] font-bold text-center rounded border leading-[14px] hover:brightness-150" style={{ color: GRADE_COLOR[c.grade], borderColor: `${GRADE_COLOR[c.grade]}55` }}>{c.grade}</a>
+                      : <span className="block w-[22px] text-[9px] font-bold text-center rounded border leading-[14px]" style={{ color: GRADE_COLOR[c.grade], borderColor: `${GRADE_COLOR[c.grade]}55` }}>{c.grade}</span>}
+                    </InfoDot>
                     <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{c.ticker}</span>
                     <span className="text-right font-medium" style={{ color: cnfColor(metric(c.ticker, 'cnf')) }}>{metric(c.ticker, 'cnf') ?? '—'}</span>
                     <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
@@ -431,7 +433,6 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
                     <span className="text-right text-[var(--muted)]">{fmtBig(metric(c.ticker, 'dvol'))}</span>
                     <span className="text-right" style={{ color: rvolColor(metric(c.ticker, 'rvol')) }}>{metric(c.ticker, 'rvol') != null ? `${(metric(c.ticker, 'rvol') as number).toFixed(1)}x` : '—'}</span>
                   </div>
-                </InfoDot>
               );
             })}
             </>}
