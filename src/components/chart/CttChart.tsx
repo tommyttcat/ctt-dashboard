@@ -38,6 +38,8 @@ import { cttRead } from '@/lib/chart/rating';
 import type { StreetItem } from '@/lib/news/street';
 import { TAG_META } from '@/lib/newsView';
 import BreadthPane, { isBreadthSym } from './BreadthPane';
+import { NewListingsPane, NewListingsPopups } from './NewListings';
+import { sampleListings, watchListings } from '@/lib/chart/newListings';
 import TradeBar, { type TradeHandle } from './TradeBar';
 import DashPanel from './DashPanel';
 import dynamic from 'next/dynamic';
@@ -115,7 +117,7 @@ const below = (n: number) => (n === 1 ? 'one below' : `${['', '', 'two', 'three'
 const GRID_LABEL: Record<Grid, string> = {
   '1': 'One chart', '2h': 'Two side by side', '2v': 'Two stacked', '3c': 'Three side by side', '4c': 'Four side by side',
   '2+1': `QQQ and ATHI on top, ${below(1)}`, '2+2': `QQQ and ATHI on top, ${below(2)}`, '2+3': `QQQ and ATHI on top, ${below(3)}`, '2+4': `QQQ and ATHI on top, ${below(4)}`,
-  '1+1': `ATHI / ATLO across the top, ${below(1)}`, '1+2': `ATHI / ATLO across the top, ${below(2)}`, '1+3': `ATHI / ATLO across the top, ${below(3)}`, '1+4': `ATHI / ATLO across the top, ${below(4)}`,
+  '1+1': `ATHI / ATLO and new listings on top, ${below(1)}`, '1+2': `ATHI / ATLO and new listings on top, ${below(2)}`, '1+3': `ATHI / ATLO and new listings on top, ${below(3)}`, '1+4': `ATHI / ATLO and new listings on top, ${below(4)}`,
 };
 const lcm2 = (n: number) => (n % 2 ? n * 2 : n);   // columns that both 2 and n divide
 const colsOf = (g: Grid) => (topN(g) === 2 ? lcm2(TOP_BOTTOM[g]!) : TOP_BOTTOM[g]!);
@@ -570,6 +572,8 @@ export default function CttChart() {
     if (topN(ws.grid) && i >= topN(ws.grid)) lastBottom.current = ws.active;
   }, [ws.active, ws.grid, ws.panes]);
   /** Chart a ticker: the active pane, or every pane when symbols are linked. */
+  // New names on the summary cards, watched here so it works with the left column closed (lib/chart/newListings).
+  useEffect(() => { if (!ready) return; if (fixture) { sampleListings(Date.now()); return; } return watchListings(); }, [ready, fixture]);
   const go = useCallback((s: string) => {
     const v = s.trim().toUpperCase();
     if (!TICKER.test(v)) return;
@@ -800,6 +804,7 @@ export default function CttChart() {
   return (
     <div className="ctt-chart fixed inset-0 flex flex-col bg-[var(--bg)] text-[var(--text)] font-sans antialiased" style={pal.vars as React.CSSProperties}>
       {!fixture && <CardsHarvester />}
+      <NewListingsPopups onPick={go} />
       {/* ---------------- header ---------------- */}
       <header className="relative z-30 h-14 shrink-0 flex items-center gap-3 px-4 border-b border-[var(--line)] bg-[var(--panel)]">
         <a href="/dashboard" title="Back to the dashboard" className="shrink-0 opacity-90 hover:opacity-100"><img src="/logo.svg" alt="CTT" className="ctt-logo h-6 w-auto" /></a>
@@ -1048,11 +1053,17 @@ export default function CttChart() {
               {shown.map((p, i) => (
                 <div key={p.id} className="min-w-0 min-h-0 flex flex-col" style={cellStyle(grid, i)}>
                   {isBreadthSym(p.sym) ? (
-                  <BreadthPane
-                    ref={h => { if (h) handles.current.set(p.id, h); else handles.current.delete(p.id); }}
-                    id={p.id} sym={p.sym} tf={p.tf} active={p.id === activePane.id} multi={multi}
-                    onActivate={onActivate} pal={pal} fixture={fixture}
-                  />
+                  /* ATHI alone on top doesn't need the whole width: the New listings pane takes the other half (owner, 2 Dec 2026). */
+                  <div className="flex-1 min-h-0 flex gap-1">
+                    <div className="flex-1 min-w-0 flex flex-col">
+                      <BreadthPane
+                        ref={h => { if (h) handles.current.set(p.id, h); else handles.current.delete(p.id); }}
+                        id={p.id} sym={p.sym} tf={p.tf} active={p.id === activePane.id} multi={multi}
+                        onActivate={onActivate} pal={pal} fixture={fixture}
+                      />
+                    </div>
+                    {topN(grid) === 1 && i === 0 && <NewListingsPane onPick={go} />}
+                  </div>
                   ) : (
                   <ChartPane
                     ref={h => { if (h) handles.current.set(p.id, h); else handles.current.delete(p.id); }}
