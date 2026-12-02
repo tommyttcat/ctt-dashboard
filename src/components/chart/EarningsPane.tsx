@@ -41,8 +41,9 @@ export default function EarningsBody({ current, onPick, fixture }: { current: st
     const r: Result = earningsResult(e), rr = revResult(e), pct = e.epsSurprisePct;
     return (
       <button key={e.symbol + e.date} onClick={() => onPick(e.symbol)} title={`Chart ${e.symbol}`}
+        style={r ? { background: `color-mix(in srgb, ${tone(r)} 12%, transparent)`, boxShadow: `inset 2px 0 0 ${tone(r)}` } : undefined}
         className={`${COLS} w-full py-[1px] text-left hover:bg-[var(--panel)] ${e.symbol === current ? 'bg-[var(--accent-soft)]' : ''}`}>
-        <span className="font-semibold text-[var(--text)]">{e.symbol}</span>
+        <span className="font-semibold" style={{ color: r ? tone(r) : 'var(--text)' }}>{e.symbol}</span>
         <span className="truncate" style={{ color: tone(r) }}>{r ? WORD[r] : 'Not out yet'}{r && r !== 'inline' && pct != null ? ` ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%` : ''}</span>
         <span className="text-right font-semibold" style={{ color: tone(r) }}>{eps(e.epsActual)}</span>
         <span className="text-right text-[var(--muted)]">{eps(e.epsEstimated)}</span>

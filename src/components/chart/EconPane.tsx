@@ -15,6 +15,7 @@ const fx = (event: string, d: number, at: string, impact: 'High' | 'Medium', act
   ({ event, date: `${etDayKey(d)} ${at}:00`, country: 'US', currency: 'USD', actual, previous, estimate, impact, unit });
 const FIXTURE: Ev[] = [
   fx('ADP Employment Change (Nov)', 0, '08:15', 'High', 76, 80, 67, 'K'), fx('EIA Crude Oil Stocks Change', 0, '10:30', 'Medium', 3.288, -0.4, 1.109, 'M'),
+  fx('MBA 30-Year Mortgage Rate (Nov/27)', 0, '07:00', 'Medium', 7.28, null, 7.38, '%'), fx('Unemployment Rate (Nov)', 0, '09:00', 'High', 4.3, 4.1, 4.1, '%'), fx('Factory Orders MoM (Oct)', 0, '10:00', 'Medium', 0.4, 0.4, 1.8, '%'),
   fx('Fed Beige Book', 0, '23:58', 'High', null, null, null, null),
   fx('Initial Jobless Claims (Nov/28)', 1, '08:30', 'High', null, 195, 189, 'K'), fx('ISM Services PMI (Nov)', 1, '10:00', 'High', null, 54.5, 54.5, null),
 ];
@@ -35,6 +36,19 @@ const rank = (r: EconEvent) => (r.impact === 'High' ? 0 : 2) + (HEADLINE.test(r.
 const dayNo = (k: string) => Date.parse(`${k}T00:00:00Z`) / 86_400_000;
 const dayName = (k: string, weekday: 'short' | 'long' = 'short') => new Date(`${k}T12:00:00Z`).toLocaleDateString('en-US', { weekday, timeZone: 'UTC' });
 const dayLabel = (k: string, today: string) => `${k === today ? 'Today' : dayNo(k) - dayNo(today) === 1 ? 'Tomorrow' : dayName(k, 'long')} · ${new Date(`${k}T12:00:00Z`).toLocaleDateString('en-US', { weekday: k === today || dayNo(k) - dayNo(today) === 1 ? 'short' : undefined, month: 'short', day: 'numeric', timeZone: 'UTC' })}`;
+/* Colour of a result (owner, 2 Dec 2026): green = better for the economy than forecast, red = worse, amber = as forecast.
+   No forecast → against the prior reading. Lower is better for joblessness, inflation and borrowing costs. Oil and gas
+   stocks, auctions, Fed decisions and wages have no plain good or bad side, so they stay white. */
+const NEUTRAL = /stocks change|inventor|auction|rate decision|interest rate|fed funds|hourly earnings|net positions|rig count|beige|balance sheet|crude|gasoline|distillate|natural gas|refinery|heating oil/i;
+const LOWER_BETTER = /jobless|unemployment|\bU-6\b|job cuts|\bCPI\b|\bPPI\b|\bPCE\b|inflation|price index|\bprices\b|mortgage rate/i;
+function verdict(r: EconEvent): { color: string; why: string } | null {
+  const to = r.estimate ?? r.previous;
+  if (r.actual == null || to == null || NEUTRAL.test(r.event)) return null;
+  const than = r.estimate != null ? 'forecast' : 'the prior reading';
+  if (Math.abs(r.actual - to) < 1e-9) return { color: 'var(--warn)', why: `Same as ${than}` };
+  const better = LOWER_BETTER.test(r.event) ? r.actual < to : r.actual > to;
+  return { color: better ? 'var(--up)' : 'var(--down)', why: `${better ? 'Better' : 'Worse'} than ${than}` };
+}
 const COLS = 'grid grid-cols-[58px_minmax(0,1fr)_52px_52px_52px] items-baseline gap-x-2 px-2.5';
 
 export default function EconBody({ fixture }: { fixture: boolean }) {
@@ -75,12 +89,12 @@ export default function EconBody({ fixture }: { fixture: boolean }) {
             <div className="px-2.5 pt-1.5 pb-0.5 text-[var(--faint)]">{dayLabel(k, today)}</div>
             {list.length === 0 && <p className="px-2.5 text-[var(--muted)]">Nothing big today.</p>}
             {list.map((r, i) => {
-              const isNext = !!next && r.date === next.date, past = away(r) <= 0;
+              const isNext = !!next && r.date === next.date, past = away(r) <= 0, v = verdict(r);
               return (
-                <div key={`${r.date}${r.event}`} className={`${COLS} py-[1px] ${isNext ? 'bg-[var(--accent-soft)]' : ''}`} title={r.event}>
+                <div key={`${r.date}${r.event}`} className={`${COLS} py-[1px] ${isNext ? 'bg-[var(--accent-soft)]' : ''}`} title={v ? `${r.event}\n${v.why}` : r.event}>
                   <span className={`whitespace-nowrap ${isNext ? 'text-[var(--accent)]' : 'text-[var(--muted)]'}`}>{list[i - 1]?.date === r.date ? '' : clock(r.minutes)}</span>
                   <span className={`truncate ${r.impact === 'High' ? 'font-semibold text-[var(--text)]' : 'text-[var(--muted)]'}`}>{name(r.event)}</span>
-                  <span className={`text-right ${r.actual != null ? 'font-semibold text-[var(--text)]' : 'text-[var(--faint)]'}`}>{r.actual == null && !past ? '' : val(r.actual, r.unit)}</span>
+                  <span className={`text-right ${r.actual != null ? 'font-semibold text-[var(--text)]' : 'text-[var(--faint)]'}`} style={v ? { color: v.color } : undefined}>{r.actual == null && !past ? '' : val(r.actual, r.unit)}</span>
                   <span className="text-right text-[var(--muted)]">{val(r.estimate, r.unit)}</span>
                   <span className="text-right text-[var(--muted)]">{val(r.previous, r.unit)}</span>
                 </div>
