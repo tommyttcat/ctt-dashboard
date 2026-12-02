@@ -1,13 +1,12 @@
 'use client';
 
-/* components/chart/EconPane.tsx — today's economic releases and what's next, beside New listings (owner, 2 Dec 2026).
+/* components/chart/EconPane.tsx — today's economic releases and what's next, the Economic events tab (owner, 2 Dec 2026).
  * Same feed as the dashboard's Key Events card (lib/cardsBus 'keyEvents'); no requests of its own. Medium and high
  * impact only; times are New York. */
 
 import React, { useEffect, useState } from 'react';
 import { subscribeData } from '@/lib/cardsBus';
 import { parseEtDateTime, etDayKey, type EconEvent } from '@/lib/summary/insights';
-import SidePane from './SidePane';
 
 type Ev = EconEvent & { unit?: string | null };
 type Row = Ev & { dayKey: string; minutes: number | null };
@@ -23,7 +22,7 @@ const val = (v: number | null, unit?: string | null) => (v == null ? '—' : `${
 const dayName = (k: string) => new Date(`${k}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
 const dayNo = (k: string) => Date.parse(`${k}T00:00:00Z`) / 86_400_000;
 
-export default function EconPane({ fixture }: { fixture: boolean }) {
+export default function EconBody({ fixture }: { fixture: boolean }) {
   const [live, setLive] = useState<Ev[] | null>(null);
   useEffect(() => (fixture ? undefined : subscribeData<{ econ: Ev[] }>('keyEvents', v => setLive(v?.econ ?? null))), [fixture]);
   const [, tick] = useState(0);
@@ -53,13 +52,13 @@ export default function EconPane({ fixture }: { fixture: boolean }) {
   const head = (t: string, extra?: string) => <div className="flex gap-2 px-2.5 pt-1 pb-0.5 text-[var(--faint)]"><span>{t}</span>{extra && <span className="text-[var(--accent)]">{extra}</span>}</div>;
 
   return (
-    <SidePane id="ctt_chart_econ_w" width={0.23} title="Economic events" sub="ET">
+    <>
       {!fixture && live == null ? <p className="px-2.5 py-2 text-[var(--muted)]">Loading the calendar…</p> : rows.length === 0 ? <p className="px-2.5 py-2 text-[var(--muted)]">No events on the calendar.</p> : <>
         {next.length > 0 && <div className="mb-1 bg-[var(--accent-soft)] pb-1">{head('Next', when)}{next.map((r, i) => line(r, '', i, false))}</div>}
         {head('Today')}
         {todays.length === 0 ? <p className="px-2.5 text-[var(--muted)]">Nothing big today.</p> : todays.map((r, i) => line(r, clock(r.minutes), i, away(r) <= 0))}
         {later.length > 0 && <>{head('Coming up')}{later.map((r, i) => line(r, `${dayName(r.dayKey)} ${clock(r.minutes).replace(' ', '').replace('AM', 'a').replace('PM', 'p')}`, i, false))}</>}
       </>}
-    </SidePane>
+    </>
   );
 }

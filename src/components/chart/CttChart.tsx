@@ -38,10 +38,9 @@ import { cttRead } from '@/lib/chart/rating';
 import type { StreetItem } from '@/lib/news/street';
 import { TAG_META } from '@/lib/newsView';
 import BreadthPane, { isBreadthSym } from './BreadthPane';
-import { NewListingsPane, NewListingsPopups } from './NewListings';
+import { NewListingsPopups } from './NewListings';
 import SquawkControls from './SquawkControls';
-import EconPane from './EconPane';
-import EarningsPane from './EarningsPane';
+import TopTabs from './TopTabs';
 import { sampleListings, watchListings } from '@/lib/chart/newListings';
 import TradeBar, { type TradeHandle } from './TradeBar';
 import DashPanel from './DashPanel';
@@ -1056,9 +1055,9 @@ export default function CttChart() {
               {shown.map((p, i) => (
                 <div key={p.id} className="min-w-0 min-h-0 flex flex-col" style={cellStyle(grid, i)}>
                   {isBreadthSym(p.sym) ? (
-                  /* ATHI alone on top doesn't need the whole width: the New listings pane takes the left half (owner, 2 Dec 2026). */
+                  /* ATHI alone on top doesn't need the whole width: a window with three tabs sits on its left (owner, 2 Dec 2026). */
                   <div className="flex-1 min-h-0 flex gap-1">
-                    {topN(grid) === 1 && i === 0 && <><NewListingsPane onPick={go} /><EconPane fixture={fixture} /><EarningsPane current={sym} onPick={go} fixture={fixture} /></>}
+                    {topN(grid) === 1 && i === 0 && <TopTabs current={sym} onPick={go} fixture={fixture} />}
                     <div className="flex-1 min-w-0 flex flex-col">
                       <BreadthPane
                         ref={h => { if (h) handles.current.set(p.id, h); else handles.current.delete(p.id); }}
@@ -1091,7 +1090,7 @@ export default function CttChart() {
         {panelOpen && (
           <DockAside side="right" pinned={dockPin.right} onPin={() => setDockPin(p => ({ ...p, right: !p.right }))} widthCls="md:w-[340px]"
             className="border-t md:border-t-0 md:border-l border-[var(--line)]">
-            {/* In the ATHI-on-top layouts these are boxes in the top row instead (owner, 2 Dec 2026). */}
+            {/* In the ATHI-on-top layouts these are tabs in the top row instead (owner, 2 Dec 2026). */}
             {topN(grid) !== 1 && <TodayEvents current={sym} onPick={go} fixture={fixture} />}
             <Section title="On CTT today">
               <div className="grid grid-cols-[0.8fr_0.8fr_1.2fr_1.2fr] gap-1.5 mb-3">   {/* RS / Stage are short; RMVE and MCAP get the room */}

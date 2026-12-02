@@ -1,16 +1,15 @@
 'use client';
 
-/* components/chart/EarningsPane.tsx — big earnings reports today and tomorrow, the third box in the chart's top row
- * (owner, 2 Dec 2026: moved from the right panel's Today card). Same feed (lib/cardsBus 'keyEvents'). Once a company has
+/* components/chart/EarningsPane.tsx — big earnings reports today and tomorrow, the Earnings tab in the chart's top
+ * row (owner, 2 Dec 2026: moved from the right panel's Today card). Same feed (lib/cardsBus 'keyEvents'). Once a company has
  * reported its EPS, green = beat, red = missed, amber = in line. */
 
 import React, { useEffect, useState } from 'react';
 import { subscribeData } from '@/lib/cardsBus';
 import { etDayKey, type EarningsEvent } from '@/lib/summary/insights';
 import { FIXTURE, earningsResult, type KeyEvents } from './TodayEvents';
-import SidePane from './SidePane';
 
-export default function EarningsPane({ current, onPick, fixture }: { current: string; onPick: (s: string) => void; fixture: boolean }) {
+export default function EarningsBody({ current, onPick, fixture }: { current: string; onPick: (s: string) => void; fixture: boolean }) {
   const [live, setLive] = useState<KeyEvents | null>(null);
   useEffect(() => (fixture ? undefined : subscribeData<KeyEvents>('keyEvents', setLive)), [fixture]);
   const ev = fixture ? FIXTURE : live;
@@ -31,7 +30,7 @@ export default function EarningsPane({ current, onPick, fixture }: { current: st
     );
   };
   return (
-    <SidePane id="ctt_chart_earn_w" width={0.16} title="Earnings">
+    <>
       {mine && <p className="mx-2.5 mb-1 rounded-md bg-[color-mix(in_srgb,var(--warn)_14%,transparent)] px-2 py-1 text-[var(--warn)]"><b>{current}</b> reports {day(mine) === today ? 'today' : day(mine) === tomorrow ? 'tomorrow' : `on ${day(mine).slice(5)}`}.</p>}
       {!ev ? <p className="px-2.5 py-2 text-[var(--muted)]">Loading…</p> : groups.map(([name, list]) => (
         <div key={name} className="px-2.5 pb-1.5">
@@ -39,6 +38,6 @@ export default function EarningsPane({ current, onPick, fixture }: { current: st
           {list.length ? <div className="flex flex-wrap gap-1">{list.map(chip)}</div> : <p className="text-[var(--muted)]">No big reports.</p>}
         </div>
       ))}
-    </SidePane>
+    </>
   );
 }

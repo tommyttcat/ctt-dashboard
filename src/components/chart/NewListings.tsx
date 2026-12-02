@@ -1,13 +1,11 @@
 'use client';
 
-/* components/chart/NewListings.tsx — tickers that just joined a summary card (lib/chart/newListings): a pane beside
- * ATHI / ATLO in the "ATHI on top" layouts (owner, 2 Dec 2026: "maybe add a pane for the pop ups"), and pop-ups in
- * every other layout and on phones. */
+/* components/chart/NewListings.tsx — tickers that just joined a summary card (lib/chart/newListings): a tab beside
+ * ATHI / ATLO in the "ATHI on top" layouts (components/chart/TopTabs), and pop-ups whenever that tab isn't on screen. */
 
 import React, { useEffect, useSyncExternalStore } from 'react';
-import { clearListings, dismissListing, getListings, getServerListings, showListingsPane, subscribeListings, type Listing, type ListingQuote } from '@/lib/chart/newListings';
+import { dismissListing, getListings, getServerListings, showListingsPane, subscribeListings, type Listing, type ListingQuote } from '@/lib/chart/newListings';
 import { cardColor } from './Watchlists';
-import SidePane from './SidePane';
 
 const useListings = () => useSyncExternalStore(subscribeListings, getListings, getServerListings);
 const TIME = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
@@ -29,12 +27,11 @@ function Tickers({ item, quotes, onPick, max }: { item: Listing; quotes: Record<
   );
 }
 
-export function NewListingsPane({ onPick }: { onPick: (t: string) => void }) {
+export function ListingsBody({ onPick }: { onPick: (t: string) => void }) {
   const { log, fresh, quotes } = useListings();
-  useEffect(() => showListingsPane(), []);
+  useEffect(() => showListingsPane(), []);   // on screen: no pop-ups needed
   return (
-    <SidePane id="ctt_chart_listings_w" width={0.17} title="New listings" sub="today"
-      action={log.length > 0 ? <button onClick={clearListings} className="text-[var(--faint)] hover:text-[var(--text)]">Clear</button> : undefined}>
+    <>
         {log.length === 0 && <p className="px-2.5 py-2 text-[var(--muted)]">Nothing new yet. When a stock joins a card on the left, it shows here.</p>}
         {log.map(a => (
           <div key={a.id} className={`px-2.5 py-[3px] transition-colors duration-500 ${fresh.includes(a.id) ? 'bg-[var(--accent-soft)]' : ''}`}>
@@ -45,7 +42,7 @@ export function NewListingsPane({ onPick }: { onPick: (t: string) => void }) {
             <div className="flex min-w-0 flex-wrap gap-x-3 pl-3"><Tickers item={a} quotes={quotes} onPick={onPick} max={12} /></div>
           </div>
         ))}
-    </SidePane>
+    </>
   );
 }
 
