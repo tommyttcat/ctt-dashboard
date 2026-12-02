@@ -24,12 +24,12 @@ export default function SidePane({ id, width, header, children }: { id: string; 
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
   };
   return (
-    <div ref={box} className="relative shrink-0 min-w-0 min-h-0 flex flex-col border border-[var(--line)]" style={{ width: `${w * 100}%` }}>
+    <div ref={box} className="relative shrink-0 min-w-0 min-h-0 flex flex-col border border-[var(--line)] bg-[var(--raise)]" style={{ width: `${w * 100}%` }}>
       <div role="separator" aria-orientation="vertical" title="Drag to resize · double-click to reset" onPointerDown={drag} onDoubleClick={() => keep(width)}
         className="group absolute -right-[6px] top-0 bottom-0 z-20 w-[8px] cursor-col-resize touch-none">
         <div className="mx-auto h-full w-px bg-transparent group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
       </div>
-      <div className="h-[26px] shrink-0 flex items-center gap-2 px-2.5 border-b border-[var(--line)] bg-[var(--panel)] text-[11px] select-none whitespace-nowrap overflow-hidden">
+      <div className="h-[26px] shrink-0 flex items-center gap-2 px-2.5 border-b border-[var(--line)] text-[11px] select-none whitespace-nowrap overflow-hidden">
         {header}
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto py-1 text-[11px]">{children}</div>

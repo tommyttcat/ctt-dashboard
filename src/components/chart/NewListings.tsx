@@ -4,43 +4,42 @@
  * tab beside ATHI / ATLO (components/chart/TopTabs). The on-screen pop-ups went once there was a list (owner, 2 Dec 2026). */
 
 import React, { useSyncExternalStore } from 'react';
-import { getListings, getServerListings, subscribeListings, type Listing, type ListingQuote } from '@/lib/chart/newListings';
+import { getListings, getServerListings, subscribeListings } from '@/lib/chart/newListings';
 import { cardColor } from './Watchlists';
 
 const useListings = () => useSyncExternalStore(subscribeListings, getListings, getServerListings);
 const TIME = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 
-function Tickers({ item, quotes, onPick, max }: { item: Listing; quotes: Record<string, ListingQuote>; onPick: (t: string) => void; max: number }) {
-  return (
-    <>
-      {item.tickers.slice(0, max).map(t => {
-        const q = quotes[t];
-        return (
-          <button key={t} onClick={() => onPick(t)} title={`Chart ${t}`} className="flex items-baseline gap-1 tabular-nums hover:underline">
-            <span className="font-semibold text-[var(--text)]">{t}</span>
-            {q && <span style={{ color: q.pct >= 0 ? 'var(--up)' : 'var(--down)' }}>{q.pct >= 0 ? '+' : ''}{q.pct.toFixed(1)}%</span>}
-          </button>
-        );
-      })}
-      {item.tickers.length > max && <span className="text-[var(--muted)]" title={item.tickers.slice(max).join(', ')}>+{item.tickers.length - max} more</span>}
-    </>
-  );
-}
-
 export function ListingsBody({ onPick }: { onPick: (t: string) => void }) {
   const { log, fresh, quotes } = useListings();
+  if (!log.length) return <p className="px-2.5 py-2 text-[var(--muted)]">Nothing new yet. When a stock joins a card on the left, it shows here.</p>;
   return (
-    <>
-        {log.length === 0 && <p className="px-2.5 py-2 text-[var(--muted)]">Nothing new yet. When a stock joins a card on the left, it shows here.</p>}
-        {log.map(a => (
-          <div key={a.id} className={`px-2.5 py-[3px] transition-colors duration-500 ${fresh.includes(a.id) ? 'bg-[var(--accent-soft)]' : ''}`}>
-            <div className="flex items-center gap-1.5 text-[var(--muted)]" title={a.label}>
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: cardColor(a.label) }} /><span className="min-w-0 truncate">{a.label}</span>
-              <span className="ml-auto shrink-0 whitespace-nowrap tabular-nums text-[var(--faint)]">{TIME.format(new Date(a.at))}</span>
+    <div className="tabular-nums leading-[1.5]">
+      {log.map((a, i) => {
+        const time = TIME.format(new Date(a.at)), sameTime = i > 0 && TIME.format(new Date(log[i - 1].at)) === time;
+        return (
+          <div key={a.id} className={`grid grid-cols-[58px_minmax(0,1fr)] gap-x-2 px-2.5 pt-1 pb-1.5 transition-colors duration-500 ${i > 0 ? 'border-t border-[var(--line)]' : ''} ${fresh.includes(a.id) ? 'bg-[var(--accent-soft)]' : ''}`}>
+            <span className="whitespace-nowrap text-[var(--muted)]">{sameTime ? '' : time}</span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[var(--muted)]">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: cardColor(a.label) }} /><span className="truncate">{a.label}</span>
+              </div>
+              {/* Even columns, so tickers and % line up. */}
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(94px,1fr))] gap-x-4">
+                {a.tickers.map(t => {
+                  const q = quotes[t];
+                  return (
+                    <button key={t} onClick={() => onPick(t)} title={`Chart ${t}`} className="flex items-baseline justify-between gap-2 hover:underline">
+                      <span className="font-semibold text-[var(--text)]">{t}</span>
+                      <span style={{ color: q ? (q.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>{q ? `${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(1)}%` : '–'}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="flex min-w-0 flex-wrap gap-x-3 pl-3"><Tickers item={a} quotes={quotes} onPick={onPick} max={12} /></div>
           </div>
-        ))}
-    </>
+        );
+      })}
+    </div>
   );
 }

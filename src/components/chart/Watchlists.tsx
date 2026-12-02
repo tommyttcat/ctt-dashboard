@@ -13,11 +13,11 @@
  * Keyboard: ↑ / ↓ move through the list holding the charted ticker.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import { CardsHarvestCtx, subscribeCards, subscribeData, type CardList, type Tier } from '@/lib/cardsBus';
 import { poll, pollMs } from '@/lib/poll';
-import { publishListingQuotes } from '@/lib/chart/newListings';
+import { getListings, getServerListings, publishListingQuotes, subscribeListings } from '@/lib/chart/newListings';
 import InfoDot from '@/components/InfoDot';
 import BenchmarkDots from './BenchmarkDots';
 import { paceOf, etMinuteNow } from '@/lib/scans/checklist';
@@ -551,10 +551,12 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   /* Webull's snapshot takes 100 symbols: the open lists (and Favorites) get them first, then the
      catalysts, then the rest — before, an alphabetical cut left open lists blank past ~M. Sorted
      afterwards so the URL (edge-cache key) only changes when the set does. */
+  const newLog = useSyncExternalStore(subscribeListings, getListings, getServerListings).log;
   const symKey = useMemo(() => {
     const first = shown.filter(l => opened.has(openKey(l.label)) || l.label === FAV).flatMap(l => l.tickers);
-    return Array.from(new Set([...first, ...catTickers, ...shown.flatMap(l => l.tickers)])).slice(0, 100).sort().join(',');
-  }, [shown, catTickers, opened]);
+    const newNames = [...new Set(newLog.flatMap(a => a.tickers))].slice(0, 30);   // the newest, so the New listings tab has their %
+    return Array.from(new Set([...first, ...newNames, ...catTickers, ...shown.flatMap(l => l.tickers)])).slice(0, 100).sort().join(',');
+  }, [shown, catTickers, opened, newLog]);
 
   // The usual volume for the quoted names without a card RVOL; sorted so the browser cache key only moves with the set.
   // Only names not asked for yet, after the lists settle (1.5 s), so cards arriving one by one don't re-ask.

@@ -1406,13 +1406,13 @@ function MarketStrip({ fixture, onPick }: { fixture: boolean; onPick: (s: string
   const keys = ['SPY', 'QQQ', 'IWM', 'VIX', 'BTC', 'ETH', 'GLD', 'SLV'];   // gold / silver as GLD / SLV (owner, 1 Dec 2026)
   const fmtP = (k: string, v: number) => (k === 'BTC' || k === 'ETH' ? Math.round(v).toLocaleString('en-US') : v.toFixed(2));
   return (
-    <div className="hidden xl:flex items-center gap-4 ml-4 pl-4 border-l border-[var(--line)] min-w-0 overflow-hidden text-[12px] tabular-nums">
+    <div className="hidden xl:flex items-center gap-3 ml-4 pl-4 border-l border-[var(--line)] min-w-0 overflow-hidden text-[11px] tabular-nums">
       {keys.map(k => {
         const x = q?.[k];
         // VIX up is risk off: colour it the other way round.
         const good = x ? (k === 'VIX' ? x.pct <= 0 : x.pct >= 0) : true;
         return (
-          <button key={k} onClick={() => onPick(MQ_CHART[k])} title={MQ_WHY[k] ? `Charts ${MQ_WHY[k]}` : `Chart ${MQ_CHART[k]}`} className="flex items-baseline gap-1.5 shrink-0 hover:opacity-80 min-w-[132px]">
+          <button key={k} onClick={() => onPick(MQ_CHART[k])} title={MQ_WHY[k] ? `Charts ${MQ_WHY[k]}` : `Chart ${MQ_CHART[k]}`} className="flex items-baseline gap-1 shrink-0 hover:opacity-80 min-w-[114px]">
             <span className="text-[var(--muted)] font-medium">{k}</span>
             <span className="text-[var(--text)]">{x ? fmtP(k, x.price) : '—'}</span>
             <span style={{ color: x ? (good ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>{x ? `${x.pct >= 0 ? '+' : ''}${x.pct.toFixed(2)}%` : ''}</span>
