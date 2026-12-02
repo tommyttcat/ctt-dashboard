@@ -21,10 +21,9 @@ export type Shape =
      pushed right. */
   | { kind: 'tags'; t: number; items: { p: number; text: string; color: string; col: 0 | 1; bg?: string; above?: boolean }[] }   // above: sit just over the price (a trade line would strike through it)
   | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number }
-  /* A paper position / order (owner, 1 Dec 2026: "make the box look cooler"): its own full-width line, and a rounded
-     glass chip at the right edge of the plot — tinted fill, thin border and an accent bar in the trade's colour. Drawn
-     here, not as a price-line title, so the line runs behind the chip instead of through it. */
-  | { kind: 'trade'; p: number; color: string; line: string; dash: boolean; text: string; textColor: string; fill: string };
+  /* A paper position / order, drawn like TradingView's (owner, 2 Dec 2026): position = solid qty box joined to a dark
+     P&L box; order = outlined "qty | Buy limit" tag with a pointed right end. The line runs either side of the tag. */
+  | { kind: 'trade'; p: number; color: string; line: string; dash: number[]; qty: string; text: string; textColor: string; fill: string; pos: boolean };
 
 export class ShapesPrimitive implements ISeriesPrimitive<Time> {
   private chart: IChartApi | null = null;
@@ -86,25 +85,38 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
             for (const [x, y] of [[x1, y1], [x2, y2]]) { ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill(); }
           }
         } else if (s.kind === 'trade') {
-          const y = Y(s.p);
-          if (y == null || y < -10 || y > mediaSize.height + 10) continue;
-          const right = ts.width();
-          ctx.strokeStyle = s.line; ctx.lineWidth = 1;
-          ctx.setLineDash(s.dash ? [5, 4] : []);
-          ctx.beginPath(); ctx.moveTo(0, Math.round(y) + 0.5); ctx.lineTo(right, Math.round(y) + 0.5); ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
+          const y0 = Y(s.p);
+          if (y0 == null || y0 < -12 || y0 > mediaSize.height + 12) continue;
+          const y = Math.round(y0) + 0.5, right = ts.width();
+          ctx.font = '500 12px ui-sans-serif, system-ui, -apple-system, sans-serif';
           ctx.textBaseline = 'middle';
-          const tw = ctx.measureText(s.text).width, h = 18, w = tw + 20, x = right - w - 6, top = Math.round(y - h / 2) + 0.5;
-          const rr = (r: number) => {
+          const h = 22, r = 4, pad = 8, tip = s.pos ? 0 : 7;
+          const qw = ctx.measureText(s.qty).width + pad * 2, tw = ctx.measureText(s.text).width + pad * 2;
+          const w = qw + tw, x = Math.round(right - w - tip - 70) + 0.5, top = Math.round(y - h / 2);
+          // The line, broken around the tag.
+          ctx.strokeStyle = s.line; ctx.lineWidth = 1; ctx.setLineDash(s.dash);
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(x, y); ctx.moveTo(x + w + tip, y); ctx.lineTo(right, y); ctx.stroke();
+          ctx.setLineDash([]);
+          // Outline: rounded left, rounded (position) or pointed (order) right.
+          const shape = () => {
             ctx.beginPath();
-            if (typeof ctx.roundRect === 'function') ctx.roundRect(x, top, w, h, r);
-            else ctx.rect(x, top, w, h);
+            ctx.moveTo(x + r, top);
+            if (s.pos) { ctx.arcTo(x + w, top, x + w, top + h, r); ctx.arcTo(x + w, top + h, x, top + h, r); }
+            else { ctx.lineTo(x + w, top); ctx.lineTo(x + w + tip, top + h / 2); ctx.lineTo(x + w, top + h); }
+            ctx.arcTo(x, top + h, x, top, r); ctx.arcTo(x, top, x + w, top, r); ctx.closePath();
           };
-          ctx.fillStyle = s.fill; rr(5); ctx.fill();
-          ctx.strokeStyle = s.color; ctx.lineWidth = 1; rr(5); ctx.stroke();
-          ctx.fillStyle = s.color; ctx.fillRect(x + 1, top + 3, 3, h - 6);   // accent bar
-          ctx.fillStyle = s.textColor; ctx.fillText(s.text, x + 11, top + h / 2 + 0.5);
+          ctx.fillStyle = s.fill; shape(); ctx.fill();
+          if (s.pos) {
+            ctx.save(); shape(); ctx.clip();
+            ctx.fillStyle = s.color; ctx.fillRect(x, top, qw, h);
+            ctx.restore();
+          }
+          ctx.strokeStyle = s.color; ctx.lineWidth = 1; shape(); ctx.stroke();
+          if (!s.pos) {   // divider between qty and text
+            ctx.strokeStyle = s.line; ctx.beginPath(); ctx.moveTo(Math.round(x + qw) + 0.5, top + 5); ctx.lineTo(Math.round(x + qw) + 0.5, top + h - 5); ctx.stroke();
+          }
+          ctx.fillStyle = s.pos ? '#ffffff' : s.textColor; ctx.fillText(s.qty, x + pad, y + 0.5);
+          ctx.fillStyle = s.textColor; ctx.fillText(s.text, x + qw + pad, y + 0.5);
         } else if (s.kind === 'profile') {
           // Volume profile: horizontal bars from the right edge of the plot area, longest = frac of it.
           const right = ts.width(), maxV = Math.max(1, ...s.bins.map(b => b.vol)), span = right * (s.frac ?? 0.22);
