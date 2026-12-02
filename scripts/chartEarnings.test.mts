@@ -20,6 +20,7 @@ assert.equal(session(now.at), 'post'); assert.equal(now.at, Date.parse('2026-12-
 assert.equal(resultOf(now), 'miss'); assert.equal(resultOf(prev), 'beat'); assert.equal(resultOf(next), null);
 assert.equal(surprise(now.eps, now.epsEst)!.pct!.toFixed(2), '-4.84'); assert.equal(surprise(now.rev, now.revEst)!.pct!.toFixed(2), '4.86');
 assert.equal(mergeReports(rows, { results: [], periods: [] })[1].at, null, 'no filings: no time');
+assert.equal(mergeReports([{ date: '2017-11-29', epsActual: null }], f).length, 0, 'an empty old row is not a report');
 
 const t = (s: string) => ({ t: Date.parse(`${s}:00-05:00`) });
 const bars = [t('2026-12-01T15:55'), t('2026-12-02T09:30'), t('2026-12-02T15:55'), t('2026-12-02T16:00'), t('2026-12-02T16:05'), t('2026-12-02T16:10')];

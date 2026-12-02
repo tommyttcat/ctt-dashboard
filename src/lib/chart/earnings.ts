@@ -29,7 +29,7 @@ export function readFilings(recent: unknown): Filings {
 }
 
 /** FMP's `earnings` rows + the filings → reports, newest first. */
-export function mergeReports(rows: unknown[], f: Filings): Report[] {
+export function mergeReports(rows: unknown[], f: Filings, today = etDate(Date.now())): Report[] {
   const seen = new Set<string>(), out: Report[] = [];
   for (const row of rows as Record<string, unknown>[]) {
     const date = String(row?.date ?? '').slice(0, 10);
@@ -42,6 +42,8 @@ export function mergeReports(rows: unknown[], f: Filings): Report[] {
     const last = f.periods.filter(p => p.filed < date).sort((a, b) => b.end.localeCompare(a.end))[0];
     const gap = last ? days(last.end, date) : 0;
     const period = own ? own.end.slice(0, 7) : last && gap > 95 && gap < 190 ? plus3(last.end) : null;
+    // FMP keeps old rows with no figures at all (SPY, QQQ): not a report.
+    if (date < today && num(row.epsActual) == null && num(row.epsEstimated) == null && num(row.revenueActual) == null && num(row.revenueEstimated) == null) continue;
     out.push({ date, at, period, eps: num(row.epsActual), epsEst: num(row.epsEstimated), rev: num(row.revenueActual), revEst: num(row.revenueEstimated) });
   }
   return out.sort((a, b) => b.date.localeCompare(a.date));
