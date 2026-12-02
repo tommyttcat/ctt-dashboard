@@ -633,9 +633,33 @@ export default function CttChart() {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      // ⇧B buy · ⇧S sell · ⇧F flatten (owner, 1 Dec 2026) — TradeStation, the active chart's ticker
-      // (TradeBar). Checked before the type-a-ticker shortcut, so Shift + those letters never opens search.
-      if (e.shiftKey && /^[bsfBSF]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); const c = e.key.toUpperCase(); if (isBreadthSym(sym)) { setFlash('ATHI is a breadth chart — nothing to trade'); return; } tradeRef.current?.send(c === 'B' ? 'buy' : c === 'S' ? 'sell' : 'flatten'); return; }
+      // ⇧B buy at the ask · ⇧S sell at the bid · ⇧F flatten (owner, 1 Dec 2026), the active chart's ticker. Since
+      // 1 Dec 2026 they go to the Alpaca PAPER account (api/admin/broker/hotkey; TradeStation was never set up), for
+      // the "hotkey shares" set in the Trade panel. Checked before the type-a-ticker shortcut, so Shift + those
+      // letters never opens search.
+      // ⇧L: limit mode on / off — ⇧B / ⇧S then send limits at the last price instead of market (owner, 1 Dec 2026).
+      if (e.shiftKey && /^[lL]$/.test(e.key) && !tfTypeRef.current) {
+        e.preventDefault();
+        const on = localStorage.getItem('ctt_trade_limit') !== '1';
+        localStorage.setItem('ctt_trade_limit', on ? '1' : '0');
+        window.dispatchEvent(new Event('ctt-broker-refresh'));
+        setFlash(on ? 'Limit mode ON — ⇧B / ⇧S send limits at the last price' : 'Limit mode OFF — ⇧B / ⇧S send market orders');
+        return;
+      }
+      if (e.shiftKey && /^[bsfBSF]$/.test(e.key) && !tfTypeRef.current) {
+        e.preventDefault();
+        const c = e.key.toUpperCase();
+        if (isBreadthSym(sym)) { setFlash('ATHI is a breadth chart — nothing to trade'); return; }
+        const intent = c === 'B' ? 'buy' : c === 'S' ? 'sell' : 'flatten';
+        if (fixture) { setFlash(`Sample mode · ${intent} ${sym} (not sent)`); return; }
+        const qty = Number(localStorage.getItem('ctt_trade_qty')) || 0;
+        const limit = localStorage.getItem('ctt_trade_limit') === '1';
+        setFlash(`${intent === 'flatten' ? 'Flattening' : intent === 'buy' ? 'Buying' : 'Selling'} ${sym}…`);
+        fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent, qty, limit, price: piRef.current?.last ?? null }) })
+          .then(r => r.json()).then(j => setFlash(j.message || 'Order not sent')).catch(() => setFlash('Order not sent — network error'))
+          .finally(() => window.dispatchEvent(new Event('ctt-broker-refresh')));
+        return;
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && piRef.current?.selected) { e.preventDefault(); h?.deleteSelected(); return; }
       if (e.key === 'Escape') { setTfType(''); setTool('none'); piRef.current?.selectDrawing(null); setMenu(null); setLayersOpen(false); setSearchOpen(false); setDrawer(false); return; }
       if (drawer) return;
