@@ -1,0 +1,179 @@
+'use client';
+
+/* The CTT chart's order ticket and account (owner, 1 Dec 2026): Alpaca PAPER (simulated money) through
+   /api/admin/broker. Account, the charted symbol's position, a ticket, and every open order with cancel.
+   Polls every 15 s while the tab is visible (lib/poll); refreshes at once after each order or cancel.
+   Outside regular hours a limit order goes in as a DAY extended-hours order, the only kind Alpaca takes then. */
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { poll } from '@/lib/poll';
+import type { OrderType } from '@/lib/alpaca';
+
+type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
+type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null };
+type Ord = { id: string; symbol: string; side: string; qty: number | null; filled: number | null; type: string; limit: number | null; stop: number | null; tif: string; ext: boolean; status: string };
+type Data = { configured: boolean; error?: string; account?: Acct; positions?: Pos[]; orders?: Ord[] };
+
+const money = (v: number | null | undefined, dp = 2) => (v == null ? '—' : `${v < 0 ? '−' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })}`);
+const signed = (v: number | null | undefined) => (v == null ? '—' : `${v >= 0 ? '+' : '−'}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+const tone = (v: number | null | undefined) => (v == null || v === 0 ? 'var(--muted)' : v > 0 ? 'var(--up)' : 'var(--down)');
+
+function rthNow(): boolean {
+  const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+  const g = (t: string) => p.find(x => x.type === t)?.value ?? '';
+  if (g('weekday') === 'Sat' || g('weekday') === 'Sun') return false;
+  const m = Number(g('hour')) * 60 + Number(g('minute'));
+  return m >= 570 && m < 960;
+}
+
+export default function TradePanel({ sym, last, fixture }: { sym: string; last: number | null; fixture: boolean }) {
+  const [d, setD] = useState<Data | null>(null);
+  const [side, setSide] = useState<'buy' | 'sell'>('buy');
+  const [qty, setQty] = useState('');
+  const [type, setType] = useState<OrderType>('limit');
+  // Typed prices belong to the symbol they were typed for; a new symbol starts from its last trade.
+  const [limitIn, setLimitIn] = useState<{ s: string; v: string } | null>(null);
+  const [stopIn, setStopIn] = useState<{ s: string; v: string } | null>(null);
+  const limit = limitIn?.s === sym ? limitIn.v : last != null ? last.toFixed(2) : '';
+  const stop = stopIn?.s === sym ? stopIn.v : '';
+  const setLimit = (v: string) => setLimitIn({ s: sym, v });
+  const setStop = (v: string) => setStopIn({ s: sym, v });
+  const [tif, setTif] = useState<'day' | 'gtc'>('day');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const rth = rthNow();
+
+  const load = useCallback(() => {
+    if (fixture) return;
+    fetch('/api/admin/broker', { cache: 'no-store' }).then(r => r.json()).then(j => setD(j)).catch(() => setD(prev => prev ?? { configured: true, error: 'no answer' }));
+  }, [fixture]);
+  useEffect(() => { load(); return poll(load, 15_000); }, [load]);
+
+
+  const send = async (init: RequestInit, url = '/api/admin/broker') => {
+    setBusy(true); setNote(null);
+    try {
+      const r = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json' } });
+      const j = await r.json().catch(() => ({}));
+      setNote(r.ok ? { ok: true, text: j.status ? `Sent · ${j.status}` : 'Done' } : { ok: false, text: j.error || `Refused (${r.status})` });
+      load();
+      return r.ok;
+    } finally { setBusy(false); }
+  };
+
+  if (fixture) return <p className="text-[var(--muted)]">Paper trading is off in sample mode.</p>;
+  if (!d) return <p className="text-[var(--muted)]">Loading the paper account…</p>;
+  if (!d.configured) return (
+    <p className="text-[var(--muted)]">Not connected. Add <span className="font-mono text-[11px]">ALPACA_KEY_ID</span> and <span className="font-mono text-[11px]">ALPACA_SECRET_KEY</span> (paper) to the Vercel env, then redeploy.</p>
+  );
+  if (d.error && !d.account) return <p className="text-[var(--down)]">Alpaca: {d.error}</p>;
+
+  const a = d.account!;
+  const dayPl = a.equity != null && a.lastEquity != null ? a.equity - a.lastEquity : null;
+  const pos = d.positions?.find(p => p.symbol === sym) ?? null;
+  const orders = d.orders ?? [];
+  const n = Number(qty);
+  const needsLimit = type === 'limit' || type === 'stop_limit';
+  const needsStop = type === 'stop' || type === 'stop_limit';
+  const ext = !rth && type === 'limit';
+  const blockedExt = !rth && type !== 'limit';
+  const lim = Number(limit), stp = Number(stop);
+  const ok = Number.isInteger(n) && n > 0 && (!needsLimit || lim > 0) && (!needsStop || stp > 0) && !blockedExt && !busy && !a.blocked;
+  const estPx = needsLimit ? lim : last;
+  const label = `${side === 'buy' ? 'Buy' : 'Sell'} ${Number.isInteger(n) && n > 0 ? n : '…'} ${sym}`
+    + (type === 'market' ? ' · market' : type === 'limit' ? ` · limit ${lim > 0 ? lim.toFixed(2) : '…'}` : type === 'stop' ? ` · stop ${stp > 0 ? stp.toFixed(2) : '…'}` : ` · stop ${stp > 0 ? stp.toFixed(2) : '…'} lmt ${lim > 0 ? lim.toFixed(2) : '…'}`)
+    + (ext ? ' · ext' : '');
+  const field = 'h-8 w-full rounded-md bg-[var(--raise)] border border-[var(--line)] px-2 text-[12px] tabular-nums outline-none focus:border-[var(--accent)]';
+
+  return (
+    <div className="space-y-3">
+      {/* Account */}
+      <div className="grid grid-cols-3 gap-2">
+        <div className="rounded-lg bg-[var(--raise)] px-2.5 py-2 min-w-0"><div className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Equity</div><div className="text-[13px] font-semibold tabular-nums truncate">{money(a.equity, 0)}</div></div>
+        <div className="rounded-lg bg-[var(--raise)] px-2.5 py-2 min-w-0"><div className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Day P&amp;L</div><div className="text-[13px] font-semibold tabular-nums truncate" style={{ color: tone(dayPl) }}>{signed(dayPl)}</div></div>
+        <div className="rounded-lg bg-[var(--raise)] px-2.5 py-2 min-w-0"><div className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Buying pwr</div><div className="text-[13px] font-semibold tabular-nums truncate">{money(a.buyingPower, 0)}</div></div>
+      </div>
+
+      {/* Position in the charted symbol */}
+      {pos && (
+        <div className="flex items-center gap-2 rounded-lg bg-[var(--raise)] px-2.5 py-2 text-[12px] tabular-nums">
+          <span className="font-semibold">{pos.qty} @ {pos.avg?.toFixed(2)}</span>
+          <span style={{ color: tone(pos.pl) }}>{signed(pos.pl)}{pos.plPct != null ? ` (${pos.plPct >= 0 ? '+' : ''}${pos.plPct.toFixed(1)}%)` : ''}</span>
+          <button disabled={busy} onClick={() => send({ method: 'DELETE' }, `/api/admin/broker?close=${encodeURIComponent(sym)}`)}
+            className="ml-auto h-6 px-2 rounded-md text-[11px] font-semibold text-[var(--down)] border border-[var(--line)] hover:bg-[var(--panel)] disabled:opacity-40">Close</button>
+        </div>
+      )}
+
+      {/* Ticket */}
+      <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--raise)] p-0.5">
+          {(['buy', 'sell'] as const).map(s => (
+            <button key={s} onClick={() => setSide(s)}
+              className={`h-7 rounded-md text-[12px] font-semibold ${side === s ? (s === 'buy' ? 'bg-[var(--up)] text-white' : 'bg-[var(--down)] text-white') : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>{s === 'buy' ? 'Buy' : 'Sell'}</button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Shares</span>
+            <input inputMode="numeric" value={qty} onChange={e => setQty(e.target.value.replace(/[^0-9]/g, ''))} placeholder="0" className={field} /></label>
+          <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Type</span>
+            <select value={type} onChange={e => setType(e.target.value as OrderType)} className={field}>
+              <option value="limit">Limit</option><option value="market">Market</option><option value="stop">Stop</option><option value="stop_limit">Stop limit</option>
+            </select></label>
+          {needsStop && <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Stop</span>
+            <input inputMode="decimal" value={stop} onChange={e => setStop(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0.00" className={field} /></label>}
+          {needsLimit && <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Limit</span>
+            <input inputMode="decimal" value={limit} onChange={e => setLimit(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0.00" className={field} /></label>}
+          <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Time</span>
+            <select value={ext ? 'day' : tif} disabled={ext} onChange={e => setTif(e.target.value as 'day' | 'gtc')} className={field}>
+              <option value="day">Day</option><option value="gtc">GTC</option>
+            </select></label>
+        </div>
+        <div className="flex items-baseline justify-between text-[11px] text-[var(--muted)] tabular-nums">
+          <span>{estPx && Number.isInteger(n) && n > 0 ? `≈ ${money(estPx * n, 0)}` : ' '}</span>
+          <span>{blockedExt ? 'Outside regular hours: limit orders only' : ext ? 'Extended hours (day limit)' : ''}</span>
+        </div>
+        <button disabled={!ok} onClick={async () => {
+          const sent = await send({ method: 'POST', body: JSON.stringify({ symbol: sym, side, qty: n, type, limit: needsLimit ? lim : undefined, stop: needsStop ? stp : undefined, tif: ext ? 'day' : tif, ext }) });
+          if (sent) setQty('');
+        }}
+          className={`w-full h-9 rounded-lg text-[12px] font-semibold text-white disabled:opacity-40 ${side === 'buy' ? 'bg-[var(--up)]' : 'bg-[var(--down)]'}`}>{label}</button>
+        {note && <p className="text-[11px]" style={{ color: note.ok ? 'var(--up)' : 'var(--down)' }}>{note.text}</p>}
+      </div>
+
+      {/* Open orders, every symbol */}
+      {orders.length > 0 && (
+        <div>
+          <div className="mb-1 text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Open orders · {orders.length}</div>
+          <div className="space-y-1">
+            {orders.map(o => (
+              <div key={o.id} className="flex items-center gap-2 text-[11px] tabular-nums">
+                <span className="font-semibold" style={{ color: o.side === 'buy' ? 'var(--up)' : 'var(--down)' }}>{o.side === 'buy' ? 'B' : 'S'}</span>
+                <span className="font-semibold">{o.symbol}</span>
+                <span className="text-[var(--muted)] truncate">{o.filled ? `${o.filled}/` : ''}{o.qty} · {o.type.replace('_', ' ')}{o.stop != null ? ` ${o.stop}` : ''}{o.limit != null ? ` ${o.limit}` : ''}{o.ext ? ' · ext' : ''} · {o.status.replace('_', ' ')}</span>
+                <button disabled={busy} onClick={() => send({ method: 'DELETE' }, `/api/admin/broker?id=${o.id}`)} title="Cancel this order"
+                  className="ml-auto w-5 h-5 grid place-items-center rounded text-[var(--faint)] hover:text-[var(--down)] hover:bg-[var(--raise)] disabled:opacity-40">×</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Other positions */}
+      {(d.positions ?? []).filter(p => p.symbol !== sym).length > 0 && (
+        <div>
+          <div className="mb-1 text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Positions</div>
+          <div className="space-y-1">
+            {(d.positions ?? []).filter(p => p.symbol !== sym).map(p => (
+              <div key={p.symbol} className="flex items-center gap-2 text-[11px] tabular-nums">
+                <span className="font-semibold">{p.symbol}</span>
+                <span className="text-[var(--muted)]">{p.qty} @ {p.avg?.toFixed(2)}</span>
+                <span className="ml-auto" style={{ color: tone(p.pl) }}>{signed(p.pl)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      <p className="text-[10px] text-[var(--faint)]">Alpaca paper account: simulated money.</p>
+    </div>
+  );
+}

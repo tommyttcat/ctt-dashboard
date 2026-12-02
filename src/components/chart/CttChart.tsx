@@ -53,6 +53,7 @@ import { MarketDataProvider } from '@/components/MarketDataContext';
 import { useTheme } from '@/components/ThemeProvider';
 import Watchlists, { CardsHarvester } from './Watchlists';
 import TodayEvents from './TodayEvents';
+import TradePanel from './TradePanel';
 import ChartPane, {
   TFS, tfOf, CHART_TYPES, RANGES, COMPARE_COLORS, DEFAULT_TOGGLES, PALETTE, TOOLS, DRAW_NAME, createPaneBus, fmt, rid, intraday,
   IconGrid, IconSearch, IconPanel, IconSun, IconMoon, IconMagnet, IconUndo, IconRedo, IconEye, IconTrash, IconCandles,
@@ -1141,8 +1142,12 @@ export default function CttChart() {
               );
             })()}
 
-            {/* "Levels today" and "Brief levels" removed (owner, 1 Dec 2026) — the levels are on the chart; this space is
-                for order entry / account details once a broker is connected. */}
+            {/* Order ticket + account, Alpaca paper (owner, 1 Dec 2026), where "Levels today" / "Brief levels" were. */}
+            {!isBreadthSym(sym) && (
+              <Section title="Trade · paper">
+                <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} />
+              </Section>
+            )}
 
             <Section title="Alerts">
               {alerts.alerts.length === 0 ? <p className="text-[var(--muted)]">None. Pick the bell, then click a price.</p> : alerts.alerts.map(a => (
