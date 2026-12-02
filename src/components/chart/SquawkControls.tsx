@@ -1,0 +1,88 @@
+'use client';
+
+/* components/chart/SquawkControls.tsx — play / mute / volume for Benzinga Pro's Equity Squawk (owner, 2 Dec 2026).
+ * Talks to the owner's own Chrome add-on (squawk-addon/), which presses the buttons on a Benzinga Pro tab they are
+ * signed in to. Shows nothing unless the add-on answers. Messages stay inside the browser: no server calls, no login. */
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+
+type Reply = { id?: number; hello?: boolean; state?: string; muted?: boolean; volume?: number; detail?: string };
+const NOTE: Record<string, string> = {
+  'sign-in': 'Sign in to Benzinga Pro in its tab, then press play again',
+  'needs-click': 'Click anywhere once in the Benzinga tab to let it make sound',
+  'reload-bz': 'Reload the Benzinga tab once, then press play again',
+  reload: 'Reload this page: the squawk add-on was updated',
+  loading: 'Benzinga is still loading — press play again in a moment',
+  error: 'The squawk add-on could not reach Benzinga',
+};
+/** Problems the Benzinga tab itself has to fix: the chart brings that tab forward. */
+const SHOW = new Set(['sign-in', 'needs-click', 'reload-bz']);
+
+export default function SquawkControls({ onNote }: { onNote: (s: string) => void }) {
+  const [on, setOn] = useState(false);        // the add-on is there
+  const [busy, setBusy] = useState(false);
+  const [st, setSt] = useState<Reply>({});
+  const seq = useRef(0);
+  const waiting = useRef(new Map<number, (r: Reply) => void>());
+
+  const ask = useCallback((cmd: string, value?: number, ms = 3000) => new Promise<Reply>(resolve => {
+    const id = ++seq.current;
+    const timer = setTimeout(() => { waiting.current.delete(id); resolve({ state: 'error' }); }, ms);
+    waiting.current.set(id, r => { clearTimeout(timer); resolve(r); });
+    window.postMessage({ source: 'ctt-squawk-page', id, cmd, value }, window.location.origin);
+  }), []);
+
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.source !== window || e.origin !== window.location.origin || e.data?.source !== 'ctt-squawk-addon') return;
+      const r = e.data as Reply;
+      if (r.hello) { setOn(true); return; }
+      const done = r.id != null ? waiting.current.get(r.id) : undefined;
+      if (done) { waiting.current.delete(r.id as number); done(r); }
+    };
+    window.addEventListener('message', onMsg);
+    window.postMessage({ source: 'ctt-squawk-page', cmd: 'hello' }, window.location.origin);
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
+
+  const live = st.state === 'playing' || st.state === 'needs-click';
+  useEffect(() => {
+    if (!on || busy) return;
+    let alive = true;
+    const look = () => ask('status').then(r => { if (alive && r.state !== 'error') setSt(r); });
+    look();
+    const id = setInterval(look, live ? 3000 : 10_000);   // inside the browser only
+    return () => { alive = false; clearInterval(id); };
+  }, [on, busy, live, ask]);
+
+  if (!on) return null;
+
+  const toggle = async () => {
+    setBusy(true);
+    const r = await ask(live ? 'stop' : 'play', undefined, 40_000);   // first play may have to open and load Benzinga
+    setSt(r); setBusy(false);
+    if (r.state === 'playing' || (live && r.state === 'stopped')) return;
+    onNote(r.detail || NOTE[r.state ?? ''] || 'Squawk did not start');
+    if (SHOW.has(r.state ?? '')) ask('show');
+  };
+  const mute = () => ask(st.muted ? 'unmute' : 'mute').then(r => setSt(s => ({ ...s, ...r })));
+  const volume = (v: number) => { setSt(s => ({ ...s, volume: v })); ask('volume', v); };
+  const label = busy ? 'Squawk: connecting…' : live ? 'Stop Equity Squawk' : 'Play Equity Squawk (Benzinga Pro)';
+
+  return (
+    <span className="hidden md:flex items-center gap-1">
+      <button onClick={toggle} disabled={busy} title={label} aria-label={label} aria-pressed={live}
+        className={`flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors disabled:opacity-60 ${live ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
+        <svg viewBox="0 0 24 24" className={`w-3.5 h-3.5 ${busy ? 'animate-pulse' : ''}`} fill="currentColor">{live ? <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /> : <path d="M8 5l11 7-11 7z" />}</svg>
+        Squawk
+      </button>
+      {live && <>
+        <button onClick={mute} title={st.muted ? 'Unmute squawk' : 'Mute squawk'} aria-label={st.muted ? 'Unmute squawk' : 'Mute squawk'} aria-pressed={!!st.muted}
+          className={`w-7 h-8 grid place-items-center rounded-lg ${st.muted ? 'text-[var(--down)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
+          <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" />{st.muted ? <path d="M16 9.5l5 5M21 9.5l-5 5" /> : <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" />}</svg>
+        </button>
+        <input type="range" min={0} max={100} value={st.volume ?? 50} onChange={e => volume(Number(e.target.value))} onPointerUp={e => e.currentTarget.blur()} aria-label="Squawk volume" title={`Squawk volume ${st.volume ?? 50}`} className="w-16 accent-[var(--accent)]" />
+      </>}
+    </span>
+  );
+}

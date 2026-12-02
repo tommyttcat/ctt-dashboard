@@ -39,6 +39,7 @@ import type { StreetItem } from '@/lib/news/street';
 import { TAG_META } from '@/lib/newsView';
 import BreadthPane, { isBreadthSym } from './BreadthPane';
 import { NewListingsPane, NewListingsPopups } from './NewListings';
+import SquawkControls from './SquawkControls';
 import { sampleListings, watchListings } from '@/lib/chart/newListings';
 import TradeBar, { type TradeHandle } from './TradeBar';
 import DashPanel from './DashPanel';
@@ -982,6 +983,7 @@ export default function CttChart() {
         <div className="shrink-0 flex"><MarketStrip fixture={fixture} onPick={go} /></div>
 
         <div className="shrink-0 flex items-center gap-1">
+          <SquawkControls onNote={setFlash} />
           <HeadBtn onClick={() => activeHandle()?.screenshot()} label="Download a picture of the chart"><IconCamera /></HeadBtn>
           <button onClick={() => setDrawer(true)} className="flex items-center gap-2 h-8 px-3 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] text-[12px] font-semibold hover:brightness-110 transition">
             <IconGrid /> Cards
