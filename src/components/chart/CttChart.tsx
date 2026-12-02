@@ -1289,7 +1289,7 @@ export default function CttChart() {
                     {x ? <>
                       <span className="text-[11px] font-semibold tabular-nums whitespace-nowrap" style={{ color: kind === 'S' ? '#5b8dff' : 'var(--down)' }}>{x.lo === x.hi ? fmt(x.lo) : `${fmt(x.lo)}–${fmt(x.hi)}`}</span>
                       <span className="text-[10px] text-[var(--muted)] tabular-nums whitespace-nowrap">{x.dist >= 0 ? '+' : '−'}{Math.abs(x.dist).toFixed(1)}%</span>
-                      <span className="ml-auto min-w-0 truncate text-right text-[10px] text-[var(--muted)]">{note}</span>
+                      <span className="ml-auto min-w-0 text-right text-[10px] text-[var(--muted)]">{note}</span>
                     </> : <span className="text-[11px] text-[var(--muted)]">none unbroken {kind === 'S' ? 'below' : 'above'}</span>}
                   </div>
                 );
@@ -1301,9 +1301,8 @@ export default function CttChart() {
                     {zone('R', z.resistance)}
                     {zone('S', z.support)}
                   </div>
-                  <details className="mt-1 group">
-                    <summary className="cursor-pointer text-[10px] text-[var(--faint)] hover:text-[var(--muted)] list-none">› Per timeframe</summary>
-                    <div className="mt-1.5 space-y-0.5">
+                  {/* Open means everything (owner, 2 Dec 2026): the per-timeframe list is no longer tucked away. */}
+                    <div className="mt-1.5 space-y-0.5 text-[10px]">
                       {pi.bdrdCluster.filter(r => r.role !== 'off').map(r => (
                         <div key={r.slot} title={r.tip} className="grid grid-cols-[38px_44px_1fr] items-center gap-2 tabular-nums">
                           <span className="text-[var(--muted)]">{r.tf}</span>
@@ -1312,7 +1311,6 @@ export default function CttChart() {
                         </div>
                       ))}
                     </div>
-                  </details>
                 </div>
               );
             })()}
