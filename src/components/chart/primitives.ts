@@ -100,10 +100,11 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
           const y0 = Y(s.p);
           if (y0 == null || y0 < -12 || y0 > mediaSize.height + 12) continue;
           const y = Math.round(y0) + 0.5, right = ts.width();
-          ctx.font = '500 12px ui-sans-serif, system-ui, -apple-system, sans-serif';
+          ctx.font = '500 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
           ctx.textBaseline = 'middle';
           // One shape for all (owner, 2 Dec 2026): solid qty box joined to a dark text box, close to the price axis.
-          const h = 22, r = 4, pad = 8, tip = 0;
+          // Smaller since ("can be a little smaller"): 10 px text, 17 px tall.
+          const h = 17, r = 3, pad = 6, tip = 0;
           const qw = ctx.measureText(s.qty).width + pad * 2, tw = ctx.measureText(s.text).width + pad * 2;
           const w = qw + tw, x = Math.round(right - w - 10) + 0.5, top = Math.round(y - h / 2);
           // The line, broken around the tag.
@@ -130,16 +131,16 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
           this.tradeHits.push({ id: s.id, part: 'zone', x1: x - 34, y1: zoneTop, x2: x + w + tip + 4, y2: zoneBot });
           if (!s.hover) continue;
           // ⊖ — cancels an order / closes the position.
-          const cx = x - 18, R = 10;
+          const cx = x - 15, R = 8;
           ctx.beginPath(); ctx.arc(cx, y, R, 0, Math.PI * 2); ctx.fillStyle = s.fill; ctx.fill();
           ctx.strokeStyle = s.color; ctx.lineWidth = 1.5; ctx.stroke();
           ctx.beginPath(); ctx.moveTo(cx - 5, y); ctx.lineTo(cx + 5, y); ctx.stroke();
           this.tradeHits.push({ id: s.id, part: 'x', x1: cx - R - 2, y1: y - R - 2, x2: cx + R + 2, y2: y + R + 2 });
           if (s.pos) {   // SL above, TP below: drag one to a price
-            ctx.font = '500 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
+            ctx.font = '500 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
             const GREY = 'rgba(148,163,184,0.9)';
-            for (const [part, ty] of [['sl', top - 28], ['tp', top + h + 6]] as const) {
-              const label = part === 'sl' ? 'SL' : 'TP', ch = 22, cw = ctx.measureText(label).width + 26, ct = ty, ctip = 0;
+            for (const [part, ty] of [['sl', top - 22], ['tp', top + h + 5]] as const) {
+              const label = part === 'sl' ? 'SL' : 'TP', ch = 17, cw = ctx.measureText(label).width + 24, ct = ty, ctip = 0;
               ctx.beginPath();
               ctx.moveTo(x + r, ct); ctx.arcTo(x + cw, ct, x + cw, ct + ch, r); ctx.arcTo(x + cw, ct + ch, x, ct + ch, r);
               ctx.arcTo(x, ct + ch, x, ct, r); ctx.arcTo(x, ct, x + cw, ct, r); ctx.closePath();
