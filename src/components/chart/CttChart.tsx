@@ -1171,21 +1171,24 @@ export default function CttChart() {
 
             {pi?.bdrdCluster && pi.bdrdCluster.some(r => r.role !== 'off') && (() => {
               const z = bdrdZones(pi.bdrdCluster, pi.bdrdBase ?? [], pi.tf, pi.last, pi.today?.atr ?? null);
-              const zone = (kind: 'S' | 'R', x: Zone | null) => (
-                <div className="rounded-lg bg-[var(--raise)] px-3 py-2.5">
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[86px]">{kind === 'S' ? 'Support' : 'Resistance'}</span>
+              /* One row per zone, like the RMV / RME meters (owner, 1 Dec 2026: "way smaller like RMVE"):
+                 RES / SUP · price range · distance · "timeframes · strength" (cut short; the full line on hover). */
+              const zone = (kind: 'S' | 'R', x: Zone | null) => {
+                const note = x ? `${x.tfs.join(' · ')} ${x.tfs.length > 1 ? 'agree' : 'only'}${x.strength >= 6 ? ' · strong' : x.strength >= 3 ? ' · moderate' : ' · light'}` : '';
+                return (
+                  <div className="flex items-baseline gap-2" title={x ? `${kind === 'S' ? 'Support' : 'Resistance'} ${x.lo === x.hi ? fmt(x.lo) : `${fmt(x.lo)}–${fmt(x.hi)}`} · ${note}` : undefined}>
+                    <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-8 shrink-0">{kind === 'S' ? 'Sup' : 'Res'}</span>
                     {x ? <>
-                      <span className="text-[15px] font-semibold tabular-nums" style={{ color: kind === 'S' ? '#5b8dff' : 'var(--down)' }}>{x.lo === x.hi ? fmt(x.lo) : `${fmt(x.lo)}–${fmt(x.hi)}`}</span>
-                      <span className="ml-auto text-[11px] text-[var(--muted)] tabular-nums">{x.dist >= 0 ? '+' : '−'}{Math.abs(x.dist).toFixed(1)}%</span>
-                    </> : <span className="text-[var(--muted)]">none unbroken {kind === 'S' ? 'below' : 'above'}</span>}
+                      <span className="text-[12px] font-semibold tabular-nums whitespace-nowrap" style={{ color: kind === 'S' ? '#5b8dff' : 'var(--down)' }}>{x.lo === x.hi ? fmt(x.lo) : `${fmt(x.lo)}–${fmt(x.hi)}`}</span>
+                      <span className="text-[11px] text-[var(--muted)] tabular-nums whitespace-nowrap">{x.dist >= 0 ? '+' : '−'}{Math.abs(x.dist).toFixed(1)}%</span>
+                      <span className="ml-auto min-w-0 truncate text-right text-[10px] text-[var(--muted)]">{note}</span>
+                    </> : <span className="text-[11px] text-[var(--muted)]">none unbroken {kind === 'S' ? 'below' : 'above'}</span>}
                   </div>
-                  {x && <div className="mt-1 ml-[94px] text-[11px] text-[var(--muted)]">{x.tfs.join(' · ')} {x.tfs.length > 1 ? 'agree' : 'only'}{x.strength >= 6 ? ' · strong' : x.strength >= 3 ? ' · moderate' : ' · light'}</div>}
-                </div>
-              );
+                );
+              };
               return (
                 <Section title="BDRD support & resistance">
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     {zone('R', z.resistance)}
                     {zone('S', z.support)}
                   </div>
