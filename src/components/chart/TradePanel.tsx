@@ -65,8 +65,9 @@ export default function TradePanel({ sym, last, fixture }: { sym: string; last: 
     try {
       const r = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json' } });
       const j = await r.json().catch(() => ({}));
-      setNote(r.ok ? { ok: true, text: j.status ? `Sent · ${j.status}` : 'Done' } : { ok: false, text: j.error || `Refused (${r.status})` });
-      load();
+      setNote(r.ok ? { ok: true, text: j.status ? `Order placed · ${String(j.status).replace(/_/g, ' ')}` : 'Done' } : { ok: false, text: j.error || `Refused (${r.status})` });
+      // Alpaca lists a new order a beat after accepting it: refresh now and again shortly.
+      load(); setTimeout(load, 1500);
       return r.ok;
     } finally { setBusy(false); }
   };
@@ -185,15 +186,15 @@ export default function TradePanel({ sym, last, fixture }: { sym: string; last: 
       )}
       {/* Hotkeys */}
       <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
-        <label className="flex items-center gap-1.5"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Hotkey shares</span>
+        <label className="flex items-center gap-1.5"><span className="whitespace-nowrap text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Hotkey shares</span>
           <input inputMode="numeric" value={hotQty} placeholder="0"
             onChange={e => { const v = e.target.value.replace(/[^0-9]/g, ''); setHotQty(v); try { localStorage.setItem('ctt_trade_qty', v); } catch { /* storage off */ } }}
             className="h-7 w-16 rounded-md bg-[var(--raise)] border border-[var(--line)] px-2 text-right text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" /></label>
         <button onClick={() => { const v = !limitMode; setLimitMode(v); try { localStorage.setItem('ctt_trade_limit', v ? '1' : '0'); } catch { /* storage off */ } }}
           title="⇧L — limit mode: ⇧B / ⇧S send limits at the last price instead of market orders. Outside regular hours they are always limits at the last price."
           className={`h-6 px-1.5 rounded-md text-[10px] font-semibold tracking-[0.06em] ${limitMode ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--faint)]'}`}>{limitMode ? 'LMT' : 'MKT'}</button>
-        <span className="ml-auto text-right leading-tight" title="Fire at once, no confirm, on the active chart's ticker. Market orders, or limits at the last price in ⇧L mode; outside regular hours always a day extended-hours limit at the last price. ⇧F cancels the ticker's open orders and closes the position.">⇧B buy · ⇧S sell · ⇧F flat · ⇧L lmt</span>
       </div>
+      <p className="-mt-1 text-[11px] text-[var(--muted)]" title="Fire at once, no confirm, on the active chart's ticker. Market orders, or limits at the last price in ⇧L mode; outside regular hours always a day extended-hours limit at the last price. ⇧F cancels the ticker's open orders and closes the position.">⇧B buy · ⇧S sell · ⇧F flatten · ⇧L limit mode</p>
       <p className="text-[10px] text-[var(--faint)]">Alpaca paper account: simulated money.</p>
     </div>
   );

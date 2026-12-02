@@ -657,7 +657,7 @@ export default function CttChart() {
         setFlash(`${intent === 'flatten' ? 'Flattening' : intent === 'buy' ? 'Buying' : 'Selling'} ${sym}…`);
         fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent, qty, limit, price: piRef.current?.last ?? null }) })
           .then(r => r.json()).then(j => setFlash(j.message || 'Order not sent')).catch(() => setFlash('Order not sent — network error'))
-          .finally(() => window.dispatchEvent(new Event('ctt-broker-refresh')));
+          .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
         return;
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && piRef.current?.selected) { e.preventDefault(); h?.deleteSelected(); return; }
