@@ -20,7 +20,11 @@ export type Shape =
      the price axis. col 0 sits nearer the bars than col 1; a name that would overlap another is
      pushed right. */
   | { kind: 'tags'; t: number; items: { p: number; text: string; color: string; col: 0 | 1; bg?: string; above?: boolean }[] }   // above: sit just over the price (a trade line would strike through it)
-  | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number };
+  | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number }
+  /* A paper position / order (owner, 1 Dec 2026: "make the box look cooler"): its own full-width line, and a rounded
+     glass chip at the right edge of the plot — tinted fill, thin border and an accent bar in the trade's colour. Drawn
+     here, not as a price-line title, so the line runs behind the chip instead of through it. */
+  | { kind: 'trade'; p: number; color: string; line: string; dash: boolean; text: string; textColor: string; fill: string };
 
 export class ShapesPrimitive implements ISeriesPrimitive<Time> {
   private chart: IChartApi | null = null;
@@ -81,6 +85,26 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
             ctx.fillStyle = s.color;
             for (const [x, y] of [[x1, y1], [x2, y2]]) { ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill(); }
           }
+        } else if (s.kind === 'trade') {
+          const y = Y(s.p);
+          if (y == null || y < -10 || y > mediaSize.height + 10) continue;
+          const right = ts.width();
+          ctx.strokeStyle = s.line; ctx.lineWidth = 1;
+          ctx.setLineDash(s.dash ? [5, 4] : []);
+          ctx.beginPath(); ctx.moveTo(0, Math.round(y) + 0.5); ctx.lineTo(right, Math.round(y) + 0.5); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
+          ctx.textBaseline = 'middle';
+          const tw = ctx.measureText(s.text).width, h = 18, w = tw + 20, x = right - w - 6, top = Math.round(y - h / 2) + 0.5;
+          const rr = (r: number) => {
+            ctx.beginPath();
+            if (typeof ctx.roundRect === 'function') ctx.roundRect(x, top, w, h, r);
+            else ctx.rect(x, top, w, h);
+          };
+          ctx.fillStyle = s.fill; rr(5); ctx.fill();
+          ctx.strokeStyle = s.color; ctx.lineWidth = 1; rr(5); ctx.stroke();
+          ctx.fillStyle = s.color; ctx.fillRect(x + 1, top + 3, 3, h - 6);   // accent bar
+          ctx.fillStyle = s.textColor; ctx.fillText(s.text, x + 11, top + h / 2 + 0.5);
         } else if (s.kind === 'profile') {
           // Volume profile: horizontal bars from the right edge of the plot area, longest = frac of it.
           const right = ts.width(), maxV = Math.max(1, ...s.bins.map(b => b.vol)), span = right * (s.frac ?? 0.22);
