@@ -10,7 +10,10 @@ import { poll } from '@/lib/poll';
 import { limitFromLast, type OrderType } from '@/lib/alpaca';
 import EquityLine from './EquityLine';
 import ConnectTradeStation from './ConnectTradeStation';
+import SmartStopBox from './SmartStopBox';
 import { publishBroker } from '@/lib/chart/brokerBus';
+import type { SmartResult } from '@/lib/chart/smartStop';
+import { setSmartPrefs } from '@/lib/chart/smartPrefs';
 
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
 type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null };
@@ -29,7 +32,7 @@ function rthNow(): boolean {
   return m >= 570 && m < 960;
 }
 
-export default function TradePanel({ sym, last, fixture, onPick, slid = false }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void; slid?: boolean }) {
+export default function TradePanel({ sym, last, fixture, onPick, slid = false, smart = null }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void; slid?: boolean; smart?: { long: SmartResult; short: SmartResult } | null }) {
   const [d, setD] = useState<Data | null>(null);
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const [qty, setQty] = useState('');
@@ -69,6 +72,8 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false }:
   }, [load]);
 
 
+  useEffect(() => { setSmartPrefs({ side: side === 'buy' ? 'long' : 'short' }); }, [side]);
+  const useShares = (n: number) => { setQty(String(n)); setHotQty(String(n)); try { localStorage.setItem('ctt_trade_qty', String(n)); } catch { /* storage off */ } };
   const [closing, setClosing] = useState<Set<string>>(() => new Set());
   const send = async (init: RequestInit, url = '/api/admin/broker', lock = true) => {
     if (lock) setBusy(true);
@@ -90,7 +95,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false }:
       Trade<span className={live ? 'rounded bg-[var(--down)] px-1.5 text-white' : ''}>{live ? where : `· ${where}`}</span>
     </h3>
   );
-  if (fixture) return <>{head}<p className="text-[var(--muted)]">Trading is off in sample mode.</p></>;
+  if (fixture) return <>{head}<p className="mb-2 text-[var(--muted)]">Trading is off in sample mode.</p><SmartStopBox smart={smart} last={last} held={0} buyingPower={100_000} live={false} onUse={useShares} /></>;
   if (!d) return <>{head}<p className="text-[var(--muted)]">Loading the account…</p></>;
   if (d.broker === 'tradestation' && d.connected === false) return <>{head}<ConnectTradeStation env={d.env ?? 'sim'} onDone={load} /></>;
   if (!d.configured) return <>{head}<p className="text-[var(--muted)]">No broker is set up.</p></>;
@@ -164,6 +169,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false }:
           title="⇧L — limit mode: ⇧B / ⇧S send limits at the last price ± 0.05% (min 1¢: buys above, sells below) instead of market orders. Outside regular hours they are always limits priced that way."
           className={`h-6 px-1.5 rounded-md text-[10px] font-semibold tracking-[0.06em] ${limitMode ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--faint)]'}`}>{limitMode ? 'LMT' : 'MKT'}</button>
       </div>
+      <SmartStopBox smart={smart} last={last} held={(d.positions ?? []).find(p => p.symbol === sym)?.qty ?? 0} buyingPower={a.buyingPower} live={live} onUse={useShares} />
       {/* Open orders, every symbol: last, under the hotkeys (owner, 2 Dec 2026). Takes any spare room, so the slider moves the
           account and the ticket together ("slider should move both"). */}
       <div className="flex flex-1 flex-col">

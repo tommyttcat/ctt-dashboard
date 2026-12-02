@@ -205,6 +205,8 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
   const sym = String(b.symbol ?? '').toUpperCase(), intent = String(b.intent);
   if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(sym)) return no('ticker looks wrong');
   if (!['buy', 'sell', 'flatten', 'stop', 'sl', 'tp'].includes(intent)) return no('unknown hotkey');
+  // A smart stop never reaches a live account, not even for a quote.
+  if (b.smart && (intent !== 'sl' || tsEnv() === 'live')) return no('Smart stops work on the practice account only for now — not sent');
   const session = getMarketSession(), rth = session === 'Open';
   if (session === 'Closed' && ['buy', 'sell', 'flatten'].includes(intent)) return no(CLOSED);
   try {
@@ -236,9 +238,15 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
       const at = r2(Number(intent === 'stop' ? b.stop : b.at)), name = exit === 'sl' ? 'Stop loss' : 'Take profit';
       if (!(at > 0)) return no('no price');
       if (!held) return no(`No ${sym} position`);
+      // A smart stop (the chart's ⇧P, lib/chart/smartStop): practice money only, for the side still held.
+      const smart = b.smart && typeof b.smart === 'object' ? (b.smart as Row) : null;
+      if (smart && smart.side !== (long ? 'long' : 'short')) return no(`Your ${sym} position changed — press ⇧P again`);
       const wrong = exit === 'sl' ? (long ? at >= last : at <= last) : (long ? at <= last : at >= last);
       if (wrong) return no(`${name} has to be ${(exit === 'sl') === long ? 'below' : 'above'} the last price (${last.toFixed(2)})`);
       const exits = (await openOrders(sym)).filter(o => o.side === exitSide);
+      // It never loosens a stop that is already there.
+      const had = exits.find(o => o.type === 'stop' || o.type === 'stop_limit')?.stop ?? null;
+      if (smart && had != null && (long ? had >= at : had <= at)) return no(`Your ${sym} stop at ${had.toFixed(2)} is already as tight or tighter — left alone`);
       const sl = exit === 'sl' ? at : exits.find(o => o.type === 'stop' || o.type === 'stop_limit')?.stop ?? null;
       const tp = exit === 'tp' ? at : exits.find(o => o.type === 'limit')?.limit ?? null;
       await cancelAll(exits, sym);

@@ -8,8 +8,9 @@
    The strongest zone each side wins; a tie goes to the nearer one. */
 export type Zone = { lo: number; hi: number; tfs: string[]; strength: number; dist: number };
 const TF_WEIGHT: Record<string, number> = { '2': 1, '3': 1, '5': 1.5, '15': 2, '45': 2.5, '1H5': 3, '65': 3, D: 4, W: 5 };
-export function bdrdZones(rows: { tf: string; role: string; bdLevel: number | null; rdLevel: number | null; bdBroken: boolean; rdBroken: boolean }[], base: { price: number; broken: boolean }[], chartTf: string, last: number | null, atr: number | null): { support: Zone | null; resistance: Zone | null } {
-  if (!last) return { support: null, resistance: null };
+type BdrdRow = { tf: string; role: string; bdLevel: number | null; rdLevel: number | null; bdBroken: boolean; rdBroken: boolean };
+/** Every unbroken BD / RD level with its timeframe's weight. */
+export function bdrdLevels(rows: BdrdRow[], base: { price: number; broken: boolean }[], chartTf: string): { p: number; tf: string; w: number }[] {
   const lv: { p: number; tf: string; w: number }[] = [];
   const baseW = TF_WEIGHT[chartTf] ?? 1;
   for (const b of base) if (!b.broken) lv.push({ p: b.price, tf: `${chartTf} (chart)`, w: baseW });
@@ -19,6 +20,11 @@ export function bdrdZones(rows: { tf: string; role: string; bdLevel: number | nu
     if (r.bdLevel != null && !r.bdBroken) lv.push({ p: r.bdLevel, tf, w });
     if (r.rdLevel != null && !r.rdBroken) lv.push({ p: r.rdLevel, tf, w });
   }
+  return lv;
+}
+export function bdrdZones(rows: { tf: string; role: string; bdLevel: number | null; rdLevel: number | null; bdBroken: boolean; rdBroken: boolean }[], base: { price: number; broken: boolean }[], chartTf: string, last: number | null, atr: number | null): { support: Zone | null; resistance: Zone | null } {
+  if (!last) return { support: null, resistance: null };
+  const lv = bdrdLevels(rows, base, chartTf);
   const tol = Math.max((atr ?? 0) * 0.15, last * 0.0015);
   const build = (side: 'S' | 'R'): Zone | null => {
     const xs = lv.filter(l => (side === 'S' ? l.p <= last : l.p > last)).sort((a, b) => (side === 'S' ? b.p - a.p : a.p - b.p));

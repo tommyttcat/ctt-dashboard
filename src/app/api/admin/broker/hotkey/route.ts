@@ -14,6 +14,7 @@ import { alpaca, alpacaConfig, toAlpacaOrder, limitFromLast, alpacaLastTrade, al
 import { getMarketSession } from '@/lib/indicators/marketScorecard';
 import { tsConfigured } from '@/lib/broker/tradestation';
 import { tsHotkey } from '@/lib/broker/tsBroker';
+import { logSmartStop } from '@/lib/broker/smartLog';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;   // a flatten waits for cancels
@@ -30,7 +31,12 @@ export async function POST(req: NextRequest) {
   const origin = req.headers.get('origin');
   if (origin && origin !== req.nextUrl.origin) return out('wrong origin', false, 403);
   const b = await req.json().catch(() => ({}));
-  if (tsConfigured()) { const r = await tsHotkey(b ?? {}); return out(r.message, r.ok, r.ok ? 200 : 409); }
+  if (tsConfigured()) {
+    const r = await tsHotkey(b ?? {});
+    if (r.ok && b?.smart) await logSmartStop(b);
+    return out(r.message, r.ok, r.ok ? 200 : 409);
+  }
+  if (b?.smart) return out('Smart stops need the TradeStation practice account', false, 409);
   if (!alpacaConfig()) return out('Alpaca paper is not set up', false, 503);
 
   const sym = String(b?.symbol ?? '').toUpperCase();

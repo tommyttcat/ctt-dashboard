@@ -44,6 +44,8 @@ import TopTabs from './TopTabs';
 import { sampleListings, watchListings } from '@/lib/chart/newListings';
 import DashPanel from './DashPanel';
 import dynamic from 'next/dynamic';
+import { subscribeBroker, type BusPos } from '@/lib/chart/brokerBus';
+import { getSmartPrefs } from '@/lib/chart/smartPrefs';
 import type { RmveBar } from '@/lib/chart/indicators';
 import { stageHex } from '@/lib/indicators/stage';
 import { poll } from '@/lib/poll';
@@ -658,12 +660,35 @@ export default function CttChart() {
   const piRef = useRef(pi);
   const hotLock = useRef(0);   // time of the last hotkey order (one per second)
   useEffect(() => { piRef.current = pi; }, [pi]);
+  /* ⇧P / Protect: a stop on the whole position at the smart stop (owner, 2 Dec 2026). The server only takes it on the
+     practice account and never swaps a tighter stop for it; nothing held → it only says where it would go. */
+  const posRef = useRef<BusPos[]>([]);
+  useEffect(() => subscribeBroker(s => { posRef.current = s.positions; }), []);
+  const protectRef = useRef<() => void>(() => {});
+  protectRef.current = () => {
+    const p = piRef.current;
+    if (isBreadthSym(sym)) { setFlash('ATHI is a breadth chart — nothing to protect'); return; }
+    if (!p || p.sym !== sym || p.last == null || !p.smart) { setFlash(`${sym} chart still loading — not sent`); return; }
+    const held = posRef.current.find(x => x.symbol === sym), qty = held?.qty ?? 0;
+    const r = p.smart[qty < 0 || (!qty && getSmartPrefs().side === 'short') ? 'short' : 'long'];
+    if (!r.ok) { setFlash(`No smart stop for ${sym}: ${r.why}`); return; }
+    const where = `${r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2)} (${r.side === 'long' ? 'below' : 'above'} ${r.names.join(' + ')})`;
+    if (!qty) { setFlash(`No ${sym} position. A smart stop would go at ${where}`); return; }
+    if (fixture) { setFlash(`Sample mode · stop ${sym} at ${where} (not sent)`); return; }
+    if (Date.now() - hotLock.current < 1000) { setFlash('Wait a second between hotkey orders'); return; }
+    hotLock.current = Date.now();
+    setFlash(`Smart stop ${sym} at ${where}…`);
+    fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent: 'sl', at: r.stop, price: p.last, smart: { side: r.side, names: r.names, atrs: r.atrs, pct: r.pct, tf: p.tf, avg: held?.avg ?? null, qty } }) })
+      .then(x => x.json()).then(j => setFlash(j.message || 'Not sent')).catch(() => setFlash('Not sent — network error'))
+      .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
+  };
+  useEffect(() => { const f = () => protectRef.current(); window.addEventListener('ctt-smart-stop', f); return () => window.removeEventListener('ctt-smart-stop', f); }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       /* The Trade panel's number boxes and dropdowns (data-hotkeys="pass") let the trading hotkeys through — focus
          stayed in "Hotkey shares" after typing, so ⇧L / ⇧B did nothing (owner, 1 Dec 2026). Those boxes take digits only. */
-      const pass = (e.target as HTMLElement)?.dataset?.hotkeys === 'pass' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[bsflxqBSFLXQ]$/.test(e.key);
+      const pass = (e.target as HTMLElement)?.dataset?.hotkeys === 'pass' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[bsflxqpBSFLXQP]$/.test(e.key);
       if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && !pass) return;
       // ⇧Q share entry: while it is open only digits, ⌫, ⏎ and Esc count, so a stray ⇧B can't fire mid-typing.
       if (qtyTypeRef.current != null) {
@@ -738,6 +763,7 @@ export default function CttChart() {
         setFlash(on ? 'Limit mode ON — ⇧B / ⇧S send limits at last ± 0.05%' : 'Limit mode OFF — ⇧B / ⇧S send market orders');
         return;
       }
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[pP]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) protectRef.current(); return; }
       if (e.shiftKey && /^[bsfBSF]$/.test(e.key) && !tfTypeRef.current) {
         e.preventDefault();
         const c = e.key.toUpperCase();
@@ -1019,19 +1045,20 @@ export default function CttChart() {
       {!fixture && <CardsHarvester />}
       {/* ---------------- header ---------------- */}
       <header className={`relative z-30 ${barUp ? 'h-14' : 'h-11'} shrink-0 flex items-center gap-2 px-3 border-b border-[var(--line)] bg-[var(--panel)]`}>
+        <div className={`flex items-center gap-2 ${barUp ? 'shrink-0' : 'flex-1 basis-0 min-w-max'}`}>
         <a href="/dashboard" title="Back to the dashboard" className="shrink-0 opacity-90 hover:opacity-100"><img src="/logo.svg" alt="CTT" className="ctt-logo h-6 w-auto" /></a>
         <span className="w-px h-6 bg-[var(--line)]" />
         <span className="hidden md:block"><HeadBtn active={watchOpen} onClick={() => setWatchOpen(o => !o)} label="Watchlists"><IconList /></HeadBtn></span>
+        </div>
 
         {barUp && toolbar}
-        {!barUp && <div className="flex-1" />}
 
         {/* Pinned to the right-hand buttons, so nothing to its left (ticker, price, trade strip, tabs)
             can shift it when a chart loads (owner, 1 Dec 2026). */}
         {/* Shrinks (cut off on its right) only when the window is too narrow, so the buttons after it stay on screen. */}
-        <div className="min-w-0 flex"><MarketStrip fixture={fixture} onPick={go} /></div>
+        <div className={`min-w-0 flex ${barUp ? '' : 'justify-center'}`}><MarketStrip fixture={fixture} onPick={go} /></div>
 
-        <div className="shrink-0 flex items-center gap-1">
+        <div className={`flex items-center justify-end gap-1 ${barUp ? 'shrink-0' : 'flex-1 basis-0 min-w-max'}`}>
           {(menu === 'alerts' || menu === 'help') && <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} />}
           <HeadBtn onClick={() => activeHandle()?.screenshot()} label="Download a picture of the chart"><IconCamera /></HeadBtn>
           {/* The price alerts (owner, 2 Dec 2026: moved here from the right panel). */}
@@ -1368,7 +1395,7 @@ export default function CttChart() {
                   <span className="h-[3px] w-10 rounded-full bg-[var(--line2)] group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
                 </div>
                 <div className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-1">
-                  <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} slid={tradeH != null} />
+                  <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} slid={tradeH != null} smart={pi?.smart ?? null} />
                 </div>
               </>, ticketHost)}
           </DockAside>
@@ -1453,7 +1480,7 @@ const IconList = () => (
 type MQ = Record<string, { price: number; pct: number }>;
 type MKT = { mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null };
 const MQ_FIXTURE: MQ = { SPY: { price: 731.8, pct: 0.42 }, QQQ: { price: 656.8, pct: 0.65 }, IWM: { price: 241.2, pct: 0.22 }, VIX: { price: 16.4, pct: -3.1 }, BTC: { price: 96420, pct: 1.8 }, ETH: { price: 3410, pct: 2.4 }, GLD: { price: 312.4, pct: 0.6 }, SLV: { price: 38.1, pct: 1.2 } };
-const MQ_CHART: Record<string, string> = { SPY: 'SPY', QQQ: 'QQQ', IWM: 'IWM', VIX: 'VIXY', BTC: 'BTCUSD', ETH: 'ETHUSD', GLD: 'GLD', SLV: 'SLV' };   // BTC / ETH: live Coinbase candles (lib/chart/feed)
+const MQ_CHART: Record<string, string> = { SPY: 'SPY', QQQ: 'QQQ', IWM: 'IWM', VIX: 'VIXY', BTC: 'BTCUSD', ETH: 'ETHUSD', GLD: 'GLD', SLV: 'SLV', DIA: 'DIA', TLT: 'TLT', USO: 'USO' };   // BTC / ETH: live Coinbase candles (lib/chart/feed)
 /* The VIX index itself has no bar feed here, so it opens its ETF stand-in — and says so on hover. */
 const MQ_WHY: Record<string, string> = { VIX: 'VIXY, the VIX futures ETF', GLD: 'GLD, the gold ETF', SLV: 'SLV, the silver ETF' };
 function MarketStrip({ fixture, onPick }: { fixture: boolean; onPick: (s: string) => void }) {
@@ -1464,16 +1491,16 @@ function MarketStrip({ fixture, onPick }: { fixture: boolean; onPick: (s: string
     const a = subscribeData<MQ>('marketQuotes', setQ), b = subscribeData<MKT>('market', setM);
     return () => { a(); b(); };
   }, [fixture]);
-  const keys = ['SPY', 'QQQ', 'IWM', 'VIX', 'BTC', 'ETH', 'GLD', 'SLV'];   // gold / silver as GLD / SLV (owner, 1 Dec 2026)
+  const keys = ['SPY', 'QQQ', 'DIA', 'IWM', 'VIX', 'TLT', 'GLD', 'SLV', 'USO', 'BTC', 'ETH'];   // the scorecard's tiles (owner, 2 Dec 2026)
   const fmtP = (k: string, v: number) => (k === 'BTC' || k === 'ETH' ? Math.round(v).toLocaleString('en-US') : v.toFixed(2));
   return (
-    <div className="hidden xl:flex items-center gap-3 ml-4 pl-4 border-l border-[var(--line)] min-w-0 overflow-hidden text-[11px] tabular-nums">
+    <div className="hidden xl:flex items-center gap-3 min-w-0 overflow-hidden text-[11px] tabular-nums">
       {keys.map(k => {
         const x = q?.[k];
         // VIX up is risk off: colour it the other way round.
         const good = x ? (k === 'VIX' ? x.pct <= 0 : x.pct >= 0) : true;
         return (
-          <button key={k} onClick={() => onPick(MQ_CHART[k])} title={MQ_WHY[k] ? `Charts ${MQ_WHY[k]}` : `Chart ${MQ_CHART[k]}`} className="flex items-baseline gap-1 shrink-0 hover:opacity-80 min-w-[114px]">
+          <button key={k} onClick={() => onPick(MQ_CHART[k])} title={MQ_WHY[k] ? `Charts ${MQ_WHY[k]}` : `Chart ${MQ_CHART[k]}`} className="flex items-baseline gap-1 shrink-0 hover:opacity-80 min-w-[104px]">
             <span className="text-[var(--muted)] font-medium">{k}</span>
             <span className="text-[var(--text)]">{x ? fmtP(k, x.price) : '—'}</span>
             <span style={{ color: x ? (good ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>{x ? `${x.pct >= 0 ? '+' : ''}${x.pct.toFixed(2)}%` : ''}</span>
@@ -1530,7 +1557,7 @@ export function regimeWord(code: string | undefined | null): string {
 /** The Help list. Keep it in step with the key handler above. */
 const HELP: [string, [string, string][]][] = [
   ['Chart', [['Type letters', 'Find a ticker'], ['65 then ⏎', 'Change timeframe'], ['↑ ↓', 'Next ticker, from list to list'], ['⌘ ↑ ↓', 'Zoom in / out'], ['⌘ ← →', 'Scroll the chart'], ['⇧ ↑ ↓', 'Switch chart tabs'], ['/', 'Indicators'], ['Esc', 'Cancel or close']]],
-  ['Trade', [['⇧ B', 'Buy'], ['⇧ S', 'Sell'], ['⇧ F', 'Flatten (close the position)'], ['⇧ L', 'Limit mode on / off'], ['⇧ X then click', 'Stop order at that price'], ['⇧ Q', 'Set hotkey shares']]],
+  ['Trade', [['⇧ B', 'Buy'], ['⇧ S', 'Sell'], ['⇧ F', 'Flatten (close the position)'], ['⇧ L', 'Limit mode on / off'], ['⇧ X then click', 'Stop order at that price'], ['⇧ P', 'Protect: smart stop on the position'], ['⇧ Q', 'Set hotkey shares']]],
   ['Draw', [['⌥ T', 'Trend line'], ['⌥ H', 'Horizontal line'], ['⌥ V', 'Vertical line'], ['⌥ F', 'Fib retracement'], ['Delete', 'Remove the selected drawing'], ['⌘ Z / ⇧⌘ Z', 'Undo / redo']]],
   ['More', [['⌥ A', 'Alert at a price'], ['⌥ W', 'Add or remove favorite'], ['⌥ R', 'Reset all charts'], ['⌥ L', 'Log scale'], ['⌥ P', 'Percent scale'], ['⌥ I', 'Flip the scale'], ['⌥ S', 'Save a picture']]],
 ];

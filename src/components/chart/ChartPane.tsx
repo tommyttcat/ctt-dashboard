@@ -27,7 +27,7 @@ import { vpci as runVpci, VPCI_TONE_COLOR, type VpciResult } from '@/lib/chart/v
 import VpciSettings, { useVpciOpts } from './VpciSettings';
 import InfoDot from '@/components/InfoDot';
 import { bdrd as runBdrd, type BdrdResult, type BdrdClusterRow } from '@/lib/chart/bdrd';
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   createChart, createSeriesMarkers, createTextWatermark, CandlestickSeries, BarSeries, AreaSeries, BaselineSeries, HistogramSeries, LineSeries, CrosshairMode, LineStyle, PriceScaleMode,
   type IChartApi, type ISeriesApi, type IPriceLine, type ISeriesMarkersPluginApi, type SeriesMarker, type Time, type UTCTimestamp,
@@ -46,9 +46,11 @@ import { drawStudy, computeInst, instLabel, lastValues, type StudyInst } from '.
 import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/lib/chart/fixture';
 import { RESAMPLED, resampleIntraday, bucketStart } from '@/lib/chart/resample';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
-import { bdrdZones } from '@/lib/chart/bdrdZones';
+import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
 import { ShapesPrimitive, type Shape } from './primitives';
 import EarningsMarks from './EarningsMarks';
+import { smartStops, type SmartResult } from '@/lib/chart/smartStop';
+import { getSmartPrefs, serverSmartPrefs, subscribeSmartPrefs } from '@/lib/chart/smartPrefs';
 
 /* ---- shared definitions (the workspace imports these) ---------------------------------------- */
 
@@ -274,6 +276,8 @@ export interface PaneInfo {
   bdrdCluster: BdrdClusterRow[] | null;
   /** the chart timeframe's own active BD / RD levels (the cluster row for it says only 'base') */
   bdrdBase: { price: number; broken: boolean }[];
+  /** where a smart stop would go now, for a long and for a short (lib/chart/smartStop); null off the active pane */
+  smart: { long: SmartResult; short: SmartResult } | null;
   deleteDrawing: (id: string) => void; selectDrawing: (id: string | null) => void; clearDrawings: () => void;
 }
 
@@ -1733,9 +1737,28 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const today = calc?.or?.today;
   const lastC = last?.c ?? null;
   const bdrdBase = useMemo(() => (bdrdOut?.levels ?? []).filter(l => l.active && l.scope === 'base').map(l => ({ price: l.price, broken: l.broken })), [bdrdOut]);
+  /* Smart stop (owner, 2 Dec 2026): active pane only. Its opening range counts once the 15 minutes are over. */
+  const smartPx = lastC == null ? null : lastC >= 1 ? Math.round(lastC * 100) / 100 : lastC;
+  const smart = useMemo(() => {
+    if (!active || CRYPTO.test(sym) || barsKey !== `${sym}|${tf}` || !view.length || smartPx == null) return null;
+    const orDone = today?.orStart != null && view[view.length - 1].t >= today.orStart + 15 * 60_000;
+    const t = !today ? null : orDone ? today : { ...today, orh: null, orl: null };
+    const bdrd = bdrdOut ? bdrdLevels(bdrdOut.cluster ?? [], bdrdBase, tf) : [];
+    return smartStops({ view, daily, kind: tf === 'D' || tf === 'W' ? tf : 'intraday', today: t, bdrd, last: smartPx });
+  }, [active, sym, tf, barsKey, view, daily, today, bdrdOut, bdrdBase, smartPx]);
+  const smartPrefs = useSyncExternalStore(subscribeSmartPrefs, getSmartPrefs, serverSmartPrefs);
+  const heldQty = broker.positions.find(x => x.symbol === sym)?.qty ?? 0;
+  const smartNow = smartPrefs.on && smart ? smart[heldQty > 0 ? 'long' : heldQty < 0 ? 'short' : smartPrefs.side] : null;
+  const smartAt = smartNow?.ok ? smartNow.stop : null;
+  useEffect(() => {
+    const candle = candleRef.current;
+    if (!candle || smartAt == null) return;
+    const l = candle.createPriceLine({ price: smartAt, color: pal.vars['--warn'], lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: true, title: 'Smart stop', axisLabelColor: pal.vars['--warn'], axisLabelTextColor: '#111827' });
+    return () => { try { candle.removePriceLine(l); } catch { /* series gone */ } };
+  }, [smartAt, pal, chartGen, chartType]);
   const info = useMemo<PaneInfo>(() => ({
-    id, sym, tf, isDaily, last: lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdCluster: bdrdOut?.cluster ?? null, bdrdBase: bdrdBase, ...actions,
-  }), [id, sym, tf, isDaily, lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdOut, actions]);
+    id, sym, tf, isDaily, last: lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdCluster: bdrdOut?.cluster ?? null, bdrdBase: bdrdBase, smart, ...actions,
+  }), [id, sym, tf, isDaily, lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdOut, bdrdBase, smart, actions]);
   const onInfoRef = useRef(onInfo);
   useEffect(() => { onInfoRef.current = onInfo; }, [onInfo]);
   useEffect(() => { if (active) onInfoRef.current(info); }, [active, info]);

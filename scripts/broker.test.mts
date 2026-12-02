@@ -98,6 +98,17 @@ r = await key({ intent: 'tp', at: 45 }); assert.ok(!r.ok && /above/.test(r.messa
 orders = [order({})]; r = await key({ intent: 'sl', at: 45 });
 eq(sent[0], { cancel: '77' }); assert.equal(sent[1].Type, 'OCO'); eq(sent[1].Orders.map((o: Row) => [o.TradeAction, o.LimitPrice ?? o.StopPrice, o.Quantity]), [['SELL', '55.00', '100'], ['SELL', '45.00', '100']]);
 orders = [order({})]; refuse = 'Rejected'; r = await key({ intent: 'sl', at: 45 }); assert.ok(!r.ok && /NO exit order/.test(r.message), r.message);   // says the position is unprotected
+// ---- smart stop (chart ⇧P)
+const smart = { side: 'long', names: ['VWAP'] };
+reset(); held = 100; r = await key({ intent: 'sl', at: 45, smart }); assert.ok(r.ok, r.message); assert.equal(sent[0].StopPrice, '45.00');
+r = await key({ intent: 'sl', at: 45, smart: { side: 'short' } }); assert.ok(!r.ok && /changed/.test(r.message));
+reset(); held = 100; orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' })];
+r = await key({ intent: 'sl', at: 45, smart }); assert.ok(!r.ok && /already/.test(r.message) && !sent.length, r.message);   // looser: the old stop is not touched
+r = await key({ intent: 'sl', at: 47, smart }); assert.ok(r.ok, r.message); eq(sent[0], { cancel: '77' });   // tighter: replaced
+reset(); held = 100; process.env.TS_ENV = 'live'; process.env.TS_MAX_ORDER_USD = '100000';
+r = await key({ intent: 'sl', at: 45, smart }); assert.ok(!r.ok && /practice/.test(r.message) && !sent.length, r.message);
+delete process.env.TS_ENV; delete process.env.TS_MAX_ORDER_USD;
+
 reset(); held = 100; await key({ intent: 'stop', stop: 47 }); assert.equal(sent[0].TradeAction, 'SELL'); assert.equal(sent[0].Quantity, '100');
 reset(); await key({ intent: 'stop', stop: 52 }); assert.equal(sent[0].TradeAction, 'BUY'); assert.equal(sent[0].Quantity, '10');
 

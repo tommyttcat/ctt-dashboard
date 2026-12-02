@@ -244,7 +244,7 @@ function MarketCard({ fixture }: { fixture: boolean }) {
             <div className="flex items-baseline gap-2">
               <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[86px]">Chop</span>
               <span className="text-[15px] font-semibold tabular-nums" style={{ color: m.chopTone ? TONE_COLOR[m.chopTone] : 'var(--faint)' }}>{m.chop == null ? '—' : m.chop.toFixed(0)}</span>
-              <span className="text-[11px] text-[var(--muted)] truncate">{m.chopZone ?? ''}{m.chopTrend !== 'flat' ? ` ${m.chopTrend === 'up' ? '↑' : '↓'}` : ''}</span>
+              <span className="text-[11px] truncate" style={{ color: m.chopTone ? TONE_COLOR[m.chopTone] : 'var(--muted)' }}>{m.chopZone ?? ''}{m.chopTrend !== 'flat' && <span title={m.chopTrend === 'up' ? 'Getting choppier' : 'Getting less choppy'} style={{ color: m.chopTrend === 'up' ? 'var(--down)' : 'var(--up)' }}> {m.chopTrend === 'up' ? '↑' : '↓'}</span>}</span>
               <span className="ml-auto text-[10px] text-[var(--faint)]">{m.bandsLabel}</span>
             </div>
             {/* The scale: trending under the green edge, choppy over the amber edge; the dot is now. */}
