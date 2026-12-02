@@ -55,14 +55,14 @@ export default function EquityLine({ equity, lastClose }: { equity: number | nul
   const color = end >= 0 ? 'var(--up)' : 'var(--down)';
 
   return (
-    <div className="rounded-lg bg-[var(--raise)] px-2.5 py-2 text-[11px] tabular-nums">
-      <div className="flex h-[16px] items-baseline gap-2">
+    <div className="rounded-lg bg-[var(--raise)] px-2 py-1.5 text-[10px] tabular-nums">
+      <div className="flex h-[14px] items-baseline gap-2">
         {diff != null && view ? <>
           <span className="font-semibold" style={{ color: diff === 0 ? 'var(--muted)' : diff > 0 ? 'var(--up)' : 'var(--down)' }}>{cash(diff)} ({diff >= 0 ? '+' : '−'}{Math.abs((diff / view.base) * 100).toFixed(2)}%)</span>
           <span className="ml-auto text-[var(--faint)]">{at != null && shown ? stamp(shown[0], range) : range}</span>
         </> : <span className="text-[var(--faint)]">{!got || got.range !== range ? 'Loading…' : got.error || 'No history yet'}</span>}
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="mt-1 block h-[46px] w-full" aria-label={`Account value, ${range}`}
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block h-[32px] w-full" aria-label={`Account value, ${range}`}
         onPointerLeave={() => setAt(null)}
         onPointerMove={e => {
           if (!view) return;
@@ -77,10 +77,10 @@ export default function EquityLine({ equity, lastClose }: { equity: number | nul
           <path d={view.path} fill="none" stroke={color} strokeWidth={1.5} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         </>}
       </svg>
-      <div className="mt-1 flex justify-between">
+      <div className="mt-0.5 flex justify-between">
         {RANGES.map(r => (
           <button key={r} onClick={() => pick(r)} aria-pressed={range === r}
-            className={`rounded px-1.5 ${range === r ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>{r}</button>
+            className={`rounded px-1 leading-[15px] ${range === r ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>{r}</button>
         ))}
       </div>
     </div>

@@ -109,16 +109,16 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
   return (
     <div className="space-y-3">
       {/* Account */}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-1.5">
         {([
           ['Equity', money(a.equity, 0), undefined, undefined],
           ['Buying pwr', money(a.buyingPower, 0), undefined, undefined],
           ['Day P&L', signed(dayPl), tone(dayPl), 'Equity now minus equity at the last close'],
           ['Day P&L %', dayPct == null ? '—' : `${dayPct >= 0 ? '+' : '−'}${Math.abs(dayPct).toFixed(2)}%`, tone(dayPct), "Today's P&L as a percent of equity at the last close"],
         ] as const).map(([label, value, color, tip]) => (
-          <div key={label} title={tip} className="rounded-lg bg-[var(--raise)] px-2.5 py-2 min-w-0">
-            <div className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">{label}</div>
-            <div className="text-[13px] font-semibold tabular-nums truncate" style={{ color }}>{value}</div>
+          <div key={label} title={tip} className="flex min-w-0 items-baseline justify-between gap-2 rounded-lg bg-[var(--raise)] px-2 py-1 text-[11px]">
+            <span className="whitespace-nowrap text-[var(--faint)]">{label}</span>
+            <span className="truncate font-semibold tabular-nums" style={{ color }}>{value}</span>
           </div>
         ))}
       </div>
