@@ -2,18 +2,24 @@
  * capture"). Pure rules, no requests.
  *
  * 1. Levels on the losing side of the price: BDRD support / resistance, opening range, yesterday's and pre-market highs and
- *    lows, today's low / high, VWAP, the last swing on this chart, and the daily 10 / 21 / 50 averages.
- * 2. Levels close together count as one zone (10% of the daily ATR apart).
- * 3. The stop goes just past the far edge of a zone, at least `min` from the price (normal noise) and at most `max`.
- *    The nearest zone that fits wins, unless one with more levels sits within a third of an ATR behind it.
- * 4. No zone fits → no stop, and it says so. Nothing is guessed from a percentage.
- * The distances are judgement calls. Not tested; every one placed is logged (api/admin/broker/hotkey) so it can be checked. */
+ *    lows, today's low / high, VWAP, the last swing on this chart, and the daily 10 / 21 / 50 averages. Close ones are one zone.
+ * 2. The stop goes BUFFER past the far edge of the nearest zone that fits: 0.20 of a normal day's range (daily ATR), 0.25 before
+ *    10:00 and outside regular hours. It must be past normal noise (`min`) and within `max`; no zone fits → no stop, and it says so.
+ * 3. Never on a round price (dodgeRound): a sell stop ends in 4 or 9 (just under a nickel or dime), a buy stop in 1 or 6.
+ *
+ * Where 2 and 3 come from: scripts/backtest/stops.ts, 2 Dec 2026, our own bars, two halves that agree.
+ *   Buffer — of the level tests that went on to hold, 74-78% first poked more than 0.04 ATR past (the old buffer), about 24% more
+ *     than 0.20, about 16% more than 0.25; pokes run larger before 10:00. Once it is 0.12 past it is a coin flip, at 0.25 27%.
+ *   Cents — daily lows land on .00 2-3x and on .50 1.5-1.7x as often as an even spread, and least often just under (.97-.99 0.85x).
+ *   What it did NOT show: levels hold no better than made-up ones (about 70% each); dodging round cents cut stop-outs by only about
+ *   0.1 points; a wider buffer does not make more per trade (a little less per share), it just gets shaken out less. Daily and
+ *   weekly charts use the same buffer untested. */
 
 import { atr as atrOf, ema, sma, etClock, type Bar, type DayLevels } from './indicators';
 
 export type StopSide = 'long' | 'short';
 export interface StopLevel { p: number; name: string; w: number }
-export interface SmartStop { ok: true; side: StopSide; stop: number; names: string[]; zone: [number, number]; dist: number; pct: number; atrs: number }
+export interface SmartStop { ok: true; side: StopSide; stop: number; names: string[]; zone: [number, number]; dist: number; pct: number; atrs: number; past: number }
 export interface NoStop { ok: false; side: StopSide; why: string }
 export type SmartResult = SmartStop | NoStop;
 
@@ -24,8 +30,22 @@ const tick = (v: number) => (v < 1 ? Math.round(v * 1e4) / 1e4 : r2(v));
 /** How far a stop may sit, in daily ATRs, by the chart it is read from. */
 export const STOP_RANGE = { intraday: { min: 0.15, max: 1 }, D: { min: 0.75, max: 2 }, W: { min: 1.5, max: 4 } } as const;
 
-export function smartStop(input: { side: StopSide; last: number; atrD: number | null; atrC: number | null; kind: keyof typeof STOP_RANGE; levels: StopLevel[] }): SmartResult {
-  const { side, last, atrD, atrC, kind, levels } = input, s = side === 'long' ? 1 : -1;
+/** How far past the level, in daily ATRs (early: before 10:00 ET and outside regular hours). */
+export const BUFFER = { early: 0.25, late: 0.2 } as const;
+
+/** Off the round prices, always to the far side: a sell stop to the next price ending in 4 or 9, a buy stop in 1 or 6. Under
+ *  $5 a few cents matter, so there it only leaves the nickels and dimes; under $1 (four decimals) it is left alone. */
+export function dodgeRound(p: number, side: StopSide): number {
+  if (p < 1) return p;
+  let c = Math.round(p * 100);
+  const d = side === 'long' ? -1 : 1;
+  const ok = p < 5 ? (x: number) => x % 5 !== 0 : side === 'long' ? (x: number) => x % 5 === 4 : (x: number) => x % 5 === 1;
+  for (let i = 0; i < 5 && !ok(c); i++) c += d;
+  return c / 100;
+}
+
+export function smartStop(input: { side: StopSide; last: number; atrD: number | null; atrC: number | null; kind: keyof typeof STOP_RANGE; levels: StopLevel[]; early?: boolean }): SmartResult {
+  const { side, last, atrD, atrC, kind, levels, early = false } = input, s = side === 'long' ? 1 : -1;
   const no = (why: string): NoStop => ({ ok: false, side, why });
   if (!(last > 0)) return no('no price yet');
   if (!(atrD != null && atrD > 0)) return no('not enough daily history');
@@ -33,7 +53,7 @@ export function smartStop(input: { side: StopSide; last: number; atrD: number | 
   // Intraday, "normal noise" is also 1.5 of this chart's own bars.
   const min = Math.max(range.min * atrD, kind === 'intraday' && atrC ? 1.5 * atrC : 0, last * 0.001), max = range.max * atrD;
   if (min > max) return no('this chart swings too much for a stop within one day’s range');
-  const pad = Math.max(0.04 * atrD, last * 0.0005, last < 1 ? 0.0005 : 0.01);
+  const pad = Math.max(BUFFER[early ? 'early' : 'late'] * atrD, last < 1 ? 0.0005 : 0.01);
 
   const below = levels.filter(l => Number.isFinite(l.p) && l.p > 0 && s * (last - l.p) > 0).sort((a, b) => s * (b.p - a.p));   // nearest first
   const zones: { lo: number; hi: number; names: string[]; w: number }[] = [];
@@ -44,12 +64,11 @@ export function smartStop(input: { side: StopSide; last: number; atrD: number | 
       z.lo = Math.min(z.lo, l.p); z.hi = Math.max(z.hi, l.p); z.w += l.w; if (!z.names.includes(l.name)) z.names.push(l.name);
     } else zones.push({ lo: l.p, hi: l.p, names: [l.name], w: l.w });
   }
-  const fit = zones.map(z => ({ z, stop: tick((side === 'long' ? z.lo : z.hi) - s * pad) }))
+  const fit = zones.map(z => ({ z, stop: dodgeRound(tick((side === 'long' ? z.lo : z.hi) - s * pad), side) }))
     .map(x => ({ ...x, dist: s * (last - x.stop) })).filter(x => x.stop > 0 && x.dist >= min && x.dist <= max);
   if (!fit.length) return no(`no level ${(min / atrD).toFixed(2)}–${(max / atrD).toFixed(1)} ATR ${side === 'long' ? 'below' : 'above'} the price`);
-  const near = fit[0], better = fit.filter(x => x.dist - near.dist <= atrD / 3 && x.z.w >= near.z.w + 1.5).sort((a, b) => b.z.w - a.z.w || a.dist - b.dist)[0];
-  const x = better ?? near;
-  return { ok: true, side, stop: x.stop, names: x.z.names, zone: [tick(x.z.lo), tick(x.z.hi)], dist: x.dist, pct: (x.dist / last) * 100, atrs: x.dist / atrD };
+  const x = fit[0];   // the nearest that fits: more levels in a zone did not make it hold better
+  return { ok: true, side, stop: x.stop, names: x.z.names, zone: [tick(x.z.lo), tick(x.z.hi)], dist: x.dist, pct: (x.dist / last) * 100, atrs: x.dist / atrD, past: BUFFER[early ? 'early' : 'late'] };
 }
 
 /** Shares so that being stopped out loses about `risk` dollars (before slippage or a gap). */
@@ -103,6 +122,7 @@ export function smartStops(x: { view: Bar[]; daily: Bar[]; kind: keyof typeof ST
   const done = x.daily.slice(0, -1);
   const end = (a: (number | null)[]) => (a.length ? a[a.length - 1] : null);
   const atrD = done.length >= 20 ? end(atrOf(done, 14)) : null, atrC = x.view.length >= 20 ? end(atrOf(x.view, 14)) : null;
-  const of = (side: StopSide) => smartStop({ side, last: x.last ?? 0, atrD, atrC, kind: x.kind, levels: collectLevels(side, { view: x.view, daily: done, intraday: x.kind === 'intraday', today: x.today, bdrd: x.bdrd }) });
+  const m = x.view.length && x.kind === 'intraday' ? etClock(x.view[x.view.length - 1].t).mins : 720, early = m < 600 || m >= 960;
+  const of = (side: StopSide) => smartStop({ side, last: x.last ?? 0, atrD, atrC, kind: x.kind, early, levels: collectLevels(side, { view: x.view, daily: done, intraday: x.kind === 'intraday', today: x.today, bdrd: x.bdrd }) });
   return { long: of('long'), short: of('short') };
 }

@@ -22,12 +22,12 @@ export default function SmartStopBox({ smart, last, held, buyingPower, onUse }: 
   return (
     <div className="rounded-lg bg-[var(--raise)] px-2.5 py-1.5 text-[11px] leading-[16px] tabular-nums">
       <div className="flex items-baseline gap-2">
-        <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Smart stop</span>
+        <span className="text-[10px] tracking-[0.12em] text-[var(--faint)]">SMART STP</span>
         {r?.ok && <span className="font-semibold text-[var(--warn)]">{r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2)}</span>}
         {r?.ok && <span className="text-[var(--muted)]" title={`${r.atrs.toFixed(2)} of a normal day's range (ATR)`}>{side === 'long' ? '−' : '+'}{r.pct.toFixed(1)}%</span>}
         <button onClick={() => setSmartPrefs({ on: !prefs.on })} aria-pressed={prefs.on} title="Show or hide the line on the chart" className={`ml-auto text-[10px] ${prefs.on ? 'text-[var(--accent)]' : 'text-[var(--faint)]'} hover:underline`}>{prefs.on ? 'line on' : 'line off'}</button>
       </div>
-      <p className="h-[16px] truncate text-[var(--muted)]" title={`${why}. Untested rules.`}>{why}</p>
+      <p className="h-[16px] truncate text-[var(--muted)]" title={r?.ok ? `${why}, ${r.past.toFixed(2)} of a normal day's range past it, off the round price.` : why}>{why}</p>
       <div className="flex h-[24px] items-center gap-1.5">
         {held ? <>
           <span className="min-w-0 truncate text-[var(--muted)]">{r?.ok ? `${usd(Math.abs(held) * r.dist)} from here if it's hit` : ''}</span>

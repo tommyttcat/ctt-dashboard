@@ -671,13 +671,13 @@ export default function CttChart() {
     if (!p || p.sym !== sym || p.last == null || !p.smart) { setFlash(`${sym} chart still loading — not sent`); return; }
     const held = posRef.current.find(x => x.symbol === sym), qty = held?.qty ?? 0;
     const r = p.smart[qty < 0 || (!qty && getSmartPrefs().side === 'short') ? 'short' : 'long'];
-    if (!r.ok) { setFlash(`No smart stop for ${sym}: ${r.why}`); return; }
+    if (!r.ok) { setFlash(`No Smart STP for ${sym}: ${r.why}`); return; }
     const where = `${r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2)} (${r.side === 'long' ? 'below' : 'above'} ${r.names.join(' + ')})`;
-    if (!qty) { setFlash(`No ${sym} position. A smart stop would go at ${where}`); return; }
+    if (!qty) { setFlash(`No ${sym} position. A Smart STP would go at ${where}`); return; }
     if (fixture) { setFlash(`Sample mode · stop ${sym} at ${where} (not sent)`); return; }
     if (Date.now() - hotLock.current < 1000) { setFlash('Wait a second between hotkey orders'); return; }
     hotLock.current = Date.now();
-    setFlash(`Smart stop ${sym} at ${where}…`);
+    setFlash(`Smart STP ${sym} at ${where}…`);
     fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent: 'sl', at: r.stop, price: p.last, smart: { side: r.side, names: r.names, atrs: r.atrs, pct: r.pct, tf: p.tf, avg: held?.avg ?? null, qty } }) })
       .then(x => x.json()).then(j => setFlash(j.message || 'Not sent')).catch(() => setFlash('Not sent — network error'))
       .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
@@ -1557,7 +1557,7 @@ export function regimeWord(code: string | undefined | null): string {
 /** The Help list. Keep it in step with the key handler above. */
 const HELP: [string, [string, string][]][] = [
   ['Chart', [['Type letters', 'Find a ticker'], ['65 then ⏎', 'Change timeframe'], ['↑ ↓', 'Next ticker, from list to list'], ['⌘ ↑ ↓', 'Zoom in / out'], ['⌘ ← →', 'Scroll the chart'], ['⇧ ↑ ↓', 'Switch chart tabs'], ['/', 'Indicators'], ['Esc', 'Cancel or close']]],
-  ['Trade', [['⇧ B', 'Buy'], ['⇧ S', 'Sell'], ['⇧ F', 'Flatten (close the position)'], ['⇧ L', 'Limit mode on / off'], ['⇧ X then click', 'Stop order at that price'], ['⇧ P', 'Protect: smart stop on the position'], ['⇧ Q', 'Set hotkey shares']]],
+  ['Trade', [['⇧ B', 'Buy'], ['⇧ S', 'Sell'], ['⇧ F', 'Flatten (close the position)'], ['⇧ L', 'Limit mode on / off'], ['⇧ X then click', 'Stop order at that price'], ['⇧ P', 'Protect: Smart STP on the position'], ['⇧ Q', 'Set hotkey shares']]],
   ['Draw', [['⌥ T', 'Trend line'], ['⌥ H', 'Horizontal line'], ['⌥ V', 'Vertical line'], ['⌥ F', 'Fib retracement'], ['Delete', 'Remove the selected drawing'], ['⌘ Z / ⇧⌘ Z', 'Undo / redo']]],
   ['More', [['⌥ A', 'Alert at a price'], ['⌥ W', 'Add or remove favorite'], ['⌥ R', 'Reset all charts'], ['⌥ L', 'Log scale'], ['⌥ P', 'Percent scale'], ['⌥ I', 'Flip the scale'], ['⌥ S', 'Save a picture']]],
 ];

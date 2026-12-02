@@ -1,45 +1,50 @@
 // scripts/smartStop.test.mts — where a smart stop goes, and how many shares (lib/chart/smartStop).
 import assert from 'node:assert/strict';
-import { sharesFor, smartStop, todayVwap, type StopLevel } from '../src/lib/chart/smartStop';
+import { dodgeRound, sharesFor, smartStop, todayVwap, type StopLevel } from '../src/lib/chart/smartStop';
 
 const L = (p: number, name: string, w = 1): StopLevel => ({ p, name, w });
 const base = { last: 100, atrD: 4, atrC: 0.3, kind: 'intraday' as const };
 const get = (side: 'long' | 'short', levels: StopLevel[], more = {}) => smartStop({ ...base, side, levels, ...more });
 
-// Just past the level: 0.16 under it (4% of the daily ATR), never at it.
+// 0.20 of the daily ATR past the level (0.8 here), then off the round price: 98 - 0.8 = 97.20 -> 97.19.
 let r = get('long', [L(98, 'VWAP', 1.5)]);
-assert.ok(r.ok && r.stop === 97.84 && r.names[0] === 'VWAP' && Math.abs(r.atrs - 0.54) < 0.001);
-// Too close (inside normal noise: 0.6 = 0.15 ATR) is passed over for the next one.
+assert.ok(r.ok && r.stop === 97.19 && r.names[0] === 'VWAP' && r.past === 0.2, JSON.stringify(r));
+// Early in the day: 0.25 past.
+r = get('long', [L(98, 'VWAP', 1.5)], { early: true });
+assert.ok(r.ok && r.stop === 96.99 && r.past === 0.25);
+// The nearest zone that fits; one further than a day's range gives no stop rather than a guess.
 r = get('long', [L(99.7, 'swing low'), L(97, 'opening range low', 2)]);
-assert.ok(r.ok && r.names[0] === 'opening range low' && r.stop === 96.84);
-// Further than one day's range: no stop rather than a guess.
-r = get('long', [L(94, '50-day', 2)]);
+assert.ok(r.ok && r.names[0] === 'swing low' && r.stop === 98.89);
+r = get('long', [L(96.5, '50-day', 2)]);
 assert.ok(!r.ok && /no level/.test(r.why));
 assert.ok(!get('long', []).ok); assert.ok(!get('long', [L(98, 'VWAP')], { atrD: null }).ok); assert.ok(!get('long', [L(98, 'VWAP')], { last: 0 }).ok);
 // Levels close together are one zone; the stop goes past its far edge.
 r = get('long', [L(98, 'VWAP', 1.5), L(97.7, 'opening range low', 2)]);
-assert.ok(r.ok && r.names.length === 2 && r.stop === 97.54);
-// A stronger zone just behind a weak one wins; one far behind does not.
-r = get('long', [L(98.5, 'swing low', 1), L(97.5, 'opening range low', 2), L(97.4, 'yesterday’s low', 2)]);
-assert.ok(r.ok && r.names.includes('opening range low') && r.stop === 97.24);
-r = get('long', [L(98.5, 'swing low', 1), L(96.6, 'yesterday’s low', 5)]);
-assert.ok(r.ok && r.names[0] === 'swing low');
+assert.ok(r.ok && r.names.length === 2 && r.stop === 96.89);
 // A ladder of levels never merges into one tall zone.
 r = get('long', [98.9, 98.6, 98.3, 98, 97.7, 97.4].map((p, i) => L(p, `l${i}`, 1)));
 assert.ok(r.ok && r.zone[1] - r.zone[0] <= 1.0001);
 // Shorts mirror, and levels on the wrong side never count.
 r = get('short', [L(102, 'VWAP', 1.5), L(98, 'opening range low', 5)]);
-assert.ok(r.ok && r.stop === 102.16 && r.names[0] === 'VWAP');
+assert.ok(r.ok && r.stop === 102.81 && r.names[0] === 'VWAP');
 assert.ok(!get('long', [L(102, 'VWAP')]).ok);
 // A choppy chart: 1.5 of its bars is the floor; wider than a day's range is refused.
-r = get('long', [L(99, 'a'), L(97, 'b')], { atrC: 1.2 });
+r = get('long', [L(99.5, 'a'), L(97.5, 'b')], { atrC: 1.2 });
 assert.ok(r.ok && r.names[0] === 'b');
 assert.ok(!get('long', [L(97, 'b')], { atrC: 3 }).ok);
 // Daily charts use a wider band.
-assert.ok(!get('long', [L(98, '10-day')], { kind: 'D' }).ok); assert.ok(get('long', [L(95, '21-day')], { kind: 'D' }).ok);
+assert.ok(!get('long', [L(99, '10-day')], { kind: 'D' }).ok); assert.ok(get('long', [L(95, '21-day')], { kind: 'D' }).ok);
 // Under a dollar keeps four decimals and stays above zero.
 r = smartStop({ side: 'long', last: 0.5, atrD: 0.05, atrC: 0.005, kind: 'intraday', levels: [L(0.48, 'VWAP')] });
-assert.ok(r.ok && r.stop > 0.47 && r.stop < 0.48);
+assert.ok(r.ok && r.stop > 0.46 && r.stop < 0.48);
+
+// Never a round price, and always moved away from the market.
+for (let c = 2000; c < 2200; c++) {
+  const s = Math.round(dodgeRound(c / 100, 'long') * 100), b = Math.round(dodgeRound(c / 100, 'short') * 100);
+  assert.ok(s % 5 === 4 && s <= c && c - s < 5, `${c} ${s}`); assert.ok(b % 5 === 1 && b >= c && b - c < 5, `${c} ${b}`);
+}
+assert.equal(dodgeRound(50, 'long'), 49.99); assert.equal(dodgeRound(50, 'short'), 50.01); assert.equal(dodgeRound(20.1, 'long'), 20.09);
+assert.equal(dodgeRound(3.5, 'long'), 3.49); assert.equal(dodgeRound(3.47, 'long'), 3.47); assert.equal(dodgeRound(0.5, 'long'), 0.5);
 
 assert.deepEqual(sharesFor(100, 2.16, 100, null), { qty: 46, capped: false });
 assert.deepEqual(sharesFor(100, 0.5, 100, 5000), { qty: 50, capped: true });

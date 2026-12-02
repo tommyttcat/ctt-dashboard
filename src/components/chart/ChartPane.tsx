@@ -1753,7 +1753,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   useEffect(() => {
     const candle = candleRef.current;
     if (!candle || smartAt == null) return;
-    const l = candle.createPriceLine({ price: smartAt, color: pal.vars['--warn'], lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: true, title: 'Smart stop', axisLabelColor: pal.vars['--warn'], axisLabelTextColor: '#111827' });
+    const l = candle.createPriceLine({ price: smartAt, color: pal.vars['--warn'], lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: true, title: 'Smart STP', axisLabelColor: pal.vars['--warn'], axisLabelTextColor: '#111827' });
     return () => { try { candle.removePriceLine(l); } catch { /* series gone */ } };
   }, [smartAt, pal, chartGen, chartType]);
   const info = useMemo<PaneInfo>(() => ({
