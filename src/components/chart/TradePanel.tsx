@@ -72,7 +72,7 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
     try {
       const r = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json' } });
       const j = await r.json().catch(() => ({}));
-      setNote(r.ok ? { ok: true, text: j.status ? `Order placed · ${String(j.status).replace(/_/g, ' ')}` : 'Done' } : { ok: false, text: j.error || `Refused (${r.status})` });
+      setNote(r.ok ? { ok: true, text: j.message || (j.status ? `Order placed · ${String(j.status).replace(/_/g, ' ')}` : 'Done') } : { ok: false, text: j.error || j.message || `Refused (${r.status})` });
       // Alpaca lists a new order a beat after accepting it: refresh now and again shortly.
       load(); setTimeout(load, 1500);
       return r.ok;
@@ -121,7 +121,10 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
               <button onClick={() => onPick?.(p.symbol)} title={`Chart ${p.symbol}`} className="font-semibold w-12 text-left truncate hover:underline">{p.symbol}</button>
               <span className={p.symbol === sym ? '' : 'text-[var(--muted)]'}>{p.qty} @ {p.avg?.toFixed(2)}</span>
               <span className="ml-auto whitespace-nowrap" style={{ color: tone(p.pl) }} title={p.plPct != null ? `${p.plPct >= 0 ? '+' : ''}${p.plPct.toFixed(2)}% on the position` : undefined}>{signed(p.pl)}</span>
-              <button disabled={busy} onClick={() => send({ method: 'DELETE' }, `/api/admin/broker?close=${encodeURIComponent(p.symbol)}`)} title={`Close the ${p.symbol} position`}
+              {/* Close = ⇧F flatten (owner, 1 Dec 2026): cancels the ticker's open orders, then market in regular hours,
+                  an extended-hours limit at last − offset otherwise (api/admin/broker/hotkey). */}
+              <button disabled={busy} onClick={() => send({ method: 'POST', body: JSON.stringify({ symbol: p.symbol, intent: 'flatten', price: p.symbol === sym ? last ?? p.last : p.last }) }, '/api/admin/broker/hotkey')}
+                title={`Flatten ${p.symbol} (⇧F): cancel its open orders and close the position`}
                 className="h-6 px-2 rounded-md text-[11px] font-semibold text-[var(--down)] border border-[var(--line)] hover:bg-[var(--panel)] disabled:opacity-40">Close</button>
             </div>
           ))}
