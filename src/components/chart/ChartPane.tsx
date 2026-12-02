@@ -1321,10 +1321,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     brokerLines.current = [];
     const candle = candleRef.current;
     if (!candle) return;
-    const bg = pal.chart.bg;
-    const BUY = '#3b82f6', SELL = '#ef4444';
-    const add = (price: number, color: string, style: LineStyle, title: string) => {
-      brokerLines.current.push({ s: candle, l: candle.createPriceLine({ price, color, lineStyle: style, lineWidth: 1, axisLabelVisible: true, title, ...quietLabel(color, bg) }) });
+    /* Trading lines get SOLID filled labels, never the quiet tint the levels use, so a position or order never
+       reads as one of the RES / RD / SUP labels around it (owner, 1 Dec 2026: "this cluster makes it hard to
+       read"). Position: white (dark on the light theme), 2 px; orders: blue buy / orange sell. */
+    const BUY = '#2563eb', SELL = '#ea580c';
+    const POS = light ? '#0f172a' : '#f1f5f9', POS_TEXT = light ? '#ffffff' : '#0b1220';
+    const add = (price: number, color: string, style: LineStyle, title: string, width: 1 | 2 = 1, text = '#ffffff') => {
+      brokerLines.current.push({ s: candle, l: candle.createPriceLine({ price, color, lineStyle: style, lineWidth: width, axisLabelVisible: true, title, axisLabelColor: color, axisLabelTextColor: text }) });
     };
     for (const o of broker.orders) {
       if (o.symbol !== sym) continue;
@@ -1338,9 +1341,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const p = broker.positions.find(x => x.symbol === sym);
     if (p?.avg != null && p.qty) {
       const pl = p.pl ?? 0;
-      add(p.avg, pl >= 0 ? '#22c55e' : SELL, LineStyle.Solid, `${p.qty > 0 ? 'LONG' : 'SHORT'} ${Math.abs(p.qty)} · ${pl >= 0 ? '+' : '−'}$${Math.abs(pl).toFixed(2)}`);
+      add(p.avg, POS, LineStyle.Solid, `${p.qty > 0 ? 'LONG' : 'SHORT'} ${Math.abs(p.qty)} · ${pl >= 0 ? '+' : '−'}$${Math.abs(pl).toFixed(2)}`, 2, POS_TEXT);
     }
-  }, [broker, sym, pal, chartType, chartGen]);
+  }, [broker, sym, light, chartType, chartGen]);
 
   // Drawings → layer.
   useEffect(() => {
