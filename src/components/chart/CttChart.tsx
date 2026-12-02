@@ -1159,7 +1159,7 @@ export default function CttChart() {
                 zones={[{ to: -70, color: 'rgba(34,197,94,0.5)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(239,68,68,0.5)' }]}
                 word={lastRme == null ? '—' : lastRme >= 70 ? 'Overbought' : lastRme <= -70 ? 'Oversold' : lastRme >= 0 ? 'Above the 50 SMA' : 'Below the 50 SMA'}
                 tip="RME — stretch from the 50 SMA, scaled to the biggest stretch of the last 250 bars (−100 to +100). Beyond ±70 is stretched." />
-              {lastReg?.live && <p className="mt-2 text-[var(--muted)]"><span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span> · {lastReg.live}.</p>}
+              {lastReg?.live && <p className="mt-1.5 text-[11px] leading-[1.45] text-[var(--muted)]"><span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span> · {lastReg.live}.</p>}
             </Section>
 
             {/* Order ticket + account, Alpaca paper (owner, 1 Dec 2026), above BDRD support & resistance. */}
@@ -1358,18 +1358,17 @@ function Meter({ label, value, min, max, zones, word, tip }: { label: string; va
   const pct = (v: number) => `${((Math.max(min, Math.min(max, v)) - min) / (max - min)) * 100}%`;
   let from = min;
   return (
-    <div className="mb-3 last:mb-0" title={tip}>
-      <div className="flex items-baseline gap-2 mb-1.5">
-        <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-9">{label}</span>
-        <span className="text-[15px] font-semibold tabular-nums">{value == null ? '—' : value.toFixed(1)}</span>
-        <span className="ml-auto text-[11px] text-[var(--muted)]">{word}</span>
+    /* One row per meter (owner, 1 Dec 2026: "this can be smaller"): label · value · bar · word. */
+    <div className="mb-2 last:mb-0 flex items-center gap-2" title={`${tip}\n${word}`}>
+      <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-8 shrink-0">{label}</span>
+      <span className="text-[12px] font-semibold tabular-nums w-9 shrink-0">{value == null ? '—' : value.toFixed(1)}</span>
+      <div className="relative flex-1 min-w-0">
+        <div className="relative h-1.5 rounded-full overflow-hidden bg-[var(--line)]">
+          {zones.map((z, i) => { const l = pct(from); const w = `calc(${pct(z.to)} - ${l})`; from = z.to; return <span key={i} className="absolute inset-y-0" style={{ left: l, width: w, background: z.color }} />; })}
+        </div>
+        {value != null && <span className="absolute top-1/2 -translate-y-1/2 w-2.5 h-2.5 -ml-[5px] rounded-full border-2 border-[var(--panel)] bg-[var(--text)] shadow" style={{ left: pct(value) }} />}
       </div>
-      <div className="relative h-2 rounded-full overflow-hidden bg-[var(--line)]">
-        {zones.map((z, i) => { const l = pct(from); const w = `calc(${pct(z.to)} - ${l})`; from = z.to; return <span key={i} className="absolute inset-y-0" style={{ left: l, width: w, background: z.color }} />; })}
-      </div>
-      <div className="relative h-0">
-        {value != null && <span className="absolute -top-[11px] w-3.5 h-3.5 -ml-[7px] rounded-full border-2 border-[var(--panel)] bg-[var(--text)] shadow" style={{ left: pct(value) }} />}
-      </div>
+      <span className="shrink-0 max-w-[118px] truncate text-right text-[10px] text-[var(--muted)]">{word}</span>
     </div>
   );
 }
