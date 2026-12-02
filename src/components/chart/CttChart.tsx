@@ -305,7 +305,7 @@ export default function CttChart() {
   const [autoScale, setAutoScale] = useState(true);
   const [ext, setExt] = useState(true);
   const [compares, setCompares] = useState<string[]>([]);
-  const [menu, setMenu] = useState<'type' | 'compare' | 'layout' | 'alerts' | null>(null);
+  const [menu, setMenu] = useState<'type' | 'compare' | 'layout' | 'alerts' | 'help' | null>(null);
   const [compareInput, setCompareInput] = useState('');
   const [narrow, setNarrow] = useState(false);
   const [saved, setSaved] = useState<SavedLayout[] | null>(null);
@@ -777,6 +777,7 @@ export default function CttChart() {
   }, [drawer, activeHandle, setTimeframe, toggleFav, sym]);
 
   const ctx = pi?.ctx ?? null, stage = pi?.stage ?? null, lastReg = pi?.lastReg, lastRmv = pi?.lastRmv, lastRme = pi?.lastRme, today = pi?.today;
+  const [ticketHost, setTicketHost] = useState<HTMLDivElement | null>(null);   // where the Trade panel pins its order ticket
   const drawings = pi?.drawings ?? [];
   const bz = pi?.bdrdCluster?.some(r => r.role !== 'off') ? bdrdZones(pi.bdrdCluster, pi.bdrdBase ?? [], pi.tf, pi.last, pi.today?.atr ?? null) : null;
   const bLevels = pi?.bLevels ?? [];
@@ -1009,6 +1010,23 @@ export default function CttChart() {
           <span className="hidden md:block"><HeadBtn active={autoHide} onClick={() => setDockPin(autoHide ? { left: true, right: true } : { left: false, right: false })}
             label={autoHide ? 'Auto-hide side columns: ON — click to keep them docked' : 'Auto-hide side columns: OFF — click to hide them until the pointer reaches the edge'}><IconAutoHide /></HeadBtn></span>
           <HeadBtn onClick={toggleTheme} label={theme === 'light' ? 'Dark mode' : 'Light mode'}>{theme === 'light' ? <IconMoon /> : <IconSun />}</HeadBtn>
+          {/* Keyboard shortcuts (owner, 2 Dec 2026: moved here from the bottom bar). */}
+          <span className="relative">
+            <HeadBtn active={menu === 'help'} onClick={() => setMenu(m => (m === 'help' ? null : 'help'))} label="Help: keyboard shortcuts"><span className="text-[15px] font-semibold leading-none">?</span></HeadBtn>
+            {menu === 'help' && (
+              <div className="absolute right-0 top-full z-50 mt-1.5 max-h-[80vh] w-[300px] max-w-[92vw] overflow-y-auto rounded-xl border border-[var(--line2)] bg-[var(--panel)] p-3 text-[12px] leading-[1.6] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
+                {HELP.map(([group, keys]) => (
+                  <div key={group} className="mb-2">
+                    <div className="mb-0.5 font-semibold">{group}</div>
+                    {keys.map(([k, what]) => (
+                      <div key={k} className="flex gap-3"><span className="w-[92px] shrink-0 tabular-nums text-[var(--accent)]">{k}</span><span className="text-[var(--muted)]">{what}</span></div>
+                    ))}
+                  </div>
+                ))}
+                <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="text-[11px] text-[var(--faint)] hover:text-[var(--muted)]">Chart engine by TradingView</a>
+              </div>
+            )}
+          </span>
         </div>
 
       </header>
@@ -1106,7 +1124,8 @@ export default function CttChart() {
         {/* ---------------- CTT panel ---------------- */}
         {panelOpen && (
           <DockAside side="right" pinned={dockPin.right} onPin={() => setDockPin(p => ({ ...p, right: !p.right }))} widthCls="md:w-[340px]"
-            className="border-t md:border-t-0 md:border-l border-[var(--line)]">
+            className="border-t md:border-t-0 md:border-l border-[var(--line)]"
+            footer={<div ref={setTicketHost} className="shrink-0 border-t border-[var(--line)] bg-[var(--panel)] px-4 py-2.5 text-[12px] leading-[1.55] empty:hidden md:max-h-[62%] md:overflow-y-auto" />}>
             {/* In the ATHI-on-top layouts these are tabs in the top row instead (owner, 2 Dec 2026). */}
             {topN(grid) !== 1 && <TodayEvents current={sym} onPick={go} fixture={fixture} />}
             <Section title="On CTT today">
@@ -1305,7 +1324,7 @@ export default function CttChart() {
               <>
                 <div className="h-5 border-b border-[var(--line)] bg-[var(--bg)]" aria-hidden />
                 <Section title="Trade · paper">
-                  <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} />
+                  <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} ticketHost={ticketHost} />
                 </Section>
               </>
             )}
@@ -1330,9 +1349,7 @@ export default function CttChart() {
           ))}
         </span>
         <SquawkControls onNote={setFlash} />
-        <span className="ml-auto hidden xl:inline text-[var(--faint)]">65 ⏎ timeframe · ⌘↑↓ zoom · ⌘←→ scroll · ⇧↑↓ tabs · ⇧B/S/F trade · ⌥T/H/V/F draw · ⌥W favorite · / indicators</span>
-        <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="text-[10px] text-[var(--faint)] hover:text-[var(--muted)] ml-3 xl:ml-3">Chart engine by TradingView</a>
-        <span className="flex items-center gap-0.5 ml-auto xl:ml-3">
+        <span className="flex items-center gap-0.5 ml-auto">
           {intraday(tf) && <FootBtn on={ext} onClick={() => setExt(e => !e)} label="Pre- and post-market bars">Ext hours</FootBtn>}
           <FootBtn on={autoScale} onClick={() => setAutoScale(a => !a)} label="Fit the price scale to the bars in view">Auto</FootBtn>
           <FootBtn on={scaleMode === 'log'} onClick={() => setScaleMode(m => (m === 'log' ? 'normal' : 'log'))} label="Logarithmic price scale">Log</FootBtn>
@@ -1467,6 +1484,14 @@ export function regimeWord(code: string | undefined | null): string {
   return `${REGIME_WORD[m[1]] ?? m[1]}${rest ? ' ' + rest : ''}`;
 }
 
+/** The Help list. Keep it in step with the key handler above. */
+const HELP: [string, [string, string][]][] = [
+  ['Chart', [['Type letters', 'Find a ticker'], ['65 then ⏎', 'Change timeframe'], ['↑ ↓', 'Next ticker in the open list'], ['⌘ ↑ ↓', 'Zoom in / out'], ['⌘ ← →', 'Scroll the chart'], ['⇧ ↑ ↓', 'Switch chart tabs'], ['/', 'Indicators'], ['Esc', 'Cancel or close']]],
+  ['Trade (paper)', [['⇧ B', 'Buy'], ['⇧ S', 'Sell'], ['⇧ F', 'Flatten (close the position)'], ['⇧ L', 'Limit mode on / off'], ['⇧ X then click', 'Stop order at that price'], ['⇧ Q', 'Set hotkey shares']]],
+  ['Draw', [['⌥ T', 'Trend line'], ['⌥ H', 'Horizontal line'], ['⌥ V', 'Vertical line'], ['⌥ F', 'Fib retracement'], ['Delete', 'Remove the selected drawing'], ['⌘ Z / ⇧⌘ Z', 'Undo / redo']]],
+  ['More', [['⌥ A', 'Alert at a price'], ['⌥ W', 'Add or remove favorite'], ['⌥ R', 'Reset all charts'], ['⌥ L', 'Log scale'], ['⌥ P', 'Percent scale'], ['⌥ I', 'Flip the scale'], ['⌥ S', 'Save a picture']]],
+];
+
 function IconBolt() {
   return <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M13 3 5 13.5h6L10 21l9-11.5h-6.5z" /></svg>;
 }
@@ -1537,9 +1562,12 @@ function FoldSection({ id, title, summary, children }: { id: string; title: stri
 
 /** A side column that hides off-screen and slides out when the pointer reaches its edge of the window, like the
  *  macOS Dock (owner, 1 Dec 2026), or sits docked when pinned. Phones keep it in the normal flow. */
-function DockAside({ side, pinned, onPin, widthCls, className = '', children }: {
-  side: 'left' | 'right'; pinned: boolean; onPin: () => void; widthCls: string; className?: string; children: React.ReactNode;
+function DockAside({ side, pinned, onPin, widthCls, className = '', footer, children }: {
+  side: 'left' | 'right'; pinned: boolean; onPin: () => void; widthCls: string; className?: string; footer?: React.ReactNode; children: React.ReactNode;
 }) {
+  // With a footer (the order ticket) the column itself stays put and only the part above it scrolls; phones keep one flow.
+  const scroll = footer ? 'overflow-y-auto md:flex md:flex-col md:overflow-hidden overscroll-contain' : 'overflow-y-auto overscroll-contain';
+  const body = footer ? <><div className="md:flex-1 md:min-h-0 md:overflow-y-auto overscroll-contain">{children}</div>{footer}</> : children;
   const [shown, setShown] = useState(false);
   const shownRef = useRef(false);
   shownRef.current = shown;
@@ -1616,7 +1644,7 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', children }: 
     </button>
   );
   if (pinned) {
-    return <aside className={`relative shrink-0 ${widthCls} bg-[var(--panel)] overflow-y-auto overscroll-contain ${className}`}>{pin}{children}</aside>;
+    return <aside className={`relative shrink-0 ${widthCls} bg-[var(--panel)] ${scroll} ${className}`}>{pin}{body}</aside>;
   }
   // Written out in full: Tailwind cannot see a class built by concatenation.
   const mdEdge = side === 'left' ? 'md:left-0' : 'md:right-0';
@@ -1624,8 +1652,8 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', children }: 
   return (
     <>
       <aside ref={asideRef} onMouseEnter={() => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } setShown(true); }} onMouseLeave={() => later(false, 300)}
-        className={`relative md:absolute md:inset-y-0 ${mdEdge} md:z-50 shrink-0 ${widthCls} bg-[var(--panel)] overflow-y-auto overscroll-contain md:shadow-[0_0_40px_-8px_rgba(0,0,0,0.6)] md:transition-transform md:duration-200 md:ease-out ${shown ? 'md:translate-x-0' : off} ${className}`}>
-        {pin}{children}
+        className={`relative md:absolute md:inset-y-0 ${mdEdge} md:z-50 shrink-0 ${widthCls} bg-[var(--panel)] ${scroll} md:shadow-[0_0_40px_-8px_rgba(0,0,0,0.6)] md:transition-transform md:duration-200 md:ease-out ${shown ? 'md:translate-x-0' : off} ${className}`}>
+        {pin}{body}
       </aside>
       {/* A finger can't hover at the screen edge (iPad), so a hidden column leaves a small tab to tap; a tap
           anywhere else closes it again through the move check above. */}

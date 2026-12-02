@@ -6,6 +6,7 @@
    Outside regular hours a limit order goes in as a DAY extended-hours order, the only kind Alpaca takes then. */
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { poll } from '@/lib/poll';
 import { limitFromLast, type OrderType } from '@/lib/alpaca';
 import EquityLine from './EquityLine';
@@ -28,7 +29,7 @@ function rthNow(): boolean {
   return m >= 570 && m < 960;
 }
 
-export default function TradePanel({ sym, last, fixture, onPick }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void }) {
+export default function TradePanel({ sym, last, fixture, onPick, ticketHost }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void; ticketHost?: HTMLElement | null }) {
   const [d, setD] = useState<Data | null>(null);
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const [qty, setQty] = useState('');
@@ -106,6 +107,82 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
     + (ext ? ' · ext' : '');
   const field = 'h-8 w-full rounded-md bg-[var(--raise)] border border-[var(--line)] px-2 text-[12px] tabular-nums outline-none focus:border-[var(--accent)]';
 
+  /* The order ticket, hotkeys and open orders are pinned to the bottom of the column (owner, 2 Dec 2026: "always in the same
+     spot"): every line under the Buy / Sell buttons keeps its height, and the orders scroll in their own box. */
+  const ticket = (
+    <div className="space-y-2.5">
+      {/* Ticket */}
+      <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--raise)] p-0.5">
+          {(['buy', 'sell'] as const).map(s => (
+            <button key={s} onClick={() => setSide(s)}
+              className={`h-7 rounded-md text-[12px] font-semibold ${side === s ? (s === 'buy' ? 'bg-[var(--up)] text-white' : 'bg-[var(--down)] text-white') : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>{s === 'buy' ? 'Buy' : 'Sell'}</button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Shares</span>
+            <input data-hotkeys="pass" inputMode="numeric" value={qty} onChange={e => setQty(e.target.value.replace(/[^0-9]/g, ''))} placeholder="0" className={field} /></label>
+          <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Type</span>
+            <select data-hotkeys="pass" value={type} onChange={e => setType(e.target.value as OrderType)} className={field}>
+              <option value="limit">Limit</option><option value="market">Market</option><option value="stop">Stop</option><option value="stop_limit">Stop limit</option>
+            </select></label>
+          {needsStop && <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Stop</span>
+            <input data-hotkeys="pass" inputMode="decimal" value={stop} onChange={e => setStop(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0.00" className={field} /></label>}
+          {needsLimit && <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Limit</span>
+            <input data-hotkeys="pass" inputMode="decimal" value={limit} onChange={e => setLimit(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0.00" className={field} /></label>}
+          <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Time</span>
+            <select data-hotkeys="pass" value={ext ? 'day' : tif} disabled={ext} onChange={e => setTif(e.target.value as 'day' | 'gtc')} className={field}>
+              <option value="day">Day</option><option value="gtc">GTC</option>
+            </select></label>
+        </div>
+        <div className="flex items-baseline justify-between text-[11px] text-[var(--muted)] tabular-nums">
+          <span>{estPx && Number.isInteger(n) && n > 0 ? `≈ ${money(estPx * n, 0)}` : ' '}</span>
+          <span>{blockedExt ? 'Outside regular hours: limit orders only' : ext ? 'Extended hours (day limit)' : ''}</span>
+        </div>
+        <button disabled={!ok} onClick={async () => {
+          const sent = await send({ method: 'POST', body: JSON.stringify({ symbol: sym, side, qty: n, type, limit: needsLimit ? lim : undefined, stop: needsStop ? stp : undefined, tif: ext ? 'day' : tif, ext }) });
+          if (sent) setQty('');
+        }}
+          className={`w-full h-9 rounded-lg text-[12px] font-semibold text-white disabled:opacity-40 ${side === 'buy' ? 'bg-[var(--up)]' : 'bg-[var(--down)]'}`}>{label}</button>
+        {/* Always one line, so a message never moves the ticket; the whole of it on hover. */}
+        <p className="h-[16px] truncate text-[11px] leading-[16px]" title={note?.text} style={{ color: note?.ok ? 'var(--up)' : 'var(--down)' }}>{note?.text}</p>
+      </div>
+
+      {/* Hotkeys */}
+      <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
+        <label className="flex items-center gap-1.5"><span className="whitespace-nowrap text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Hotkey shares</span>
+          <input data-hotkeys="pass" inputMode="numeric" value={hotQty} placeholder="0"
+            onChange={e => { const v = e.target.value.replace(/[^0-9]/g, ''); setHotQty(v); try { localStorage.setItem('ctt_trade_qty', v); } catch { /* storage off */ } }}
+            className="h-7 w-16 rounded-md bg-[var(--raise)] border border-[var(--line)] px-2 text-right text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" /></label>
+        <button onClick={() => { const v = !limitMode; setLimitMode(v); try { localStorage.setItem('ctt_trade_limit', v ? '1' : '0'); } catch { /* storage off */ } }}
+          title="⇧L — limit mode: ⇧B / ⇧S send limits at the last price ± 0.05% (min 1¢: buys above, sells below) instead of market orders. Outside regular hours they are always limits priced that way."
+          className={`h-6 px-1.5 rounded-md text-[10px] font-semibold tracking-[0.06em] ${limitMode ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--faint)]'}`}>{limitMode ? 'LMT' : 'MKT'}</button>
+      </div>
+      <p className="-mt-1 text-[11px] text-[var(--muted)]" title="Fire at once, no confirm, on the active chart's ticker. Market orders, or limits at last ± 0.05% in ⇧L mode; outside regular hours always a day extended-hours limit priced that way. ⇧F cancels the ticker's open orders and closes the position.">⇧B buy · ⇧S sell · ⇧F flatten · ⇧L limit mode · ⇧Q shares</p>
+      <p className="text-[10px] text-[var(--faint)]">Alpaca paper account: simulated money.</p>
+      {/* Open orders, every symbol: last, under the hotkeys (owner, 2 Dec 2026) */}
+      <div>
+          <div className="mb-1 text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Open orders · {orders.length}</div>
+          <div className="h-[62px] space-y-1 overflow-y-auto overscroll-contain">
+            {orders.length === 0 && <p className="text-[11px] text-[var(--muted)]">No open orders.</p>}
+            {orders.map(o => (
+              <div key={o.id} className="flex items-center gap-2 text-[11px] tabular-nums">
+                <span className="font-semibold" style={{ color: o.side === 'buy' ? 'var(--up)' : 'var(--down)' }}>{o.side === 'buy' ? 'B' : 'S'}</span>
+                <span className="font-semibold">{o.symbol}</span>
+                <span className="text-[var(--muted)] truncate">{o.filled ? `${o.filled}/` : ''}{o.qty} · {o.type.replace('_', ' ')}{o.stop != null ? ` ${o.stop}` : ''}{o.limit != null ? ` ${o.limit}` : ''}{o.ext ? ' · ext' : ''} · {o.status.replace('_', ' ')}</span>
+                {/* Already cancelled on our side; Alpaca hasn't finished it (two after-hours sells sent after 8 pm on 1 Dec sat
+                    like this all of 2 Dec). Another cancel does nothing, so no × — say so instead. */}
+                {o.status === 'pending_cancel'
+                  ? <span className="ml-auto shrink-0 text-[10px] text-[var(--faint)]" title="Cancel already sent — Alpaca hasn't finished it and won't take another. It still holds the shares. A day order expires at the end of its day; resetting the paper account in Alpaca's dashboard clears it at once.">stuck at Alpaca</span>
+                  : <button disabled={busy} onClick={() => send({ method: 'DELETE' }, `/api/admin/broker?id=${o.id}`)} title="Cancel this order"
+                  className="ml-auto w-5 h-5 grid place-items-center rounded text-[var(--faint)] hover:text-[var(--down)] hover:bg-[var(--raise)] disabled:opacity-40">×</button>}
+              </div>
+            ))}
+          </div>
+      </div>
+    </div>
+  );
+
   return (
     <div className="space-y-3">
       {/* Account */}
@@ -162,75 +239,7 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
         </div>
       )}
 
-      {/* Ticket */}
-      <div className="space-y-2">
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--raise)] p-0.5">
-          {(['buy', 'sell'] as const).map(s => (
-            <button key={s} onClick={() => setSide(s)}
-              className={`h-7 rounded-md text-[12px] font-semibold ${side === s ? (s === 'buy' ? 'bg-[var(--up)] text-white' : 'bg-[var(--down)] text-white') : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>{s === 'buy' ? 'Buy' : 'Sell'}</button>
-          ))}
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Shares</span>
-            <input data-hotkeys="pass" inputMode="numeric" value={qty} onChange={e => setQty(e.target.value.replace(/[^0-9]/g, ''))} placeholder="0" className={field} /></label>
-          <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Type</span>
-            <select data-hotkeys="pass" value={type} onChange={e => setType(e.target.value as OrderType)} className={field}>
-              <option value="limit">Limit</option><option value="market">Market</option><option value="stop">Stop</option><option value="stop_limit">Stop limit</option>
-            </select></label>
-          {needsStop && <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Stop</span>
-            <input data-hotkeys="pass" inputMode="decimal" value={stop} onChange={e => setStop(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0.00" className={field} /></label>}
-          {needsLimit && <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Limit</span>
-            <input data-hotkeys="pass" inputMode="decimal" value={limit} onChange={e => setLimit(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0.00" className={field} /></label>}
-          <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Time</span>
-            <select data-hotkeys="pass" value={ext ? 'day' : tif} disabled={ext} onChange={e => setTif(e.target.value as 'day' | 'gtc')} className={field}>
-              <option value="day">Day</option><option value="gtc">GTC</option>
-            </select></label>
-        </div>
-        <div className="flex items-baseline justify-between text-[11px] text-[var(--muted)] tabular-nums">
-          <span>{estPx && Number.isInteger(n) && n > 0 ? `≈ ${money(estPx * n, 0)}` : ' '}</span>
-          <span>{blockedExt ? 'Outside regular hours: limit orders only' : ext ? 'Extended hours (day limit)' : ''}</span>
-        </div>
-        <button disabled={!ok} onClick={async () => {
-          const sent = await send({ method: 'POST', body: JSON.stringify({ symbol: sym, side, qty: n, type, limit: needsLimit ? lim : undefined, stop: needsStop ? stp : undefined, tif: ext ? 'day' : tif, ext }) });
-          if (sent) setQty('');
-        }}
-          className={`w-full h-9 rounded-lg text-[12px] font-semibold text-white disabled:opacity-40 ${side === 'buy' ? 'bg-[var(--up)]' : 'bg-[var(--down)]'}`}>{label}</button>
-        {note && <p className="text-[11px]" style={{ color: note.ok ? 'var(--up)' : 'var(--down)' }}>{note.text}</p>}
-      </div>
-
-      {/* Hotkeys */}
-      <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
-        <label className="flex items-center gap-1.5"><span className="whitespace-nowrap text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Hotkey shares</span>
-          <input data-hotkeys="pass" inputMode="numeric" value={hotQty} placeholder="0"
-            onChange={e => { const v = e.target.value.replace(/[^0-9]/g, ''); setHotQty(v); try { localStorage.setItem('ctt_trade_qty', v); } catch { /* storage off */ } }}
-            className="h-7 w-16 rounded-md bg-[var(--raise)] border border-[var(--line)] px-2 text-right text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" /></label>
-        <button onClick={() => { const v = !limitMode; setLimitMode(v); try { localStorage.setItem('ctt_trade_limit', v ? '1' : '0'); } catch { /* storage off */ } }}
-          title="⇧L — limit mode: ⇧B / ⇧S send limits at the last price ± 0.05% (min 1¢: buys above, sells below) instead of market orders. Outside regular hours they are always limits priced that way."
-          className={`h-6 px-1.5 rounded-md text-[10px] font-semibold tracking-[0.06em] ${limitMode ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--faint)]'}`}>{limitMode ? 'LMT' : 'MKT'}</button>
-      </div>
-      <p className="-mt-1 text-[11px] text-[var(--muted)]" title="Fire at once, no confirm, on the active chart's ticker. Market orders, or limits at last ± 0.05% in ⇧L mode; outside regular hours always a day extended-hours limit priced that way. ⇧F cancels the ticker's open orders and closes the position.">⇧B buy · ⇧S sell · ⇧F flatten · ⇧L limit mode · ⇧Q shares</p>
-      <p className="text-[10px] text-[var(--faint)]">Alpaca paper account: simulated money.</p>
-      {/* Open orders, every symbol: last, under the hotkeys (owner, 2 Dec 2026) */}
-      {orders.length > 0 && (
-        <div>
-          <div className="mb-1 text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Open orders · {orders.length}</div>
-          <div className="space-y-1">
-            {orders.map(o => (
-              <div key={o.id} className="flex items-center gap-2 text-[11px] tabular-nums">
-                <span className="font-semibold" style={{ color: o.side === 'buy' ? 'var(--up)' : 'var(--down)' }}>{o.side === 'buy' ? 'B' : 'S'}</span>
-                <span className="font-semibold">{o.symbol}</span>
-                <span className="text-[var(--muted)] truncate">{o.filled ? `${o.filled}/` : ''}{o.qty} · {o.type.replace('_', ' ')}{o.stop != null ? ` ${o.stop}` : ''}{o.limit != null ? ` ${o.limit}` : ''}{o.ext ? ' · ext' : ''} · {o.status.replace('_', ' ')}</span>
-                {/* Already cancelled on our side; Alpaca hasn't finished it (two after-hours sells sent after 8 pm on 1 Dec sat
-                    like this all of 2 Dec). Another cancel does nothing, so no × — say so instead. */}
-                {o.status === 'pending_cancel'
-                  ? <span className="ml-auto shrink-0 text-[10px] text-[var(--faint)]" title="Cancel already sent — Alpaca hasn't finished it and won't take another. It still holds the shares. A day order expires at the end of its day; resetting the paper account in Alpaca's dashboard clears it at once.">stuck at Alpaca</span>
-                  : <button disabled={busy} onClick={() => send({ method: 'DELETE' }, `/api/admin/broker?id=${o.id}`)} title="Cancel this order"
-                  className="ml-auto w-5 h-5 grid place-items-center rounded text-[var(--faint)] hover:text-[var(--down)] hover:bg-[var(--raise)] disabled:opacity-40">×</button>}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {ticketHost ? createPortal(ticket, ticketHost) : ticket}
     </div>
   );
 }
