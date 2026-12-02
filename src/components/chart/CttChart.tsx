@@ -720,12 +720,13 @@ export default function CttChart() {
         if (e.repeat) return;
         if (Date.now() - hotLock.current < 1000) { setFlash('Wait a second between hotkey orders'); return; }
         const pinfo = piRef.current;
-        if (!pinfo || pinfo.sym !== sym || pinfo.last == null) { setFlash(`${sym} chart still loading — not sent`); return; }
+        const okPrice = !!pinfo && pinfo.sym === sym && pinfo.last != null;
+        if (!okPrice && intent !== 'flatten') { setFlash(`${sym} chart still loading — not sent`); return; }   // flatten never waits on the chart
         hotLock.current = Date.now();
         const qty = Number(localStorage.getItem('ctt_trade_qty')) || 0;
         const limit = localStorage.getItem('ctt_trade_limit') === '1';
         setFlash(`${intent === 'flatten' ? 'Flattening' : intent === 'buy' ? 'Buying' : 'Selling'} ${sym}…`);
-        fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent, qty, limit, price: pinfo.last }) })
+        fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent, qty, limit, price: okPrice ? pinfo!.last : null }) })
           .then(r => r.json()).then(j => setFlash(j.message || 'Order not sent')).catch(() => setFlash('Order not sent — network error'))
           .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
         return;

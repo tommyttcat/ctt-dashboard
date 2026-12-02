@@ -54,6 +54,13 @@ export async function POST(req: NextRequest) {
     const open = await alpaca<any[]>(`orders?status=open&symbols=${encodeURIComponent(sym)}&limit=100`);
     const ids = (Array.isArray(open.data) ? open.data : []).map((o: any) => o.id as string);
     await Promise.all(ids.map(id => alpaca(`orders/${id}`, { method: 'DELETE' })));
+    /* Alpaca cancels asynchronously and keeps the shares held for a working sell until it is gone, so closing straight
+       after the cancel was refused ("insufficient qty available") — wait for the orders to clear, up to ~4 s. */
+    for (let i = 0; ids.length && i < 16; i++) {
+      await new Promise(res => setTimeout(res, 250));
+      const still = await alpaca<any[]>(`orders?status=open&symbols=${encodeURIComponent(sym)}&limit=100`);
+      if (!(Array.isArray(still.data) && still.data.length)) break;
+    }
     const pos = await alpaca<any>(`positions/${encodeURIComponent(sym)}`);
     const cancelled = ids.length ? ` · ${ids.length} order${ids.length === 1 ? '' : 's'} cancelled` : '';
     if (!pos.ok) return out(`No ${sym} position${cancelled}`);
