@@ -187,7 +187,19 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
         {note && <p className="text-[11px]" style={{ color: note.ok ? 'var(--up)' : 'var(--down)' }}>{note.text}</p>}
       </div>
 
-      {/* Open orders, every symbol */}
+      {/* Hotkeys */}
+      <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
+        <label className="flex items-center gap-1.5"><span className="whitespace-nowrap text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Hotkey shares</span>
+          <input data-hotkeys="pass" inputMode="numeric" value={hotQty} placeholder="0"
+            onChange={e => { const v = e.target.value.replace(/[^0-9]/g, ''); setHotQty(v); try { localStorage.setItem('ctt_trade_qty', v); } catch { /* storage off */ } }}
+            className="h-7 w-16 rounded-md bg-[var(--raise)] border border-[var(--line)] px-2 text-right text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" /></label>
+        <button onClick={() => { const v = !limitMode; setLimitMode(v); try { localStorage.setItem('ctt_trade_limit', v ? '1' : '0'); } catch { /* storage off */ } }}
+          title="⇧L — limit mode: ⇧B / ⇧S send limits at the last price ± 0.05% (min 1¢: buys above, sells below) instead of market orders. Outside regular hours they are always limits priced that way."
+          className={`h-6 px-1.5 rounded-md text-[10px] font-semibold tracking-[0.06em] ${limitMode ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--faint)]'}`}>{limitMode ? 'LMT' : 'MKT'}</button>
+      </div>
+      <p className="-mt-1 text-[11px] text-[var(--muted)]" title="Fire at once, no confirm, on the active chart's ticker. Market orders, or limits at last ± 0.05% in ⇧L mode; outside regular hours always a day extended-hours limit priced that way. ⇧F cancels the ticker's open orders and closes the position.">⇧B buy · ⇧S sell · ⇧F flatten · ⇧L limit mode · ⇧Q shares</p>
+      <p className="text-[10px] text-[var(--faint)]">Alpaca paper account: simulated money.</p>
+      {/* Open orders, every symbol: last, under the hotkeys (owner, 2 Dec 2026) */}
       {orders.length > 0 && (
         <div>
           <div className="mb-1 text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Open orders · {orders.length}</div>
@@ -208,18 +220,6 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
           </div>
         </div>
       )}
-      {/* Hotkeys */}
-      <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
-        <label className="flex items-center gap-1.5"><span className="whitespace-nowrap text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Hotkey shares</span>
-          <input data-hotkeys="pass" inputMode="numeric" value={hotQty} placeholder="0"
-            onChange={e => { const v = e.target.value.replace(/[^0-9]/g, ''); setHotQty(v); try { localStorage.setItem('ctt_trade_qty', v); } catch { /* storage off */ } }}
-            className="h-7 w-16 rounded-md bg-[var(--raise)] border border-[var(--line)] px-2 text-right text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" /></label>
-        <button onClick={() => { const v = !limitMode; setLimitMode(v); try { localStorage.setItem('ctt_trade_limit', v ? '1' : '0'); } catch { /* storage off */ } }}
-          title="⇧L — limit mode: ⇧B / ⇧S send limits at the last price ± 0.05% (min 1¢: buys above, sells below) instead of market orders. Outside regular hours they are always limits priced that way."
-          className={`h-6 px-1.5 rounded-md text-[10px] font-semibold tracking-[0.06em] ${limitMode ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--faint)]'}`}>{limitMode ? 'LMT' : 'MKT'}</button>
-      </div>
-      <p className="-mt-1 text-[11px] text-[var(--muted)]" title="Fire at once, no confirm, on the active chart's ticker. Market orders, or limits at last ± 0.05% in ⇧L mode; outside regular hours always a day extended-hours limit priced that way. ⇧F cancels the ticker's open orders and closes the position.">⇧B buy · ⇧S sell · ⇧F flatten · ⇧L limit mode · ⇧Q shares</p>
-      <p className="text-[10px] text-[var(--faint)]">Alpaca paper account: simulated money.</p>
     </div>
   );
 }
