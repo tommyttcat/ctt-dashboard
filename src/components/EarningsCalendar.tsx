@@ -490,7 +490,10 @@ export default function EarningsCalendar() {
                     const isPast = row.rawDateString < todayStr;
                     const isToday = row.rawDateString.startsWith(todayStr);
 
-                    const rowBgClass = isToday ? 'bg-cyan-500/[0.06]' : 'hover:bg-white/[0.02]';
+                    /* Rows tinted by the result once it's in (owner, 1 Dec 2026): green beat, red miss; otherwise today's cyan. */
+                    const rowBgClass = row.result === 'BEAT' ? 'bg-emerald-500/[0.09] shadow-[inset_3px_0_0_rgba(52,211,153,0.7)]'
+                      : row.result === 'MISS' ? 'bg-rose-500/[0.09] shadow-[inset_3px_0_0_rgba(251,113,133,0.7)]'
+                      : isToday ? 'bg-cyan-500/[0.06]' : 'hover:bg-white/[0.02]';
                     const opacityClass = isPast && !isToday ? 'opacity-40' : 'opacity-100';
                     const dateTextColor = isToday ? 'text-cyan-400 font-bold' : 'text-slate-300 font-bold';
                     const tickerBgColor = isToday
