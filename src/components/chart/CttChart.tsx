@@ -1239,7 +1239,7 @@ export default function CttChart() {
               </section>
             )}
 
-            <Section title="Volatility & stretch">
+            <Section tight title="Volatility & stretch">
               <Meter label="RMV" value={lastRmv ?? null} min={0} max={100}
                 zones={[{ to: 20, color: 'rgba(168,85,247,0.55)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(249,115,22,0.55)' }]}
                 word={lastRmv == null ? '—' : lastReg?.squeeze ? `Squeeze · ${lastReg.sqzBars} bars` : lastRmv >= 70 ? 'Expanding' : 'Normal'}
@@ -1248,7 +1248,7 @@ export default function CttChart() {
                 zones={[{ to: -70, color: 'rgba(34,197,94,0.5)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(239,68,68,0.5)' }]}
                 word={lastRme == null ? '—' : lastRme >= 70 ? 'Overbought' : lastRme <= -70 ? 'Oversold' : lastRme >= 0 ? 'Above the 50 SMA' : 'Below the 50 SMA'}
                 tip="RME — stretch from the 50 SMA, scaled to the biggest stretch of the last 250 bars (−100 to +100). Beyond ±70 is stretched." />
-              {lastReg?.live && <p className="mt-1.5 text-[11px] leading-[1.45] text-[var(--muted)]"><span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span> · {lastReg.live}.</p>}
+              {lastReg?.live && <p className="mt-1 text-[10px] leading-[1.45] text-[var(--muted)]"><span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span> · {lastReg.live}.</p>}
             </Section>
 
             {pi?.bdrdCluster && pi.bdrdCluster.some(r => r.role !== 'off') && (() => {
@@ -1261,21 +1261,21 @@ export default function CttChart() {
                   <div className="flex items-baseline gap-2" title={x ? `${kind === 'S' ? 'Support' : 'Resistance'} ${x.lo === x.hi ? fmt(x.lo) : `${fmt(x.lo)}–${fmt(x.hi)}`} · ${note}` : undefined}>
                     <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-8 shrink-0">{kind === 'S' ? 'Sup' : 'Res'}</span>
                     {x ? <>
-                      <span className="text-[12px] font-semibold tabular-nums whitespace-nowrap" style={{ color: kind === 'S' ? '#5b8dff' : 'var(--down)' }}>{x.lo === x.hi ? fmt(x.lo) : `${fmt(x.lo)}–${fmt(x.hi)}`}</span>
-                      <span className="text-[11px] text-[var(--muted)] tabular-nums whitespace-nowrap">{x.dist >= 0 ? '+' : '−'}{Math.abs(x.dist).toFixed(1)}%</span>
+                      <span className="text-[11px] font-semibold tabular-nums whitespace-nowrap" style={{ color: kind === 'S' ? '#5b8dff' : 'var(--down)' }}>{x.lo === x.hi ? fmt(x.lo) : `${fmt(x.lo)}–${fmt(x.hi)}`}</span>
+                      <span className="text-[10px] text-[var(--muted)] tabular-nums whitespace-nowrap">{x.dist >= 0 ? '+' : '−'}{Math.abs(x.dist).toFixed(1)}%</span>
                       <span className="ml-auto min-w-0 truncate text-right text-[10px] text-[var(--muted)]">{note}</span>
                     </> : <span className="text-[11px] text-[var(--muted)]">none unbroken {kind === 'S' ? 'below' : 'above'}</span>}
                   </div>
                 );
               };
               return (
-                <Section title="BDRD support & resistance">
-                  <div className="space-y-1.5">
+                <Section tight title="BDRD support & resistance">
+                  <div className="space-y-0.5">
                     {zone('R', z.resistance)}
                     {zone('S', z.support)}
                   </div>
-                  <details className="mt-2 group">
-                    <summary className="cursor-pointer text-[11px] text-[var(--faint)] hover:text-[var(--muted)] list-none">› Per timeframe</summary>
+                  <details className="mt-1 group">
+                    <summary className="cursor-pointer text-[10px] text-[var(--faint)] hover:text-[var(--muted)] list-none">› Per timeframe</summary>
                     <div className="mt-1.5 space-y-0.5">
                       {pi.bdrdCluster.filter(r => r.role !== 'off').map(r => (
                         <div key={r.slot} title={r.tip} className="grid grid-cols-[38px_44px_1fr] items-center gap-2 tabular-nums">
@@ -1427,14 +1427,14 @@ function Meter({ label, value, min, max, zones, word, tip }: { label: string; va
   let from = min;
   return (
     /* One row per meter (owner, 1 Dec 2026: "this can be smaller"): label · value · bar · word. */
-    <div className="mb-2 last:mb-0 flex items-center gap-2" title={`${tip}\n${word}`}>
+    <div className="mb-0.5 last:mb-0 flex items-center gap-2" title={`${tip}\n${word}`}>
       <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-8 shrink-0">{label}</span>
-      <span className="text-[12px] font-semibold tabular-nums w-9 shrink-0">{value == null ? '—' : value.toFixed(1)}</span>
+      <span className="text-[11px] font-semibold tabular-nums w-11 shrink-0">{value == null ? '—' : value.toFixed(1)}</span>
       <div className="relative flex-1 min-w-0">
-        <div className="relative h-1.5 rounded-full overflow-hidden bg-[var(--line)]">
+        <div className="relative h-1 rounded-full overflow-hidden bg-[var(--line)]">
           {zones.map((z, i) => { const l = pct(from); const w = `calc(${pct(z.to)} - ${l})`; from = z.to; return <span key={i} className="absolute inset-y-0" style={{ left: l, width: w, background: z.color }} />; })}
         </div>
-        {value != null && <span className="absolute top-1/2 -translate-y-1/2 w-2.5 h-2.5 -ml-[5px] rounded-full border-2 border-[var(--panel)] bg-[var(--text)] shadow" style={{ left: pct(value) }} />}
+        {value != null && <span className="absolute top-1/2 -translate-y-1/2 w-2 h-2 -ml-1 rounded-full border border-[var(--panel)] bg-[var(--text)] shadow" style={{ left: pct(value) }} />}
       </div>
       <span className="shrink-0 max-w-[118px] truncate text-right text-[10px] text-[var(--muted)]">{word}</span>
     </div>
@@ -1496,10 +1496,10 @@ function Switch({ on }: { on: boolean }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, children, tight }: { title: string; children: React.ReactNode; tight?: boolean }) {
   return (
-    <section className="px-4 py-4 border-b border-[var(--line)] text-[12px] leading-[1.55]">
-      <h3 className="mb-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">{title}</h3>
+    <section className={`px-4 ${tight ? 'py-2.5' : 'py-4'} border-b border-[var(--line)] text-[12px] leading-[1.55]`}>
+      <h3 className={`${tight ? 'mb-1' : 'mb-2.5'} text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]`}>{title}</h3>
       {children}
     </section>
   );
