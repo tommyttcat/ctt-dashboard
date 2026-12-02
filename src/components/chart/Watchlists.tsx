@@ -49,7 +49,7 @@ const FIXTURE_LISTS: CardList[] = [
 
 /* Each card's dot takes its colour on the dashboard (MarketSummary BRIEFING_SECTIONS). */
 const CARD_COLORS: [string, string][] = [
-  ['Setups Summary', '#a78bfa'], ['Top Movers', '#34d399'], ['Social Sentiment', '#a78bfa'], ['Liquid Leaders', '#22d3ee'],
+  ['Setups Summary', '#a78bfa'], ['Institutional Buys', '#818cf8'], ['Top Movers', '#34d399'], ['Social Sentiment', '#a78bfa'], ['Liquid Leaders', '#22d3ee'],
   ['Oversold Bounce', '#34d399'], ['$Vol', '#2dd4bf'], ['ETF Flow', '#818cf8'], ['Money Flow', '#fb7185'],
 ];
 export const cardColor = (label: string) => CARD_COLORS.find(([k]) => label.startsWith(k))?.[1] ?? 'var(--accent)';
@@ -62,7 +62,7 @@ const TIER_RANK: Record<Tier, number> = { green: 0, yellow: 1, red: 2 };
 type SortKey = 'ticker' | 'cnf' | 'price' | 'chg' | 'ext' | 'tier' | 'vol' | 'dvol' | 'rvol';
 type Sort = { key: SortKey; dir: 1 | -1 } | null;
 
-const CARD_ORDER = ['Setups Summary', 'Top Movers', '$Vol Summary', 'Oversold Bounce', 'Social Sentiment', 'ETF Flow', 'Money Flow'];
+const CARD_ORDER = ['Setups Summary', 'Institutional Buys', 'Top Movers', '$Vol Summary', 'Oversold Bounce', 'Social Sentiment', 'ETF Flow', 'Money Flow'];
 const SCAN_ORDER = ['Stocks in Play', 'Daily Setups', 'EP9M', 'VCP', 'Swing', '10/21', '$Vol Scanner'];
 /* Liquid Leaders' lists at the very bottom, under their own heading (owner, 1 Dec 2026: "this can go to the bottom"). */
 const ORDER = [...CARD_ORDER, ...SCAN_ORDER, 'Liquid Leaders'];

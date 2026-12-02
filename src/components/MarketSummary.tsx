@@ -185,6 +185,7 @@ import {
 } from '@/lib/summary/insights';
 import type { EarningsEvent, EconEvent, MacroInsights } from '@/lib/summary/insights';
 import { poll, pollMs } from '@/lib/poll';
+import type { LoPayload, LoRow } from '@/lib/largeOrders';
 import { publishCard, publishData, CardsHarvestCtx, rvolOf as busRvolOf, cnfOf as busCnfOf } from '@/lib/cardsBus';
 
 
@@ -411,7 +412,7 @@ const REMOVED_THESIS = ['SIPs Thesis:', 'Daily Setups Thesis:', 'Reversal Swing 
 const ALIGNED_SECTIONS = new Set([
   'Top Movers', 'SIPs Thesis', '$Vol Summary',
   'Daily Setups Thesis', 'Reversal Swing Thesis',
-  '10/21 Thesis', 'VCP Thesis', 'EP9M Thesis', '100-Bagger Thesis', 'Setups Summary', 'Sector Concentration', 'ETF Flow', 'Money Flow',
+  '10/21 Thesis', 'VCP Thesis', 'EP9M Thesis', '100-Bagger Thesis', 'Setups Summary', 'Institutional Buys', 'Sector Concentration', 'ETF Flow', 'Money Flow',
   'Key Events',
 ]);
 
@@ -1852,6 +1853,199 @@ const LiquidLeaders = ({ edgeMap, cnfMap, stageMap, newsMap }: {
   );
 };
 
+/* ---- Institutional Buys (2 Dec 2026, owner: "bring back… large orders") ------------------------------------------
+   Which stocks' LARGE orders are net buying (left) or net selling (right) today, from Webull's capital flow
+   (lib/largeOrders): top 10 each side by net dollars. Rows use the Setups Summary grid; the tint is the large-order
+   balance, not the chart checklist. Not tested. COST: /api/large-orders/latest through the CDN (60 s), prices ride
+   /api/live-quotes (15 s edge); both flat in users. */
+const fmtPrem = (x: number) => (x >= 1e9 ? `$${(x / 1e9).toFixed(2)}B` : x >= 1e6 ? `$${(x / 1e6).toFixed(1)}M` : `$${Math.round(x / 1e3)}K`);
+const fmtSigned = (x: number) => `${x >= 0 ? '+' : '−'}${fmtPrem(Math.abs(x))}`;
+const fmtPremShort = (x: number) => (x >= 1e9 ? `${(x / 1e9).toFixed(1)}B` : x >= 1e7 ? `${Math.round(x / 1e6)}M` : `${(x / 1e6).toFixed(1)}M`);
+const LargeOrderTip = ({ r }: { r: LoRow }) => {
+  const c = (v: number) => (v >= 0 ? 'text-emerald-400' : 'text-rose-400');
+  const head = r.tier === 'yellow' ? 'text-amber-300' : r.dir === 'buy' ? 'text-emerald-400' : 'text-rose-400';
+  const md = (d: string) => `${Number(d.slice(4, 6))}/${Number(d.slice(6))}`;
+  return (
+    <span className="block space-y-1.5">
+      <span className={`block font-semibold ${head}`}>{r.n ?? r.t} · {r.tier === 'yellow' ? `leaning ${r.dir === 'buy' ? 'buying' : 'selling'}` : r.dir === 'buy' ? 'strong buying' : 'strong selling'}</span>
+      <span className="grid grid-cols-[auto_1fr] gap-x-3 tabular-nums">
+        <span className="text-slate-400">Large orders bought</span><span className="text-right">{fmtPrem(r.bought)}</span>
+        <span className="text-slate-400">Large orders sold</span><span className="text-right">{fmtPrem(r.sold)}</span>
+        <span className="text-slate-400">Net</span><span className={`text-right font-semibold ${c(r.net)}`}>{fmtSigned(r.net)} · {Math.round(r.share * 100)}% bought</span>
+        <span className="text-slate-400">Medium orders, net</span><span className={`text-right ${c(r.med)}`}>{fmtSigned(r.med)}</span>
+        <span className="text-slate-400">Small orders, net</span><span className={`text-right ${c(r.small)}`}>{fmtSigned(r.small)}</span>
+      </span>
+      {r.hist.length > 0 && (
+        <span className="block">
+          <span className="block text-slate-500">Large orders, net, the days before</span>
+          <span className="flex flex-wrap gap-x-3 tabular-nums">{r.hist.map(([d, v]) => <span key={d}>{md(d)} <span className={c(v)}>{fmtSigned(v)}</span></span>)}</span>
+        </span>
+      )}
+      <span className="block text-slate-500">Updated {fmtEtClock(r.at)} ET. It shows order size, not who traded.</span>
+    </span>
+  );
+};
+
+/** Minutes after midnight on a New York clock, for RVOL by time of day. */
+const etMinutesNow = (): number => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date()).map(x => [x.type, x.value]));
+  return (Number(p.hour) % 24) * 60 + Number(p.minute);
+};
+
+const NO_LO_ROWS: LoRow[] = [];
+const InstitutionalBuys = ({ pool, rsMap, stageMap, cnfMap }: { pool: any[]; rsMap?: Record<string, number>; stageMap?: Record<string, string>; cnfMap?: Record<string, number> }) => {
+  const [data, setData] = React.useState<LoPayload | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => {
+    let on = true;
+    const load = () => fetch('/api/large-orders/latest')
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => { if (!on) return; if (j?.success) { setData(j); setFailed(false); } else setFailed(true); })
+      .catch(() => { if (on) setFailed(true); });
+    load();
+    const stop = poll(load, pollMs.marketHours(120_000, 900_000));
+    return () => { on = false; stop(); };
+  }, []);
+  const buyRows = data?.buy ?? NO_LO_ROWS, sellRows = data?.sell ?? NO_LO_ROWS;
+  const liveSyms = React.useMemo(() => [...new Set([...buyRows, ...sellRows].map(r => r.t))].sort().join(','), [buyRows, sellRows]);
+  const [live, setLive] = React.useState<LiveQuotesView | null>(null);
+  React.useEffect(() => {
+    if (!liveSyms) { setLive(null); return; }
+    let on = true;
+    const load = () => fetch(`/api/live-quotes?s=${liveSyms}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => { if (on) setLive(j && typeof j === 'object' ? j : null); })
+      .catch(() => { if (on) setLive(null); });
+    load();
+    const stop = poll(load, pollMs.marketHours(30_000, 300_000));
+    return () => { on = false; stop(); };
+  }, [liveSyms]);
+
+  /* Same row shape as the Setups Summary: a name already on a scan keeps that scan's RVOL / volume / CNF; live price and
+     change go on top, and RVOL is the live volume against the name's usual by this time of day. */
+  const toItems = React.useCallback((rows: LoRow[]) => {
+    const byT = new Map(pool.map((s: any) => [String(s?.ticker ?? '').toUpperCase(), s]));
+    return rows.map(r => {
+      const scan: any = byT.get(r.t);
+      const lq = live?.quotes?.[r.t];
+      const base: any = scan ? { ...scan } : { ticker: r.t, price: 0, changePct: 0 };
+      const track = lq?.vol && r.prof ? trackingPct(lq.vol, r.prof, etMinutesNow(), r.pre) : null;
+      const cnf = scan ? scoreOf(scan) : cnfMap?.[r.t];
+      return {
+        ...base,
+        ...(lq ? { price: lq.price, last: lq.price, change: lq.pct, changePct: lq.pct, _live: true, ...(lq.vol ? { vol: lq.vol, volume: lq.vol } : {}) } : {}),
+        ...(track != null ? { rvol: Math.max(0, 1 + track / 100), rvolPace: Math.max(0, 1 + track / 100) } : {}),
+        rsRating: rsMap?.[r.t] ?? r.rs ?? base.rsRating ?? null,
+        stage: stageMap?.[r.t] ?? base.stage ?? r.stg ?? undefined,
+        ...(cnf ? { conviction: cnf, cnfScore: cnf } : {}),
+        _lo: r,
+      };
+    });
+  }, [pool, live, rsMap, stageMap, cnfMap]);
+
+  /* NET (biggest net flow) first by default (owner, 11 Nov 2026). One sort for both sides. */
+  const [sortKey, setSortKey] = React.useState<SortKey | 'net'>('net');
+  const [sortDir, setSortDir] = React.useState<SortDir>('desc');
+  const handleSort = (k: SortKey | 'net') => {
+    if (sortKey === k) {
+      if (sortDir === 'desc') setSortDir('asc');
+      else { setSortKey('net'); setSortDir('desc'); }
+    } else { setSortKey(k); setSortDir('desc'); }
+  };
+  const sortRows = React.useCallback((items: any[]) => {
+    /* TICKER sorts A-Z first (asc on the first click), every number high-to-low first. */
+    if (sortKey === 'alpha') {
+      const cmp = (a: any, b: any) => String(a.ticker).localeCompare(String(b.ticker));
+      return [...items].sort((a, b) => (sortDir === 'desc' ? cmp(a, b) : cmp(b, a)));
+    }
+    const val = (s: any) => {
+      switch (sortKey) {
+        case 'price': return priceOf(s) ?? 0;
+        case 'chg': return chgOf(s);
+        case 'rvol': return rvolOf(s) ?? 0;
+        case 'vol': return num(s.vol);
+        case 'dvol': return dVolOf(s);
+        case 'rs': return num(s.rsRating);
+        case 'stg': return num(s.stage);
+        case 'cnf': return scoreOf(s);
+        default: return Math.abs(s._lo.net);   // 'net'
+      }
+    };
+    /* A blank (no RS, no RVOL) sorts last either way. */
+    const v = (s: any) => { const x = val(s); return x == null || !Number.isFinite(x) || (x === 0 && (sortKey === 'rs' || sortKey === 'rvol')) ? null : x; };
+    return [...items].sort((a, b) => {
+      const x = v(a), y = v(b);
+      if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1;
+      return sortDir === 'desc' ? y - x : x - y;
+    });
+  }, [sortKey, sortDir]);
+  const buys = React.useMemo(() => sortRows(toItems(buyRows)), [sortRows, toItems, buyRows]);
+  const sells = React.useMemo(() => sortRows(toItems(sellRows)), [sortRows, toItems, sellRows]);
+
+
+  const pub = (label: string, items: any[]) => publishCard(label, items.map(s => s.ticker), Object.fromEntries(items.map(s => [s.ticker, s._lo.tier])), Object.fromEntries(items.map(s => [s.ticker, busRvolOf(s)])), Object.fromEntries(items.map(s => [s.ticker, busCnfOf(s)])));
+  if (data) { pub('Institutional Buys', buys); pub('Institutional Buys · Selling', sells); }   // the chart's watchlists (lib/cardsBus)
+
+  const row = (s: any, i: number) => {
+    const parsed = parseStdLine(`${s.ticker} ${stdCols(s)}`);
+    if (!parsed) return null;
+    parsed.price = priceOf(s);
+    const f: LoRow = s._lo;
+    return (
+      <InfoDot key={`ib-${f.dir}-${s.ticker}`} block className={`flex items-center gap-0 ${EDGE_TINT[f.tier]} rounded-sm`} content={<LargeOrderTip r={f} />}>
+        <div className="w-[52px] shrink-0 flex items-center justify-end gap-1 pr-1.5 text-[8px] font-bold tabular-nums">
+          {f.days > 1 && <span className="text-slate-400">{f.days}d</span>}
+          <span className={f.dir === 'buy' ? 'text-emerald-400/80' : 'text-rose-400/80'}>{fmtPremShort(Math.abs(f.net))}</span>
+        </div>
+        <div className="flex-1 min-w-0">{renderStdRow(parsed, i, undefined, undefined, undefined, undefined, true, undefined, rsMap, stageMap, true)}</div>
+      </InfoDot>
+    );
+  };
+  const column = (dir: 'buy' | 'sell', items: any[]) => (
+    <div className="space-y-0.5 min-w-0">
+      <div className={`text-[9px] font-bold tracking-wider uppercase mb-1 ${dir === 'buy' ? 'text-emerald-400' : 'text-rose-400'}`}>{dir === 'buy' ? 'Large orders buying' : 'Large orders selling'}</div>
+      <div className="flex items-center gap-0">
+        <button onClick={() => handleSort('net')} title="Large orders bought minus sold today, in dollars. Click to sort."
+          className={`w-[52px] shrink-0 flex justify-end pr-1.5 py-[2px] border-b border-white/5 mb-0.5 text-[7px] font-bold tracking-wide uppercase whitespace-nowrap cursor-pointer ${sortKey === 'net' ? 'text-slate-400' : 'text-slate-600'}`}>
+          NET{sortKey === 'net' ? (sortDir === 'desc' ? ' ↓' : ' ↑') : ''}
+        </button>
+        <div className="flex-1 min-w-0"><SortableHeader allCols sortKey={sortKey === 'net' ? null : sortKey} sortDir={sortDir} onSort={handleSort} /></div>
+      </div>
+      {items.length > 0 ? items.map((s, i) => row(s, dir === 'buy' ? i : 100 + i))
+        : <p className="text-[10px] text-slate-500 font-medium py-1">No stock with clear large-order {dir === 'buy' ? 'buying' : 'selling'} yet.</p>}
+    </div>
+  );
+  if (!data) return <p className="text-[10px] text-slate-500 font-medium">{failed ? 'Large orders could not load. Trying again shortly.' : 'Loading large orders…'}</p>;
+  if (!data.session) return <p className="text-[10px] text-slate-500 font-medium">Starts with the first update after 9:33 AM ET.</p>;
+  const day = new Date(`${data.session}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const liveCount = [...buys, ...sells].filter((x: any) => x._live).length;
+  return (
+    <div>
+      {data.session !== etDateString() && <p className="text-[10px] text-amber-400/80 font-medium mb-2">Showing {day}. Today&apos;s starts after 9:33 AM ET on a trading day.</p>}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3">{column('buy', buys)}{column('sell', sells)}</div>
+      <p className="text-[10px] text-slate-500 font-medium mt-2">
+        {day}, {data.checked} of {data.universe} stocks checked, updated {data.asOf ? fmtEtClock(data.asOf) : '—'} ET.{' '}
+        {liveCount > 0 && live ? <span className="text-emerald-400/80">Prices {live.live ? 'live' : 'as of'} · {fmtEtClock(live.asOf)} ET</span> : null}
+      </p>
+      <InfoDot text={[
+        'Webull splits each stock\'s trading into large, medium and small orders, bought and sold.',
+        'Buying: 55%+ of large-order dollars were buys, and at least $2M more bought than sold. Selling is the reverse.',
+        'Checked: the 130 stocks that usually trade the most dollars, plus up to 20 of today\'s movers. No ETFs.',
+        '2d means the same side two days in a row.',
+        'The 4 PM closing trades count as large, so numbers jump at the close, mostly on index-rebalance days.',
+        'It shows order size, not who traded. Not tested as a signal.',
+      ].join('\n')}>
+        <span className="text-[10px] text-slate-500 font-medium mt-1 inline-flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-sm bg-emerald-500/30" />strong buying</span>
+          <span className="inline-flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-sm bg-rose-500/30" />strong selling</span>
+          <span className="inline-flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-sm bg-amber-400/30" />leaning</span>
+          <span>2d = days in a row</span><span>How it works</span>
+        </span>
+      </InfoDot>
+    </div>
+  );
+};
+
 /* ---- Oversold Bounce (15 Oct 2026; reworked 16 Oct) -----------------------------
    Modelled on Monis (x.com/mmonis), on the Liquid Leaders universe and payload (lib/leaders
    oversoldOf): ADR 6-15% names (stocks and leveraged bull ETFs) whose low today reached 1.5
@@ -2437,6 +2631,7 @@ const BRIEFING_SECTIONS: { label: string; color: string; blurb: string }[] = [
   /* Best Setups Today removed 9 Oct 2026 at the user's request: the
      breakout-watch picks lost money live (Model Book v2 down to $96.8k). */
   { label: 'Setups Summary', color: 'violet', blurb: 'All scans pooled — filter by source or setup pattern. One stop shop.' },
+  { label: 'Institutional Buys', color: 'indigo', blurb: 'Where large stock orders are net buying (left) and net selling (right) today. Top 10 each by net dollars. Order size, not who traded.' },
   { label: 'Top Movers', color: 'emerald', blurb: 'Biggest moves now. Volume-confirmed is tradeable; a thin gap is a fade.' },
   { label: 'Social Sentiment', color: 'violet', blurb: 'What StockTwits, Reddit and Bluesky are talking about most, and which way they lean. The crowd, not a signal.' },
   { label: 'Liquid Leaders', color: 'cyan', blurb: 'The ~1,000 most traded stocks: which are outrunning the market most, and which trade the heaviest volume.' },
@@ -2486,6 +2681,7 @@ const SECTION_HEADERS: Record<string, string[]> = {
   'Daily Setups Thesis': STD_HEADERS,
   'Reversal Swing Thesis': STD_HEADERS,
   'Setups Summary': STD_HEADERS,
+  'Institutional Buys': STD_HEADERS,
   '10/21 Thesis': STD_HEADERS,
   'EP9M Thesis': STD_HEADERS,
   '100-Bagger Thesis': STD_HEADERS,
@@ -2520,7 +2716,7 @@ const formatBriefingText = (text: string) => {
    placeholder after the one it follows when the text lacks it. */
 const withInteractive = (paras: string[]): string[] => {
   /* Removed cards: drop their placeholders from briefings built before (Chart Structure
-     10 Oct 2026, Momentum Leaders 12 Oct 2026, Institutional Buys 25 Nov 2026). */
+     10 Oct 2026, Momentum Leaders 12 Oct 2026). Institutional Buys is re-added below in its place. */
   const out = paras.filter(p => !p.startsWith('Chart Structure:') && !p.startsWith('Momentum Leaders:') && !p.startsWith('Institutional Buys:') && !REMOVED_THESIS.some(r => p.startsWith(r)));
   /* Oversold Bounce (15 Oct 2026) follows Liquid Leaders in briefings built before it existed. */
   if (!out.some(p => p.startsWith('Oversold Bounce:'))) {
@@ -2530,6 +2726,9 @@ const withInteractive = (paras: string[]): string[] => {
   /* Owner's order (30 Nov 2026): Top Movers, then $Vol Summary, Oversold Bounce, Liquid Leaders —
      applied here too so a briefing built before the change shows the same order. */
   const FOLLOW = ['$Vol Summary:', 'Oversold Bounce:', 'Liquid Leaders:'];
+  /* Institutional Buys (back 2 Dec 2026, on Webull large orders) sits under the Setups Summary, as it did. */
+  const under = out.findIndex(p => p.startsWith('Setups Summary:')), tmAt = out.findIndex(p => p.startsWith('Top Movers:'));
+  if (under >= 0 || tmAt >= 0) out.splice(under >= 0 ? under + 1 : tmAt, 0, 'Institutional Buys: interactive');
   const moved = FOLLOW.map(pre => out.find(p => p.startsWith(pre))).filter((p): p is string => p != null);
   const rest = out.filter(p => !moved.includes(p));
   const tm = rest.findIndex(p => p.startsWith('Top Movers:'));
@@ -2761,7 +2960,7 @@ export default function MarketSummary() {
   const [thesisEdge, setThesisEdge] = useState<Record<string, EdgeTier | null>>({});
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(() =>
     new Set([
-      ...BRIEFING_SECTIONS.map(s => s.label).filter(l => l !== 'Setups Summary' && l !== 'Best Setups Today' && l !== 'Top Movers' && l !== 'Liquid Leaders' && l !== 'Oversold Bounce' && l !== 'Momentum Leaders'),
+      ...BRIEFING_SECTIONS.map(s => s.label).filter(l => l !== 'Setups Summary' && l !== 'Institutional Buys' && l !== 'Best Setups Today' && l !== 'Top Movers' && l !== 'Liquid Leaders' && l !== 'Oversold Bounce' && l !== 'Momentum Leaders'),
       'hrsTop', 'topSetups', FLOW_KEY,
     ])
   );
@@ -2842,7 +3041,7 @@ export default function MarketSummary() {
     if (!mi?.briefing) return;
     if (!k) {
       setCollapsedSections(new Set([
-        ...BRIEFING_SECTIONS.map(s => s.label).filter(l => l !== 'Setups Summary' && l !== 'Best Setups Today' && l !== 'Top Movers' && l !== 'Liquid Leaders' && l !== 'Oversold Bounce' && l !== 'Momentum Leaders'),
+        ...BRIEFING_SECTIONS.map(s => s.label).filter(l => l !== 'Setups Summary' && l !== 'Institutional Buys' && l !== 'Best Setups Today' && l !== 'Top Movers' && l !== 'Liquid Leaders' && l !== 'Oversold Bounce' && l !== 'Momentum Leaders'),
         'hrsTop', 'topSetups', FLOW_KEY,
       ]));
       return;
@@ -3214,7 +3413,7 @@ export default function MarketSummary() {
                           const edgeOk = (t: string) => !activeEdge || secEdge?.[t] === activeEdge;
                           const rowEdgeMap = secEdge ?? modelEdgeMap;
                           if (label === 'Top Movers') publishMovers(rawBody, macroInsights?.etfMoversPara, moverView === 'early' ? bodyTickers : null, rowEdgeMap ?? undefined);
-                          else if (label && !['Liquid Leaders', 'Oversold Bounce', 'Social Sentiment', 'Sector Performance', 'Sector Concentration', 'Key Events', 'Sector Flow'].includes(label)) publishCard(label, bodyTickers, rowEdgeMap ?? undefined, Object.fromEntries(body.replace(/\|\|\|/g, '\n').split('\n').map(l => parseStdLine(l)).filter(Boolean).map(p => [p!.ticker, p!.rvol])), Object.fromEntries(body.replace(/\|\|\|/g, '\n').split('\n').map(l => parseStdLine(l)).filter(Boolean).map(p => [p!.ticker, p!.cnf])));   // the chart's watchlists (lib/cardsBus), with each row's RVOL and CNF
+                          else if (label && !['Liquid Leaders', 'Oversold Bounce', 'Institutional Buys', 'Social Sentiment', 'Sector Performance', 'Sector Concentration', 'Key Events', 'Sector Flow'].includes(label)) publishCard(label, bodyTickers, rowEdgeMap ?? undefined, Object.fromEntries(body.replace(/\|\|\|/g, '\n').split('\n').map(l => parseStdLine(l)).filter(Boolean).map(p => [p!.ticker, p!.rvol])), Object.fromEntries(body.replace(/\|\|\|/g, '\n').split('\n').map(l => parseStdLine(l)).filter(Boolean).map(p => [p!.ticker, p!.cnf])));   // the chart's watchlists (lib/cardsBus), with each row's RVOL and CNF
                           const neutralScore = label === 'EP9M Thesis' || label === 'Reversal Swing Thesis';
                           const copyTickers = activeEdge ? bodyTickers.filter(edgeOk) : bodyTickers;
                           const sectionAligns = !!label && ALIGNED_SECTIONS.has(label);
@@ -3444,6 +3643,8 @@ export default function MarketSummary() {
                                   orbWatch={orbWatch}
                                   edgeMap={modelEdgeMap}
                                 />
+                              ) : isOpen && label === 'Institutional Buys' ? (
+                                <InstitutionalBuys pool={setupPoolOsb} rsMap={macroInsights?.rsMap} stageMap={macroInsights?.stageMap} cnfMap={sentCnfMap} />
                               ) : isOpen && label === 'Best Setups Today' ? (
                                 <BestSetups watch={orbWatch} />
                               ) : isOpen && label === 'Social Sentiment' ? (
