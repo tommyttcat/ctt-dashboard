@@ -656,6 +656,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const touchedRef = useRef(false);
   const keepSpacing = useRef<number | null>(null);   // px per bar before a ticker / timeframe flip
   const barsRef = useRef<Bar[]>([]);
+  // The forming candle as the live ticks last left it (chart time), so a bar reload can't pull it back.
+  const liveBarRef = useRef<{ s: string; tf: string; at: number; b: { t: number; o: number; h: number; l: number; c: number } } | null>(null);
   const marksByTime = useRef<Map<number, string[]>>(new Map());
   const layerRef = useRef<DrawLayer | null>(null);
   const ohlcRef = useRef<Map<number, [number, number, number, number]>>(new Map());
@@ -875,6 +877,16 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     // `view` is empty until bars for this ticker and timeframe arrive, and strictly ordered.
     const shown = view.map(b => ({ ...b, t: T(b.t) as number }));
     const prevFirst = barsRef.current[0]?.t, prevRange = chart.timeScale().getVisibleLogicalRange();
+    /* Keep the live-tick candle over a reload's (owner, 1 Dec 2026: "the chart is kind of twitching" on the iPad):
+       the 15 s bar reload lags the 1 s ticks, so it pulled the forming candle back and the next tick pushed it on,
+       re-scaling the price axis twice a reload. The ticked bar wins at its own time, or is appended when the
+       reload doesn't have it yet. */
+    const lt = liveBarRef.current;
+    if (lt && lt.s === sym && lt.tf === tf && Date.now() - lt.at < 20_000 && shown.length) {   // a fresh tick only
+      const lastB = shown[shown.length - 1];
+      if (lt.b.t === lastB.t) shown[shown.length - 1] = { ...lastB, h: Math.max(lastB.h, lt.b.h), l: Math.min(lastB.l, lt.b.l), c: lt.b.c };
+      else if (lt.b.t > lastB.t && lt.b.t - lastB.t <= (isDaily ? 7 * 86400 : TF_MIN[tf] * 60 * 2)) shown.push({ ...lt.b, v: 0 });
+    }
     barsRef.current = shown;
     const src = chartType === 'ha' ? heikinAshi(shown) : shown;
     if (chartType === 'line' || chartType === 'area' || chartType === 'baseline') {
@@ -1250,6 +1262,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (time < last.t) return;
       const b = time === last.t ? { ...last, h: Math.max(last.h, tk.p), l: Math.min(last.l, tk.p), c: tk.p } : { t: time, o: tk.p, h: tk.p, l: tk.p, c: tk.p, v: 0 };
       if (time === last.t) bars[bars.length - 1] = b; else bars.push(b);
+      liveBarRef.current = { s: sym, tf, at: Date.now(), b: { t: b.t, o: b.o, h: b.h, l: b.l, c: b.c } };
       try {
         if (chartType === 'line' || chartType === 'area' || chartType === 'baseline') candle.update({ time: time as UTCTimestamp, value: b.c } as never);
         else candle.update({ time: time as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c } as never);
@@ -1340,10 +1353,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!candle) return;
     /* One price line per order / position, its title and price in ONE solid box on the axis (owner, 1 Dec 2026: the
        "price only" boxes were meant for the BDRD / ORH levels, not trades; two lines per trade had stacked three
-       224.20 boxes). Position: white (dark on the light theme), 2 px; orders: blue buy / orange sell. The tag layer
-       (brokerTags) stays, empty, for titles that may move off the axis later. */
-    const BUY = '#2563eb', SELL = '#ea580c';
-    const POS = light ? '#0f172a' : '#f1f5f9', POS_TEXT = light ? '#ffffff' : '#0b1220';
+       224.20 boxes). Position: green in profit / red at a loss, like TradingView (owner, 1 Dec 2026: "I don't like the
+       white"), 2 px; orders: blue buy / orange sell. The tag layer (brokerTags) stays, empty, for titles that may
+       move off the axis later. */
+    const BUY = '#2563eb', SELL = '#ea580c', POS_UP = '#16a34a', POS_DOWN = '#dc2626';
     if (!brokerTags.current || brokerTags.current.s !== candle) {
       const prim = new ShapesPrimitive('top');
       candle.attachPrimitive(prim);
@@ -1367,7 +1380,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const p = broker.positions.find(x => x.symbol === sym);
     if (p?.avg != null && p.qty) {
       const pl = p.pl ?? 0;
-      add(p.avg, POS, LineStyle.Solid, `${p.qty > 0 ? 'LONG' : 'SHORT'} ${Math.abs(p.qty)} · ${pl >= 0 ? '+' : '−'}$${Math.abs(pl).toFixed(2)}`, 2, POS_TEXT);
+      add(p.avg, pl >= 0 ? POS_UP : POS_DOWN, LineStyle.Solid, `${p.qty > 0 ? 'LONG' : 'SHORT'} ${Math.abs(p.qty)} · ${pl >= 0 ? '+' : '−'}$${Math.abs(pl).toFixed(2)}`, 2);
     }
     brokerTags.current.items = items;
     drawBrokerTags();
