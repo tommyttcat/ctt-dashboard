@@ -519,6 +519,20 @@ export default function CttChart() {
       .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
   }, []);
 
+  /* Benzinga Pro's squawk in its own small window (owner, 2 Dec 2026: "just the pop-up button"; Benzinga refuses to be
+     embedded). A second press brings that window forward and never reloads it, which would stop the audio: the window
+     is found by name even after the chart reloads, and only a brand-new (blank, readable) one is sent to Benzinga. */
+  const squawkWin = useRef<Window | null>(null);
+  const openSquawk = useCallback(() => {
+    if (squawkWin.current && !squawkWin.current.closed) { squawkWin.current.focus(); return; }
+    const w = window.open('', 'ctt_bz_squawk', 'popup=yes,width=560,height=720');
+    if (!w) { setFlash('The browser blocked the squawk window — allow pop-ups for this site'); return; }
+    squawkWin.current = w;
+    let blank = false;
+    try { blank = w.location.href === 'about:blank' || w.location.href === ''; } catch { /* already on Benzinga */ }
+    if (blank) w.location.href = 'https://pro.benzinga.com/dashboard';
+    w.focus();
+  }, []);
   /* The trade tags' hover buttons (owner, 2 Dec 2026, TradingView's): ⊖ on an order cancels it, ⊖ on the position
      flattens it (⇧F), SL / TP dragged off the position set a stop loss / take profit for all of it (OCO when both). */
   const tradeAction = useCallback((s: string, a: TradeAction) => {
@@ -977,6 +991,7 @@ export default function CttChart() {
         <div className="shrink-0 flex"><MarketStrip fixture={fixture} onPick={go} /></div>
 
         <div className="shrink-0 flex items-center gap-1">
+          <span className="hidden md:block"><HeadBtn onClick={openSquawk} label="Benzinga Pro squawk: opens in its own window — press play on Equity Squawk there"><IconSquawk /></HeadBtn></span>
           <HeadBtn onClick={() => activeHandle()?.screenshot()} label="Download a picture of the chart"><IconCamera /></HeadBtn>
           <button onClick={() => setDrawer(true)} className="flex items-center gap-2 h-8 px-3 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] text-[12px] font-semibold hover:brightness-110 transition">
             <IconGrid /> Cards
@@ -1449,6 +1464,10 @@ export function regimeWord(code: string | undefined | null): string {
   if (!m) return code;
   const rest = m[2].trim();
   return `${REGIME_WORD[m[1]] ?? m[1]}${rest ? ' ' + rest : ''}`;
+}
+
+function IconSquawk() {   // a speaker with sound waves
+  return <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" /><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" /></svg>;
 }
 
 function IconAutoHide() {
