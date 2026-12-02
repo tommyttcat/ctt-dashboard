@@ -6,7 +6,6 @@
    Outside regular hours a limit order goes in as a DAY extended-hours order, the only kind Alpaca takes then. */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { poll } from '@/lib/poll';
 import { limitFromLast, type OrderType } from '@/lib/alpaca';
 import EquityLine from './EquityLine';
@@ -29,7 +28,7 @@ function rthNow(): boolean {
   return m >= 570 && m < 960;
 }
 
-export default function TradePanel({ sym, last, fixture, onPick, ticketHost }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void; ticketHost?: HTMLElement | null }) {
+export default function TradePanel({ sym, last, fixture, onPick }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void }) {
   const [d, setD] = useState<Data | null>(null);
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const [qty, setQty] = useState('');
@@ -107,7 +106,7 @@ export default function TradePanel({ sym, last, fixture, onPick, ticketHost }: {
     + (ext ? ' · ext' : '');
   const field = 'h-8 w-full rounded-md bg-[var(--raise)] border border-[var(--line)] px-2 text-[12px] tabular-nums outline-none focus:border-[var(--accent)]';
 
-  /* The order ticket, hotkeys and open orders are pinned to the bottom of the column (owner, 2 Dec 2026: "always in the same
+  /* The whole panel is pinned to the bottom of the column, the ticket last (owner, 2 Dec 2026: "always in the same
      spot"): every line under the Buy / Sell buttons keeps its height, and the orders scroll in their own box. */
   const ticket = (
     <div className="space-y-2.5">
@@ -184,7 +183,9 @@ export default function TradePanel({ sym, last, fixture, onPick, ticketHost }: {
   );
 
   return (
-    <div className="space-y-3">
+    <div className="flex min-h-0 flex-col gap-2.5">
+      {/* On a short window this part scrolls, never the ticket under it. */}
+      <div className="min-h-0 space-y-2.5 overflow-y-auto overscroll-contain">
       {/* Account */}
       <div className="grid grid-cols-2 gap-1.5">
         {([
@@ -207,6 +208,7 @@ export default function TradePanel({ sym, last, fixture, onPick, ticketHost }: {
       {(d.positions ?? []).length > 0 && (
         <div className="rounded-lg bg-[var(--raise)] px-2.5 py-1.5">
           <div className="mb-0.5 text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Positions · {(d.positions ?? []).length}</div>
+          <div className="max-h-[138px] overflow-y-auto overscroll-contain">
           {(d.positions ?? []).map(p => {
             const working = orders.filter(o => o.symbol === p.symbol);
             const here = p.symbol === sym;
@@ -236,10 +238,12 @@ export default function TradePanel({ sym, last, fixture, onPick, ticketHost }: {
               </div>
             );
           })}
+          </div>
         </div>
       )}
 
-      {ticketHost ? createPortal(ticket, ticketHost) : ticket}
+      </div>
+      <div className="shrink-0">{ticket}</div>
     </div>
   );
 }

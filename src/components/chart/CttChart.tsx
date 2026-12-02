@@ -33,6 +33,7 @@
 
 import { subscribeData } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { bdrdZones, type Zone } from '@/lib/chart/bdrdZones';
 import { cttRead } from '@/lib/chart/rating';
 import type { StreetItem } from '@/lib/news/street';
@@ -777,7 +778,7 @@ export default function CttChart() {
   }, [drawer, activeHandle, setTimeframe, toggleFav, sym]);
 
   const ctx = pi?.ctx ?? null, stage = pi?.stage ?? null, lastReg = pi?.lastReg, lastRmv = pi?.lastRmv, lastRme = pi?.lastRme, today = pi?.today;
-  const [ticketHost, setTicketHost] = useState<HTMLDivElement | null>(null);   // where the Trade panel pins its order ticket
+  const [ticketHost, setTicketHost] = useState<HTMLDivElement | null>(null);   // the pinned bottom of the right column: the Trade panel
   const drawings = pi?.drawings ?? [];
   const bz = pi?.bdrdCluster?.some(r => r.role !== 'off') ? bdrdZones(pi.bdrdCluster, pi.bdrdBase ?? [], pi.tf, pi.last, pi.today?.atr ?? null) : null;
   const bLevels = pi?.bLevels ?? [];
@@ -1125,7 +1126,7 @@ export default function CttChart() {
         {panelOpen && (
           <DockAside side="right" pinned={dockPin.right} onPin={() => setDockPin(p => ({ ...p, right: !p.right }))} widthCls="md:w-[340px]"
             className="border-t md:border-t-0 md:border-l border-[var(--line)]"
-            footer={<div ref={setTicketHost} className="shrink-0 border-t border-[var(--line)] bg-[var(--panel)] px-4 py-2.5 text-[12px] leading-[1.55] empty:hidden md:max-h-[62%] md:overflow-y-auto" />}>
+            footer={<div ref={setTicketHost} className="flex shrink-0 flex-col bg-[var(--panel)] text-[12px] leading-[1.55] empty:hidden md:max-h-[85%]" />}>
             {/* In the ATHI-on-top layouts these are tabs in the top row instead (owner, 2 Dec 2026). */}
             {topN(grid) !== 1 && <TodayEvents current={sym} onPick={go} fixture={fixture} />}
             <Section title="On CTT today">
@@ -1318,16 +1319,16 @@ export default function CttChart() {
             })()}
             </FoldSection>
 
-            {/* Order ticket + account, Alpaca paper: under Volatility & stretch and BDRD, with a clear break above it
-                (owner, 2 Dec 2026). */}
-            {!isBreadthSym(sym) && (
+            {/* Account, positions, ticket and orders (Alpaca paper), pinned to the bottom of the column as one block, with a clear
+                break above it (owner, 2 Dec 2026: "always in the same spot", "this should stay with it"). */}
+            {!isBreadthSym(sym) && ticketHost && createPortal(
               <>
-                <div className="h-5 border-b border-[var(--line)] bg-[var(--bg)]" aria-hidden />
-                <Section title="Trade · paper">
-                  <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} ticketHost={ticketHost} />
-                </Section>
-              </>
-            )}
+                <div className="h-4 shrink-0 border-y border-[var(--line)] bg-[var(--bg)]" aria-hidden />
+                <div className="flex min-h-0 flex-col px-4 py-2.5">
+                  <h3 className="mb-1.5 shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Trade · paper</h3>
+                  <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} />
+                </div>
+              </>, ticketHost)}
           </DockAside>
         )}
       </div>
