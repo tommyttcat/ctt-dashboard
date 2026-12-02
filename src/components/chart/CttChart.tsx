@@ -1261,13 +1261,12 @@ export default function CttChart() {
             )}
 
             {/* Volatility and BDRD, one section that folds to a summary line (owner, 2 Dec 2026). */}
-            <FoldSection id="ctt_fold_vol" title="Volatility & levels" summary={<>
+            <FoldSection id="ctt_fold_vol" title="Volatility & levels" summary2={bz && ([['Res', bz.resistance, 'var(--down)'], ['Sup', bz.support, '#5b8dff']] as const).map(([k, x, c]) => (
+              <span key={k}>{k} {x ? <><b className="font-semibold" style={{ color: c }}>{x.lo === x.hi ? fmt(x.lo) : `${fmt(x.lo)}–${fmt(x.hi)}`}</b> {x.dist >= 0 ? '+' : '−'}{Math.abs(x.dist).toFixed(1)}%</> : 'none'}</span>
+            ))} summary={<>
               {lastReg && <span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span>}
               <span title="RMV: how busy price is (0–100)">RMV <b className="font-semibold text-[var(--text)]">{lastRmv == null ? '—' : lastRmv.toFixed(0)}</b></span>
               <span title="RME: stretch from the 50 SMA (−100 to +100)">RME <b className="font-semibold text-[var(--text)]">{lastRme == null ? '—' : lastRme.toFixed(0)}</b></span>
-              {bz && ([['Res', bz.resistance, 'var(--down)'], ['Sup', bz.support, '#5b8dff']] as const).map(([k, x, c]) => (
-                <span key={k} title={x ? `${k === 'Res' ? 'Resistance' : 'Support'} ${x.dist >= 0 ? '+' : '−'}${Math.abs(x.dist).toFixed(1)}% away` : undefined}>{k} <b className="font-semibold" style={x ? { color: c } : undefined}>{x ? fmt(k === 'Res' ? x.lo : x.hi) : '—'}</b></span>
-              ))}
             </>}>
               <Meter label="RMV" value={lastRmv ?? null} min={0} max={100}
                 zones={[{ to: 20, color: 'rgba(168,85,247,0.55)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(249,115,22,0.55)' }]}
@@ -1544,7 +1543,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
    this browser; the server always draws it open, so the page hydrates cleanly. */
 const foldSubs = new Set<() => void>();
 const onFold = (f: () => void) => { foldSubs.add(f); return () => { foldSubs.delete(f); }; };
-function FoldSection({ id, title, summary, children }: { id: string; title: string; summary: React.ReactNode; children: React.ReactNode }) {
+function FoldSection({ id, title, summary, summary2, children }: { id: string; title: string; summary: React.ReactNode; summary2?: React.ReactNode; children: React.ReactNode }) {
   const open = useSyncExternalStore(onFold, () => { try { return localStorage.getItem(id) !== '0'; } catch { return true; } }, () => true);
   const toggle = () => { try { localStorage.setItem(id, open ? '0' : '1'); } catch { /* storage off */ } foldSubs.forEach(f => f()); };
   return (
@@ -1555,6 +1554,7 @@ function FoldSection({ id, title, summary, children }: { id: string; title: stri
           <span className={`ml-auto text-[10px] text-[var(--faint)] transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
         </span>
         {!open && <span className="mt-0.5 flex items-baseline justify-between gap-2 whitespace-nowrap text-[10px] text-[var(--muted)] tabular-nums">{summary}</span>}
+        {!open && summary2 && <span className="flex items-baseline justify-between gap-2 overflow-hidden whitespace-nowrap text-[10px] text-[var(--muted)] tabular-nums">{summary2}</span>}
       </button>
       {open && children}
     </section>
