@@ -25,16 +25,34 @@ async function bzTab() {
   return all.sort((x, y) => rank(x) - rank(y))[0] || null;
 }
 
-/** Opens the tab once, however many presses arrive, and waits for Benzinga to be ready. */
+/* The Benzinga tab this add-on opened (never one the owner opened): closed again when squawk stops. */
+const mine = async () => (await chrome.storage.session.get('tab')).tab ?? null;
+const setMine = id => chrome.storage.session.set({ tab: id });
+async function closeMine() {
+  const id = await mine();
+  if (id == null) return;
+  await setMine(null);
+  await chrome.tabs.remove(id).catch(() => {});
+}
+async function ready(tab, tries) {
+  for (let i = 0; i < tries; i++) {
+    await wait(500);
+    const r = await ask(tab, { cmd: 'status' });
+    if (r && r.state !== 'loading') return true;
+  }
+  return false;
+}
+/** Opens Benzinga once, however many presses arrive: in a minimized window the owner never has to look at. If
+ *  Benzinga's squawk button doesn't appear there, in a pinned background tab instead. */
 async function openTab() {
   opening ??= (async () => {
     try {
-      const tab = await chrome.tabs.create({ url: DASH, pinned: true, active: false });
-      for (let i = 0; i < 40; i++) {
-        await wait(500);
-        const r = await ask(tab, { cmd: 'status' });
-        if (r && r.state !== 'loading') return tab;
-      }
+      const w = await chrome.windows.create({ url: DASH, state: 'minimized' }).catch(() => null);
+      let tab = w?.tabs?.[0];
+      if (tab) { await setMine(tab.id); if (await ready(tab, 36)) return tab; await closeMine(); }
+      tab = await chrome.tabs.create({ url: DASH, pinned: true, active: false });
+      await setMine(tab.id);
+      await ready(tab, 30);
       return tab;
     } finally { opening = null; }
   })();
@@ -48,7 +66,7 @@ async function run({ cmd, sdp }) {
   if (cmd === 'show') {
     tab ??= await chrome.tabs.create({ url: DASH, pinned: true });
     await chrome.tabs.update(tab.id, { active: true });
-    await chrome.windows.update(tab.windowId, { focused: true });
+    await chrome.windows.update(tab.windowId, { state: 'normal', focused: true });
     return { state: 'shown' };
   }
   if (!tab && cmd !== 'play') return { state: 'no-tab' };
@@ -58,10 +76,16 @@ async function run({ cmd, sdp }) {
     if (tab.discarded) { await chrome.tabs.reload(tab.id); await wait(6000); }
     await chrome.tabs.update(tab.id, { autoDiscardable: false });   // Chrome's memory saver must not put it to sleep
   }
-  return (await reach(tab, { cmd, sdp })) || { state: 'reload-bz' };
+  const out = (await reach(tab, { cmd, sdp })) || { state: 'reload-bz' };
+  if (cmd === 'stop' && tab.id === await mine()) await closeMine();
+  return out;
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (sender.origin === 'https://pro.benzinga.com') {   // the chart has been gone 2 minutes: squawk stopped, close up
+    if (msg.cmd === 'done') mine().then(id => { if (id === sender.tab?.id) closeMine(); });
+    return;
+  }
   if (!CTT.includes(sender.origin)) return;
   if (msg.cmd === 'update') { reply({ state: 'reload' }); setTimeout(() => chrome.runtime.reload(), 200); return; }   // pick up new files
   run(msg).then(reply, () => reply({ state: 'error' }));

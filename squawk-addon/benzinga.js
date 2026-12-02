@@ -5,6 +5,7 @@
   const icon = () => document.querySelector('.TUTORIAL_MenuBar-Squawk');
   const players = () => [...(icon()?.parentElement?.querySelectorAll('audio') ?? [])];
   const live = a => !!a.srcObject && a.srcObject.active !== false && a.srcObject.getAudioTracks().some(t => t.readyState === 'live');
+  let panel = '', panelAt = 0;       // Benzinga's own words ("Connected. Waiting for audio..."), read once a minute
   let detail = '', pc = null, sender = null, idle = null;
   for (const b of document.querySelectorAll('button')) if (b.textContent === 'Click to turn on squawk sound') b.parentElement.remove();   // left by version 1.2
 
@@ -25,7 +26,9 @@
   }
   const panelOpen = () => { const r = row(); return !!r && r.button.getClientRects().length > 0; };
 
-  async function withPanel(fn) {
+  let turn = Promise.resolve();      // one at a time: a status look must never cut into a Play or Stop press
+  const withPanel = fn => { const next = turn.then(() => usePanel(fn)); turn = next.catch(() => {}); return next; };
+  async function usePanel(fn) {
     const was = panelOpen();
     if (!was) {
       const i = icon();
@@ -44,7 +47,7 @@
 
   function state() {
     if (!icon()) return { state: /^\/(login|register|reset)/.test(location.pathname) ? 'sign-in' : 'loading' };
-    return { state: players().some(live) ? 'live' : 'stopped', detail };
+    return { state: players().some(live) ? 'live' : 'stopped', detail, panel };
   }
   /* The chart plays it, so this page is muted (no doubled sound). Chrome only pulls a live sound in while some player
      in the page is running, and in a page that was never clicked it runs a muted VIDEO player but not a muted audio
@@ -76,7 +79,7 @@
     p.onconnectionstatechange = () => {
       clearTimeout(idle);
       // No chart listening for 2 minutes (closed or reloaded): hang up on Benzinga too.
-      if (p === pc && p.connectionState !== 'connected') idle = setTimeout(() => { if (p === pc) press(false); }, 120_000);
+      if (p === pc && p.connectionState !== 'connected') idle = setTimeout(async () => { if (p !== pc) return; await press(false); chrome.runtime.sendMessage({ cmd: 'done' }).catch(() => {}); }, 120_000);
     };
     await p.setLocalDescription(await p.createOffer());
     await gathered(p);
@@ -92,7 +95,7 @@
 
   async function press(play) {
     if (!icon()) return state();
-    detail = '';
+    detail = ''; panel = ''; panelAt = 0;
     await withPanel(async r => {
       if (!r) { detail = 'Could not find Equity Squawk on the Benzinga page'; return; }
       if (r.locked) { detail = 'Benzinga shows Equity Squawk as locked'; return; }
@@ -122,7 +125,11 @@
     if (cmd === 'link') { if (pc?.connectionState === 'connected') return state(); const o = await offer(); return o ? { ...state(), offer: o } : state(); }
     if (cmd === 'answer') { if (pc?.signalingState === 'have-local-offer') await pc.setRemoteDescription({ type: 'answer', sdp }); return state(); }
     if (cmd === 'debug') return debug();
-    if (cmd === 'status') await follow();
+    if (cmd === 'status') {
+      await follow();
+      // Only while this tab is in the background, so the panel never opens in front of the owner.
+      if (document.hidden && pc?.connectionState === 'connected' && Date.now() - panelAt > 60_000) { panelAt = Date.now(); withPanel(async r => { panel = r?.status || ''; }).catch(() => {}); }
+    }
     return state();
   }
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {

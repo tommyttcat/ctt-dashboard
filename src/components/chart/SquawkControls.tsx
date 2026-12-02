@@ -6,7 +6,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
-type Reply = { id?: number; hello?: boolean; version?: string; state?: string; muted?: boolean; volume?: number; detail?: string };
+type Reply = { id?: number; hello?: boolean; version?: string; state?: string; muted?: boolean; volume?: number; detail?: string; talking?: boolean; heardAt?: number | null; panel?: string };
+const NEED = [2, 1];   // the add-on version this page expects
+const isOld = (v: string) => { const [a, b] = v.split('.').map(Number); return a < NEED[0] || (a === NEED[0] && (b || 0) < NEED[1]); };
+const TIME = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 const NOTE: Record<string, string> = {
   'sign-in': 'Sign in to Benzinga Pro in its tab, then press play again',
   old: 'Refresh the CTT Squawk add-on at chrome://extensions, then reload this page',
@@ -21,7 +24,8 @@ const FIX: Record<string, string> = { 'sign-in': 'Sign in to Benzinga', 'reload-
 
 export default function SquawkControls({ onNote }: { onNote: (s: string) => void }) {
   const [on, setOn] = useState(false);        // the add-on is there
-  const [old, setOld] = useState(false);      // the add-on needs a refresh
+  const [ver, setVer] = useState('');
+  const old = !!ver && isOld(ver);             // the add-on needs a refresh
   const [busy, setBusy] = useState(false);
   const [st, setSt] = useState<Reply>({});
   const seq = useRef(0);
@@ -38,7 +42,7 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
     const onMsg = (e: MessageEvent) => {
       if (e.source !== window || e.origin !== window.location.origin || e.data?.source !== 'ctt-squawk-addon') return;
       const r = e.data as Reply;
-      if (r.hello) { setOn(true); setOld(Number((r.version ?? '1').split('.')[0]) < 2); return; }
+      if (r.hello) { setOn(true); setVer(r.version ?? '1.0'); return; }
       const done = r.id != null ? waiting.current.get(r.id) : undefined;
       if (done) { waiting.current.delete(r.id as number); done(r); }
     };
@@ -59,10 +63,15 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
 
   if (!on) return null;
 
+  /* From 2.0 the add-on can pick up its new files itself; older ones need the arrow at chrome://extensions. */
+  const refresh = () => {
+    if (Number(ver.split('.')[0]) < 2) { onNote(NOTE.old); return; }
+    ask('update'); setTimeout(() => window.location.reload(), 1500);
+  };
   const toggle = async () => {
-    if (old) { onNote(NOTE.old); return; }
+    if (old) { refresh(); return; }
     setBusy(true);
-    const r = await ask(live ? 'stop' : 'play', undefined, 40_000);   // first play may have to open and load Benzinga
+    const r = await ask(live ? 'stop' : 'play', undefined, 60_000);   // the add-on may have to open and load Benzinga, hidden
     setSt(r); setBusy(false);
     if (r.state === 'playing' || (live && r.state === 'stopped')) return;
     onNote(r.detail || NOTE[r.state ?? ''] || 'Squawk did not start');
@@ -78,7 +87,7 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
         <svg viewBox="0 0 24 24" className={`w-3 h-3 ${busy ? 'animate-pulse' : ''}`} fill="currentColor">{live ? <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /> : <path d="M8 5l11 7-11 7z" />}</svg>
         Squawk
       </button>
-      {old && <span className="whitespace-nowrap text-[11px] text-[var(--warn)]" title={NOTE.old}>Refresh the add-on</span>}
+      {old && <button onClick={refresh} title="Updates the squawk add-on and reloads this page" className="whitespace-nowrap text-[11px] text-[var(--warn)] hover:underline">Update squawk</button>}
       {!busy && FIX[st.state ?? ''] && <button onClick={() => ask('show')} title={NOTE[st.state ?? '']} className="whitespace-nowrap text-[11px] text-[var(--warn)] hover:underline">{FIX[st.state ?? '']}</button>}
       {live && <>
         <button onClick={mute} title={st.muted ? 'Unmute squawk' : 'Mute squawk'} aria-label={st.muted ? 'Unmute squawk' : 'Mute squawk'} aria-pressed={!!st.muted}
@@ -86,6 +95,10 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
           <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" />{st.muted ? <path d="M16 9.5l5 5M21 9.5l-5 5" /> : <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" />}</svg>
         </button>
         <input type="range" min={0} max={100} value={st.volume ?? 50} onChange={e => volume(Number(e.target.value))} onPointerUp={e => e.currentTarget.blur()} aria-label="Squawk volume" title={`Squawk volume ${st.volume ?? 50}`} className="h-1 w-16 accent-[var(--accent)]" />
+        <span className="flex items-center gap-1 whitespace-nowrap text-[11px]" title={st.panel ? `Benzinga says: ${st.panel}` : undefined}>
+          <span className={`h-1.5 w-1.5 rounded-full ${st.talking ? 'animate-pulse' : ''}`} style={{ background: st.talking ? 'var(--up)' : 'var(--faint)' }} />
+          {st.talking ? 'Talking' : st.heardAt ? `Quiet · last heard ${TIME.format(new Date(st.heardAt))}` : /receiving/i.test(st.panel ?? '') ? 'Benzinga on air · nothing heard yet' : 'Connected · nobody talking yet'}
+        </span>
       </>}
     </span>
   );

@@ -18,7 +18,7 @@
     setTimeout(r, 2000);
   });
   const linked = () => pc?.connectionState === 'connected' && !!out && !out.paused;
-  function unlink() { pc?.close(); pc = null; out?.remove(); out = null; }
+  function unlink() { energy = null; talking = false; pc?.close(); pc = null; out?.remove(); out = null; }
 
   async function link(sdp) {
     unlink();
@@ -36,7 +36,18 @@
     await out.play().catch(() => {});
     return linked();
   }
-  const mine = state => ({ state, volume: vol, muted });
+  let energy = null, heardAt = null, talking = false;
+  /** Is there sound right now, measured on what this tab is receiving. */
+  async function listen() {
+    if (!linked()) { energy = null; talking = false; return; }
+    for (const x of (await pc.getStats()).values()) {
+      if (x.type !== 'inbound-rtp' || x.kind !== 'audio' || x.totalAudioEnergy == null) continue;
+      talking = energy != null && x.totalAudioEnergy - energy > 1e-4;
+      energy = x.totalAudioEnergy;
+      if (talking) heardAt = Date.now();
+    }
+  }
+  const mine = state => ({ state, volume: vol, muted, talking, heardAt });
 
   async function run(cmd, value) {
     if (cmd === 'mute' || cmd === 'unmute') { muted = cmd === 'mute'; if (out) out.muted = muted; return mine(linked() ? 'playing' : 'stopped'); }
@@ -58,7 +69,8 @@
       if (again?.offer && await link(again.offer)) return mine('playing');
       unlink();
     }
-    return mine(linked() ? 'playing' : 'stopped');
+    await listen();
+    return { ...mine(linked() ? 'playing' : 'stopped'), panel: r.panel };
   }
 
   let queue = Promise.resolve();                 // one at a time, so a status check never cuts into a play
