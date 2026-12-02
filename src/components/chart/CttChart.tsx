@@ -1260,27 +1260,9 @@ export default function CttChart() {
               </section>
             )}
 
-            {/* Volatility and BDRD, one section that folds to a summary line (owner, 2 Dec 2026). */}
-            <FoldSection id="ctt_fold_vol" title="Volatility & levels" summary2={bz && ([['Res', bz.resistance, 'var(--down)'], ['Sup', bz.support, '#5b8dff']] as const).map(([k, x, c]) => (
-              <span key={k}>{k} {x ? <><b className="font-semibold" style={{ color: c }}>{x.lo === x.hi ? fmt(x.lo) : `${fmt(x.lo)}–${fmt(x.hi)}`}</b> {x.dist >= 0 ? '+' : '−'}{Math.abs(x.dist).toFixed(1)}%</> : 'none'}</span>
-            ))} summary={<>
-              {lastReg && <span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span>}
-              <span title="RMV: how busy price is (0–100)">RMV <b className="font-semibold text-[var(--text)]">{lastRmv == null ? '—' : lastRmv.toFixed(0)}</b></span>
-              <span title="RME: stretch from the 50 SMA (−100 to +100)">RME <b className="font-semibold text-[var(--text)]">{lastRme == null ? '—' : lastRme.toFixed(0)}</b></span>
-            </>}>
-              <Meter label="RMV" value={lastRmv ?? null} min={0} max={100}
-                zones={[{ to: 20, color: 'rgba(168,85,247,0.55)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(249,115,22,0.55)' }]}
-                word={lastRmv == null ? '—' : lastReg?.squeeze ? `Squeeze · ${lastReg.sqzBars} bars` : lastRmv >= 70 ? 'Expanding' : 'Normal'}
-                tip="RMV — how busy price is versus its last 15 bars (0 quietest, 100 busiest). Under 20 is a squeeze, 70+ is expansion." />
-              <Meter label="RME" value={lastRme ?? null} min={-100} max={100}
-                zones={[{ to: -70, color: 'rgba(34,197,94,0.5)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(239,68,68,0.5)' }]}
-                word={lastRme == null ? '—' : lastRme >= 70 ? 'Overbought' : lastRme <= -70 ? 'Oversold' : lastRme >= 0 ? 'Above the 50 SMA' : 'Below the 50 SMA'}
-                tip="RME — stretch from the 50 SMA, scaled to the biggest stretch of the last 250 bars (−100 to +100). Beyond ±70 is stretched." />
-              {lastReg?.live && <p className="mt-1 text-[10px] leading-[1.45] text-[var(--muted)]"><span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span> · {lastReg.live}.</p>}
-            {bz && pi?.bdrdCluster && (() => {
-              const z = bz;
-              /* One row per zone, like the RMV / RME meters (owner, 1 Dec 2026: "way smaller like RMVE"):
-                 RES / SUP · price range · distance · "timeframes · strength" (cut short; the full line on hover). */
+            {/* Volatility and BDRD, one section (owner, 2 Dec 2026). Folded: the BDRD support / resistance rows. Open: both in full,
+                as they were as two sections. With no BDRD levels, folded shows the volatility line instead. */}
+            {(() => {
               const zone = (kind: 'S' | 'R', x: Zone | null) => {
                 const note = x ? `${x.tfs.join(' · ')} ${x.tfs.length > 1 ? 'agree' : 'only'}${x.strength >= 6 ? ' · strong' : x.strength >= 3 ? ' · moderate' : ' · light'}` : '';
                 return (
@@ -1294,14 +1276,27 @@ export default function CttChart() {
                   </div>
                 );
               };
+              const rows = bz && <div className="space-y-0.5">{zone('R', bz.resistance)}{zone('S', bz.support)}</div>;
               return (
-                <div className="mt-2">
-                  <h4 className="mb-0.5 text-[10px] text-[var(--faint)]">BDRD support & resistance</h4>
-                  <div className="space-y-0.5">
-                    {zone('R', z.resistance)}
-                    {zone('S', z.support)}
-                  </div>
-                  {/* Open means everything (owner, 2 Dec 2026): the per-timeframe list is no longer tucked away. */}
+                <FoldSection id="ctt_fold_vol" title="Volatility & stretch" foldedTitle={bz ? 'BDRD support & resistance' : 'Volatility & stretch'}
+                  folded={rows || <div className="flex items-baseline justify-between gap-2 whitespace-nowrap text-[10px] text-[var(--muted)] tabular-nums">
+              {lastReg && <span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span>}
+              <span title="RMV: how busy price is (0–100)">RMV <b className="font-semibold text-[var(--text)]">{lastRmv == null ? '—' : lastRmv.toFixed(0)}</b></span>
+              <span title="RME: stretch from the 50 SMA (−100 to +100)">RME <b className="font-semibold text-[var(--text)]">{lastRme == null ? '—' : lastRme.toFixed(0)}</b></span>
+                  </div>}>
+              <Meter label="RMV" value={lastRmv ?? null} min={0} max={100}
+                zones={[{ to: 20, color: 'rgba(168,85,247,0.55)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(249,115,22,0.55)' }]}
+                word={lastRmv == null ? '—' : lastReg?.squeeze ? `Squeeze · ${lastReg.sqzBars} bars` : lastRmv >= 70 ? 'Expanding' : 'Normal'}
+                tip="RMV — how busy price is versus its last 15 bars (0 quietest, 100 busiest). Under 20 is a squeeze, 70+ is expansion." />
+              <Meter label="RME" value={lastRme ?? null} min={-100} max={100}
+                zones={[{ to: -70, color: 'rgba(34,197,94,0.5)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(239,68,68,0.5)' }]}
+                word={lastRme == null ? '—' : lastRme >= 70 ? 'Overbought' : lastRme <= -70 ? 'Oversold' : lastRme >= 0 ? 'Above the 50 SMA' : 'Below the 50 SMA'}
+                tip="RME — stretch from the 50 SMA, scaled to the biggest stretch of the last 250 bars (−100 to +100). Beyond ±70 is stretched." />
+              {lastReg?.live && <p className="mt-1 text-[10px] leading-[1.45] text-[var(--muted)]"><span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span> · {lastReg.live}.</p>}
+                  {rows && pi?.bdrdCluster && (
+                    <div className="mt-3">
+                      <h4 className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">BDRD support & resistance</h4>
+                      {rows}
                     <div className="mt-1.5 space-y-0.5 text-[10px]">
                       {pi.bdrdCluster.filter(r => r.role !== 'off').map(r => (
                         <div key={r.slot} title={r.tip} className="grid grid-cols-[38px_44px_1fr] items-center gap-2 tabular-nums">
@@ -1311,10 +1306,11 @@ export default function CttChart() {
                         </div>
                       ))}
                     </div>
-                </div>
+                    </div>
+                  )}
+                </FoldSection>
               );
             })()}
-            </FoldSection>
 
             {/* Account, positions, ticket and orders (Alpaca paper), pinned to the bottom of the column as one block, with a clear
                 break above it (owner, 2 Dec 2026: "always in the same spot", "this should stay with it"). */}
@@ -1537,24 +1533,20 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-/* A section that folds to one line (owner, 2 Dec 2026: "collapsable but with summary"). Open or folded is remembered in
+/* A section that folds to a short form (owner, 2 Dec 2026: "collapsable but with summary"). Open or folded is remembered in
    this browser; the server always draws it open, so the page hydrates cleanly. */
 const foldSubs = new Set<() => void>();
 const onFold = (f: () => void) => { foldSubs.add(f); return () => { foldSubs.delete(f); }; };
-function FoldSection({ id, title, summary, summary2, children }: { id: string; title: string; summary: React.ReactNode; summary2?: React.ReactNode; children: React.ReactNode }) {
+function FoldSection({ id, title, foldedTitle, folded, children }: { id: string; title: string; foldedTitle: string; folded: React.ReactNode; children: React.ReactNode }) {
   const open = useSyncExternalStore(onFold, () => { try { return localStorage.getItem(id) !== '0'; } catch { return true; } }, () => true);
   const toggle = () => { try { localStorage.setItem(id, open ? '0' : '1'); } catch { /* storage off */ } foldSubs.forEach(f => f()); };
   return (
     <section className="px-4 py-2.5 border-b border-[var(--line)] text-[12px] leading-[1.55]">
-      <button onClick={toggle} aria-expanded={open} className={`block w-full text-left outline-none ${open ? 'mb-1' : ''}`}>
-        <span className="flex items-baseline">
-          <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">{title}</h3>
-          <span className={`ml-auto text-[10px] text-[var(--faint)] transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
-        </span>
-        {!open && <span className="mt-0.5 flex items-baseline justify-between gap-2 whitespace-nowrap text-[10px] text-[var(--muted)] tabular-nums">{summary}</span>}
-        {!open && summary2 && <span className="flex items-baseline justify-between gap-2 overflow-hidden whitespace-nowrap text-[10px] text-[var(--muted)] tabular-nums">{summary2}</span>}
+      <button onClick={toggle} aria-expanded={open} title={open ? 'Show less' : 'Show everything'} className="mb-1 flex w-full items-baseline text-left outline-none">
+        <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">{open ? title : foldedTitle}</h3>
+        <span className={`ml-auto text-[10px] text-[var(--faint)] transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
       </button>
-      {open && children}
+      {open ? children : folded}
     </section>
   );
 }
