@@ -1471,7 +1471,7 @@ function Meter({ label, value, min, max, zones, word, tip }: { label: string; va
 /* RMVE regime codes in words (owner, 1 Dec 2026: "CIL and others can be full word here"). */
 /* Short word + arrow (owner, 1 Dec 2026: "COIL ↑ — use arrows for up or down"). */
 const REGIME_WORD: Record<string, string> = {
-  CIL: 'COIL', SPR: 'SPRING', LDD: 'LOADED', BRK: 'BREAKOUT', TRD: 'TREND', CLX: 'CLIMAX', STR: 'STRETCH', DFT: 'DRIFT',
+  CIL: 'COIL', SPR: 'SPRING', LDD: 'LOADED', BRK: 'BREAK', TRD: 'TREND', CLX: 'CLIMAX', STR: 'STRETCH', DFT: 'DRIFT',
 };
 /** ↑ green, ↓ red (owner, 1 Dec 2026: "color code accordingly"); no arrow → the regime's own tone. */
 function regimeColor(code: string | undefined | null, fallback: string): string {
