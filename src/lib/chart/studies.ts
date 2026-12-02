@@ -228,7 +228,7 @@ const RAW: RawDef[] = [
     id: 'vwap', name: 'Volume Weighted Average Price', short: 'VWAP', category: 'Trend', overlay: true,
     inputs: [iSrc('hlc3'), iBool('bands', 'Show bands', true), iFlt('mult1', 'Band 1 multiplier', 1, 0.5, 0), iFlt('mult2', 'Band 2 multiplier', 2, 0.5, 0)],
     plots: [
-      { key: 'vwap', label: 'VWAP', kind: 'line', color: '#ffffff', width: 2 },   // white (owner, 1 Dec 2026); drawn dark on the light theme
+      { key: 'vwap', label: 'VWAP', kind: 'line', color: 'rgba(255,255,255,0.5)', width: 2 },   // white at 50% (owner, 2 Dec 2026); drawn dark on the light theme
       { key: 'up1', label: 'Upper 1', kind: 'line', color: C.teal, width: 1 },
       { key: 'lo1', label: 'Lower 1', kind: 'line', color: C.teal, width: 1 },
       { key: 'up2', label: 'Upper 2', kind: 'line', color: C.slate, width: 1 },

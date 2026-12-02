@@ -61,7 +61,7 @@ export function drawStudy(
     } else {
       const dots = plot.kind === 'dots';
       const l = chart.addSeries(LineSeries, {
-        color: light && plot.color === '#ffffff' ? '#0f172a' : plot.color, lineWidth: plot.width ?? (def.overlay ? 1 : 2), priceLineVisible: false, lastValueVisible: !def.overlay,
+        color: light && plot.color === '#ffffff' ? '#0f172a' : light && plot.color.startsWith('rgba(255,255,255,') ? plot.color.replace('rgba(255,255,255,', 'rgba(15,23,42,') : plot.color, lineWidth: plot.width ?? (def.overlay ? 1 : 2), priceLineVisible: false, lastValueVisible: !def.overlay,
         crosshairMarkerVisible: !dots, lineVisible: !dots, pointMarkersVisible: dots, pointMarkersRadius: dots ? 1.6 : undefined,
         ...(fmtPrice ? { priceFormat: fmtPrice } : {}),
       }, p);
