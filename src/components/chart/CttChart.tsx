@@ -490,6 +490,17 @@ export default function CttChart() {
     if (!ready || fixture) return;
     fetch('/api/admin/chart/alerts').then(r => (r.ok ? r.json() : null)).then(j => { if (j) setAlerts(j); }).catch(() => {});
   }, [ready, fixture]);
+  /* ⇧X then a click: a paper STOP order at that price (api/admin/broker/hotkey intent 'stop'). Holding the name it
+     protects the whole position; flat, it's an entry stop for the hotkey shares, buy above the last price, sell below. */
+  const placeStop = useCallback((s: string, price: number, last: number | null) => {
+    const px = Math.round(price * 100) / 100;
+    if (fixture) { setFlash(`Sample mode · stop ${s} @ ${px.toFixed(2)} (not sent)`); return; }
+    const qty = Number(localStorage.getItem('ctt_trade_qty')) || 0;
+    setFlash(`Stop ${s} @ ${px.toFixed(2)}…`);
+    fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: s, intent: 'stop', stop: px, price: last, qty }) })
+      .then(r => r.json()).then(j => setFlash(j.message || 'Stop not sent')).catch(() => setFlash('Stop not sent — network error'))
+      .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
+  }, [fixture]);
 
   const addAlert = useCallback((s: string, pr: number, now: number) => {
     if (fixture) { setAlerts(a => ({ ...a, alerts: [...a.alerts, { id: rid(), s, price: pr, dir: pr >= now ? 'above' : 'below', email: '', createdAt: new Date().toISOString() }] })); return; }
@@ -602,7 +613,10 @@ export default function CttChart() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      /* The Trade panel's number boxes and dropdowns (data-hotkeys="pass") let the trading hotkeys through — focus
+         stayed in "Hotkey shares" after typing, so ⇧L / ⇧B did nothing (owner, 1 Dec 2026). Those boxes take digits only. */
+      const pass = (e.target as HTMLElement)?.dataset?.hotkeys === 'pass' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[bsflxBSFLX]$/.test(e.key);
+      if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && !pass) return;
       const h = activeHandle();
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) h?.redo(); else h?.undo(); return; }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); h?.redo(); return; }
@@ -637,6 +651,13 @@ export default function CttChart() {
       // 1 Dec 2026 they go to the Alpaca PAPER account (api/admin/broker/hotkey; TradeStation was never set up), for
       // the "hotkey shares" set in the Trade panel. Checked before the type-a-ticker shortcut, so Shift + those
       // letters never opens search.
+      // ⇧X: stop order — the next click on the chart sets the stop price (owner, 1 Dec 2026; placeStop below).
+      if (e.shiftKey && /^[xX]$/.test(e.key) && !tfTypeRef.current) {
+        e.preventDefault();
+        if (isBreadthSym(sym)) { setFlash('ATHI is a breadth chart — nothing to trade'); return; }
+        setTool('stop'); setFlash('Stop order — click the stop price');
+        return;
+      }
       // ⇧L: limit mode on / off — ⇧B / ⇧S then send limits at the last price instead of market (owner, 1 Dec 2026).
       if (e.shiftKey && /^[lL]$/.test(e.key) && !tfTypeRef.current) {
         e.preventDefault();
@@ -971,7 +992,7 @@ export default function CttChart() {
                     chartType={chartType} scaleMode={scaleMode} autoScale={autoScale} ext={ext}
                     magnet={magnet} drawHidden={drawHidden} tool={p.id === activePane.id ? tool : 'none'} setTool={setTool}
                     pal={pal} light={theme === 'light'} fixture={fixture}
-                    alerts={alerts} addAlert={addAlert} brief={brief}
+                    alerts={alerts} addAlert={addAlert} placeStop={placeStop} brief={brief}
                     compares={compares} setCompares={setCompares}
                     bus={bus} syncCross={ws.syncCross}
                   />

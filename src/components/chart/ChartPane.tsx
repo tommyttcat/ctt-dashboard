@@ -89,7 +89,8 @@ export const COMPARE_COLORS = ['#f5b94a', '#38bdf8', '#e879f9', '#a3e635'];
 export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean };
 export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true };
 
-export type Tool = 'none' | 'alert' | DrawKind;
+/* 'stop': ⇧X, the next click sets a paper stop order's price (owner, 1 Dec 2026). */
+export type Tool = 'none' | 'alert' | 'stop' | DrawKind;
 
 export const PALETTE = {
   dark: {
@@ -293,6 +294,7 @@ export interface PaneProps {
   magnet: boolean; drawHidden: boolean; tool: Tool; setTool: (t: Tool) => void;
   pal: Pal; light: boolean; fixture: boolean;
   alerts: AlertStore; addAlert: (sym: string, price: number, now: number) => void;
+  placeStop?: (sym: string, price: number, last: number | null) => void;
   brief: unknown;
   compares: string[]; setCompares: React.Dispatch<React.SetStateAction<string[]>>;
   bus: PaneBus; syncCross: boolean;
@@ -303,7 +305,7 @@ export interface PaneProps {
 const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, ref) {
   const {
     id, sym, tf, active, multi, onActivate, onTfChange, onInfo, toggles, studies, setStudies, onEditStudy, onOpenIndicators,
-    chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, brief,
+    chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, placeStop, brief,
     compares: comparesAll, setCompares, bus, syncCross,
   } = props;
   /* Compare lines only on the active chart: every pane fetching every compared ticker would be
@@ -1420,6 +1422,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           addAlert(sym, pt.p, now);
           return;
         }
+        if (t === 'stop') {   // no confirm: the owner's hotkeys fire at once
+          setTool('none');
+          placeStop?.(sym, pt.p, barsRef.current[barsRef.current.length - 1]?.c ?? null);
+          return;
+        }
         placed.current = [...placed.current, pt];
         setPlacing(placed.current.length);
         if (placed.current.length >= TOOL_POINTS[t]) { const pts = placed.current; placed.current = []; setPlacing(0); finish(t, pts); }
@@ -1442,7 +1449,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const layer = layerRef.current;
       if (!at || !layer) return;
       const t = toolRef.current;
-      if (t !== 'none' && t !== 'alert') {
+      if (t !== 'none' && t !== 'alert' && t !== 'stop') {
         layer.preview = { kind: t, pts: placed.current, cursor: at.inPane ? ptAt(at.x, at.y) : null, color: t === 'h' ? '#facc15' : '#38bdf8' };
         layer.update();
         return;
@@ -1508,7 +1515,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     el.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     return () => { el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
-  }, [magnet, sym, selected, commit, addAlert, setTool]);
+  }, [magnet, sym, selected, commit, addAlert, placeStop, setTool]);
 
   const screenshot = useCallback(() => {
     const chart = chartRef.current;
@@ -1668,8 +1675,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           <div className="absolute left-1/2 -translate-x-1/2 top-3 z-20 flex items-center gap-3 rounded-full pl-4 pr-1.5 py-1.5 bg-[var(--panel)] border border-[var(--line2)] shadow-lg text-[12px]">
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--warn)]" />
             <span>
-              <b className="font-semibold">{TOOL_LABEL[tool]}</b>
-              <span className="text-[var(--muted)]"> · {tool === 'alert' ? 'click the price to be alerted at' : TOOL_POINTS[tool as DrawKind] === 1 ? 'click to place' : `click point ${placing + 1} of ${TOOL_POINTS[tool as DrawKind]}`}</span>
+              <b className="font-semibold">{tool === 'stop' ? 'Stop order' : TOOL_LABEL[tool]}</b>
+              <span className="text-[var(--muted)]"> · {tool === 'stop' ? 'click the stop price' : tool === 'alert' ? 'click the price to be alerted at' : TOOL_POINTS[tool as DrawKind] === 1 ? 'click to place' : `click point ${placing + 1} of ${TOOL_POINTS[tool as DrawKind]}`}</span>
             </span>
             <button onClick={() => setTool('none')} className="rounded-full px-2.5 py-1 text-[11px] text-[var(--muted)] hover:bg-[var(--raise)]">Esc</button>
           </div>

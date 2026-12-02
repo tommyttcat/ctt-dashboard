@@ -132,17 +132,17 @@ export default function TradePanel({ sym, last, fixture }: { sym: string; last: 
         </div>
         <div className="grid grid-cols-2 gap-2">
           <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Shares</span>
-            <input inputMode="numeric" value={qty} onChange={e => setQty(e.target.value.replace(/[^0-9]/g, ''))} placeholder="0" className={field} /></label>
+            <input data-hotkeys="pass" inputMode="numeric" value={qty} onChange={e => setQty(e.target.value.replace(/[^0-9]/g, ''))} placeholder="0" className={field} /></label>
           <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Type</span>
-            <select value={type} onChange={e => setType(e.target.value as OrderType)} className={field}>
+            <select data-hotkeys="pass" value={type} onChange={e => setType(e.target.value as OrderType)} className={field}>
               <option value="limit">Limit</option><option value="market">Market</option><option value="stop">Stop</option><option value="stop_limit">Stop limit</option>
             </select></label>
           {needsStop && <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Stop</span>
-            <input inputMode="decimal" value={stop} onChange={e => setStop(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0.00" className={field} /></label>}
+            <input data-hotkeys="pass" inputMode="decimal" value={stop} onChange={e => setStop(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0.00" className={field} /></label>}
           {needsLimit && <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Limit</span>
-            <input inputMode="decimal" value={limit} onChange={e => setLimit(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0.00" className={field} /></label>}
+            <input data-hotkeys="pass" inputMode="decimal" value={limit} onChange={e => setLimit(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0.00" className={field} /></label>}
           <label className="block"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Time</span>
-            <select value={ext ? 'day' : tif} disabled={ext} onChange={e => setTif(e.target.value as 'day' | 'gtc')} className={field}>
+            <select data-hotkeys="pass" value={ext ? 'day' : tif} disabled={ext} onChange={e => setTif(e.target.value as 'day' | 'gtc')} className={field}>
               <option value="day">Day</option><option value="gtc">GTC</option>
             </select></label>
         </div>
@@ -194,7 +194,7 @@ export default function TradePanel({ sym, last, fixture }: { sym: string; last: 
       {/* Hotkeys */}
       <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
         <label className="flex items-center gap-1.5"><span className="whitespace-nowrap text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Hotkey shares</span>
-          <input inputMode="numeric" value={hotQty} placeholder="0"
+          <input data-hotkeys="pass" inputMode="numeric" value={hotQty} placeholder="0"
             onChange={e => { const v = e.target.value.replace(/[^0-9]/g, ''); setHotQty(v); try { localStorage.setItem('ctt_trade_qty', v); } catch { /* storage off */ } }}
             className="h-7 w-16 rounded-md bg-[var(--raise)] border border-[var(--line)] px-2 text-right text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" /></label>
         <button onClick={() => { const v = !limitMode; setLimitMode(v); try { localStorage.setItem('ctt_trade_limit', v ? '1' : '0'); } catch { /* storage off */ } }}

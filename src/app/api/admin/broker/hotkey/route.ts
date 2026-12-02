@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
   const sym = String(b?.symbol ?? '').toUpperCase();
   const intent = b?.intent;
   if (!SYM.test(sym)) return out('ticker looks wrong', false, 400);
-  if (intent !== 'buy' && intent !== 'sell' && intent !== 'flatten') return out('unknown hotkey', false, 400);
+  if (intent !== 'buy' && intent !== 'sell' && intent !== 'flatten' && intent !== 'stop') return out('unknown hotkey', false, 400);
   const rth = getMarketSession() === 'Open';
   const r2 = (v: number) => Math.round(v * 100) / 100;
   const last = Number(b?.price);
@@ -59,6 +59,33 @@ export async function POST(req: NextRequest) {
     if ('error' in shaped) return out(shaped.error, false, 400);
     const o = await alpaca<any>('orders', { method: 'POST', body: shaped.body });
     return o.ok ? out(`Flatten ${sym}: ${long ? 'sell' : 'buy'} ${qty} @ ${r2(px).toFixed(2)} ext${cancelled}`) : out(`Flatten failed: ${why(o.data)}`, false, 502);
+  }
+
+  /* ⇧X + click: a STOP order at `stop` (owner, 1 Dec 2026). Holding the name, it protects the whole position (sell
+     stop under a long, buy stop over a short); flat, an entry stop for the hotkey shares — buy above the last
+     price, sell below. Alpaca triggers stops in regular hours only, so one placed after hours waits for the open. */
+  if (intent === 'stop') {
+    const stopPx = r2(Number(b?.stop));
+    if (!(stopPx > 0)) return out('no stop price', false, 400);
+    const pos = await alpaca<any>(`positions/${encodeURIComponent(sym)}`);
+    const held = pos.ok ? Number((pos.data as any).qty) || 0 : 0;
+    const lp = await lastPrice();
+    let side: 'buy' | 'sell', n: number;
+    if (held) {
+      side = held > 0 ? 'sell' : 'buy';
+      n = Math.abs(held);
+      if (lp != null && (side === 'sell' ? stopPx >= lp : stopPx <= lp)) return out(`A ${side} stop has to be ${side === 'sell' ? 'below' : 'above'} the last price (${lp.toFixed(2)})`, false, 400);
+    } else {
+      n = Number(b?.qty);
+      if (!Number.isInteger(n) || n <= 0) return out('set the hotkey shares first', false, 400);
+      if (lp == null) return out(`No last price for ${sym}`, false, 502);
+      side = stopPx > lp ? 'buy' : 'sell';
+    }
+    const shaped = toAlpacaOrder({ symbol: sym, side, qty: n, type: 'stop', stop: stopPx, tif: 'day' });
+    if ('error' in shaped) return out(shaped.error, false, 400);
+    const o = await alpaca<any>('orders', { method: 'POST', body: shaped.body });
+    if (!o.ok) return out(`Stop failed: ${why(o.data)}`, false, 502);
+    return out(`${side === 'buy' ? 'Buy' : 'Sell'} stop ${n} ${sym} @ ${stopPx.toFixed(2)}${held ? ' (protects the position)' : ''}${rth ? '' : ' · triggers from the open'} · ${(o.data as any).status ?? 'sent'}`);
   }
 
   const qty = Number(b?.qty);
