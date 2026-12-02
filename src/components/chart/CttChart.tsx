@@ -1130,6 +1130,13 @@ export default function CttChart() {
               {lastReg?.live && <p className="mt-2 text-[var(--muted)]"><span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span> · {lastReg.live}.</p>}
             </Section>
 
+            {/* Order ticket + account, Alpaca paper (owner, 1 Dec 2026), above BDRD support & resistance. */}
+            {!isBreadthSym(sym) && (
+              <Section title="Trade · paper">
+                <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} />
+              </Section>
+            )}
+
             {pi?.bdrdCluster && pi.bdrdCluster.some(r => r.role !== 'off') && (() => {
               const z = bdrdZones(pi.bdrdCluster, pi.bdrdBase ?? [], pi.tf, pi.last, pi.today?.atr ?? null);
               const zone = (kind: 'S' | 'R', x: Zone | null) => (
@@ -1166,12 +1173,6 @@ export default function CttChart() {
               );
             })()}
 
-            {/* Order ticket + account, Alpaca paper (owner, 1 Dec 2026), where "Levels today" / "Brief levels" were. */}
-            {!isBreadthSym(sym) && (
-              <Section title="Trade · paper">
-                <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} />
-              </Section>
-            )}
 
             <Section title="Alerts">
               {alerts.alerts.length === 0 ? <p className="text-[var(--muted)]">None. Pick the bell, then click a price.</p> : alerts.alerts.map(a => (
