@@ -1165,7 +1165,7 @@ export default function CttChart() {
             {/* Order ticket + account, Alpaca paper (owner, 1 Dec 2026), above BDRD support & resistance. */}
             {!isBreadthSym(sym) && (
               <Section title="Trade · paper">
-                <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} />
+                <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} />
               </Section>
             )}
 

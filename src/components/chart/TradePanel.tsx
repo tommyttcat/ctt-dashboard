@@ -27,7 +27,7 @@ function rthNow(): boolean {
   return m >= 570 && m < 960;
 }
 
-export default function TradePanel({ sym, last, fixture }: { sym: string; last: number | null; fixture: boolean }) {
+export default function TradePanel({ sym, last, fixture, onPick }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void }) {
   const [d, setD] = useState<Data | null>(null);
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const [qty, setQty] = useState('');
@@ -88,7 +88,6 @@ export default function TradePanel({ sym, last, fixture }: { sym: string; last: 
 
   const a = d.account!;
   const dayPl = a.equity != null && a.lastEquity != null ? a.equity - a.lastEquity : null;
-  const pos = d.positions?.find(p => p.symbol === sym) ?? null;
   const orders = d.orders ?? [];
   const n = Number(qty);
   const needsLimit = type === 'limit' || type === 'stop_limit';
@@ -112,13 +111,20 @@ export default function TradePanel({ sym, last, fixture }: { sym: string; last: 
         <div className="rounded-lg bg-[var(--raise)] px-2.5 py-2 min-w-0"><div className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Buying pwr</div><div className="text-[13px] font-semibold tabular-nums truncate">{money(a.buyingPower, 0)}</div></div>
       </div>
 
-      {/* Position in the charted symbol */}
-      {pos && (
-        <div className="flex items-center gap-2 rounded-lg bg-[var(--raise)] px-2.5 py-2 text-[12px] tabular-nums">
-          <span className="font-semibold">{pos.qty} @ {pos.avg?.toFixed(2)}</span>
-          <span style={{ color: tone(pos.pl) }}>{signed(pos.pl)}{pos.plPct != null ? ` (${pos.plPct >= 0 ? '+' : ''}${pos.plPct.toFixed(1)}%)` : ''}</span>
-          <button disabled={busy} onClick={() => send({ method: 'DELETE' }, `/api/admin/broker?close=${encodeURIComponent(sym)}`)}
-            className="ml-auto h-6 px-2 rounded-md text-[11px] font-semibold text-[var(--down)] border border-[var(--line)] hover:bg-[var(--panel)] disabled:opacity-40">Close</button>
+      {/* Every position, under the account (owner, 1 Dec 2026: "positions should be listed here, under equity"):
+          ticker · qty @ avg · P&L · Close. The charted one is highlighted; a ticker click charts it. */}
+      {(d.positions ?? []).length > 0 && (
+        <div className="rounded-lg bg-[var(--raise)] px-2.5 py-1.5">
+          <div className="mb-0.5 text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Positions · {(d.positions ?? []).length}</div>
+          {(d.positions ?? []).map(p => (
+            <div key={p.symbol} className={`flex items-center gap-2 py-1 text-[12px] tabular-nums ${p.symbol === sym ? 'text-[var(--accent)]' : ''}`}>
+              <button onClick={() => onPick?.(p.symbol)} title={`Chart ${p.symbol}`} className="font-semibold w-12 text-left truncate hover:underline">{p.symbol}</button>
+              <span className={p.symbol === sym ? '' : 'text-[var(--muted)]'}>{p.qty} @ {p.avg?.toFixed(2)}</span>
+              <span className="ml-auto whitespace-nowrap" style={{ color: tone(p.pl) }} title={p.plPct != null ? `${p.plPct >= 0 ? '+' : ''}${p.plPct.toFixed(2)}% on the position` : undefined}>{signed(p.pl)}</span>
+              <button disabled={busy} onClick={() => send({ method: 'DELETE' }, `/api/admin/broker?close=${encodeURIComponent(p.symbol)}`)} title={`Close the ${p.symbol} position`}
+                className="h-6 px-2 rounded-md text-[11px] font-semibold text-[var(--down)] border border-[var(--line)] hover:bg-[var(--panel)] disabled:opacity-40">Close</button>
+            </div>
+          ))}
         </div>
       )}
 
@@ -170,22 +176,6 @@ export default function TradePanel({ sym, last, fixture }: { sym: string; last: 
                 <span className="text-[var(--muted)] truncate">{o.filled ? `${o.filled}/` : ''}{o.qty} · {o.type.replace('_', ' ')}{o.stop != null ? ` ${o.stop}` : ''}{o.limit != null ? ` ${o.limit}` : ''}{o.ext ? ' · ext' : ''} · {o.status.replace('_', ' ')}</span>
                 <button disabled={busy} onClick={() => send({ method: 'DELETE' }, `/api/admin/broker?id=${o.id}`)} title="Cancel this order"
                   className="ml-auto w-5 h-5 grid place-items-center rounded text-[var(--faint)] hover:text-[var(--down)] hover:bg-[var(--raise)] disabled:opacity-40">×</button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Other positions */}
-      {(d.positions ?? []).filter(p => p.symbol !== sym).length > 0 && (
-        <div>
-          <div className="mb-1 text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Positions</div>
-          <div className="space-y-1">
-            {(d.positions ?? []).filter(p => p.symbol !== sym).map(p => (
-              <div key={p.symbol} className="flex items-center gap-2 text-[11px] tabular-nums">
-                <span className="font-semibold">{p.symbol}</span>
-                <span className="text-[var(--muted)]">{p.qty} @ {p.avg?.toFixed(2)}</span>
-                <span className="ml-auto" style={{ color: tone(p.pl) }}>{signed(p.pl)}</span>
               </div>
             ))}
           </div>
