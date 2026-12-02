@@ -59,7 +59,7 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
   /* ⇧L limit mode (ctt_trade_limit), flipped by CttChart's hotkey or the chip below. */
   const [limitMode, setLimitMode] = useState(() => typeof window !== 'undefined' && localStorage.getItem('ctt_trade_limit') === '1');
   useEffect(() => {
-    const on = () => { load(); setLimitMode(localStorage.getItem('ctt_trade_limit') === '1'); };
+    const on = () => { load(); setLimitMode(localStorage.getItem('ctt_trade_limit') === '1'); setHotQty(localStorage.getItem('ctt_trade_qty') || ''); };
     window.addEventListener('ctt-broker-refresh', on);
     return () => window.removeEventListener('ctt-broker-refresh', on);
   }, [load]);
@@ -207,7 +207,7 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
           title="⇧L — limit mode: ⇧B / ⇧S send limits at the last price ± 0.05% (min 1¢: buys above, sells below) instead of market orders. Outside regular hours they are always limits priced that way."
           className={`h-6 px-1.5 rounded-md text-[10px] font-semibold tracking-[0.06em] ${limitMode ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--faint)]'}`}>{limitMode ? 'LMT' : 'MKT'}</button>
       </div>
-      <p className="-mt-1 text-[11px] text-[var(--muted)]" title="Fire at once, no confirm, on the active chart's ticker. Market orders, or limits at last ± 0.05% in ⇧L mode; outside regular hours always a day extended-hours limit priced that way. ⇧F cancels the ticker's open orders and closes the position.">⇧B buy · ⇧S sell · ⇧F flatten · ⇧L limit mode</p>
+      <p className="-mt-1 text-[11px] text-[var(--muted)]" title="Fire at once, no confirm, on the active chart's ticker. Market orders, or limits at last ± 0.05% in ⇧L mode; outside regular hours always a day extended-hours limit priced that way. ⇧F cancels the ticker's open orders and closes the position.">⇧B buy · ⇧S sell · ⇧F flatten · ⇧L limit mode · ⇧Q shares</p>
       <p className="text-[10px] text-[var(--faint)]">Alpaca paper account: simulated money.</p>
     </div>
   );

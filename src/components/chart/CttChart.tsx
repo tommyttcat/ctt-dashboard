@@ -282,6 +282,12 @@ export default function CttChart() {
   const tfTypeRef = useRef('');
   tfTypeRef.current = tfType;
   useEffect(() => { if (!tfType) return; const id = setTimeout(() => setTfType(''), 4000); return () => clearTimeout(id); }, [tfType]);
+  /* ⇧Q: type the hotkey share count on the chart (owner, 2 Dec 2026) — digits, ⏎ saves to ctt_trade_qty (the Trade
+     panel's "Hotkey shares"), Esc cancels. null = not typing. */
+  const [qtyType, setQtyType] = useState<string | null>(null);
+  const qtyTypeRef = useRef<string | null>(null);
+  qtyTypeRef.current = qtyType;
+  useEffect(() => { if (qtyType == null) return; const id = setTimeout(() => setQtyType(null), 8000); return () => clearTimeout(id); }, [qtyType]);
   const [drawer, setDrawer] = useState(false);
   const [ready, setReady] = useState(false);
   const [fixture, setFixture] = useState(false);
@@ -626,8 +632,31 @@ export default function CttChart() {
       const tag = (e.target as HTMLElement)?.tagName;
       /* The Trade panel's number boxes and dropdowns (data-hotkeys="pass") let the trading hotkeys through — focus
          stayed in "Hotkey shares" after typing, so ⇧L / ⇧B did nothing (owner, 1 Dec 2026). Those boxes take digits only. */
-      const pass = (e.target as HTMLElement)?.dataset?.hotkeys === 'pass' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[bsflxBSFLX]$/.test(e.key);
+      const pass = (e.target as HTMLElement)?.dataset?.hotkeys === 'pass' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[bsflxqBSFLXQ]$/.test(e.key);
       if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && !pass) return;
+      // ⇧Q share entry: while it is open only digits, ⌫, ⏎ and Esc count, so a stray ⇧B can't fire mid-typing.
+      if (qtyTypeRef.current != null) {
+        e.preventDefault();
+        if (/^[0-9]$/.test(e.key)) setQtyType(v => ((v ?? '') + e.key).replace(/^0+/, '').slice(0, 6));
+        else if (e.key === 'Backspace') setQtyType(v => (v ?? '').slice(0, -1));
+        else if (e.key === 'Escape') setQtyType(null);
+        else if (e.key === 'Enter') {
+          const v = qtyTypeRef.current;
+          setQtyType(null);
+          if (v) {
+            try { localStorage.setItem('ctt_trade_qty', v); } catch { /* storage off */ }
+            window.dispatchEvent(new Event('ctt-broker-refresh'));
+            setFlash(`Hotkey shares: ${Number(v).toLocaleString()}`);
+          }
+        }
+        return;
+      }
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[qQ]$/.test(e.key) && !tfTypeRef.current) {
+        e.preventDefault();
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        setQtyType('');
+        return;
+      }
       const h = activeHandle();
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) h?.redo(); else h?.undo(); return; }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); h?.redo(); return; }
@@ -943,9 +972,10 @@ export default function CttChart() {
 
         <main className="relative flex-1 min-w-0 min-h-[60vh] md:min-h-0 flex">
           {dash && <DashPanel fixture={fixture} onPick={t => { setDash(false); go(t); }} />}
-          {(tfType || flash) && (
+          {(tfType || flash || qtyType != null) && (
             <div className="pointer-events-none absolute left-1/2 top-[28%] -translate-x-1/2 z-40 rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-4 py-2.5 text-[13px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
-              {tfType ? <span className="tabular-nums">Timeframe <b className="text-[var(--accent)]">{tfType}</b> <span className="text-[var(--faint)]">⏎</span></span> : flash}
+              {qtyType != null ? <span className="tabular-nums">Hotkey shares <b className="text-[var(--accent)]">{qtyType ? Number(qtyType).toLocaleString() : <span className="text-[var(--faint)] font-normal">{Number(localStorage.getItem('ctt_trade_qty')) || 0}</span>}</b> <span className="text-[var(--faint)]">⏎ · Esc</span></span>
+                : tfType ? <span className="tabular-nums">Timeframe <b className="text-[var(--accent)]">{tfType}</b> <span className="text-[var(--faint)]">⏎</span></span> : flash}
             </div>
           )}
           {/* Tool rail */}
