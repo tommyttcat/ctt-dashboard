@@ -1356,7 +1356,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
        224.20 boxes). Position: green in profit / red at a loss, like TradingView (owner, 1 Dec 2026: "I don't like the
        white"), 2 px; orders: blue buy / orange sell. The tag layer (brokerTags) stays, empty, for titles that may
        move off the axis later. */
-    const BUY = '#2563eb', SELL = '#ea580c', POS_UP = '#16a34a', POS_DOWN = '#dc2626';
+    const BUY = '#2563eb', SELL = '#ea580c', POS_UP = '#15803d', POS_DOWN = '#b91c1c';   // darker, 1 px (owner, 1 Dec 2026: "does the long need to be so bright?")
     if (!brokerTags.current || brokerTags.current.s !== candle) {
       const prim = new ShapesPrimitive('top');
       candle.attachPrimitive(prim);
@@ -1380,7 +1380,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const p = broker.positions.find(x => x.symbol === sym);
     if (p?.avg != null && p.qty) {
       const pl = p.pl ?? 0;
-      add(p.avg, pl >= 0 ? POS_UP : POS_DOWN, LineStyle.Solid, `${p.qty > 0 ? 'LONG' : 'SHORT'} ${Math.abs(p.qty)} · ${pl >= 0 ? '+' : '−'}$${Math.abs(pl).toFixed(2)}`, 2);
+      add(p.avg, pl >= 0 ? POS_UP : POS_DOWN, LineStyle.Solid, `${p.qty > 0 ? 'LONG' : 'SHORT'} ${Math.abs(p.qty)} · ${pl >= 0 ? '+' : '−'}$${Math.abs(pl).toFixed(2)}`, 1);
     }
     brokerTags.current.items = items;
     drawBrokerTags();
