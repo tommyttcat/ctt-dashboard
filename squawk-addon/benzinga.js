@@ -70,7 +70,39 @@ async function press(play) {
   return play ? state() : { ...state(), state: 'stopped' };
 }
 
+/* Chrome keeps a page silent until it has been clicked once, and does not start the sound by itself afterwards. So a
+   button covers the page while squawk is connected but silent; one click on it starts the sound and goes back to the
+   chart. Any other click on the page starts the sound too. */
+let cover = null;
+async function wake(e) {
+  if (e && !e.isTrusted) return;
+  const quiet = players().filter(a => live(a) && a.paused);
+  if (!quiet.length) return;
+  const fromCover = !!(e && cover && e.composedPath().includes(cover));
+  await Promise.all(quiet.map(a => a.play().catch(() => {})));
+  if (quiet.some(a => a.paused)) return;
+  hideCover();
+  if (fromCover) chrome.runtime.sendMessage({ cmd: 'back' }).catch(() => {});
+}
+for (const t of ['click', 'keydown']) document.addEventListener(t, wake, true);
+function hideCover() { cover?.remove(); cover = null; }
+function showCover() {
+  if (cover) return;
+  cover = document.createElement('div');
+  cover.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:rgba(7,11,20,.72)';
+  const b = document.createElement('button');
+  b.textContent = 'Click to turn on squawk sound';
+  b.style.cssText = 'font:600 20px system-ui;color:#fff;background:#2f66c8;border:0;border-radius:12px;padding:18px 28px;cursor:pointer';
+  cover.append(b);
+  document.body.append(cover);
+}
+
 async function handle({ cmd, value }) {
+  const out = await act({ cmd, value });
+  if (out.state === 'needs-click') showCover(); else hideCover();
+  return out;
+}
+async function act({ cmd, value }) {
   if (cmd === 'play') return press(true);
   if (cmd === 'stop') return press(false);
   if (cmd === 'mute' || cmd === 'unmute') for (const a of players()) a.muted = cmd === 'mute';

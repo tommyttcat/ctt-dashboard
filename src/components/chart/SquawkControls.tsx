@@ -9,7 +9,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 type Reply = { id?: number; hello?: boolean; state?: string; muted?: boolean; volume?: number; detail?: string };
 const NOTE: Record<string, string> = {
   'sign-in': 'Sign in to Benzinga Pro in its tab, then press play again',
-  'needs-click': 'Click anywhere once in the Benzinga tab to let it make sound',
+  'needs-click': 'Connected. Chrome needs one click in the Benzinga tab: press Turn on sound',
   'reload-bz': 'Reload the Benzinga tab once, then press play again',
   reload: 'Reload this page: the squawk add-on was updated',
   loading: 'Benzinga is still loading — press play again in a moment',
@@ -17,7 +17,7 @@ const NOTE: Record<string, string> = {
 };
 /** Problems fixed in the Benzinga tab: a short link beside the button opens it. The chart never jumps there by itself
  *  (2 Dec 2026: every press threw the owner to that tab, again and again). */
-const FIX: Record<string, string> = { 'sign-in': 'Sign in to Benzinga', 'needs-click': 'Click in Benzinga once', 'reload-bz': 'Reload the Benzinga tab' };
+const FIX: Record<string, string> = { 'sign-in': 'Sign in to Benzinga', 'needs-click': 'Turn on sound', 'reload-bz': 'Reload the Benzinga tab' };
 
 export default function SquawkControls({ onNote }: { onNote: (s: string) => void }) {
   const [on, setOn] = useState(false);        // the add-on is there

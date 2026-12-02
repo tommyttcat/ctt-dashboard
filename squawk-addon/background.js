@@ -3,7 +3,7 @@
 const BZ = 'https://pro.benzinga.com/*', DASH = 'https://pro.benzinga.com/dashboard';
 const CTT = ['https://app.confluencetradingtools.com', 'https://ctt-dashboard.vercel.app'];
 const wait = ms => new Promise(r => setTimeout(r, ms));
-let opening = null;
+let opening = null, chart = null;   // chart: the CTT tab that last asked for the Benzinga tab
 
 const ask = (tab, msg) => chrome.tabs.sendMessage(tab.id, msg).catch(() => null);
 
@@ -62,7 +62,12 @@ async function run({ cmd, value }) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (sender.origin === 'https://pro.benzinga.com' && msg.cmd === 'back') {   // sound is on: back to the chart
+    if (chart) chrome.tabs.update(chart.id, { active: true }).then(() => chrome.windows.update(chart.windowId, { focused: true })).catch(() => {});
+    return;
+  }
   if (!CTT.includes(sender.origin)) return;
+  if (msg.cmd === 'show' || msg.cmd === 'play') chart = sender.tab || chart;
   run(msg).then(reply, () => reply({ state: 'error' }));
   return true;
 });
