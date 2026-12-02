@@ -19,7 +19,7 @@ export type Shape =
   /* Level names as quiet text right of the last bar (like TradingView's Pine labels), not as tags on
      the price axis. col 0 sits nearer the bars than col 1; a name that would overlap another is
      pushed right. */
-  | { kind: 'tags'; t: number; items: { p: number; text: string; color: string; col: 0 | 1; bg?: string }[] }   // bg: a backing so a line under the name doesn't strike through it
+  | { kind: 'tags'; t: number; items: { p: number; text: string; color: string; col: 0 | 1; bg?: string; above?: boolean }[] }   // above: sit just over the price (a trade line would strike through it)
   | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number };
 
 export class ShapesPrimitive implements ISeriesPrimitive<Time> {
@@ -103,8 +103,9 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
           ctx.textBaseline = 'middle';
           const placed: { x1: number; x2: number; y: number }[] = [];
           for (const it of [...s.items].sort((a, b) => a.col - b.col)) {
-            const y = Y(it.p);
-            if (y == null || y < 0 || y > mediaSize.height) continue;
+            const y0 = Y(it.p);
+            if (y0 == null || y0 < 0 || y0 > mediaSize.height) continue;
+            const y = it.above ? y0 - 8 : y0;
             const w = ctx.measureText(it.text).width;
             let x = x0 + 14 + it.col * 52, ok = false;
             // At most two nudges right; a name that still collides is left out rather than piled on

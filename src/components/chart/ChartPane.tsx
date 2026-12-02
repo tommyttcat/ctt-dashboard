@@ -1323,13 +1323,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
 
   /* The order / position titles as quiet text right of the last bar (a 'tags' shape on their own layer, so the
      levels' redraw never wipes them). `items` are kept so a drag can move a title with its line. */
-  const brokerTags = useRef<{ s: ISeriesApi<SeriesType>; prim: ShapesPrimitive; items: { id: string; p: number; text: string; color: string; col: 0 | 1; bg?: string }[] } | null>(null);
+  const brokerTags = useRef<{ s: ISeriesApi<SeriesType>; prim: ShapesPrimitive; items: { id: string; p: number; text: string; color: string; col: 0 | 1; above?: boolean }[] } | null>(null);
   const drawBrokerTags = useCallback(() => {
     const bt = brokerTags.current;
     if (!bt) return;
     const ts = [...ohlcRef.current.keys()];
     const t = ts[ts.length - 1];
-    bt.prim.set(t != null && bt.items.length ? [{ kind: 'tags', t, items: bt.items.map(({ p, text, color, col, bg }) => ({ p, text, color, col, bg })) }] : []);
+    bt.prim.set(t != null && bt.items.length ? [{ kind: 'tags', t, items: bt.items.map(({ p, text, color, col, above }) => ({ p, text, color, col, above })) }] : []);
   }, []);
 
   // Paper orders + position on this ticker (lib/chart/brokerBus), redrawn when they change or the series is rebuilt.
@@ -1338,10 +1338,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     brokerLines.current = [];
     const candle = candleRef.current;
     if (!candle) return;
-    /* One price line per order / position with ONLY its price on the axis, in a solid box; the title is quiet text
-       right of the last bar, the way the level names are drawn (owner, 1 Dec 2026: "just highlight the price", then
-       "ditch these labels" — a titled line puts its own box on the axis, so title + box stacked three 224.20s).
-       Position: white (dark on the light theme), 2 px; orders: blue buy / orange sell. */
+    /* One price line per order / position, its title and price in ONE solid box on the axis (owner, 1 Dec 2026: the
+       "price only" boxes were meant for the BDRD / ORH levels, not trades; two lines per trade had stacked three
+       224.20 boxes). Position: white (dark on the light theme), 2 px; orders: blue buy / orange sell. The tag layer
+       (brokerTags) stays, empty, for titles that may move off the axis later. */
     const BUY = '#2563eb', SELL = '#ea580c';
     const POS = light ? '#0f172a' : '#f1f5f9', POS_TEXT = light ? '#ffffff' : '#0b1220';
     if (!brokerTags.current || brokerTags.current.s !== candle) {
@@ -1349,11 +1349,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       candle.attachPrimitive(prim);
       brokerTags.current = { s: candle, prim, items: [] };
     }
-    const items: { id: string; p: number; text: string; color: string; col: 0 | 1; bg?: string }[] = [];
+    const items: { id: string; p: number; text: string; color: string; col: 0 | 1; above?: boolean }[] = [];
     const add = (price: number, color: string, style: LineStyle, title: string, width: 1 | 2 = 1, text = '#ffffff', o?: { id: string; type: string; limit: number | null; stop: number | null }) => {
-      const l = candle.createPriceLine({ price, color, lineStyle: style, lineWidth: width, axisLabelVisible: true, title: '', axisLabelColor: color, axisLabelTextColor: text });
+      const l = candle.createPriceLine({ price, color, lineStyle: style, lineWidth: width, axisLabelVisible: true, title, axisLabelColor: color, axisLabelTextColor: text });
       brokerLines.current.push({ s: candle, price, o, l });
-      items.push({ id: o?.id ?? 'pos', p: price, text: title, color, col: 0, bg: pal.chart.bg });
+      // Trade titles stay in their solid axis box; "price only" was for the BDRD / ORH levels (owner, 1 Dec 2026).
     };
     for (const o of broker.orders) {
       if (o.symbol !== sym) continue;
