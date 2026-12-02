@@ -48,6 +48,7 @@ import { RESAMPLED, resampleIntraday, bucketStart } from '@/lib/chart/resample';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { bdrdZones } from '@/lib/chart/bdrdZones';
 import { ShapesPrimitive, type Shape } from './primitives';
+import EarningsMarks from './EarningsMarks';
 
 /* ---- shared definitions (the workspace imports these) ---------------------------------------- */
 
@@ -99,7 +100,7 @@ export const PALETTE = {
       '--text': '#e7eaf3', '--muted': '#8a94a8', '--faint': '#566074', '--accent': '#8b7cf6', '--accent-soft': 'rgba(139,124,246,0.14)',
       '--up': '#3ddc97', '--down': '#f0566a', '--warn': '#f5b94a', '--brief': '#b4a7ff',
     },
-    chart: { bg: '#070b14', text: '#7f8aa0', grid: 'rgba(148,163,184,0.045)', border: 'rgba(255,255,255,0.06)', up: '#3ddc97', down: '#f0566a', cross: 'rgba(160,150,255,0.45)', crossLabel: '#1b2236', ext: 'rgba(148,163,184,0.035)', level: 'rgba(226,232,240,0.55)', volUp: 'rgba(77,141,255,0.30)', volDn: 'rgba(138,148,168,0.26)', candleUp: '#2f66c8', candleDown: '#7c879b' },
+    chart: { bg: '#111a2b', text: '#7f8aa0', grid: 'rgba(148,163,184,0.045)', border: 'rgba(255,255,255,0.06)', up: '#3ddc97', down: '#f0566a', cross: 'rgba(160,150,255,0.45)', crossLabel: '#1b2236', ext: 'rgba(148,163,184,0.035)', level: 'rgba(226,232,240,0.55)', volUp: 'rgba(77,141,255,0.30)', volDn: 'rgba(138,148,168,0.26)', candleUp: '#2f66c8', candleDown: '#7c879b' },
   },
   light: {
     vars: {
@@ -1879,7 +1880,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           // Owner, 1 Dec 2026: "always like the top" — side by side whenever the two measured tables
           // fit between the left edge and the price axis; stacked at the left only when they can't.
           const stack = tblW && paneW ? tblW.m + tblW.v + 12 + 72 + 16 > paneW : paneW != null && paneW < 520;
-          const top = pane0H != null ? pane0H - (stack ? 76 : narrowT ? 44 : 50) : undefined;
+          const top = pane0H != null ? pane0H - (stack ? 76 : narrowT ? 44 : 50) - 18 : undefined;   // 18: room for the E badges under them
           return stack ? (
             <div onDoubleClick={() => setVpciEdit(true)} title="Double-click for VPCI settings" className="absolute left-2 z-20 flex flex-col items-start gap-1" style={top != null ? { top } : { bottom: 40 }}>
               <div ref={tblMRef}>{table('metrics')}</div><div ref={tblVRef}>{table('volume')}</div>
@@ -1891,6 +1892,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
             </>
           );
         })()}
+        {!CRYPTO.test(sym) && pane0H != null && paneW != null && (
+          <EarningsMarks sym={sym} tf={tf === 'D' || tf === 'W' ? tf : 'intraday'} bars={view} chart={chartRef.current} height={pane0H} width={paneW} fixture={fixture} />
+        )}
         {vpciEdit && <VpciSettings onClose={() => setVpciEdit(false)} />}
         {err && <div className="absolute inset-x-0 top-1/3 z-10 text-center text-[13px] text-[var(--down)]">{err}</div>}
         {!err && !bars.length && <div className="absolute inset-x-0 top-1/3 z-10 text-center text-[13px] text-[var(--muted)]">Loading {sym}…</div>}

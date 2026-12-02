@@ -1218,7 +1218,25 @@ export default function CttChart() {
               {!ctx && <p className="text-[var(--muted)]">Loading scan data…</p>}
             </Section>
 
-            {tkNews && tkNews.s === sym && (
+            {tkNews && tkNews.s === sym && (() => {
+              const newsRow = (it: StreetItem) => {
+                  const mins = Math.max(0, Math.round((Date.now() - Date.parse(it.publishedUtc)) / 60000));
+                  const age = mins < 60 ? `${mins}m` : mins < 1440 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`;
+                  return (
+                    <div key={it.id} className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[10px] text-[var(--faint)]">
+                        <span className={`px-1 rounded border ${TAG_META[it.tag].cls}`}>{TAG_META[it.tag].label}</span>
+                        <span className="truncate">{it.publisher}</span>
+                        <span className="ml-auto tabular-nums shrink-0">{age}</span>
+                      </div>
+                      {it.url
+                        ? <a href={it.url} target="_blank" rel="noopener noreferrer" className="mt-0.5 block text-[12px] leading-[1.45] line-clamp-2 hover:text-[var(--accent)]">{it.title}</a>
+                        : <p className="mt-0.5 text-[12px] leading-[1.45] line-clamp-2">{it.title}</p>}
+                      {it.detail && <p className="text-[11px] text-[var(--muted)] tabular-nums">{it.detail}</p>}
+                    </div>
+                  );
+              };
+              return (
               <section className="px-4 py-4 border-b border-[var(--line)] text-[12px] leading-[1.55]">
                 <button onClick={() => setNewsOpen(o => !o)} aria-expanded={newsOpen} className="w-full flex items-center gap-2 text-left outline-none">
                   <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">{`News · ${sym}`}</h3>
@@ -1231,30 +1249,18 @@ export default function CttChart() {
                 {newsOpen && <div className="mt-2.5">
                 {tkNews.items.length === 0 ? <p className="text-[var(--muted)]">No recent headlines, press releases or analyst moves.</p> : (
                   <div className="space-y-2">
-                    {tkNews.items.slice(0, 8).map(it => {
-                      const mins = Math.max(0, Math.round((Date.now() - Date.parse(it.publishedUtc)) / 60000));
-                      const age = mins < 60 ? `${mins}m` : mins < 1440 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`;
-                      return (
-                        <div key={it.id} className="min-w-0">
-                          <div className="flex items-center gap-1.5 text-[10px] text-[var(--faint)]">
-                            <span className={`px-1 rounded border ${TAG_META[it.tag].cls}`}>{TAG_META[it.tag].label}</span>
-                            <span className="truncate">{it.publisher}</span>
-                            <span className="ml-auto tabular-nums shrink-0">{age}</span>
-                          </div>
-                          {it.url
-                            ? <a href={it.url} target="_blank" rel="noopener noreferrer" className="mt-0.5 block text-[12px] leading-[1.45] line-clamp-2 hover:text-[var(--accent)]">{it.title}</a>
-                            : <p className="mt-0.5 text-[12px] leading-[1.45] line-clamp-2">{it.title}</p>}
-                          {it.detail && <p className="text-[11px] text-[var(--muted)] tabular-nums">{it.detail}</p>}
-                        </div>
-                      );
-                    })}
+                    {tkNews.items.slice(0, 8).map(newsRow)}
                   </div>
                 )}
                 </div>}
+                {/* Folded: the newest headline (owner, 2 Dec 2026). */}
+                {!newsOpen && tkNews.items[0] && <div className="mt-1.5">{newsRow([...tkNews.items].sort((a, b) => Date.parse(b.publishedUtc) - Date.parse(a.publishedUtc))[0])}</div>}
               </section>
-            )}
+              );
+            })()}
 
-            {/* Volatility and BDRD, one section (owner, 2 Dec 2026). Folded: the BDRD support / resistance rows and one RMVE line.
+            {/* Volatility and BDRD, one section (owner, 2 Dec 2026). Folded: the RMVE meters with one line, and the BDRD
+                support / resistance rows ("I need both").
                 Open: both in full, as they were as two sections. */}
             {(() => {
               const zone = (kind: 'S' | 'R', x: Zone | null) => {
@@ -1271,13 +1277,7 @@ export default function CttChart() {
                 );
               };
               const rows = bz && <div className="space-y-0.5">{zone('R', bz.resistance)}{zone('S', bz.support)}</div>;
-              return (
-                <FoldSection id="ctt_fold_vol" title="Volatility & stretch" foldedTitle={bz ? 'BDRD support & resistance' : 'Volatility & stretch'}
-                  folded={<>{rows}<div className="mt-1 flex items-baseline justify-between gap-2 whitespace-nowrap text-[10px] text-[var(--muted)] tabular-nums">
-              {lastReg && <span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span>}
-              <span title="RMV: how busy price is (0–100)">RMV <b className="font-semibold text-[var(--text)]">{lastRmv == null ? '—' : lastRmv.toFixed(0)}</b></span>
-              <span title="RME: stretch from the 50 SMA (−100 to +100)">RME <b className="font-semibold text-[var(--text)]">{lastRme == null ? '—' : lastRme.toFixed(0)}</b></span>
-                  </div></>}>
+              const meters = <>
               <Meter label="RMV" value={lastRmv ?? null} min={0} max={100}
                 zones={[{ to: 20, color: 'rgba(168,85,247,0.55)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(249,115,22,0.55)' }]}
                 word={lastRmv == null ? '—' : lastReg?.squeeze ? `Squeeze · ${lastReg.sqzBars} bars` : lastRmv >= 70 ? 'Expanding' : 'Normal'}
@@ -1286,6 +1286,14 @@ export default function CttChart() {
                 zones={[{ to: -70, color: 'rgba(34,197,94,0.5)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(239,68,68,0.5)' }]}
                 word={lastRme == null ? '—' : lastRme >= 70 ? 'Overbought' : lastRme <= -70 ? 'Oversold' : lastRme >= 0 ? 'Above the 50 SMA' : 'Below the 50 SMA'}
                 tip="RME — stretch from the 50 SMA, scaled to the biggest stretch of the last 250 bars (−100 to +100). Beyond ±70 is stretched." />
+              </>;
+              return (
+                <FoldSection id="ctt_fold_vol" title="Volatility & stretch" folded={<>
+                  {meters}
+                  {lastReg && <p className="mt-0.5 truncate text-[10px] text-[var(--muted)]" title={lastReg.live || undefined}><span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span>{lastReg.live ? ` · ${lastReg.live}` : ''}</p>}
+                  {rows && <div className="mt-2"><h4 className="mb-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">BDRD support & resistance</h4>{rows}</div>}
+                </>}>
+                  {meters}
               {lastReg?.live && <p className="mt-1 text-[10px] leading-[1.45] text-[var(--muted)]"><span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span> · {lastReg.live}.</p>}
                   {rows && pi?.bdrdCluster && (
                     <div className="mt-3">
@@ -1533,13 +1541,13 @@ function Section({ title, children }: { title: string; children: React.ReactNode
    this browser; the server always draws it open, so the page hydrates cleanly. */
 const foldSubs = new Set<() => void>();
 const onFold = (f: () => void) => { foldSubs.add(f); return () => { foldSubs.delete(f); }; };
-function FoldSection({ id, title, foldedTitle, folded, children }: { id: string; title: string; foldedTitle: string; folded: React.ReactNode; children: React.ReactNode }) {
+function FoldSection({ id, title, folded, children }: { id: string; title: string; folded: React.ReactNode; children: React.ReactNode }) {
   const open = useSyncExternalStore(onFold, () => { try { return localStorage.getItem(id) !== '0'; } catch { return true; } }, () => true);
   const toggle = () => { try { localStorage.setItem(id, open ? '0' : '1'); } catch { /* storage off */ } foldSubs.forEach(f => f()); };
   return (
     <section className="px-4 py-2.5 border-b border-[var(--line)] text-[12px] leading-[1.55]">
       <button onClick={toggle} aria-expanded={open} title={open ? 'Show less' : 'Show everything'} className="mb-1 flex w-full items-baseline text-left outline-none">
-        <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">{open ? title : foldedTitle}</h3>
+        <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">{title}</h3>
         <span className={`ml-auto text-[10px] text-[var(--faint)] transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
       </button>
       {open ? children : folded}
