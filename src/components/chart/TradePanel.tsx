@@ -197,8 +197,12 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
                 <span className="font-semibold" style={{ color: o.side === 'buy' ? 'var(--up)' : 'var(--down)' }}>{o.side === 'buy' ? 'B' : 'S'}</span>
                 <span className="font-semibold">{o.symbol}</span>
                 <span className="text-[var(--muted)] truncate">{o.filled ? `${o.filled}/` : ''}{o.qty} · {o.type.replace('_', ' ')}{o.stop != null ? ` ${o.stop}` : ''}{o.limit != null ? ` ${o.limit}` : ''}{o.ext ? ' · ext' : ''} · {o.status.replace('_', ' ')}</span>
-                <button disabled={busy} onClick={() => send({ method: 'DELETE' }, `/api/admin/broker?id=${o.id}`)} title="Cancel this order"
-                  className="ml-auto w-5 h-5 grid place-items-center rounded text-[var(--faint)] hover:text-[var(--down)] hover:bg-[var(--raise)] disabled:opacity-40">×</button>
+                {/* Already cancelled on our side; Alpaca hasn't finished it (two after-hours sells sent after 8 pm on 1 Dec sat
+                    like this all of 2 Dec). Another cancel does nothing, so no × — say so instead. */}
+                {o.status === 'pending_cancel'
+                  ? <span className="ml-auto shrink-0 text-[10px] text-[var(--faint)]" title="Cancel already sent — Alpaca hasn't finished it and won't take another. It still holds the shares. A day order expires at the end of its day; resetting the paper account in Alpaca's dashboard clears it at once.">stuck at Alpaca</span>
+                  : <button disabled={busy} onClick={() => send({ method: 'DELETE' }, `/api/admin/broker?id=${o.id}`)} title="Cancel this order"
+                  className="ml-auto w-5 h-5 grid place-items-center rounded text-[var(--faint)] hover:text-[var(--down)] hover:bg-[var(--raise)] disabled:opacity-40">×</button>}
               </div>
             ))}
           </div>
