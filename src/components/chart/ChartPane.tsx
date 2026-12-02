@@ -1353,10 +1353,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!candle) return;
     /* One price line per order / position, its title and price in ONE solid box on the axis (owner, 1 Dec 2026: the
        "price only" boxes were meant for the BDRD / ORH levels, not trades; two lines per trade had stacked three
-       224.20 boxes). Position: green in profit / red at a loss, like TradingView (owner, 1 Dec 2026: "I don't like the
-       white"), 2 px; orders: blue buy / orange sell. The tag layer (brokerTags) stays, empty, for titles that may
-       move off the axis later. */
-    const BUY = '#2563eb', SELL = '#ea580c', POS_UP = '#15803d', POS_DOWN = '#b91c1c';   // darker, 1 px (owner, 1 Dec 2026: "does the long need to be so bright?")
+       224.20 boxes). In the CTT candle colours (owner, 1 Dec 2026: "complement the CTT theme … ok with blue and
+       gray"): buys and a position in profit blue, sells and a position at a loss gray; 1 px lines drawn softer than
+       their solid boxes. The tag layer (brokerTags) stays, empty, for titles that may move off the axis later. */
+    const BLUE = pal.chart.candleUp, GRAY = pal.chart.candleDown, GRAY_TEXT = light ? '#0f172a' : '#ffffff';   // light gray needs dark text
+    const soft = (hex: string) => { const m = /^#([0-9a-f]{6})$/i.exec(hex); if (!m) return hex; const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},0.7)`; };
     if (!brokerTags.current || brokerTags.current.s !== candle) {
       const prim = new ShapesPrimitive('top');
       candle.attachPrimitive(prim);
@@ -1364,7 +1365,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     }
     const items: { id: string; p: number; text: string; color: string; col: 0 | 1; above?: boolean }[] = [];
     const add = (price: number, color: string, style: LineStyle, title: string, width: 1 | 2 = 1, text = '#ffffff', o?: { id: string; type: string; limit: number | null; stop: number | null }) => {
-      const l = candle.createPriceLine({ price, color, lineStyle: style, lineWidth: width, axisLabelVisible: true, title, axisLabelColor: color, axisLabelTextColor: text });
+      const l = candle.createPriceLine({ price, color: soft(color), lineStyle: style, lineWidth: width, axisLabelVisible: true, title, axisLabelColor: color, axisLabelTextColor: text });
       brokerLines.current.push({ s: candle, price, o, l });
       // Trade titles stay in their solid axis box; "price only" was for the BDRD / ORH levels (owner, 1 Dec 2026).
     };
@@ -1375,12 +1376,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const left = (o.qty ?? 0) - (o.filled ?? 0);
       const kind = o.type === 'limit' ? 'LMT' : o.type === 'stop' ? 'STP' : o.type === 'stop_limit' ? 'STP LMT' : o.type.toUpperCase();
       const pending = o.status === 'pending_new' || o.status === 'accepted' ? ' · pending' : '';
-      add(px, o.side === 'buy' ? BUY : SELL, LineStyle.Dashed, `${o.side === 'buy' ? 'BUY' : 'SELL'} ${left} ${kind}${pending}`, 1, '#ffffff', { id: o.id, type: o.type, limit: o.limit, stop: o.stop });
+      add(px, o.side === 'buy' ? BLUE : GRAY, LineStyle.Dashed, `${o.side === 'buy' ? 'BUY' : 'SELL'} ${left} ${kind}${pending}`, 1, o.side === 'buy' ? '#ffffff' : GRAY_TEXT, { id: o.id, type: o.type, limit: o.limit, stop: o.stop });
     }
     const p = broker.positions.find(x => x.symbol === sym);
     if (p?.avg != null && p.qty) {
       const pl = p.pl ?? 0;
-      add(p.avg, pl >= 0 ? POS_UP : POS_DOWN, LineStyle.Solid, `${p.qty > 0 ? 'LONG' : 'SHORT'} ${Math.abs(p.qty)} · ${pl >= 0 ? '+' : '−'}$${Math.abs(pl).toFixed(2)}`, 1);
+      add(p.avg, pl >= 0 ? BLUE : GRAY, LineStyle.Solid, `${p.qty > 0 ? 'LONG' : 'SHORT'} ${Math.abs(p.qty)} · ${pl >= 0 ? '+' : '−'}$${Math.abs(pl).toFixed(2)}`, 1, pl >= 0 ? '#ffffff' : GRAY_TEXT);
     }
     brokerTags.current.items = items;
     drawBrokerTags();
