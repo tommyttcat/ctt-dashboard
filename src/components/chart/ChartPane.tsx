@@ -332,8 +332,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const [broker, setBroker] = useState<BrokerState>({ orders: [], positions: [] });
   useEffect(() => subscribeBroker(setBroker), []);
   // `o`: the working order a line stands for, so a drag can move it (owner, 1 Dec 2026: "slidable in the chart").
-  // `l` the line + its quiet title, `l2` the solid price box drawn over it (owner, 1 Dec 2026: "just highlight the price").
-  const brokerLines = useRef<{ s: ISeriesApi<SeriesType>; l: ReturnType<ISeriesApi<SeriesType>['createPriceLine']>; l2: ReturnType<ISeriesApi<SeriesType>['createPriceLine']>; price: number; o?: { id: string; type: string; limit: number | null; stop: number | null } }[]>([]);
+  const brokerLines = useRef<{ s: ISeriesApi<SeriesType>; l: ReturnType<ISeriesApi<SeriesType>['createPriceLine']>; price: number; o?: { id: string; type: string; limit: number | null; stop: number | null } }[]>([]);
   const [rangeTick, setRangeTick] = useState(0);
   const rangeRef = useRef<Range | null>(null);
   const older = useRef<{ loading: boolean; end: boolean }>({ loading: false, end: false });
@@ -1321,23 +1320,39 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     return () => { chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange); if (timer) clearTimeout(timer); };
   }, [studies, view, pal, chartGen]);
 
+  /* The order / position titles as quiet text right of the last bar (a 'tags' shape on their own layer, so the
+     levels' redraw never wipes them). `items` are kept so a drag can move a title with its line. */
+  const brokerTags = useRef<{ s: ISeriesApi<SeriesType>; prim: ShapesPrimitive; items: { id: string; p: number; text: string; color: string; col: 0 | 1 }[] } | null>(null);
+  const drawBrokerTags = useCallback(() => {
+    const bt = brokerTags.current;
+    if (!bt) return;
+    const ts = [...ohlcRef.current.keys()];
+    const t = ts[ts.length - 1];
+    bt.prim.set(t != null && bt.items.length ? [{ kind: 'tags', t, items: bt.items.map(({ p, text, color, col }) => ({ p, text, color, col })) }] : []);
+  }, []);
+
   // Paper orders + position on this ticker (lib/chart/brokerBus), redrawn when they change or the series is rebuilt.
   useEffect(() => {
-    for (const x of brokerLines.current) { try { x.s.removePriceLine(x.l); x.s.removePriceLine(x.l2); } catch { /* series gone */ } }
+    for (const x of brokerLines.current) { try { x.s.removePriceLine(x.l); } catch { /* series gone */ } }
     brokerLines.current = [];
     const candle = candleRef.current;
     if (!candle) return;
-    /* Trading lines: the title on the chart in the levels' quiet tint, and only the PRICE on the axis in a solid box
-       (owner, 1 Dec 2026: "on the chart like the other labels, just highlight the price"), so a position or order
-       still stands apart from the RES / RD / SUP prices. Position: white (dark on the light theme), 2 px; orders:
-       blue buy / orange sell. */
+    /* One price line per order / position with ONLY its price on the axis, in a solid box; the title is quiet text
+       right of the last bar, the way the level names are drawn (owner, 1 Dec 2026: "just highlight the price", then
+       "ditch these labels" — a titled line puts its own box on the axis, so title + box stacked three 224.20s).
+       Position: white (dark on the light theme), 2 px; orders: blue buy / orange sell. */
     const BUY = '#2563eb', SELL = '#ea580c';
     const POS = light ? '#0f172a' : '#f1f5f9', POS_TEXT = light ? '#ffffff' : '#0b1220';
+    if (!brokerTags.current || brokerTags.current.s !== candle) {
+      const prim = new ShapesPrimitive('top');
+      candle.attachPrimitive(prim);
+      brokerTags.current = { s: candle, prim, items: [] };
+    }
+    const items: { id: string; p: number; text: string; color: string; col: 0 | 1 }[] = [];
     const add = (price: number, color: string, style: LineStyle, title: string, width: 1 | 2 = 1, text = '#ffffff', o?: { id: string; type: string; limit: number | null; stop: number | null }) => {
-      // The title sits on the chart in the levels' quiet tint; a second, line-less price line puts the solid box on the axis.
-      const l = candle.createPriceLine({ price, color, lineStyle: style, lineWidth: width, axisLabelVisible: true, title, ...quietLabel(color, pal.chart.bg) });
-      const l2 = candle.createPriceLine({ price, color, lineVisible: false, axisLabelVisible: true, title: '', axisLabelColor: color, axisLabelTextColor: text });
-      brokerLines.current.push({ s: candle, price, o, l, l2 });
+      const l = candle.createPriceLine({ price, color, lineStyle: style, lineWidth: width, axisLabelVisible: true, title: '', axisLabelColor: color, axisLabelTextColor: text });
+      brokerLines.current.push({ s: candle, price, o, l });
+      items.push({ id: o?.id ?? 'pos', p: price, text: title, color, col: 0 });
     };
     for (const o of broker.orders) {
       if (o.symbol !== sym) continue;
@@ -1353,7 +1368,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const pl = p.pl ?? 0;
       add(p.avg, POS, LineStyle.Solid, `${p.qty > 0 ? 'LONG' : 'SHORT'} ${Math.abs(p.qty)} · ${pl >= 0 ? '+' : '−'}$${Math.abs(pl).toFixed(2)}`, 2, POS_TEXT);
     }
-  }, [broker, sym, light, pal, chartType, chartGen]);
+    brokerTags.current.items = items;
+    drawBrokerTags();
+  }, [broker, sym, light, pal, chartType, chartGen, barsKey, drawBrokerTags]);
 
   // Drawings → layer.
   useEffect(() => {
@@ -1490,7 +1507,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         const p = candleRef.current?.coordinateToPrice(at.y);
         if (p == null) return;
         const px = Math.round(p * 100) / 100;
-        if (px !== odrag.cur && px > 0) { odrag.cur = px; odrag.moved = true; odrag.line.l.applyOptions({ price: px }); odrag.line.l2.applyOptions({ price: px }); }
+        if (px !== odrag.cur && px > 0) { odrag.cur = px; odrag.moved = true; odrag.line.l.applyOptions({ price: px });
+          const tag = brokerTags.current?.items.find(x => x.id === odrag!.line.o?.id);
+          if (tag) { tag.p = px; drawBrokerTags(); }
+        }
         el.style.cursor = 'ns-resize';
         return;
       }
@@ -1570,7 +1590,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     el.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     return () => { el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
-  }, [magnet, sym, selected, commit, addAlert, placeStop, moveOrder, setTool]);
+  }, [magnet, sym, selected, commit, addAlert, placeStop, moveOrder, setTool, drawBrokerTags]);
 
   const screenshot = useCallback(() => {
     const chart = chartRef.current;
