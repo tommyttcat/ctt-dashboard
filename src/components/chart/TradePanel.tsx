@@ -8,6 +8,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { poll } from '@/lib/poll';
 import type { OrderType } from '@/lib/alpaca';
+import { publishBroker } from '@/lib/chart/brokerBus';
 
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
 type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null };
@@ -45,8 +46,13 @@ export default function TradePanel({ sym, last, fixture }: { sym: string; last: 
 
   const load = useCallback(() => {
     if (fixture) return;
-    fetch('/api/admin/broker', { cache: 'no-store' }).then(r => r.json()).then(j => setD(j)).catch(() => setD(prev => prev ?? { configured: true, error: 'no answer' }));
+    fetch('/api/admin/broker', { cache: 'no-store' }).then(r => r.json()).then((j: Data) => {
+      setD(j);
+      // The chart panes draw these as price lines (lib/chart/brokerBus).
+      if (j.account) publishBroker({ orders: j.orders ?? [], positions: j.positions ?? [] });
+    }).catch(() => setD(prev => prev ?? { configured: true, error: 'no answer' }));
   }, [fixture]);
+  useEffect(() => () => publishBroker({ orders: [], positions: [] }), []);   // panel closed: no stale lines
   useEffect(() => { load(); return poll(load, 15_000); }, [load]);
   // The chart's hotkeys refresh this at once (CttChart dispatches ctt-broker-refresh after each press).
   /* ⇧L limit mode (ctt_trade_limit), flipped by CttChart's hotkey or the chip below. */

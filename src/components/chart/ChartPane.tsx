@@ -22,6 +22,7 @@
  */
 
 import { subscribeData } from '@/lib/cardsBus';
+import { subscribeBroker, type BrokerState } from '@/lib/chart/brokerBus';
 import { vpci as runVpci, VPCI_TONE_COLOR, type VpciResult } from '@/lib/chart/vpci';
 import VpciSettings, { useVpciOpts } from './VpciSettings';
 import InfoDot from '@/components/InfoDot';
@@ -322,6 +323,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const [hover, setHover] = useState<{ bar: Bar | null; marks: string[] }>({ bar: null, marks: [] });
   const [compareBars, setCompareBars] = useState<Record<string, Bar[]>>({});
   const [chartGen, setChartGen] = useState(0);
+  /* The paper account's working orders and position on this ticker, as TradingView draws them (owner, 1 Dec 2026):
+     a dashed line per order at its limit / stop, pending included, and a solid line at the position's average. */
+  const [broker, setBroker] = useState<BrokerState>({ orders: [], positions: [] });
+  useEffect(() => subscribeBroker(setBroker), []);
+  const brokerLines = useRef<{ s: ISeriesApi<SeriesType>; l: ReturnType<ISeriesApi<SeriesType>['createPriceLine']> }[]>([]);
   const [rangeTick, setRangeTick] = useState(0);
   const rangeRef = useRef<Range | null>(null);
   const older = useRef<{ loading: boolean; end: boolean }>({ loading: false, end: false });
@@ -1308,6 +1314,33 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
     return () => { chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange); if (timer) clearTimeout(timer); };
   }, [studies, view, pal, chartGen]);
+
+  // Paper orders + position on this ticker (lib/chart/brokerBus), redrawn when they change or the series is rebuilt.
+  useEffect(() => {
+    for (const x of brokerLines.current) { try { x.s.removePriceLine(x.l); } catch { /* series gone */ } }
+    brokerLines.current = [];
+    const candle = candleRef.current;
+    if (!candle) return;
+    const bg = pal.chart.bg;
+    const BUY = '#3b82f6', SELL = '#ef4444';
+    const add = (price: number, color: string, style: LineStyle, title: string) => {
+      brokerLines.current.push({ s: candle, l: candle.createPriceLine({ price, color, lineStyle: style, lineWidth: 1, axisLabelVisible: true, title, ...quietLabel(color, bg) }) });
+    };
+    for (const o of broker.orders) {
+      if (o.symbol !== sym) continue;
+      const px = o.type === 'stop' ? o.stop : o.limit ?? o.stop;
+      if (px == null) continue;   // a market order has no price to draw (and fills at once)
+      const left = (o.qty ?? 0) - (o.filled ?? 0);
+      const kind = o.type === 'limit' ? 'LMT' : o.type === 'stop' ? 'STP' : o.type === 'stop_limit' ? 'STP LMT' : o.type.toUpperCase();
+      const pending = o.status === 'pending_new' || o.status === 'accepted' ? ' · pending' : '';
+      add(px, o.side === 'buy' ? BUY : SELL, LineStyle.Dashed, `${o.side === 'buy' ? 'BUY' : 'SELL'} ${left} ${kind}${pending}`);
+    }
+    const p = broker.positions.find(x => x.symbol === sym);
+    if (p?.avg != null && p.qty) {
+      const pl = p.pl ?? 0;
+      add(p.avg, pl >= 0 ? '#22c55e' : SELL, LineStyle.Solid, `${p.qty > 0 ? 'LONG' : 'SHORT'} ${Math.abs(p.qty)} · ${pl >= 0 ? '+' : '−'}$${Math.abs(pl).toFixed(2)}`);
+    }
+  }, [broker, sym, pal, chartType, chartGen]);
 
   // Drawings → layer.
   useEffect(() => {
