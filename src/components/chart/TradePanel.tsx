@@ -90,6 +90,7 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
 
   const a = d.account!;
   const dayPl = a.equity != null && a.lastEquity != null ? a.equity - a.lastEquity : null;
+  const dayPct = dayPl != null && a.lastEquity ? (dayPl / a.lastEquity) * 100 : null;   // of yesterday's closing equity
   const orders = d.orders ?? [];
   const n = Number(qty);
   const needsLimit = type === 'limit' || type === 'stop_limit';
@@ -107,10 +108,18 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
   return (
     <div className="space-y-3">
       {/* Account */}
-      <div className="grid grid-cols-3 gap-2">
-        <div className="rounded-lg bg-[var(--raise)] px-2.5 py-2 min-w-0"><div className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Equity</div><div className="text-[13px] font-semibold tabular-nums truncate">{money(a.equity, 0)}</div></div>
-        <div className="rounded-lg bg-[var(--raise)] px-2.5 py-2 min-w-0"><div className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Day P&amp;L</div><div className="text-[13px] font-semibold tabular-nums truncate" style={{ color: tone(dayPl) }}>{signed(dayPl)}</div></div>
-        <div className="rounded-lg bg-[var(--raise)] px-2.5 py-2 min-w-0"><div className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Buying pwr</div><div className="text-[13px] font-semibold tabular-nums truncate">{money(a.buyingPower, 0)}</div></div>
+      <div className="grid grid-cols-2 gap-2">
+        {([
+          ['Equity', money(a.equity, 0), undefined, undefined],
+          ['Buying pwr', money(a.buyingPower, 0), undefined, undefined],
+          ['Day P&L', signed(dayPl), tone(dayPl), 'Equity now minus equity at the last close'],
+          ['Day P&L %', dayPct == null ? '—' : `${dayPct >= 0 ? '+' : '−'}${Math.abs(dayPct).toFixed(2)}%`, tone(dayPct), "Today's P&L as a percent of equity at the last close"],
+        ] as const).map(([label, value, color, tip]) => (
+          <div key={label} title={tip} className="rounded-lg bg-[var(--raise)] px-2.5 py-2 min-w-0">
+            <div className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">{label}</div>
+            <div className="text-[13px] font-semibold tabular-nums truncate" style={{ color }}>{value}</div>
+          </div>
+        ))}
       </div>
 
       {/* Every position, under the account (owner, 1 Dec 2026): line 1 the summary — ticker · qty · value · P&L · %;
