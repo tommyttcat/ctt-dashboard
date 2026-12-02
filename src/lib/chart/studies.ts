@@ -262,8 +262,8 @@ const RAW: RawDef[] = [
     plots: [
       { key: 'basis', label: 'Basis', kind: 'line', color: C.orange, width: 1 },
       // No fill; the outer lines gray at 18% opacity (owner, 1 Dec 2026: 50%, 30%, then "dim the bands even more").
-      { key: 'upper', label: 'Upper', kind: 'line', color: 'rgba(148,163,184,0.18)', width: 1 },
-      { key: 'lower', label: 'Lower', kind: 'line', color: 'rgba(148,163,184,0.18)', width: 1 },
+      { key: 'upper', label: 'Upper', kind: 'line', color: 'rgba(148,163,184,0.12)', width: 1 },
+      { key: 'lower', label: 'Lower', kind: 'line', color: 'rgba(148,163,184,0.12)', width: 1 },
     ],
     compute: (bars, p) => {
       const src = source(bars, srcIn(p)), len = int(p, 'len', 20), mult = flt(p, 'mult', 2);
