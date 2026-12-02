@@ -104,14 +104,14 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
   const label = `${side === 'buy' ? 'Buy' : 'Sell'} ${Number.isInteger(n) && n > 0 ? n : '…'} ${sym}`
     + (type === 'market' ? ' · market' : type === 'limit' ? ` · limit ${lim > 0 ? lim.toFixed(2) : '…'}` : type === 'stop' ? ` · stop ${stp > 0 ? stp.toFixed(2) : '…'}` : ` · stop ${stp > 0 ? stp.toFixed(2) : '…'} lmt ${lim > 0 ? lim.toFixed(2) : '…'}`)
     + (ext ? ' · ext' : '');
-  const field = 'h-8 w-full rounded-md bg-[var(--raise)] border border-[var(--line)] px-2 text-[12px] tabular-nums outline-none focus:border-[var(--accent)]';
+  const field = 'h-7 w-full rounded-md bg-[var(--raise)] border border-[var(--line)] px-2 text-[12px] tabular-nums outline-none focus:border-[var(--accent)]';
 
   /* The whole panel is pinned to the bottom of the column, the ticket last (owner, 2 Dec 2026: "always in the same
      spot"): every line under the Buy / Sell buttons keeps its height, and the orders scroll in their own box. */
   const ticket = (
-    <div className="space-y-2.5">
+    <div className="space-y-1.5">
       {/* Ticket */}
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         <div className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--raise)] p-0.5">
           {(['buy', 'sell'] as const).map(s => (
             <button key={s} onClick={() => setSide(s)}
@@ -142,7 +142,7 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
           const sent = await send({ method: 'POST', body: JSON.stringify({ symbol: sym, side, qty: n, type, limit: needsLimit ? lim : undefined, stop: needsStop ? stp : undefined, tif: ext ? 'day' : tif, ext }) });
           if (sent) setQty('');
         }}
-          className={`w-full h-9 rounded-lg text-[12px] font-semibold text-white disabled:opacity-40 ${side === 'buy' ? 'bg-[var(--up)]' : 'bg-[var(--down)]'}`}>{label}</button>
+          className={`w-full h-8 rounded-lg text-[12px] font-semibold text-white disabled:opacity-40 ${side === 'buy' ? 'bg-[var(--up)]' : 'bg-[var(--down)]'}`}>{label}</button>
         {/* Always one line, so a message never moves the ticket; the whole of it on hover. */}
         <p className="h-[16px] truncate text-[11px] leading-[16px]" title={note?.text} style={{ color: note?.ok ? 'var(--up)' : 'var(--down)' }}>{note?.text}</p>
       </div>
@@ -157,12 +157,10 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
           title="⇧L — limit mode: ⇧B / ⇧S send limits at the last price ± 0.05% (min 1¢: buys above, sells below) instead of market orders. Outside regular hours they are always limits priced that way."
           className={`h-6 px-1.5 rounded-md text-[10px] font-semibold tracking-[0.06em] ${limitMode ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--faint)]'}`}>{limitMode ? 'LMT' : 'MKT'}</button>
       </div>
-      <p className="-mt-1 text-[11px] text-[var(--muted)]" title="Fire at once, no confirm, on the active chart's ticker. Market orders, or limits at last ± 0.05% in ⇧L mode; outside regular hours always a day extended-hours limit priced that way. ⇧F cancels the ticker's open orders and closes the position.">⇧B buy · ⇧S sell · ⇧F flatten · ⇧L limit mode · ⇧Q shares</p>
-      <p className="text-[10px] text-[var(--faint)]">Alpaca paper account: simulated money.</p>
       {/* Open orders, every symbol: last, under the hotkeys (owner, 2 Dec 2026) */}
       <div>
           <div className="mb-1 text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Open orders · {orders.length}</div>
-          <div className="h-[62px] space-y-1 overflow-y-auto overscroll-contain">
+          <div className="h-[40px] space-y-0.5 overflow-y-auto overscroll-contain">
             {orders.length === 0 && <p className="text-[11px] text-[var(--muted)]">No open orders.</p>}
             {orders.map(o => (
               <div key={o.id} className="flex items-center gap-2 text-[11px] tabular-nums">
@@ -183,9 +181,9 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
   );
 
   return (
-    <div className="flex min-h-0 flex-col gap-2.5">
+    <div className="flex min-h-0 flex-col gap-2">
       {/* On a short window this part scrolls, never the ticket under it. */}
-      <div className="min-h-0 space-y-2.5 overflow-y-auto overscroll-contain">
+      <div className="min-h-0 space-y-2 overflow-y-auto overscroll-contain">
       {/* Account */}
       <div className="grid grid-cols-2 gap-1.5">
         {([

@@ -1321,8 +1321,8 @@ export default function CttChart() {
             {!isBreadthSym(sym) && ticketHost && createPortal(
               <>
                 <div className="h-4 shrink-0 border-y border-[var(--line)] bg-[var(--bg)]" aria-hidden />
-                <div className="flex min-h-0 flex-col px-4 py-2.5">
-                  <h3 className="mb-1.5 shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Trade · paper</h3>
+                <div className="flex min-h-0 flex-col px-4 pt-2 pb-1">
+                  <h3 title="Alpaca paper account: simulated money" className="mb-1 shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Trade · paper</h3>
                   <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} />
                 </div>
               </>, ticketHost)}
