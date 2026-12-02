@@ -58,7 +58,7 @@ import Watchlists, { CardsHarvester } from './Watchlists';
 import TodayEvents from './TodayEvents';
 import TradePanel from './TradePanel';
 import ChartPane, {
-  TFS, tfOf, CHART_TYPES, RANGES, COMPARE_COLORS, DEFAULT_TOGGLES, PALETTE, TOOLS, DRAW_NAME, createPaneBus, fmt, rid, intraday,
+  TFS, tfOf, CHART_TYPES, RANGES, COMPARE_COLORS, DEFAULT_TOGGLES, PALETTE, TOOLS, createPaneBus, fmt, rid, intraday,
   IconGrid, IconSearch, IconPanel, IconSun, IconMoon, IconMagnet, IconUndo, IconRedo, IconEye, IconTrash, IconCandles,
   IconCompare, IconCamera, IconX, IconLayers, IconLayout,
   type Tf, type ChartType, type ScaleMode, type Toggles, type Tool, type PaneInfo, type PaneHandle, type TradeAction,
@@ -305,7 +305,7 @@ export default function CttChart() {
   const [autoScale, setAutoScale] = useState(true);
   const [ext, setExt] = useState(true);
   const [compares, setCompares] = useState<string[]>([]);
-  const [menu, setMenu] = useState<'type' | 'compare' | 'layout' | null>(null);
+  const [menu, setMenu] = useState<'type' | 'compare' | 'layout' | 'alerts' | null>(null);
   const [compareInput, setCompareInput] = useState('');
   const [narrow, setNarrow] = useState(false);
   const [saved, setSaved] = useState<SavedLayout[] | null>(null);
@@ -979,13 +979,31 @@ export default function CttChart() {
 
         {/* Pinned to the right-hand buttons, so nothing to its left (ticker, price, trade strip, tabs)
             can shift it when a chart loads (owner, 1 Dec 2026). */}
-        <div className="shrink-0 flex"><MarketStrip fixture={fixture} onPick={go} /></div>
+        {/* Shrinks (cut off on its right) only when the window is too narrow, so the buttons after it stay on screen. */}
+        <div className="min-w-0 flex"><MarketStrip fixture={fixture} onPick={go} /></div>
 
         <div className="shrink-0 flex items-center gap-1">
           <HeadBtn onClick={() => activeHandle()?.screenshot()} label="Download a picture of the chart"><IconCamera /></HeadBtn>
-          <button onClick={() => setDrawer(true)} className="flex items-center gap-2 h-8 px-3 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] text-[12px] font-semibold hover:brightness-110 transition">
-            <IconGrid /> Cards
-          </button>
+          {/* The price alerts (owner, 2 Dec 2026: moved here from the right panel). */}
+          <span className="relative">
+            <HeadBtn active={menu === 'alerts'} onClick={() => setMenu(m => (m === 'alerts' ? null : 'alerts'))} label={`Alerts${alerts.alerts.length ? ` (${alerts.alerts.length} on)` : ''}`}><IconBolt /></HeadBtn>
+            {alerts.alerts.length > 0 && <span className="pointer-events-none absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-[var(--accent)] px-0.5 text-[9px] font-semibold leading-none text-white tabular-nums">{alerts.alerts.length}</span>}
+            {menu === 'alerts' && (
+              <div className="absolute right-0 top-full z-50 mt-1.5 max-h-[60vh] w-[260px] max-w-[92vw] overflow-y-auto rounded-xl border border-[var(--line2)] bg-[var(--panel)] p-3 text-[12px] leading-[1.55] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
+                <div className="mb-1.5 flex items-center">
+                  <span className="font-semibold">Alerts</span>
+                  <button onClick={() => { setMenu(null); setTool('alert'); setFlash('Alert — click a price on the chart'); }} className="ml-auto text-[var(--accent)] hover:underline">Add alert</button>
+                </div>
+                {alerts.alerts.length === 0 ? <p className="text-[var(--muted)]">No alerts yet.</p> : alerts.alerts.map(a => (
+                  <Row key={a.id} onDelete={() => delAlert(a.id)}>
+                    <button onClick={() => { setMenu(null); go(a.s); }} className="font-semibold w-14 text-left hover:text-[var(--accent)]">{a.s}</button>
+                    <span className="tabular-nums" style={{ color: 'var(--warn)' }}>{a.dir === 'above' ? '↑' : '↓'} {fmt(a.price)}</span>
+                  </Row>
+                ))}
+                {alerts.fired.length > 0 && <p className="mt-1.5 text-[var(--faint)]">Last fired: {alerts.fired.slice(0, 3).map(f => `${f.s} ${f.price}`).join(' · ')}</p>}
+              </div>
+            )}
+          </span>
           <HeadBtn active={panelOpen} onClick={() => setPanelOpen(o => !o)} label="CTT panel"><IconPanel /></HeadBtn>
           <span className="hidden md:block"><HeadBtn active={autoHide} onClick={() => setDockPin(autoHide ? { left: true, right: true } : { left: false, right: false })}
             label={autoHide ? 'Auto-hide side columns: ON — click to keep them docked' : 'Auto-hide side columns: OFF — click to hide them until the pointer reaches the edge'}><IconAutoHide /></HeadBtn></span>
@@ -1282,32 +1300,6 @@ export default function CttChart() {
                 </Section>
               </>
             )}
-
-            <Section title="Alerts">
-              {alerts.alerts.length === 0 ? <p className="text-[var(--muted)]">None. Pick the bell, then click a price.</p> : alerts.alerts.map(a => (
-                <Row key={a.id} onDelete={() => delAlert(a.id)}>
-                  <button onClick={() => go(a.s)} className="font-semibold w-14 text-left hover:text-[var(--accent)]">{a.s}</button>
-                  <span className="tabular-nums" style={{ color: 'var(--warn)' }}>{a.dir === 'above' ? '↑' : '↓'} {fmt(a.price)}</span>
-                </Row>
-              ))}
-              {alerts.fired.length > 0 && <p className="mt-1.5 text-[var(--faint)]">Last fired: {alerts.fired.slice(0, 3).map(f => `${f.s} ${f.price}`).join(' · ')}</p>}
-            </Section>
-
-            <Section title={`Drawings · ${sym}`}>
-              {drawings.length === 0 ? <p className="text-[var(--muted)]">None. Pick a tool on the left rail, then click the chart.</p> : (
-                <>
-                  {drawings.map(d => (
-                    <Row key={d.id} onDelete={() => pi?.deleteDrawing(d.id)}>
-                      <span className="w-2.5 h-2.5 rounded-sm" style={{ background: d.color }} />
-                      <button onClick={() => pi?.selectDrawing(d.id)} className={`tabular-nums text-left ${pi?.selected === d.id ? 'text-[var(--accent)]' : ''}`}>
-                        {DRAW_NAME[d.kind]} {d.kind === 'text' ? `“${d.text}”` : d.pts.length > 1 && d.kind !== 'long' && d.kind !== 'short' ? `${fmt(d.pts[0].p)} → ${fmt(d.pts[1].p)}` : fmt(d.pts[0].p)}
-                      </button>
-                    </Row>
-                  ))}
-                  <button onClick={() => { if (window.confirm(`Delete all ${drawings.length} drawings on ${sym}?`)) pi?.clearDrawings(); }} className="mt-1.5 text-[var(--faint)] hover:text-[var(--down)]">Clear all</button>
-                </>
-              )}
-            </Section>
           </DockAside>
         )}
       </div>
@@ -1464,6 +1456,10 @@ export function regimeWord(code: string | undefined | null): string {
   if (!m) return code;
   const rest = m[2].trim();
   return `${REGIME_WORD[m[1]] ?? m[1]}${rest ? ' ' + rest : ''}`;
+}
+
+function IconBolt() {
+  return <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M13 3 5 13.5h6L10 21l9-11.5h-6.5z" /></svg>;
 }
 
 function IconAutoHide() {
