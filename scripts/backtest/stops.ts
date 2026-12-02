@@ -9,6 +9,15 @@
 //   cents (.00 … .99)? A sell stop at cents s is "hit by a hair" when the low lands on s or within 2 cents under it. A cents
 //   ending is BANNED when its hair-hit rate is 10%+ above the average in BOTH halves (split 2024-06-30). Highs mirror (buy stops).
 //
+// CLOSE   (added later on 2 Dec 2026, rules fixed before it ran; owner's pasted notes) npx tsx … stops.ts close
+//   Same entries and levels as POLICY. Ways to get out: TOUCH = the resting stop above. CLOSE1 / CLOSE5 = out at the next minute's
+//   open after a 1- / 5-minute candle CLOSES past the stop price, less 0.02%. BOTH = CLOSE5 with a resting stop 0.25 ATR further as
+//   a backstop. Buffers 0, 0.10, 0.20. Reported per half: out %, shaken out %, average % a trade, the average and the worst 1% of
+//   the LOSERS as a multiple of the planned loss (1.00 = lost what was planned). Better = in BOTH halves fewer shake-outs than
+//   TOUCH at the same buffer, average % no worse, and worst-1% loss under 2x the plan.
+//   SWEEPS by time: of the first tests of yesterday's / opening-range levels, the share that poked 0.02-0.25 ATR past and were back
+//   0.25 ATR on the good side within 30 minutes ("sweep and reclaim"), by time of day, real levels beside the fake one.
+//
 // LEVELS  Regular-hours 1-minute bars already on disk (scanner names and gappers, so active stocks; not a random sample).
 //   Levels: yesterday's low / high (from 9:30), the 15-minute opening range low / high (from 9:45), whole dollars (unsplit
 //   names), and for comparison a FAKE level (the real one shifted 0.37 ATR away) that means nothing.
@@ -210,4 +219,86 @@ function levels() {
   }
 }
 
-if (process.argv[2] === 'cents') cents(); else if (process.argv[2] === 'levels') levels(); else console.log('cents | levels');
+function closeStops() {
+  const c = loadAdjusted(), { sessions, idOf, H, L, C } = c;
+  const sIdx = new Map(sessions.map((d, i) => [d, i])), fl = files();
+  type Q = { n: number; out: number; shake: number; sum: number; mult: number[] };
+  const q = new Map<string, Q>();
+  const sw = new Map<string, { n: number; sweep: number; brk: number }>();
+  const slot = (m: number) => (m < 585 ? '9:30-9:45' : m < 600 ? '9:45-10:00' : m < 630 ? '10:00-10:30' : m < 690 ? '10:30-11:30' : m < 810 ? '11:30-1:30' : m < 930 ? '1:30-3:30' : '3:30-4:00');
+  let used = 0;
+  for (const [k, file] of fl) {
+    const [sym, date] = k.split('|'), id = idOf.get(sym), s = sIdx.get(date);
+    if (id == null || s == null || s < 16) continue;
+    let rows: M[]; try { rows = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString()); } catch { continue; }
+    const b = rows.filter(r => { const m = etMin(r[0], date); return m >= 570 && m < 960; });
+    if (b.length < 200) continue;
+    let tr = 0, ok = true;
+    for (let j = s - 14; j < s; j++) { const h = H[id][j], l = L[id][j], p = C[id][j - 1]; if (!(h > 0) || !(p > 0)) { ok = false; break; } tr += Math.max(h - l, Math.abs(h - p), Math.abs(l - p)); }
+    if (!ok) continue;
+    const atr = tr / 14, pdl = L[id][s - 1], pdh = H[id][s - 1];
+    let dl = Infinity, dh = 0; for (const r of b) { dl = Math.min(dl, r[3]); dh = Math.max(dh, r[2]); }
+    if (!(atr > 0) || Math.abs(dh / H[id][s] - 1) > 0.02 || Math.abs(dl / L[id][s] - 1) > 0.02 || pdl < 1) continue;
+    used++;
+    const h = half(date), mins = b.map(r => etMin(r[0], date));
+    let orl = Infinity, orh = 0; for (let i = 0; i < b.length && mins[i] < 585; i++) { orl = Math.min(orl, b[i][3]); orh = Math.max(orh, b[i][2]); }
+
+    const sweep = (type: string, level: number, from: number, long: boolean) => {
+      const sg = long ? 1 : -1; let armed = false;
+      for (let i = 0; i < b.length; i++) {
+        if (mins[i] < from) continue;
+        const bad = long ? b[i][3] : b[i][2], good = long ? b[i][2] : b[i][3];
+        if (!armed) { if (sg * (bad - level) <= 0) { if (sg * (b[i][1] - level) <= 0) return; } if (sg * (good - level) >= 0.15 * atr && sg * (bad - level) > 0) armed = true; continue; }
+        if (sg * (bad - level) > 0) continue;
+        let poke = 0, r: 'sweep' | 'break' | null = null;
+        for (let x = i; x < b.length && mins[x] <= mins[i] + 30; x++) {
+          poke = Math.max(poke, (sg * (level - (long ? b[x][3] : b[x][2]))) / atr);
+          if (poke > 0.25) { r = 'break'; break; }
+          if (x > i && (sg * ((long ? b[x][2] : b[x][3]) - level)) / atr >= 0.25) { if (poke >= 0.02) r = 'sweep'; break; }
+        }
+        const key = `${type}|${slot(mins[i])}|${h}`, z = sw.get(key) ?? { n: 0, sweep: 0, brk: 0 };
+        z.n++; if (r === 'sweep') z.sweep++; if (r === 'break') z.brk++; sw.set(key, z);
+        return;
+      }
+    };
+    for (const long of [true, false]) {
+      const p = long ? pdl : pdh, o = long ? orl : orh, sg = long ? -1 : 1;
+      sweep('real', p, 570, long); if (orh > orl && orl < Infinity) sweep('real', o, 585, long); sweep('fake', p + sg * 0.37 * atr, 570, long);
+    }
+
+    const e = mins.findIndex(m => m >= 600);
+    if (e <= 20) continue;
+    let pv = 0, vv = 0, lo = Infinity, hiD = 0;
+    for (let i = 0; i < e; i++) { pv += ((b[i][2] + b[i][3] + b[i][4]) / 3) * b[i][5]; vv += b[i][5]; lo = Math.min(lo, b[i][3]); hiD = Math.max(hiD, b[i][2]); }
+    const entry = b[e][1], long = entry > pv / vv, sg = long ? 1 : -1;
+    const cand = (long ? [orl, pdl, lo] : [orh, pdh, hiD]).map(p => ({ p, d: (sg * (entry - p)) / atr })).filter(x => x.d >= 0.15 && x.d <= 1).sort((x, y) => x.d - y.d)[0];
+    if (!cand) continue;
+    const last = b[b.length - 1][4];
+    for (const buf of [0, 0.1, 0.2]) {
+      const stop = cand.p - sg * buf * atr, dist = sg * (entry - stop);
+      if (!(dist > 0)) continue;
+      for (const mode of ['touch', 'close1', 'close5', 'both'] as const) {
+        const hard = mode === 'touch' ? stop : mode === 'both' ? stop - sg * 0.25 * atr : null;
+        let out = last, hit = false;
+        for (let i = e; i < b.length; i++) {
+          if (hard != null && sg * ((long ? b[i][3] : b[i][2]) - hard) <= 0) { const o = i === e ? hard : b[i][1]; out = sg * (o - hard) < 0 ? o : hard; hit = true; break; }
+          const atClose = mode === 'close1' || ((mode === 'close5' || mode === 'both') && mins[i] % 5 === 4);
+          if (atClose && sg * (b[i][4] - stop) < 0 && i + 1 < b.length) { out = b[i + 1][1]; hit = true; break; }
+        }
+        const net = sg * (out - entry) - entry * 0.0004, key = `${mode}|${buf}|${h}`, z = q.get(key) ?? { n: 0, out: 0, shake: 0, sum: 0, mult: [] };
+        z.n++; z.sum += (100 * net) / entry;
+        if (hit) { z.out++; if (sg * (last - entry) > 0) z.shake++; z.mult.push(-net / dist); }
+        q.set(key, z);
+      }
+    }
+  }
+  console.log('used', used);
+  for (const buf of [0, 0.1, 0.2]) for (const h of [0, 1]) for (const mode of ['touch', 'close1', 'close5', 'both']) {
+    const z = q.get(`${mode}|${buf}|${h}`)!; const m = z.mult.sort((a, x) => a - x);
+    console.log(`buffer ${buf} h${h + 1} ${mode.padEnd(6)} n ${z.n} out ${pct(z.out, z.n)}% shaken ${pct(z.shake, z.n)}% avg ${(z.sum / z.n).toFixed(4)}% loss when out: avg ${(m.reduce((a, x) => a + x, 0) / m.length).toFixed(2)}x worst 5% ${m[Math.floor(m.length * 0.95)].toFixed(2)}x worst 1% ${m[Math.floor(m.length * 0.99)].toFixed(2)}x max ${m[m.length - 1].toFixed(1)}x`);
+  }
+  console.log('\nSWEEPS  share swept-and-reclaimed / broke, real | fake');
+  for (const sl of ['9:30-9:45', '9:45-10:00', '10:00-10:30', '10:30-11:30', '11:30-1:30', '1:30-3:30', '3:30-4:00']) console.log(sl.padEnd(12), [0, 1].map(h => ['real', 'fake'].map(t => { const z = sw.get(`${t}|${sl}|${h}`); return z ? `${t} n${z.n} ${pct(z.sweep, z.n)}/${pct(z.brk, z.n)}` : `${t} —`; }).join('  ')).join('   ||  h2 '));
+}
+
+if (process.argv[2] === 'close') closeStops(); else if (process.argv[2] === 'cents') cents(); else if (process.argv[2] === 'levels') levels(); else console.log('cents | levels');
