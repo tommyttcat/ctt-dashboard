@@ -116,9 +116,9 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
           ['Day P&L', signed(dayPl), tone(dayPl), 'Equity now minus equity at the last close'],
           ['Day P&L %', dayPct == null ? '—' : `${dayPct >= 0 ? '+' : '−'}${Math.abs(dayPct).toFixed(2)}%`, tone(dayPct), "Today's P&L as a percent of equity at the last close"],
         ] as const).map(([label, value, color, tip]) => (
-          <div key={label} title={tip} className="flex min-w-0 items-baseline justify-between gap-2 rounded-lg bg-[var(--raise)] px-2 py-1 text-[11px]">
-            <span className="whitespace-nowrap text-[var(--faint)]">{label}</span>
-            <span className="truncate font-semibold tabular-nums" style={{ color }}>{value}</span>
+          <div key={label} title={tip} className="min-w-0 rounded-lg bg-[var(--raise)] px-2.5 py-[5px]">
+            <div className="text-[10px] uppercase leading-[13px] tracking-[0.12em] text-[var(--faint)]">{label}</div>
+            <div className="truncate text-[12px] font-semibold leading-[17px] tabular-nums" style={{ color }}>{value}</div>
           </div>
         ))}
       </div>
