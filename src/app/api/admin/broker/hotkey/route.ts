@@ -10,7 +10,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifySession, SESSION_COOKIE } from '@/lib/auth';
-import { alpaca, alpacaConfig, toAlpacaOrder, limitFromLast } from '@/lib/alpaca';
+import { alpaca, alpacaConfig, toAlpacaOrder, limitFromLast, alpacaLastTrade } from '@/lib/alpaca';
 import { getMarketSession } from '@/lib/indicators/marketScorecard';
 
 export const dynamic = 'force-dynamic';
@@ -36,7 +36,19 @@ export async function POST(req: NextRequest) {
   const rth = getMarketSession() === 'Open';
   const r2 = (v: number) => Math.round(v * 100) / 100;
   const last = Number(b?.price);
-  const lastPrice = async () => (Number.isFinite(last) && last > 0 ? last : null);
+  /* The chart's last price is used only when the broker's own last trade agrees with it (within 1%): on 2 Dec 2026 a
+     SOXL buy went in at ~44.77 while the chart showed 41.61 — the pane handed over a stale price. Disagree, or no
+     broker price to check against → nothing is sent. */
+  const ref = intent === 'flatten' && rth ? null : await alpacaLastTrade(sym);   // flatten in hours is a market close: never blocked
+  const priceProblem = (): string | null => {
+    if (!(Number.isFinite(last) && last > 0)) return `No chart price for ${sym} — not sent`;
+    if (!ref) return `Couldn't confirm ${sym}'s price with Alpaca — not sent`;
+    if (Math.abs(last - ref.p) / ref.p > 0.01) return `${sym} chart price ${last.toFixed(2)} ≠ Alpaca last ${ref.p.toFixed(2)} — not sent (reload the chart)`;
+    return null;
+  };
+  const bad = intent === 'flatten' && rth ? null : priceProblem();
+  if (bad) return out(bad, false, 409);
+  const lastPrice = async () => last;
 
   if (intent === 'flatten') {
     const open = await alpaca<any[]>(`orders?status=open&symbols=${encodeURIComponent(sym)}&limit=100`);

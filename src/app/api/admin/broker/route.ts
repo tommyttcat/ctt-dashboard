@@ -28,9 +28,18 @@ function sameOrigin(req: NextRequest) {
 const msg = (d: unknown) => (d && typeof d === 'object' && 'message' in d ? String((d as { message?: unknown }).message ?? '') : '') || 'Alpaca refused it';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Alpaca payloads */
-export async function GET() {
+export async function GET(req: NextRequest) {
   if (!(await admin())) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
   if (!alpacaConfig()) return NextResponse.json({ configured: false }, { headers: NO_STORE });
+  // ?history=1 — the last 40 orders of any status, for checking what a hotkey actually sent (2 Dec 2026).
+  if (req.nextUrl.searchParams.get('history')) {
+    const h = await alpaca<any[]>('orders?status=all&limit=40&direction=desc');
+    const rows = (Array.isArray(h.data) ? h.data : []).map((o: any) => ({
+      created: o.created_at, symbol: o.symbol, side: o.side, type: o.type, qty: o.qty, limit: o.limit_price, stop: o.stop_price,
+      status: o.status, filled: o.filled_qty, fillPx: o.filled_avg_price, filledAt: o.filled_at, ext: o.extended_hours, tif: o.time_in_force,
+    }));
+    return NextResponse.json({ orders: rows }, { headers: NO_STORE });
+  }
   const [acct, pos, ord] = await Promise.all([alpaca<any>('account'), alpaca<any[]>('positions'), alpaca<any[]>('orders?status=open&limit=50&direction=desc')]);
   if (!acct.ok) return NextResponse.json({ configured: true, error: msg(acct.data) }, { status: 502, headers: NO_STORE });
   const a = acct.data as any;

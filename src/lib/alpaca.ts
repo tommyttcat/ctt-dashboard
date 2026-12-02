@@ -30,6 +30,21 @@ export async function alpaca<T = unknown>(path: string, init: { method?: string;
   return { ok: r.ok, status: r.status, data: data as T };
 }
 
+/** The broker's own last trade for a ticker (Alpaca market data, IEX feed — included with the paper account): the
+ *  check every hotkey price is held against (owner, 2 Dec 2026: a SOXL buy went in at a stale 44.7x while the chart
+ *  read 41.61). null when Alpaca has nothing. */
+export async function alpacaLastTrade(sym: string): Promise<{ p: number; t: number } | null> {
+  const c = alpacaConfig();
+  if (!c) return null;
+  const r = await fetch(`https://data.alpaca.markets/v2/stocks/${encodeURIComponent(sym)}/trades/latest?feed=iex`, {
+    headers: { 'APCA-API-KEY-ID': c.key, 'APCA-API-SECRET-KEY': c.secret }, cache: 'no-store', signal: AbortSignal.timeout(5000),
+  }).catch(() => null);
+  if (!r?.ok) return null;
+  const j = await r.json().catch(() => null) as { trade?: { p?: number; t?: string } } | null;
+  const p = Number(j?.trade?.p), t = Date.parse(j?.trade?.t ?? '');
+  return Number.isFinite(p) && p > 0 ? { p, t: Number.isFinite(t) ? t : 0 } : null;
+}
+
 export type OrderSide = 'buy' | 'sell';
 
 /** A marketable limit from the last price (owner, 1 Dec 2026): buys at last + offset, sells at last − offset, the

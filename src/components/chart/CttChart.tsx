@@ -626,6 +626,7 @@ export default function CttChart() {
 
   // Keyboard: type a ticker anywhere; 1-6 timeframes; Esc cancels. Acts on the active pane.
   const piRef = useRef(pi);
+  const hotLock = useRef(0);   // time of the last hotkey order (one per second)
   useEffect(() => { piRef.current = pi; }, [pi]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -713,10 +714,18 @@ export default function CttChart() {
         if (isBreadthSym(sym)) { setFlash('ATHI is a breadth chart — nothing to trade'); return; }
         const intent = c === 'B' ? 'buy' : c === 'S' ? 'sell' : 'flatten';
         if (fixture) { setFlash(`Sample mode · ${intent} ${sym} (not sent)`); return; }
+        /* Guards (2 Dec 2026: a SOXL buy went in far above the chart's price, and a BE order alongside): a held key's
+           auto-repeat never sends, one order per second at most, and the price must be the active pane's own for this
+           ticker. The server also holds it against Alpaca's last trade. */
+        if (e.repeat) return;
+        if (Date.now() - hotLock.current < 1000) { setFlash('Wait a second between hotkey orders'); return; }
+        const pinfo = piRef.current;
+        if (!pinfo || pinfo.sym !== sym || pinfo.last == null) { setFlash(`${sym} chart still loading — not sent`); return; }
+        hotLock.current = Date.now();
         const qty = Number(localStorage.getItem('ctt_trade_qty')) || 0;
         const limit = localStorage.getItem('ctt_trade_limit') === '1';
         setFlash(`${intent === 'flatten' ? 'Flattening' : intent === 'buy' ? 'Buying' : 'Selling'} ${sym}…`);
-        fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent, qty, limit, price: piRef.current?.last ?? null }) })
+        fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent, qty, limit, price: pinfo.last }) })
           .then(r => r.json()).then(j => setFlash(j.message || 'Order not sent')).catch(() => setFlash('Order not sent — network error'))
           .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
         return;
