@@ -983,7 +983,6 @@ export default function CttChart() {
         <div className="shrink-0 flex"><MarketStrip fixture={fixture} onPick={go} /></div>
 
         <div className="shrink-0 flex items-center gap-1">
-          <SquawkControls onNote={setFlash} />
           <HeadBtn onClick={() => activeHandle()?.screenshot()} label="Download a picture of the chart"><IconCamera /></HeadBtn>
           <button onClick={() => setDrawer(true)} className="flex items-center gap-2 h-8 px-3 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] text-[12px] font-semibold hover:brightness-110 transition">
             <IconGrid /> Cards
@@ -1324,6 +1323,7 @@ export default function CttChart() {
             <button key={r.label} onClick={() => activeHandle()?.pickRange(r)} className="px-1.5 h-5 rounded text-[11px] text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]">{r.label}</button>
           ))}
         </span>
+        <SquawkControls onNote={setFlash} />
         <span className="ml-auto hidden xl:inline text-[var(--faint)]">65 ⏎ timeframe · ⌘↑↓ zoom · ⌘←→ scroll · ⇧↑↓ tabs · ⇧B/S/F trade · ⌥T/H/V/F draw · ⌥W favorite · / indicators</span>
         <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="text-[10px] text-[var(--faint)] hover:text-[var(--muted)] ml-3 xl:ml-3">Chart engine by TradingView</a>
         <span className="flex items-center gap-0.5 ml-auto xl:ml-3">

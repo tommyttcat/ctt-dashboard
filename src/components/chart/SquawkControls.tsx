@@ -72,20 +72,20 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
   const label = busy ? 'Squawk: connecting…' : live ? 'Stop Equity Squawk' : 'Play Equity Squawk (Benzinga Pro)';
 
   return (
-    <span className="hidden md:flex items-center gap-1">
+    <span className="hidden md:flex items-center gap-1 shrink-0">
       <button onClick={toggle} disabled={busy} title={label} aria-label={label} aria-pressed={live}
-        className={`flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors disabled:opacity-60 ${live ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
-        <svg viewBox="0 0 24 24" className={`w-3.5 h-3.5 ${busy ? 'animate-pulse' : ''}`} fill="currentColor">{live ? <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /> : <path d="M8 5l11 7-11 7z" />}</svg>
+        className={`flex h-5 items-center gap-1 rounded px-1.5 text-[11px] transition-colors disabled:opacity-60 ${live ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
+        <svg viewBox="0 0 24 24" className={`w-3 h-3 ${busy ? 'animate-pulse' : ''}`} fill="currentColor">{live ? <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /> : <path d="M8 5l11 7-11 7z" />}</svg>
         Squawk
       </button>
-      {old && <span className="whitespace-nowrap text-[12px] text-[var(--warn)]" title={NOTE.old}>Refresh the add-on</span>}
-      {!busy && FIX[st.state ?? ''] && <button onClick={() => ask('show')} title={NOTE[st.state ?? '']} className="whitespace-nowrap text-[12px] text-[var(--warn)] hover:underline">{FIX[st.state ?? '']}</button>}
+      {old && <span className="whitespace-nowrap text-[11px] text-[var(--warn)]" title={NOTE.old}>Refresh the add-on</span>}
+      {!busy && FIX[st.state ?? ''] && <button onClick={() => ask('show')} title={NOTE[st.state ?? '']} className="whitespace-nowrap text-[11px] text-[var(--warn)] hover:underline">{FIX[st.state ?? '']}</button>}
       {live && <>
         <button onClick={mute} title={st.muted ? 'Unmute squawk' : 'Mute squawk'} aria-label={st.muted ? 'Unmute squawk' : 'Mute squawk'} aria-pressed={!!st.muted}
-          className={`w-7 h-8 grid place-items-center rounded-lg ${st.muted ? 'text-[var(--down)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
-          <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" />{st.muted ? <path d="M16 9.5l5 5M21 9.5l-5 5" /> : <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" />}</svg>
+          className={`w-6 h-5 grid place-items-center rounded ${st.muted ? 'text-[var(--down)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
+          <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" />{st.muted ? <path d="M16 9.5l5 5M21 9.5l-5 5" /> : <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" />}</svg>
         </button>
-        <input type="range" min={0} max={100} value={st.volume ?? 50} onChange={e => volume(Number(e.target.value))} onPointerUp={e => e.currentTarget.blur()} aria-label="Squawk volume" title={`Squawk volume ${st.volume ?? 50}`} className="w-16 accent-[var(--accent)]" />
+        <input type="range" min={0} max={100} value={st.volume ?? 50} onChange={e => volume(Number(e.target.value))} onPointerUp={e => e.currentTarget.blur()} aria-label="Squawk volume" title={`Squawk volume ${st.volume ?? 50}`} className="h-1 w-16 accent-[var(--accent)]" />
       </>}
     </span>
   );
