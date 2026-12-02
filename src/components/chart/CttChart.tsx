@@ -40,6 +40,8 @@ import { TAG_META } from '@/lib/newsView';
 import BreadthPane, { isBreadthSym } from './BreadthPane';
 import { NewListingsPane, NewListingsPopups } from './NewListings';
 import SquawkControls from './SquawkControls';
+import EconPane from './EconPane';
+import EarningsPane from './EarningsPane';
 import { sampleListings, watchListings } from '@/lib/chart/newListings';
 import TradeBar, { type TradeHandle } from './TradeBar';
 import DashPanel from './DashPanel';
@@ -1056,7 +1058,7 @@ export default function CttChart() {
                   {isBreadthSym(p.sym) ? (
                   /* ATHI alone on top doesn't need the whole width: the New listings pane takes the left half (owner, 2 Dec 2026). */
                   <div className="flex-1 min-h-0 flex gap-1">
-                    {topN(grid) === 1 && i === 0 && <NewListingsPane onPick={go} />}
+                    {topN(grid) === 1 && i === 0 && <><NewListingsPane onPick={go} /><EconPane fixture={fixture} /><EarningsPane current={sym} onPick={go} fixture={fixture} /></>}
                     <div className="flex-1 min-w-0 flex flex-col">
                       <BreadthPane
                         ref={h => { if (h) handles.current.set(p.id, h); else handles.current.delete(p.id); }}
@@ -1089,7 +1091,8 @@ export default function CttChart() {
         {panelOpen && (
           <DockAside side="right" pinned={dockPin.right} onPin={() => setDockPin(p => ({ ...p, right: !p.right }))} widthCls="md:w-[340px]"
             className="border-t md:border-t-0 md:border-l border-[var(--line)]">
-            <TodayEvents current={sym} onPick={go} fixture={fixture} />
+            {/* In the ATHI-on-top layouts these are boxes in the top row instead (owner, 2 Dec 2026). */}
+            {topN(grid) !== 1 && <TodayEvents current={sym} onPick={go} fixture={fixture} />}
             <Section title="On CTT today">
               <div className="grid grid-cols-[0.8fr_0.8fr_1.2fr_1.2fr] gap-1.5 mb-3">   {/* RS / Stage are short; RMVE and MCAP get the room */}
                 <Stat label="RS" tip={`12-month relative strength percentile${ctx?.rsAsOf ? `, as of ${ctx.rsAsOf}` : ''}.${ctx?.rsReason ? ' ' + ctx.rsReason : ''}`}>
@@ -1221,13 +1224,6 @@ export default function CttChart() {
               </section>
             )}
 
-            {/* Order ticket + account, Alpaca paper (owner, 1 Dec 2026), under News, above Volatility & stretch (owner's order). */}
-            {!isBreadthSym(sym) && (
-              <Section title="Trade · paper">
-                <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} />
-              </Section>
-            )}
-
             <Section title="Volatility & stretch">
               <Meter label="RMV" value={lastRmv ?? null} min={0} max={100}
                 zones={[{ to: 20, color: 'rgba(168,85,247,0.55)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(249,115,22,0.55)' }]}
@@ -1279,6 +1275,17 @@ export default function CttChart() {
               );
             })()}
 
+            {/* Order ticket + account, Alpaca paper: under Volatility & stretch and BDRD, with a clear break above it
+                (owner, 2 Dec 2026). */}
+            {!isBreadthSym(sym) && (
+              <>
+                <div className="h-5 border-b border-[var(--line)] bg-[var(--bg)]" aria-hidden />
+                <Section title="Trade · paper">
+                  <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} />
+                </Section>
+              </>
+            )}
+
             <Section title="Alerts">
               {alerts.alerts.length === 0 ? <p className="text-[var(--muted)]">None. Pick the bell, then click a price.</p> : alerts.alerts.map(a => (
                 <Row key={a.id} onDelete={() => delAlert(a.id)}>
@@ -1313,7 +1320,8 @@ export default function CttChart() {
         {meta && (
           <span className="flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full" style={{ background: meta.delayed ? 'var(--warn)' : 'var(--up)' }} />
-            {meta.delayed ? `Delayed 15 min · ${meta.source}` : `Live · ${meta.source}`}
+            {/* Two feeds: the live price ticks from FMP, the candles behind it from lib/chart/feed (Webull, else Polygon). */}
+            {meta.delayed ? `Delayed 15 min · ${meta.source}` : meta.source === 'webull' ? 'Live · prices FMP · candles Webull' : `Live · ${meta.source}`}
           </span>
         )}
         {meta && <span>Updated {etTime(meta.at)} ET</span>}
@@ -1402,9 +1410,6 @@ function MarketStrip({ fixture, onPick }: { fixture: boolean; onPick: (s: string
   const fmtP = (k: string, v: number) => (k === 'BTC' || k === 'ETH' ? Math.round(v).toLocaleString('en-US') : v.toFixed(2));
   return (
     <div className="hidden xl:flex items-center gap-4 ml-4 pl-4 border-l border-[var(--line)] min-w-0 overflow-hidden text-[12px] tabular-nums">
-      {/* ATHI (owner, 1 Dec 2026): opens our stocks-at-today's-high / low breadth chart, as typing ATHI does. First, so the strip's right-hand clip never hides it. */}
-      <button onClick={() => onPick('ATHI')} title="Chart ATHI / ATLO — stocks at today's high / low, with MKM"
-        className="shrink-0 px-2 h-6 rounded-md bg-[var(--raise)] text-[var(--muted)] font-medium hover:text-[var(--text)] outline-none">ATHI</button>
       {keys.map(k => {
         const x = q?.[k];
         // VIX up is risk off: colour it the other way round.

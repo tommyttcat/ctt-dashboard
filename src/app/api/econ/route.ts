@@ -1,28 +1,14 @@
 // ---------------------------------------------------------------------------
-// Economic calendar — Benzinga-backed
-// v1.1
+// US economic calendar — FMP-backed (2 Dec 2026)
 //
-// Returns rows shaped EXACTLY like the old FMP payload
-// (event/date/country/currency/actual/previous/estimate/impact) so the
-// EconomicCalendar component's existing mapper/filter keeps working. The
-// response is still a bare array — contract unchanged.
+// Rows: event / date / country / currency / actual / previous / estimate / impact, a bare array sorted by time.
+// `date` is NEW YORK time ("YYYY-MM-DD HH:MM:SS"), which is what every reader parses it as. FMP sends UTC, so it is
+// converted here.
 //
-// v1.1 FIXES:
-//   (a) + pagesize=1000. This was the bug. Benzinga's default page is small
-//       and the endpoint returns GLOBAL events, while the US filter runs
-//       client-side AFTER the fetch — so non-US rows consumed the entire page
-//       budget and only a single day's cluster survived. A 14-day window was
-//       returning 12 events, all from one date nine days out, with today's
-//       FOMC decision nowhere in it.
-//   (b) + pagination loop as a backstop, in case 1000 is still short on a
-//       heavy window.
-//   (c) Results sorted ascending by datetime. Benzinga's ordering isn't
-//       guaranteed, and an unsorted calendar renders in arbitrary order.
-//   (d) + dedupe. Paginated responses can repeat rows at page boundaries.
-//   (e) Impact cutoffs corrected: Benzinga importance runs 0–5, so `>= 3`
-//       was flagging mid-tier releases as High. Now 5 = High, 3–4 = Medium.
-//       Rate decisions and NFP carry 5, so the High tab becomes meaningful
-//       instead of containing half the calendar.
+// Was Benzinga from 16 Jun 2026. On 2 Dec 2026 it returned nothing for any date (its key is rejected elsewhere as
+// "Invalid credentials"), which had silently emptied the calendar on the dashboard, the emails and the brief.
+//
+// Cost: one FMP call and one KV write per date range per 5 minutes, one KV read per edge miss (2 minutes). Flat in users.
 // ---------------------------------------------------------------------------
 
 import { NextResponse } from 'next/server';
@@ -30,133 +16,61 @@ import { kv } from '@vercel/kv';
 import { CACHE, cacheHeaders, noCacheHeaders } from '@/lib/httpCache';
 
 export const dynamic = 'force-dynamic';
-export const revalidate = 0;
 export const maxDuration = 30;
 
-const CACHE_TTL_MS = 30 * 60 * 1000; // 30 min — matches the component's refresh
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-const PAGE_SIZE = 1000;
-const MAX_PAGES = 5;
-
-// Benzinga importance runs 0–5 (5 = most market-moving: rate decisions, CPI,
-// NFP). The old `>= 3` cutoff put mid-tier releases in the High tab alongside
-// them, which made the tab useless for spotting the events that actually stop
-// a session.
-const mapImpact = (importance: any): 'High' | 'Medium' | 'Low' => {
-  const n = Number(importance);
-  if (!Number.isNaN(n)) {
-    if (n >= 5) return 'High';
-    if (n >= 3) return 'Medium';
-    return 'Low';
-  }
-  return 'Low';
+const ET = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+/** "2026-12-02 13:15:00" (UTC) → "2026-12-02 08:15:00" (New York). */
+const toEt = (utc: string): string | null => {
+  const t = Date.parse(`${utc.trim().replace(' ', 'T')}Z`);
+  if (!Number.isFinite(t)) return null;
+  const p = Object.fromEntries(ET.formatToParts(t).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
 };
+const num = (v: unknown): number | null => { if (v === '' || v == null) return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
+const shift = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-const numOrNull = (v: any): number | null => {
-  if (v === '' || v === null || v === undefined) return null;
-  const n = parseFloat(String(v));
-  return isNaN(n) ? null : n;
-};
-
-const isUS = (country: any): boolean => {
-  const c = String(country || '').toUpperCase().trim();
-  return c === 'US' || c === 'USA' || c === 'UNITED STATES';
-};
-
-const fetchSafeJson = async (url: string, headers: Record<string, string>, fallback: any, timeoutMs = 12000) => {
-  const controller = new AbortController();
-  const id = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, { signal: controller.signal as any, headers, cache: 'no-store' });
-    clearTimeout(id);
-    if (!res.ok) return fallback;
-    return await res.json();
-  } catch (e) {
-    clearTimeout(id);
-    return fallback;
-  }
-};
+type FmpRow = { date?: string; country?: string; event?: string; actual?: unknown; previous?: unknown; estimate?: unknown; impact?: string; unit?: string | null };
+/** Futures-positioning reports (CFTC) are reference data, not session events. */
+const impactOf = (e: FmpRow): 'High' | 'Medium' | 'Low' => (/^CFTC\b/i.test(e.event ?? '') ? 'Low' : e.impact === 'High' || e.impact === 'Medium' ? e.impact : 'Low');
 
 export async function GET(request: Request) {
-  const token = (process.env.BENZINGA_API_KEY || process.env.NEXT_PUBLIC_BENZINGA_API_KEY || '').trim();
-  if (!token) return NextResponse.json({ error: 'Missing Benzinga key' }, { status: 500, headers: noCacheHeaders() });
+  const key = (process.env.FMP_API_KEY || '').trim();
+  if (!key) return NextResponse.json({ error: 'Missing FMP key' }, { status: 500, headers: noCacheHeaders() });
 
   const { searchParams } = new URL(request.url);
-  // Default rolling window if the client doesn't pass one.
-  const estNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
-  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const defFrom = new Date(estNow); defFrom.setDate(estNow.getDate() - 4);
-  const defTo = new Date(estNow); defTo.setDate(estNow.getDate() + 10);
-  const from = searchParams.get('from') || iso(defFrom);
-  const to = searchParams.get('to') || iso(defTo);
+  const todayEt = ET.format(new Date()).slice(0, 10);
+  const pick = (k: string, d: string) => { const v = searchParams.get(k); return v && DAY.test(v) ? v : d; };
+  const from = pick('from', shift(todayEt, -4)), to = pick('to', shift(todayEt, 10));
+  const cacheKey = `econ_fmp_v1_${from}_${to}`;
 
-  // Cache key bumped to v2 so the broken single-day payloads currently sitting
-  // in KV don't keep being served after this deploys.
-  const cacheKey = `econ_bz_v2_${from}_${to}`;
-
-  // Serve fresh cache without hitting Benzinga.
   try {
-    const cached = await kv.get<any>(cacheKey);
-    if (cached && cached._t && Date.now() - cached._t < CACHE_TTL_MS) {
-      return NextResponse.json(cached.events, { headers: cacheHeaders(CACHE.SLOW) });
-    }
-  } catch (e) {
-    // fall through
-  }
+    const cached = await kv.get<{ _t: number; events: unknown[] }>(cacheKey);
+    if (cached?._t && Date.now() - cached._t < CACHE_TTL_MS) return NextResponse.json(cached.events, { headers: cacheHeaders(CACHE.NARRATIVE) });
+  } catch { /* fall through to FMP */ }
 
-  // Benzinga needs the JSON accept header or it returns XML; auth via token
-  // query param. pagesize is the fix — without it the default page is far too
-  // small for a two-week global calendar.
-  const raw: any[] = [];
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const url =
-      `https://api.benzinga.com/api/v2/calendar/economics?token=${token}` +
-      `&parameters[date_from]=${from}&parameters[date_to]=${to}` +
-      `&pagesize=${PAGE_SIZE}&page=${page}`;
+  // One extra day each side: an evening release in New York is the next day in UTC.
+  let raw: FmpRow[] | null = null;
+  try {
+    const r = await fetch(`https://financialmodelingprep.com/stable/economic-calendar?from=${from}&to=${shift(to, 1)}&country=US&apikey=${key}`, { cache: 'no-store', signal: AbortSignal.timeout(12_000) });
+    const j = r.ok ? await r.json() : null;
+    if (Array.isArray(j)) raw = j as FmpRow[];
+  } catch { /* handled below */ }
+  if (!raw) return NextResponse.json({ error: 'Economic calendar feed failed' }, { status: 502, headers: noCacheHeaders() });
 
-    const data = await fetchSafeJson(url, { accept: 'application/json' }, {});
-    const batch = Array.isArray(data?.economics) ? data.economics : [];
-    if (batch.length === 0) break;
-    raw.push(...batch);
-    if (batch.length < PAGE_SIZE) break;
-  }
-
-  // Map Benzinga -> the FMP-style row the component already understands.
-  const mapped = raw
-    .filter((e: any) => isUS(e.country))
-    .map((e: any) => {
-      const dateStr = e.time ? `${e.date} ${e.time}` : `${e.date} 00:00:00`;
-      return {
-        event: e.event_name || e.event || 'Economic Event',
-        date: dateStr,
-        country: 'US',
-        currency: 'USD',
-        actual: numOrNull(e.actual),
-        previous: numOrNull(e.prior),
-        estimate: numOrNull(e.consensus),
-        impact: mapImpact(e.importance),
-      };
-    });
-
-  // Dedupe on name+datetime — page boundaries can repeat rows.
   const seen = new Set<string>();
-  const events = mapped
-    .filter((e) => {
-      const key = `${e.date}|${e.event}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .sort((a, b) => a.date.localeCompare(b.date));
+  const events = raw.flatMap(e => {
+    if (String(e.country ?? '').toUpperCase() !== 'US' || !e.event || !e.date) return [];
+    const date = toEt(e.date);
+    if (!date || date.slice(0, 10) < from || date.slice(0, 10) > to) return [];
+    const id = `${date}|${e.event}`;
+    if (seen.has(id)) return [];
+    seen.add(id);
+    return [{ event: e.event, date, country: 'US', currency: 'USD', actual: num(e.actual), previous: num(e.previous), estimate: num(e.estimate), impact: impactOf(e), unit: e.unit ?? null }];
+  }).sort((a, b) => a.date.localeCompare(b.date));
 
-  // Only cache a non-empty result so a transient empty response doesn't stick.
-  if (events.length > 0) {
-    try {
-      await kv.set(cacheKey, { _t: Date.now(), events });
-    } catch (e) {
-      // non-fatal
-    }
-  }
-
-  return NextResponse.json(events, { headers: cacheHeaders(CACHE.SLOW) });
+  if (events.length) { try { await kv.set(cacheKey, { _t: Date.now(), events }, { ex: 3600 }); } catch { /* non-fatal */ } }
+  return NextResponse.json(events, { headers: cacheHeaders(CACHE.NARRATIVE) });
 }

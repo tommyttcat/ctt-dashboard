@@ -11,9 +11,9 @@ import React, { useEffect, useState } from 'react';
 import { subscribeData } from '@/lib/cardsBus';
 import { parseEtDateTime, etDayKey, type EconEvent, type EarningsEvent } from '@/lib/summary/insights';
 
-type KeyEvents = { econ: EconEvent[]; earnings: EarningsEvent[] };
+export type KeyEvents = { econ: EconEvent[]; earnings: EarningsEvent[] };
 
-const FIXTURE: KeyEvents = {
+export const FIXTURE: KeyEvents = {
   econ: [
     { event: 'ISM Manufacturing PMI', date: `${etDayKey(0)} 10:00:00`, country: 'US', currency: 'USD', actual: null, previous: 48.7, estimate: 49.0, impact: 'High' },
     { event: 'Construction Spending', date: `${etDayKey(0)} 10:00:00`, country: 'US', currency: 'USD', actual: 0.2, previous: 0.1, estimate: 0.1, impact: 'Medium' },
@@ -27,7 +27,7 @@ const FIXTURE: KeyEvents = {
 };
 
 /** EPS beat / miss / in line once reported; null before. */
-function result(e: EarningsEvent): 'beat' | 'miss' | 'inline' | null {
+export function earningsResult(e: EarningsEvent): 'beat' | 'miss' | 'inline' | null {
   if (e.epsActual == null || e.epsEstimated == null) return null;
   const d = e.epsActual - e.epsEstimated;
   return Math.abs(d) < 0.005 ? 'inline' : d > 0 ? 'beat' : 'miss';
@@ -79,7 +79,7 @@ export default function TodayEvents({ current, onPick, fixture }: { current: str
                 {earn.map(e => {
                   /* Beat / miss once reported (owner, 1 Dec 2026): EPS actual vs estimate — green beat,
                      red miss, amber in line; not out yet stays plain. */
-                  const r = result(e);
+                  const r = earningsResult(e);
                   const when = String(e.date).slice(0, 10) === today ? 'today' : 'tomorrow';
                   const tip = `${e.name} · ${when}` + (r ? ` · EPS ${e.epsActual} vs ${e.epsEstimated} est${e.epsSurprisePct != null ? ` (${e.epsSurprisePct >= 0 ? '+' : ''}${e.epsSurprisePct.toFixed(1)}%)` : ''} — ${r === 'beat' ? 'beat' : r === 'miss' ? 'miss' : 'in line'}` : ' · not reported yet');
                   const tone = r === 'beat' ? 'var(--up)' : r === 'miss' ? 'var(--down)' : r === 'inline' ? 'var(--warn)' : null;
