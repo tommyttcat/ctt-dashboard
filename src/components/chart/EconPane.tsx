@@ -18,9 +18,23 @@ const FIXTURE: Ev[] = [
   fx('Initial Jobless Claims (Nov/28)', 1, '08:30', 'High', null, 195, 189, 'K'), fx('ISM Services PMI (Nov)', 1, '10:00', 'High', null, 54.5, 54.5, null),
 ];
 const clock = (min: number | null) => (min == null ? '' : `${Math.floor(min / 60) % 12 || 12}:${String(min % 60).padStart(2, '0')} ${min >= 720 ? 'PM' : 'AM'}`);
-const val = (v: number | null, unit?: string | null) => (v == null ? '—' : `${v}${unit && unit.length <= 2 ? unit : ''}`);
-const dayName = (k: string) => new Date(`${k}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+/** 3.288 M → 3.29M · 1720 K → 1.72M · 7.28 % → 7.28% */
+const val = (v: number | null, unit?: string | null): string => {
+  if (v == null) return '–';
+  let n = v, u = unit && unit.length <= 2 ? unit : '';
+  const up: Record<string, string> = { K: 'M', M: 'B', B: 'T' };
+  while (Math.abs(n) >= 1000 && up[u]) { n /= 1000; u = up[u]; }
+  const t = n.toFixed(Math.abs(n) >= 100 ? 0 : Math.abs(n) >= 10 ? 1 : 2);
+  return `${t.includes('.') ? t.replace(/\.?0+$/, '') : t}${u}`;
+};
+/** The period in brackets ("(Nov/28)") goes: it adds length, not meaning. */
+const name = (e: string) => e.replace(/\s*\([^)]*\)\s*$/, '');
+const HEADLINE = /^(Initial Jobless|Non ?farm Payrolls(?! Private)|Unemployment Rate|ADP|Fed |CPI|Core|GDP|PCE|ISM (Services|Manufacturing) PMI|Retail Sales|Michigan Consumer Sentiment)/i;
+const rank = (r: EconEvent) => (r.impact === 'High' ? 0 : 2) + (HEADLINE.test(r.event) ? 0 : 1);
 const dayNo = (k: string) => Date.parse(`${k}T00:00:00Z`) / 86_400_000;
+const dayName = (k: string, weekday: 'short' | 'long' = 'short') => new Date(`${k}T12:00:00Z`).toLocaleDateString('en-US', { weekday, timeZone: 'UTC' });
+const dayLabel = (k: string, today: string) => `${k === today ? 'Today' : dayNo(k) - dayNo(today) === 1 ? 'Tomorrow' : dayName(k, 'long')} · ${new Date(`${k}T12:00:00Z`).toLocaleDateString('en-US', { weekday: k === today || dayNo(k) - dayNo(today) === 1 ? 'short' : undefined, month: 'short', day: 'numeric', timeZone: 'UTC' })}`;
+const COLS = 'grid grid-cols-[58px_minmax(0,1fr)_52px_52px_52px] items-baseline gap-x-2 px-2.5';
 
 export default function EconBody({ fixture }: { fixture: boolean }) {
   const [live, setLive] = useState<Ev[] | null>(null);
@@ -30,35 +44,50 @@ export default function EconBody({ fixture }: { fixture: boolean }) {
 
   const et = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
   const nowMin = et.getHours() * 60 + et.getMinutes(), today = etDayKey(0);
-  const rows: Row[] = ((fixture ? FIXTURE : live) ?? []).map(e => ({ ...e, ...parseEtDateTime(e.date) })).filter(e => e.dayKey >= today && e.impact !== 'Low')
-    .sort((a, b) => a.date.localeCompare(b.date) || (a.impact === b.impact ? 0 : a.impact === 'High' ? -1 : 1));
   const away = (r: Row) => (dayNo(r.dayKey) - dayNo(today)) * 1440 + (r.minutes ?? 0) - nowMin;
-  const first = rows.find(r => away(r) > 0 && r.actual == null);
-  const next = first ? rows.filter(r => r.date === first.date) : [];
-  const mins = first ? away(first) : 0;
-  const when = !first ? '' : first.dayKey === today ? `${clock(first.minutes)} · in ${mins >= 60 ? `${Math.floor(mins / 60)}h ` : ''}${mins % 60}m` : `${dayName(first.dayKey)} ${clock(first.minutes)}`;
-  const todays = rows.filter(r => r.dayKey === today);
-  const later = first ? rows.filter(r => r.date > first.date && r.dayKey > today && r.impact === 'High').slice(0, 8) : [];
+  // Today: medium and high. Later days: high only.
+  const rows: Row[] = ((fixture ? FIXTURE : live) ?? []).map(e => ({ ...e, ...parseEtDateTime(e.date) }))
+    .filter(e => e.dayKey >= today && (e.impact === 'High' || (e.impact === 'Medium' && e.dayKey === today)))
+    .sort((a, b) => a.date.localeCompare(b.date) || rank(a) - rank(b) || a.event.localeCompare(b.event));
+  const next = rows.find(r => away(r) > 0 && r.actual == null);
+  const mins = next ? away(next) : 0;
+  const more = next ? rows.filter(r => r.date === next.date).length - 1 : 0;
+  const days = [...new Set([today, ...rows.map(r => r.dayKey)])].slice(0, 5);
 
-  const line = (r: Row, lead: string, i: number, done: boolean) => (
-    <div key={`${r.date}${r.event}${i}`} className="flex items-baseline gap-2 px-2.5 py-[2px] tabular-nums" title={`${r.event}\nActual ${val(r.actual, r.unit)} · expected ${val(r.estimate, r.unit)} · before ${val(r.previous, r.unit)}`}>
-      <span className="w-[62px] shrink-0 whitespace-nowrap text-[var(--faint)]">{lead}</span>
-      <span className={`min-w-0 flex-1 truncate ${r.impact === 'High' ? 'font-semibold text-[var(--text)]' : 'text-[var(--muted)]'}`}>{r.event}</span>
-      <span className="shrink-0 whitespace-nowrap text-[var(--muted)]">
-        {r.actual != null ? <><b className="font-semibold text-[var(--text)]">{val(r.actual, r.unit)}</b>{r.estimate != null && ` vs ${val(r.estimate, r.unit)}`}</> : done ? 'out' : r.estimate != null ? `exp ${val(r.estimate, r.unit)}` : ''}
-      </span>
-    </div>
-  );
-  const head = (t: string, extra?: string) => <div className="flex gap-2 px-2.5 pt-1 pb-0.5 text-[var(--faint)]"><span>{t}</span>{extra && <span className="text-[var(--accent)]">{extra}</span>}</div>;
-
+  if (!fixture && live == null) return <p className="px-2.5 py-2 text-[var(--muted)]">Loading the calendar…</p>;
   return (
-    <>
-      {!fixture && live == null ? <p className="px-2.5 py-2 text-[var(--muted)]">Loading the calendar…</p> : rows.length === 0 ? <p className="px-2.5 py-2 text-[var(--muted)]">No events on the calendar.</p> : <>
-        {next.length > 0 && <div className="mb-1 bg-[var(--accent-soft)] pb-1">{head('Next', when)}{next.map((r, i) => line(r, '', i, false))}</div>}
-        {head('Today')}
-        {todays.length === 0 ? <p className="px-2.5 text-[var(--muted)]">Nothing big today.</p> : todays.map((r, i) => line(r, clock(r.minutes), i, away(r) <= 0))}
-        {later.length > 0 && <>{head('Coming up')}{later.map((r, i) => line(r, `${dayName(r.dayKey)} ${clock(r.minutes).replace(' ', '').replace('AM', 'a').replace('PM', 'p')}`, i, false))}</>}
-      </>}
-    </>
+    <div className="tabular-nums leading-[1.5]">
+      {next && (
+        <div className="mx-2.5 mb-1.5 mt-0.5 flex items-baseline gap-2 border-b border-[var(--line)] pb-1.5">
+          <span className="font-semibold text-[var(--accent)]">Next</span>
+          <span className="min-w-0 truncate text-[var(--text)]">{name(next.event)}{more > 0 && <span className="text-[var(--muted)]"> +{more} more</span>}</span>
+          <span className="ml-auto shrink-0 whitespace-nowrap text-[var(--muted)]">{next.dayKey === today ? `${clock(next.minutes)} · in ${mins >= 60 ? `${Math.floor(mins / 60)}h ` : ''}${mins % 60}m` : `${dayName(next.dayKey)} ${clock(next.minutes)}`}</span>
+        </div>
+      )}
+      <div className={`${COLS} text-[var(--faint)]`}>
+        <span>Time</span><span>Event</span><span className="text-right">Actual</span><span className="text-right">Forecast</span><span className="text-right">Prior</span>
+      </div>
+      {days.map(k => {
+        const list = rows.filter(r => r.dayKey === k);
+        return (
+          <div key={k} className="pb-1.5">
+            <div className="px-2.5 pt-1.5 pb-0.5 text-[var(--faint)]">{dayLabel(k, today)}</div>
+            {list.length === 0 && <p className="px-2.5 text-[var(--muted)]">Nothing big today.</p>}
+            {list.map((r, i) => {
+              const isNext = !!next && r.date === next.date, past = away(r) <= 0;
+              return (
+                <div key={`${r.date}${r.event}`} className={`${COLS} py-[1px] ${isNext ? 'bg-[var(--accent-soft)]' : ''}`} title={r.event}>
+                  <span className={`whitespace-nowrap ${isNext ? 'text-[var(--accent)]' : 'text-[var(--muted)]'}`}>{list[i - 1]?.date === r.date ? '' : clock(r.minutes)}</span>
+                  <span className={`truncate ${r.impact === 'High' ? 'font-semibold text-[var(--text)]' : 'text-[var(--muted)]'}`}>{name(r.event)}</span>
+                  <span className={`text-right ${r.actual != null ? 'font-semibold text-[var(--text)]' : 'text-[var(--faint)]'}`}>{r.actual == null && !past ? '' : val(r.actual, r.unit)}</span>
+                  <span className="text-right text-[var(--muted)]">{val(r.estimate, r.unit)}</span>
+                  <span className="text-right text-[var(--muted)]">{val(r.previous, r.unit)}</span>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
   );
 }
