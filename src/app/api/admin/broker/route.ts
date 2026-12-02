@@ -10,6 +10,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifySession, SESSION_COOKIE } from '@/lib/auth';
 import { alpaca, alpacaConfig, toAlpacaOrder, alpacaSettled } from '@/lib/alpaca';
+import { getMarketSession } from '@/lib/indicators/marketScorecard';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,7 +72,7 @@ export async function GET(req: NextRequest) {
     // OCO / bracket legs come nested under their parent; list them all. An order Alpaca is still cancelling is gone
     // as far as the owner is concerned (it lingered as "pending_cancel" and read as "can't cancel", 2 Dec 2026).
     orders: (Array.isArray(ord.data) ? ord.data : []).flatMap((o: any) => [o, ...(Array.isArray(o.legs) ? o.legs : [])])
-      .filter((o: any) => !['pending_cancel', 'canceled', 'filled', 'expired', 'replaced'].includes(o.status)).map((o: any) => ({
+      .filter((o: any) => !['canceled', 'filled', 'expired', 'replaced'].includes(o.status)).map((o: any) => ({
       id: o.id, symbol: o.symbol, side: o.side, qty: num(o.qty), filled: num(o.filled_qty), type: o.type,
       limit: num(o.limit_price), stop: num(o.stop_price), tif: o.time_in_force, ext: !!o.extended_hours, status: o.status, at: o.submitted_at ?? o.created_at,
     })),
@@ -84,6 +85,8 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const shaped = toAlpacaOrder(body ?? {});
   if ('error' in shaped) return NextResponse.json({ error: shaped.error }, { status: 400, headers: NO_STORE });
+  // 8 pm – 4 am ET Alpaca only queues extended-hours orders; on 1-2 Dec two such sells stuck in "pending cancel".
+  if (shaped.body.extended_hours && getMarketSession() === 'Closed') return NextResponse.json({ error: 'Market closed (8 pm – 4 am ET) — extended-hours orders open again at 4:00 am ET' }, { status: 409, headers: NO_STORE });
   const r = await alpaca<any>('orders', { method: 'POST', body: shaped.body });
   if (!r.ok) return NextResponse.json({ error: msg(r.data) }, { status: r.status >= 400 && r.status < 500 ? r.status : 502, headers: NO_STORE });
   const o = r.data as any;

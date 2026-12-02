@@ -33,7 +33,11 @@ export async function POST(req: NextRequest) {
   const intent = b?.intent;
   if (!SYM.test(sym)) return out('ticker looks wrong', false, 400);
   if (intent !== 'buy' && intent !== 'sell' && intent !== 'flatten' && intent !== 'stop' && intent !== 'sl' && intent !== 'tp') return out('unknown hotkey', false, 400);
-  const rth = getMarketSession() === 'Open';
+  const session = getMarketSession(), rth = session === 'Open';
+  /* 8 pm – 4 am ET (and weekends) Alpaca only queues orders for the next session; two after-hours sells sent at
+     8:10 pm on 1 Dec sat queued, then stuck in "pending_cancel" all of 2 Dec holding the shares, so nothing could
+     close them. Entries / flattens wait for 4 am. (SL / TP are GTC and may be set any time.) */
+  if (session === 'Closed' && (intent === 'buy' || intent === 'sell' || intent === 'flatten')) return out('Market closed (8 pm – 4 am ET) — not sent; orders open again at 4:00 am ET', false, 409);
   const r2 = (v: number) => Math.round(v * 100) / 100;
   const last = Number(b?.price);
   /* The chart's last price is used only when the broker's own last trade agrees with it (within 1%): on 2 Dec 2026 a
@@ -61,21 +65,24 @@ export async function POST(req: NextRequest) {
     const pos = await alpaca<any>(`positions/${encodeURIComponent(sym)}`);
     const cancelled = ids.length ? ` · ${ids.length} order${ids.length === 1 ? '' : 's'} cancelled` : '';
     if (!pos.ok) return out(`No ${sym} position${cancelled}`);
-    const qty = Math.abs(Number((pos.data as any).qty) || 0);
+    const held = Math.abs(Number((pos.data as any).qty) || 0);
     const long = Number((pos.data as any).qty) > 0;
-    if (!qty) return out(`No ${sym} position${cancelled}`);
+    if (!held) return out(`No ${sym} position${cancelled}`);
+    /* Shares an order Alpaca hasn't finished cancelling still holds can't be sold (qty_available) — close the free
+       ones and say what holds the rest, instead of failing the whole flatten "insufficient qty" (2 Dec 2026). */
+    const qty = Math.min(held, Math.abs(Number((pos.data as any).qty_available ?? held) || 0));
+    const stuckOrders = await alpaca<any[]>(`orders?status=open&symbols=${encodeURIComponent(sym)}&limit=100&nested=true`);
+    const stuckTxt = (Array.isArray(stuckOrders.data) ? stuckOrders.data : []).map((o: any) => `${o.side} ${o.qty} ${o.type}${o.limit_price ? ` ${o.limit_price}` : ''}${o.stop_price ? ` ${o.stop_price}` : ''} (${String(o.status).replace(/_/g, ' ')})`).join(', ');
+    const stuck = held - qty, stuckNote = stuck ? ` · ${stuck} held by ${stuckTxt || 'an order Alpaca is still cancelling'} — free once Alpaca clears it (a day order expires at the end of the day)` : '';
+    if (!qty) return out(`Can't flatten ${sym}: all ${held} shares are held by ${stuckTxt || 'an order Alpaca is still cancelling'} — free once Alpaca clears it (a day order expires at the end of the day)`, false, 409);
     if (rth) {
-      let c = await alpaca<any>(`positions/${encodeURIComponent(sym)}`, { method: 'DELETE' });
+      let c = await alpaca<any>(`positions/${encodeURIComponent(sym)}${qty < held ? `?qty=${qty}` : ''}`, { method: 'DELETE' });
       for (let i = 0; !c.ok && /insufficient/i.test(why(c.data)) && i < 4; i++) {   // shares still held a beat after the cancel
         await new Promise(res => setTimeout(res, 500));
-        c = await alpaca<any>(`positions/${encodeURIComponent(sym)}`, { method: 'DELETE' });
+        c = await alpaca<any>(`positions/${encodeURIComponent(sym)}${qty < held ? `?qty=${qty}` : ''}`, { method: 'DELETE' });
       }
-      if (c.ok) return out(`Flatten ${sym}: ${long ? 'sell' : 'buy'} ${qty} at market${cancelled}`);
-      // Say what is still holding the shares, so the refusal can be acted on.
-      const left = await alpaca<any[]>(`orders?status=open&symbols=${encodeURIComponent(sym)}&limit=100&nested=true`);
-      const still = (Array.isArray(left.data) ? left.data : []).flatMap((o: any) => [o, ...(Array.isArray(o.legs) ? o.legs : [])])
-        .map((o: any) => `${o.side} ${o.qty} ${o.type}${o.limit_price ? ` ${o.limit_price}` : ''}${o.stop_price ? ` ${o.stop_price}` : ''} (${o.status})`).join(', ');
-      return out(`Flatten failed: ${why(c.data)}${still ? ` · still working: ${still}` : ''}`, false, 502);
+      if (c.ok) return out(`Flatten ${sym}: ${long ? 'sell' : 'buy'} ${qty} at market${cancelled}${stuckNote}`);
+      return out(`Flatten failed: ${why(c.data)}${stuckTxt ? ` · still working: ${stuckTxt}` : ''}`, false, 502);
     }
     const lp = await lastPrice();
     if (!lp) return out(`Flatten ${sym}: no last price for the after-hours limit`, false, 502);
@@ -83,7 +90,7 @@ export async function POST(req: NextRequest) {
     const shaped = toAlpacaOrder({ symbol: sym, side: long ? 'sell' : 'buy', qty, type: 'limit', limit: r2(px), tif: 'day', ext: true });
     if ('error' in shaped) return out(shaped.error, false, 400);
     const o = await alpaca<any>('orders', { method: 'POST', body: shaped.body });
-    return o.ok ? out(`Flatten ${sym}: ${long ? 'sell' : 'buy'} ${qty} @ ${r2(px).toFixed(2)} ext${cancelled}`) : out(`Flatten failed: ${why(o.data)}`, false, 502);
+    return o.ok ? out(`Flatten ${sym}: ${long ? 'sell' : 'buy'} ${qty} @ ${r2(px).toFixed(2)} ext${cancelled}${stuckNote}`) : out(`Flatten failed: ${why(o.data)}`, false, 502);
   }
 
   /* SL / TP dragged off a position's tag (owner, 2 Dec 2026, TradingView's hover options): an exit for the whole
@@ -116,13 +123,17 @@ export async function POST(req: NextRequest) {
     const parents = (Array.isArray(open.data) ? open.data : []).filter((o: any) => o.side === side && o.status !== 'pending_cancel');
     await Promise.all(parents.map((o: any) => alpaca(`orders/${o.id}`, { method: 'DELETE' })));
     await alpacaSettled(parents.flatMap((o: any) => [o.id as string, ...(Array.isArray(o.legs) ? o.legs.map((l: any) => l.id as string) : [])]));
-    const base = { symbol: sym, side, qty: String(n), time_in_force: 'gtc' };
+    // Shares a stuck order (pending cancel) still holds can't be covered by another exit.
+    const pos2 = await alpaca<any>(`positions/${encodeURIComponent(sym)}`);
+    const free = Math.min(n, Math.abs(Number((pos2.data as any)?.qty_available ?? n) || 0));
+    if (!free) return out(`No free ${sym} shares for a ${kind === 'sl' ? 'stop loss' : 'take profit'}: all ${n} are held by an order Alpaca is still cancelling`, false, 409);
+    const base = { symbol: sym, side, qty: String(free), time_in_force: 'gtc' };
     const body = slPx != null && tpPx != null
       ? { ...base, type: 'limit', order_class: 'oco', take_profit: { limit_price: String(tpPx) }, stop_loss: { stop_price: String(slPx) } }
       : slPx != null ? { ...base, type: 'stop', stop_price: String(slPx) } : { ...base, type: 'limit', limit_price: String(tpPx) };
     const o = await alpaca<any>('orders', { method: 'POST', body });
     if (!o.ok) return out(`${kind === 'sl' ? 'Stop loss' : 'Take profit'} failed: ${why(o.data)}`, false, 502);
-    return out(`${kind === 'sl' ? 'Stop loss' : 'Take profit'} ${n} ${sym} @ ${at.toFixed(2)}${slPx != null && tpPx != null ? ` · OCO with ${kind === 'sl' ? `TP ${tpPx.toFixed(2)}` : `SL ${slPx.toFixed(2)}`}` : ''}${rth ? '' : ' · works from the open'}`);
+    return out(`${kind === 'sl' ? 'Stop loss' : 'Take profit'} ${free}${free < n ? ` of ${n}` : ''} ${sym} @ ${at.toFixed(2)}${slPx != null && tpPx != null ? ` · OCO with ${kind === 'sl' ? `TP ${tpPx.toFixed(2)}` : `SL ${slPx.toFixed(2)}`}` : ''}${rth ? '' : ' · works from the open'}`);
   }
 
   /* ⇧X + click: a STOP order at `stop` (owner, 1 Dec 2026). Holding the name, it protects the whole position (sell

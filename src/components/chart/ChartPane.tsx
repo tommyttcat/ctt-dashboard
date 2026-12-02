@@ -1374,7 +1374,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       items.push({ id: o?.id ?? 'pos', p: price, color, line: soft(color, 0.85), fill: FILL, ...it });
     };
     for (const o of broker.orders) {
-      if (o.symbol !== sym) continue;
+      if (o.symbol !== sym || o.status === 'pending_cancel') continue;   // already cancelled as far as the owner is concerned
       const px = o.type === 'stop' ? o.stop : o.limit ?? o.stop;
       if (px == null) continue;   // a market order has no price to draw (and fills at once)
       const left = (o.qty ?? 0) - (o.filled ?? 0);

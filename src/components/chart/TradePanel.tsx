@@ -134,7 +134,7 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
                 <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--muted)] tabular-nums">
                   <span className="min-w-0 truncate">
                     {(p.qty ?? 0) < 0 ? 'Short' : 'Long'} {p.qty != null ? Math.abs(p.qty) : ''} @ {p.avg?.toFixed(2)}
-                    {working.map(o => ` · ${o.side === 'buy' ? 'Buy' : 'Sell'} ${(o.qty ?? 0) - (o.filled ?? 0)} ${o.type.replace('_', ' ')}${o.stop != null ? ` ${o.stop.toFixed(2)}` : ''}${o.limit != null ? ` ${o.limit.toFixed(2)}` : ''}`).join('')}
+                    {working.map(o => ` · ${o.side === 'buy' ? 'Buy' : 'Sell'} ${(o.qty ?? 0) - (o.filled ?? 0)} ${o.type.replace('_', ' ')}${o.stop != null ? ` ${o.stop.toFixed(2)}` : ''}${o.limit != null ? ` ${o.limit.toFixed(2)}` : ''}${o.status === 'pending_cancel' ? ' (stuck cancelling — holds the shares)' : ''}`).join('')}
                   </span>
                   {/* Its own busy state (2 Dec 2026: closing BE greyed SOXL's Close too and read as "both tried to close"). */}
                   <button disabled={closing.has(p.symbol)} onClick={async () => {
