@@ -1053,8 +1053,9 @@ export default function CttChart() {
               {shown.map((p, i) => (
                 <div key={p.id} className="min-w-0 min-h-0 flex flex-col" style={cellStyle(grid, i)}>
                   {isBreadthSym(p.sym) ? (
-                  /* ATHI alone on top doesn't need the whole width: the New listings pane takes the other half (owner, 2 Dec 2026). */
+                  /* ATHI alone on top doesn't need the whole width: the New listings pane takes the left half (owner, 2 Dec 2026). */
                   <div className="flex-1 min-h-0 flex gap-1">
+                    {topN(grid) === 1 && i === 0 && <NewListingsPane onPick={go} />}
                     <div className="flex-1 min-w-0 flex flex-col">
                       <BreadthPane
                         ref={h => { if (h) handles.current.set(p.id, h); else handles.current.delete(p.id); }}
@@ -1062,7 +1063,6 @@ export default function CttChart() {
                         onActivate={onActivate} pal={pal} fixture={fixture}
                       />
                     </div>
-                    {topN(grid) === 1 && i === 0 && <NewListingsPane onPick={go} />}
                   </div>
                   ) : (
                   <ChartPane
