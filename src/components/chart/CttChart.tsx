@@ -778,6 +778,7 @@ export default function CttChart() {
 
   const ctx = pi?.ctx ?? null, stage = pi?.stage ?? null, lastReg = pi?.lastReg, lastRmv = pi?.lastRmv, lastRme = pi?.lastRme, today = pi?.today;
   const drawings = pi?.drawings ?? [];
+  const bz = pi?.bdrdCluster?.some(r => r.role !== 'off') ? bdrdZones(pi.bdrdCluster, pi.bdrdBase ?? [], pi.tf, pi.last, pi.today?.atr ?? null) : null;
   const bLevels = pi?.bLevels ?? [];
   const meta = pi?.meta ?? null;
   const chg = pi?.chg ?? null;
@@ -1239,10 +1240,14 @@ export default function CttChart() {
               </section>
             )}
 
-            <FoldSection id="ctt_fold_vol" title="Volatility & stretch" short="Volatility" summary={<>
+            {/* Volatility and BDRD, one section that folds to a summary line (owner, 2 Dec 2026). */}
+            <FoldSection id="ctt_fold_vol" title="Volatility & levels" summary={<>
               {lastReg && <span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span>}
               <span title="RMV: how busy price is (0–100)">RMV <b className="font-semibold text-[var(--text)]">{lastRmv == null ? '—' : lastRmv.toFixed(0)}</b></span>
               <span title="RME: stretch from the 50 SMA (−100 to +100)">RME <b className="font-semibold text-[var(--text)]">{lastRme == null ? '—' : lastRme.toFixed(0)}</b></span>
+              {bz && ([['Res', bz.resistance, 'var(--down)'], ['Sup', bz.support, '#5b8dff']] as const).map(([k, x, c]) => (
+                <span key={k} title={x ? `${k === 'Res' ? 'Resistance' : 'Support'} ${x.dist >= 0 ? '+' : '−'}${Math.abs(x.dist).toFixed(1)}% away` : undefined}>{k} <b className="font-semibold" style={x ? { color: c } : undefined}>{x ? fmt(k === 'Res' ? x.lo : x.hi) : '—'}</b></span>
+              ))}
             </>}>
               <Meter label="RMV" value={lastRmv ?? null} min={0} max={100}
                 zones={[{ to: 20, color: 'rgba(168,85,247,0.55)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(249,115,22,0.55)' }]}
@@ -1253,10 +1258,8 @@ export default function CttChart() {
                 word={lastRme == null ? '—' : lastRme >= 70 ? 'Overbought' : lastRme <= -70 ? 'Oversold' : lastRme >= 0 ? 'Above the 50 SMA' : 'Below the 50 SMA'}
                 tip="RME — stretch from the 50 SMA, scaled to the biggest stretch of the last 250 bars (−100 to +100). Beyond ±70 is stretched." />
               {lastReg?.live && <p className="mt-1 text-[10px] leading-[1.45] text-[var(--muted)]"><span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span> · {lastReg.live}.</p>}
-            </FoldSection>
-
-            {pi?.bdrdCluster && pi.bdrdCluster.some(r => r.role !== 'off') && (() => {
-              const z = bdrdZones(pi.bdrdCluster, pi.bdrdBase ?? [], pi.tf, pi.last, pi.today?.atr ?? null);
+            {bz && pi?.bdrdCluster && (() => {
+              const z = bz;
               /* One row per zone, like the RMV / RME meters (owner, 1 Dec 2026: "way smaller like RMVE"):
                  RES / SUP · price range · distance · "timeframes · strength" (cut short; the full line on hover). */
               const zone = (kind: 'S' | 'R', x: Zone | null) => {
@@ -1273,11 +1276,8 @@ export default function CttChart() {
                 );
               };
               return (
-                <FoldSection id="ctt_fold_bdrd" title="BDRD support & resistance" short="BDRD" summary={<>
-                  {([['Res', z.resistance, 'var(--down)'], ['Sup', z.support, '#5b8dff']] as const).map(([k, x, c]) => (
-                    <span key={k}>{k} {x ? <><b className="font-semibold" style={{ color: c }}>{fmt(k === 'Res' ? x.lo : x.hi)}</b> {x.dist >= 0 ? '+' : '−'}{Math.abs(x.dist).toFixed(1)}%</> : '—'}</span>
-                  ))}
-                </>}>
+                <div className="mt-2">
+                  <h4 className="mb-0.5 text-[10px] text-[var(--faint)]">BDRD support & resistance</h4>
                   <div className="space-y-0.5">
                     {zone('R', z.resistance)}
                     {zone('S', z.support)}
@@ -1294,9 +1294,10 @@ export default function CttChart() {
                       ))}
                     </div>
                   </details>
-                </FoldSection>
+                </div>
               );
             })()}
+            </FoldSection>
 
             {/* Order ticket + account, Alpaca paper: under Volatility & stretch and BDRD, with a clear break above it
                 (owner, 2 Dec 2026). */}
@@ -1517,15 +1518,17 @@ function Section({ title, children }: { title: string; children: React.ReactNode
    this browser; the server always draws it open, so the page hydrates cleanly. */
 const foldSubs = new Set<() => void>();
 const onFold = (f: () => void) => { foldSubs.add(f); return () => { foldSubs.delete(f); }; };
-function FoldSection({ id, title, short, summary, children }: { id: string; title: string; short: string; summary: React.ReactNode; children: React.ReactNode }) {
+function FoldSection({ id, title, summary, children }: { id: string; title: string; summary: React.ReactNode; children: React.ReactNode }) {
   const open = useSyncExternalStore(onFold, () => { try { return localStorage.getItem(id) !== '0'; } catch { return true; } }, () => true);
   const toggle = () => { try { localStorage.setItem(id, open ? '0' : '1'); } catch { /* storage off */ } foldSubs.forEach(f => f()); };
   return (
     <section className="px-4 py-2.5 border-b border-[var(--line)] text-[12px] leading-[1.55]">
-      <button onClick={toggle} aria-expanded={open} className={`flex w-full items-baseline gap-2 text-left outline-none ${open ? 'mb-1' : ''}`}>
-        <h3 className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">{open ? title : short}</h3>
-        {!open && <span className="ml-auto flex min-w-0 items-baseline gap-2.5 overflow-hidden whitespace-nowrap text-[10px] text-[var(--muted)] tabular-nums">{summary}</span>}
-        <span className={`${open ? 'ml-auto' : ''} shrink-0 text-[10px] text-[var(--faint)] transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
+      <button onClick={toggle} aria-expanded={open} className={`block w-full text-left outline-none ${open ? 'mb-1' : ''}`}>
+        <span className="flex items-baseline">
+          <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">{title}</h3>
+          <span className={`ml-auto text-[10px] text-[var(--faint)] transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
+        </span>
+        {!open && <span className="mt-0.5 flex items-baseline justify-between gap-2 whitespace-nowrap text-[10px] text-[var(--muted)] tabular-nums">{summary}</span>}
       </button>
       {open && children}
     </section>
