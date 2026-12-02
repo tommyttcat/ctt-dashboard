@@ -501,6 +501,17 @@ export default function CttChart() {
       .then(r => r.json()).then(j => setFlash(j.message || 'Stop not sent')).catch(() => setFlash('Stop not sent — network error'))
       .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
   }, [fixture]);
+  /* A dragged order line dropped at a new price: replace the paper order there (api/admin/broker PATCH). On a refusal
+     the next read puts the line back where the order really is. */
+  const moveOrder = useCallback((id: string, prices: { limit?: number; stop?: number }) => {
+    const at = [prices.stop != null ? `stop ${prices.stop.toFixed(2)}` : '', prices.limit != null ? `limit ${prices.limit.toFixed(2)}` : ''].filter(Boolean).join(' · ');
+    setFlash(`Moving order to ${at}…`);
+    fetch(`/api/admin/broker?id=${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(prices) })
+      .then(r => r.json().then(j => ({ ok: r.ok, j })))
+      .then(({ ok, j }) => setFlash(ok ? `Order moved to ${at}` : `Not moved: ${j.error || 'Alpaca refused it'}`))
+      .catch(() => setFlash('Not moved — network error'))
+      .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
+  }, []);
 
   const addAlert = useCallback((s: string, pr: number, now: number) => {
     if (fixture) { setAlerts(a => ({ ...a, alerts: [...a.alerts, { id: rid(), s, price: pr, dir: pr >= now ? 'above' : 'below', email: '', createdAt: new Date().toISOString() }] })); return; }
@@ -992,7 +1003,7 @@ export default function CttChart() {
                     chartType={chartType} scaleMode={scaleMode} autoScale={autoScale} ext={ext}
                     magnet={magnet} drawHidden={drawHidden} tool={p.id === activePane.id ? tool : 'none'} setTool={setTool}
                     pal={pal} light={theme === 'light'} fixture={fixture}
-                    alerts={alerts} addAlert={addAlert} placeStop={placeStop} brief={brief}
+                    alerts={alerts} addAlert={addAlert} placeStop={placeStop} moveOrder={fixture ? undefined : moveOrder} brief={brief}
                     compares={compares} setCompares={setCompares}
                     bus={bus} syncCross={ws.syncCross}
                   />

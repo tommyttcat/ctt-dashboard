@@ -295,6 +295,8 @@ export interface PaneProps {
   pal: Pal; light: boolean; fixture: boolean;
   alerts: AlertStore; addAlert: (sym: string, price: number, now: number) => void;
   placeStop?: (sym: string, price: number, last: number | null) => void;
+  /** A dragged order line was dropped: replace that paper order at the new price(s). */
+  moveOrder?: (id: string, prices: { limit?: number; stop?: number }) => void;
   brief: unknown;
   compares: string[]; setCompares: React.Dispatch<React.SetStateAction<string[]>>;
   bus: PaneBus; syncCross: boolean;
@@ -305,7 +307,7 @@ export interface PaneProps {
 const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, ref) {
   const {
     id, sym, tf, active, multi, onActivate, onTfChange, onInfo, toggles, studies, setStudies, onEditStudy, onOpenIndicators,
-    chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, placeStop, brief,
+    chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, placeStop, moveOrder, brief,
     compares: comparesAll, setCompares, bus, syncCross,
   } = props;
   /* Compare lines only on the active chart: every pane fetching every compared ticker would be
@@ -329,7 +331,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
      a dashed line per order at its limit / stop, pending included, and a solid line at the position's average. */
   const [broker, setBroker] = useState<BrokerState>({ orders: [], positions: [] });
   useEffect(() => subscribeBroker(setBroker), []);
-  const brokerLines = useRef<{ s: ISeriesApi<SeriesType>; l: ReturnType<ISeriesApi<SeriesType>['createPriceLine']> }[]>([]);
+  // `o`: the working order a line stands for, so a drag can move it (owner, 1 Dec 2026: "slidable in the chart").
+  // `l` the line + its quiet title, `l2` the solid price box drawn over it (owner, 1 Dec 2026: "just highlight the price").
+  const brokerLines = useRef<{ s: ISeriesApi<SeriesType>; l: ReturnType<ISeriesApi<SeriesType>['createPriceLine']>; l2: ReturnType<ISeriesApi<SeriesType>['createPriceLine']>; price: number; o?: { id: string; type: string; limit: number | null; stop: number | null } }[]>([]);
   const [rangeTick, setRangeTick] = useState(0);
   const rangeRef = useRef<Range | null>(null);
   const older = useRef<{ loading: boolean; end: boolean }>({ loading: false, end: false });
@@ -1319,17 +1323,21 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
 
   // Paper orders + position on this ticker (lib/chart/brokerBus), redrawn when they change or the series is rebuilt.
   useEffect(() => {
-    for (const x of brokerLines.current) { try { x.s.removePriceLine(x.l); } catch { /* series gone */ } }
+    for (const x of brokerLines.current) { try { x.s.removePriceLine(x.l); x.s.removePriceLine(x.l2); } catch { /* series gone */ } }
     brokerLines.current = [];
     const candle = candleRef.current;
     if (!candle) return;
-    /* Trading lines get SOLID filled labels, never the quiet tint the levels use, so a position or order never
-       reads as one of the RES / RD / SUP labels around it (owner, 1 Dec 2026: "this cluster makes it hard to
-       read"). Position: white (dark on the light theme), 2 px; orders: blue buy / orange sell. */
+    /* Trading lines: the title on the chart in the levels' quiet tint, and only the PRICE on the axis in a solid box
+       (owner, 1 Dec 2026: "on the chart like the other labels, just highlight the price"), so a position or order
+       still stands apart from the RES / RD / SUP prices. Position: white (dark on the light theme), 2 px; orders:
+       blue buy / orange sell. */
     const BUY = '#2563eb', SELL = '#ea580c';
     const POS = light ? '#0f172a' : '#f1f5f9', POS_TEXT = light ? '#ffffff' : '#0b1220';
-    const add = (price: number, color: string, style: LineStyle, title: string, width: 1 | 2 = 1, text = '#ffffff') => {
-      brokerLines.current.push({ s: candle, l: candle.createPriceLine({ price, color, lineStyle: style, lineWidth: width, axisLabelVisible: true, title, axisLabelColor: color, axisLabelTextColor: text }) });
+    const add = (price: number, color: string, style: LineStyle, title: string, width: 1 | 2 = 1, text = '#ffffff', o?: { id: string; type: string; limit: number | null; stop: number | null }) => {
+      // The title sits on the chart in the levels' quiet tint; a second, line-less price line puts the solid box on the axis.
+      const l = candle.createPriceLine({ price, color, lineStyle: style, lineWidth: width, axisLabelVisible: true, title, ...quietLabel(color, pal.chart.bg) });
+      const l2 = candle.createPriceLine({ price, color, lineVisible: false, axisLabelVisible: true, title: '', axisLabelColor: color, axisLabelTextColor: text });
+      brokerLines.current.push({ s: candle, price, o, l, l2 });
     };
     for (const o of broker.orders) {
       if (o.symbol !== sym) continue;
@@ -1338,14 +1346,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const left = (o.qty ?? 0) - (o.filled ?? 0);
       const kind = o.type === 'limit' ? 'LMT' : o.type === 'stop' ? 'STP' : o.type === 'stop_limit' ? 'STP LMT' : o.type.toUpperCase();
       const pending = o.status === 'pending_new' || o.status === 'accepted' ? ' · pending' : '';
-      add(px, o.side === 'buy' ? BUY : SELL, LineStyle.Dashed, `${o.side === 'buy' ? 'BUY' : 'SELL'} ${left} ${kind}${pending}`);
+      add(px, o.side === 'buy' ? BUY : SELL, LineStyle.Dashed, `${o.side === 'buy' ? 'BUY' : 'SELL'} ${left} ${kind}${pending}`, 1, '#ffffff', { id: o.id, type: o.type, limit: o.limit, stop: o.stop });
     }
     const p = broker.positions.find(x => x.symbol === sym);
     if (p?.avg != null && p.qty) {
       const pl = p.pl ?? 0;
       add(p.avg, POS, LineStyle.Solid, `${p.qty > 0 ? 'LONG' : 'SHORT'} ${Math.abs(p.qty)} · ${pl >= 0 ? '+' : '−'}$${Math.abs(pl).toFixed(2)}`, 2, POS_TEXT);
     }
-  }, [broker, sym, light, chartType, chartGen]);
+  }, [broker, sym, light, pal, chartType, chartGen]);
 
   // Drawings → layer.
   useEffect(() => {
@@ -1381,6 +1389,22 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
        moves the price range with the pointer. Later drags pan natively (auto is off). A new ticker /
        timeframe, ⌥R, Auto or a double-click on the price axis fits it again. */
     let vpan: { x: number; y: number; active: boolean; from?: number; to?: number } | null = null;
+    /* Order lines slide like TradingView (owner, 1 Dec 2026): press within 5 px of a working order's line, drag,
+       release — the order is replaced at the new price (stop-limit: both prices move together). */
+    let odrag: { line: (typeof brokerLines.current)[number]; startPrice: number; cur: number; moved: boolean } | null = null;
+    const orderAt = (y: number) => {
+      const c = candleRef.current;
+      if (!c) return null;
+      let best: (typeof brokerLines.current)[number] | null = null, bd = 6;
+      for (const bl of brokerLines.current) {
+        if (!bl.o) continue;
+        const yy = c.priceToCoordinate(bl.price);
+        if (yy == null) continue;
+        const d = Math.abs(yy - y);
+        if (d < bd) { bd = d; best = bl; }
+      }
+      return best;
+    };
     const local = (e: PointerEvent) => {
       const r = el.getBoundingClientRect();
       const chart = chartRef.current;
@@ -1432,6 +1456,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (placed.current.length >= TOOL_POINTS[t]) { const pts = placed.current; placed.current = []; setPlacing(0); finish(t, pts); }
         return;
       }
+      const ord = moveOrder ? orderAt(at.y) : null;
+      if (ord) {
+        e.stopPropagation(); e.preventDefault();
+        odrag = { line: ord, startPrice: ord.price, cur: ord.price, moved: false };
+        chartRef.current?.applyOptions({ handleScroll: false, handleScale: false });
+        el.setPointerCapture?.(e.pointerId);
+        return;
+      }
       const hit = layerRef.current?.find(at.x, at.y);
       if (!hit) { if (selected) setSelected(null); vpan = { x: at.x, y: at.y, active: false }; return; }
       e.stopPropagation(); e.preventDefault();
@@ -1452,6 +1484,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (t !== 'none' && t !== 'alert' && t !== 'stop') {
         layer.preview = { kind: t, pts: placed.current, cursor: at.inPane ? ptAt(at.x, at.y) : null, color: t === 'h' ? '#facc15' : '#38bdf8' };
         layer.update();
+        return;
+      }
+      if (odrag) {
+        const p = candleRef.current?.coordinateToPrice(at.y);
+        if (p == null) return;
+        const px = Math.round(p * 100) / 100;
+        if (px !== odrag.cur && px > 0) { odrag.cur = px; odrag.moved = true; odrag.line.l.applyOptions({ price: px }); odrag.line.l2.applyOptions({ price: px }); }
+        el.style.cursor = 'ns-resize';
         return;
       }
       if (vpan && !drag && (e.buttons & 1)) {
@@ -1494,6 +1534,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         return;
       }
       if (!at.inPane) { if (layer.hover) { layer.hover = null; layer.update(); } el.style.cursor = ''; return; }
+      if (moveOrder && t === 'none' && orderAt(at.y)) { el.style.cursor = 'ns-resize'; return; }
       const hit = layer.find(at.x, at.y);
       const hid = hit?.id ?? null;
       if (hid !== layer.hover) { layer.hover = hid; layer.update(); }
@@ -1502,6 +1543,20 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
 
     const onUp = () => {
       vpan = null;
+      if (odrag) {
+        const od = odrag;
+        odrag = null;
+        chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
+        el.style.cursor = '';
+        const o = od.line.o;
+        if (!od.moved || !o || od.cur === od.startPrice) return;
+        od.line.price = od.cur;
+        const dlt = od.cur - od.startPrice, r2 = (v: number) => Math.round(v * 100) / 100;
+        moveOrder?.(o.id, o.type === 'stop' ? { stop: od.cur }
+          : o.type === 'stop_limit' ? { stop: o.stop != null ? r2(o.stop + dlt) : undefined, limit: o.limit != null ? r2(o.limit + dlt) : undefined }
+          : { limit: od.cur });
+        return;
+      }
       if (!drag) return;
       const moved = drag.moved, did = drag.id;
       drag = null;
@@ -1515,7 +1570,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     el.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     return () => { el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
-  }, [magnet, sym, selected, commit, addAlert, placeStop, setTool]);
+  }, [magnet, sym, selected, commit, addAlert, placeStop, moveOrder, setTool]);
 
   const screenshot = useCallback(() => {
     const chart = chartRef.current;

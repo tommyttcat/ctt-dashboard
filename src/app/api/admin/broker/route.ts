@@ -2,6 +2,7 @@
 // GET: account, positions and open orders in one answer for the side panel (3 Alpaca calls, no KV, admin only;
 //      the panel polls it every 15 s while the tab is visible).
 // POST: place an order (body: symbol, side, qty, type, limit?, stop?, tif?, ext?).
+// PATCH ?id=<order id> { limit?, stop? }: move a working order (a dragged line on the chart).
 // DELETE ?id=<order id>: cancel an order · ?close=<SYMBOL>: close that position at market.
 // Writes check the Origin header too, so another site can't post an order through the admin cookie.
 
@@ -63,6 +64,25 @@ export async function POST(req: NextRequest) {
   if (!r.ok) return NextResponse.json({ error: msg(r.data) }, { status: r.status >= 400 && r.status < 500 ? r.status : 502, headers: NO_STORE });
   const o = r.data as any;
   return NextResponse.json({ ok: true, id: o.id, status: o.status }, { headers: NO_STORE });
+}
+
+/* PATCH ?id=<order id> { limit?, stop? }: move a working order — a dragged line on the chart (owner, 1 Dec 2026).
+   Alpaca replaces the order (it gets a new id); the panel's next read draws it there. */
+export async function PATCH(req: NextRequest) {
+  if (!(await admin())) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
+  if (!sameOrigin(req)) return NextResponse.json({ error: 'wrong origin' }, { status: 403, headers: NO_STORE });
+  const id = req.nextUrl.searchParams.get('id');
+  if (!id || !ID.test(id)) return NextResponse.json({ error: 'which order?' }, { status: 400, headers: NO_STORE });
+  const b = await req.json().catch(() => ({}));
+  const px = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? String(Math.round(v * 100) / 100) : undefined);
+  const body: Record<string, string> = {};
+  const lim = px(b?.limit), stp = px(b?.stop);
+  if (lim) body.limit_price = lim;
+  if (stp) body.stop_price = stp;
+  if (!lim && !stp) return NextResponse.json({ error: 'no new price' }, { status: 400, headers: NO_STORE });
+  const r = await alpaca<any>(`orders/${id}`, { method: 'PATCH', body });
+  if (!r.ok) return NextResponse.json({ error: msg(r.data) }, { status: r.status >= 400 && r.status < 500 ? r.status : 502, headers: NO_STORE });
+  return NextResponse.json({ ok: true, id: (r.data as any).id, status: (r.data as any).status }, { headers: NO_STORE });
 }
 
 export async function DELETE(req: NextRequest) {
