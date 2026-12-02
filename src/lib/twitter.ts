@@ -3,6 +3,11 @@ import crypto from 'crypto';
 const API_URL = 'https://api.twitter.com/2/tweets';
 const UPLOAD_URL = 'https://upload.twitter.com/1.1/media/upload.json';
 
+/* Kill switch (owner, 2 Dec 2026: "kill X posts" — X charges $0.20 for a post with a link, about $40 a
+   month). Every X post goes through postToX, so false stops them all. Bluesky, Substack and the emails
+   never pass through here. Set to true to turn X back on. */
+const X_POSTING_ON: boolean = false;
+
 function percentEncode(s: string): string {
   return encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
@@ -73,6 +78,11 @@ export async function postToX(
   text: string,
   image?: { data: Buffer | Uint8Array },
 ): Promise<{ id: string } | null> {
+  // Off returns null, the same as missing credentials, which every caller handles.
+  if (!X_POSTING_ON) {
+    console.log('[x] posting is off — skipped');
+    return null;
+  }
   const hasKeys = process.env.X_API_KEY && process.env.X_API_SECRET &&
     process.env.X_ACCESS_TOKEN && process.env.X_ACCESS_TOKEN_SECRET;
   if (!hasKeys) return null;
