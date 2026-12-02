@@ -29,7 +29,7 @@ function rthNow(): boolean {
   return m >= 570 && m < 960;
 }
 
-export default function TradePanel({ sym, last, fixture, onPick }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void }) {
+export default function TradePanel({ sym, last, fixture, onPick, slid = false }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void; slid?: boolean }) {
   const [d, setD] = useState<Data | null>(null);
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const [qty, setQty] = useState('');
@@ -116,7 +116,7 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
   /* The whole panel is pinned to the bottom of the column, the ticket last (owner, 2 Dec 2026: "always in the same
      spot"): every line under the Buy / Sell buttons keeps its height, and the orders scroll in their own box. */
   const ticket = (
-    <div className="space-y-1.5">
+    <div className="flex min-h-0 flex-1 flex-col gap-1.5">
       {/* Ticket */}
       <div className="space-y-1.5">
         <div className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--raise)] p-0.5">
@@ -164,10 +164,11 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
           title="⇧L — limit mode: ⇧B / ⇧S send limits at the last price ± 0.05% (min 1¢: buys above, sells below) instead of market orders. Outside regular hours they are always limits priced that way."
           className={`h-6 px-1.5 rounded-md text-[10px] font-semibold tracking-[0.06em] ${limitMode ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--faint)]'}`}>{limitMode ? 'LMT' : 'MKT'}</button>
       </div>
-      {/* Open orders, every symbol: last, under the hotkeys (owner, 2 Dec 2026) */}
-      <div>
+      {/* Open orders, every symbol: last, under the hotkeys (owner, 2 Dec 2026). Takes any spare room, so the slider moves the
+          account and the ticket together ("slider should move both"). */}
+      <div className="flex flex-1 flex-col">
           <div className="mb-1 text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Open orders · {orders.length}</div>
-          <div className="h-[40px] space-y-0.5 overflow-y-auto overscroll-contain">
+          <div data-orders className="shrink-0 grow basis-[40px] space-y-0.5 overflow-y-auto overscroll-contain">
             {orders.length === 0 && <p className="text-[11px] text-[var(--muted)]">No open orders.</p>}
             {orders.map(o => (
               <div key={o.id} className="flex items-center gap-2 text-[11px] tabular-nums">
@@ -192,7 +193,7 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
       {head}
       {live && !d.maxOrderUsd && <p className="shrink-0 text-[11px] text-[var(--down)]">Opening orders are off: TS_MAX_ORDER_USD is not set.</p>}
       {/* On a short window this part scrolls, never the ticket under it. */}
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain">
+      <div className="min-h-0 shrink space-y-2 overflow-y-auto overscroll-contain">
       {/* Account */}
       <div className="grid grid-cols-2 gap-1.5">
         {([
@@ -212,10 +213,12 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
       {/* Every position, under the account (owner, 1 Dec 2026): line 1 the summary — ticker · qty · value · P&L · %;
           line 2 the actual order — "Long 100 @ 224.20" and any working orders on it — with Close (= ⇧F flatten).
           The charted one is highlighted; a ticker click charts it. */}
-      {(d.positions ?? []).length > 0 && (
+      {/* Slid to a height: this box keeps room for two, so a new position never shifts the Buy / Sell buttons. */}
+      {((d.positions ?? []).length > 0 || slid) && (
         <div className="rounded-lg bg-[var(--raise)] px-2.5 py-1.5">
           <div className="mb-0.5 text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Positions · {(d.positions ?? []).length}</div>
-          <div className="max-h-[138px] overflow-y-auto overscroll-contain">
+          <div className={`overflow-y-auto overscroll-contain ${slid ? 'h-[100px]' : 'max-h-[138px]'}`}>
+          {(d.positions ?? []).length === 0 && <p className="text-[11px] text-[var(--muted)]">No open positions.</p>}
           {(d.positions ?? []).map(p => {
             const working = orders.filter(o => o.symbol === p.symbol);
             const here = p.symbol === sym;
@@ -250,7 +253,7 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
       )}
 
       </div>
-      <div data-ticket className="shrink-0">{ticket}</div>
+      <div data-ticket className="flex shrink-0 grow flex-col">{ticket}</div>
     </div>
   );
 }

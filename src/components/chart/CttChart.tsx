@@ -785,7 +785,7 @@ export default function CttChart() {
     if (!host || !col) return;
     e.preventDefault();
     const el = e.currentTarget, bottom = host.getBoundingClientRect().bottom, max = col.getBoundingClientRect().height * 0.85;
-    const min = Math.min(max, (host.querySelector<HTMLElement>('[data-ticket]')?.offsetHeight ?? 320) + 60);
+    const min = Math.min(max, (host.querySelector<HTMLElement>('[data-ticket]')?.offsetHeight ?? 320) - Math.max(0, (host.querySelector<HTMLElement>('[data-orders]')?.offsetHeight ?? 40) - 40) + 60);   // the orders box may have grown
     el.setPointerCapture(e.pointerId);
     const at = (ev: PointerEvent) => Math.max(min, Math.min(max, bottom - ev.clientY + 8));
     const move = (ev: PointerEvent) => setTradeH(at(ev));
@@ -1326,7 +1326,7 @@ export default function CttChart() {
                   <span className="h-[3px] w-10 rounded-full bg-[var(--line2)] group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
                 </div>
                 <div className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-1">
-                  <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} />
+                  <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} slid={tradeH != null} />
                 </div>
               </>, ticketHost)}
           </DockAside>

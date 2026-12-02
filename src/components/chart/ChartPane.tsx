@@ -100,7 +100,7 @@ export const PALETTE = {
       '--text': '#e7eaf3', '--muted': '#8a94a8', '--faint': '#566074', '--accent': '#8b7cf6', '--accent-soft': 'rgba(139,124,246,0.14)',
       '--up': '#3ddc97', '--down': '#f0566a', '--warn': '#f5b94a', '--brief': '#b4a7ff',
     },
-    chart: { bg: '#111a2b', text: '#7f8aa0', grid: 'rgba(148,163,184,0.045)', border: 'rgba(255,255,255,0.06)', up: '#3ddc97', down: '#f0566a', cross: 'rgba(160,150,255,0.45)', crossLabel: '#1b2236', ext: 'rgba(148,163,184,0.035)', level: 'rgba(226,232,240,0.55)', volUp: 'rgba(77,141,255,0.30)', volDn: 'rgba(138,148,168,0.26)', candleUp: '#2f66c8', candleDown: '#7c879b' },
+    chart: { bg: '#0d131f', text: '#7f8aa0', grid: 'rgba(148,163,184,0.022)', border: 'rgba(255,255,255,0.06)', up: '#3ddc97', down: '#f0566a', cross: 'rgba(160,150,255,0.45)', crossLabel: '#1b2236', ext: 'rgba(148,163,184,0.035)', level: 'rgba(226,232,240,0.55)', volUp: 'rgba(77,141,255,0.30)', volDn: 'rgba(138,148,168,0.26)', candleUp: '#2f66c8', candleDown: '#7c879b' },
   },
   light: {
     vars: {
@@ -717,7 +717,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   useEffect(() => {
     const chart = chartRef.current, pane = chart?.panes()[0];
     if (!chart || !pane) return;
-    const color = light ? 'rgba(15,23,42,0.07)' : 'rgba(148,163,184,0.09)';
+    const color = light ? 'rgba(15,23,42,0.07)' : 'rgba(148,163,184,0.06)';
     const lines = [
       { text: `${sym}, ${tf.replace(/m$/, '')}`, color, fontSize: multi ? 40 : 64 },
       ...(coName ? [{ text: coName, color, fontSize: multi ? 15 : 26 }] : []),
