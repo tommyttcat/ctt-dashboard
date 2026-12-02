@@ -109,7 +109,7 @@ export default function EarningsMarks({ sym, tf, bars, chart, height, width, fix
           <React.Fragment key={m.r.date}>
             {on && <div className="pointer-events-none absolute top-0 z-10 w-0 border-l border-dashed" style={{ left: x, height, borderColor: c }} />}
             <button data-earn aria-label={`${sym} earnings, ${day(m.r.date)}`}
-              onPointerEnter={e => { if (e.pointerType === 'touch') return; hold(); setOpen(o => (o?.date === m.r.date ? o : { date: m.r.date, pinned: false, box: e.currentTarget.getBoundingClientRect(), host: e.currentTarget.closest<HTMLElement>('.ctt-chart') ?? document.body })); }}
+              onPointerEnter={e => { if (e.pointerType === 'touch') return; hold(); const el = e.currentTarget, box = el.getBoundingClientRect(), host = el.closest<HTMLElement>('.ctt-chart') ?? document.body; setOpen(o => (o?.date === m.r.date ? o : { date: m.r.date, pinned: false, box, host })); }}   // read before setOpen: the event's target is gone by the time React runs it
               onPointerLeave={e => { if (e.pointerType !== 'touch') leave(); }}
               onClick={e => { const box = e.currentTarget.getBoundingClientRect(), host = e.currentTarget.closest<HTMLElement>('.ctt-chart') ?? document.body; setOpen(o => (o?.date === m.r.date && o.pinned ? null : { date: m.r.date, pinned: true, box, host })); }}
               className="absolute z-30 grid h-[15px] w-[15px] place-items-center rounded-[3px] text-[9px] font-bold leading-none text-white outline-none hover:brightness-110 focus-visible:ring-1 focus-visible:ring-white"

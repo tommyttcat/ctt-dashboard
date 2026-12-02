@@ -74,7 +74,7 @@ export default function EarningsBody({ current, onPick, fixture }: { current: st
 
   return (
     <div className="tabular-nums leading-[1.5]">
-      {mine && <p className="mx-2.5 mb-1 rounded-md bg-[color-mix(in_srgb,var(--warn)_14%,transparent)] px-2 py-1 text-[var(--warn)]"><b>{current}</b> reports {day(mine) === today ? 'today' : day(mine) === tomorrow ? 'tomorrow' : `on ${day(mine).slice(5)}`}.</p>}
+      {mine && <p className="mx-2.5 mb-1 rounded-md bg-[color-mix(in_srgb,var(--warn)_14%,transparent)] px-2 py-1 text-[var(--warn)]"><b>{current}</b> {mine.epsActual != null ? 'reported' : 'reports'} {day(mine) === today ? 'today' : day(mine) === tomorrow ? 'tomorrow' : `on ${day(mine).slice(5)}`}.</p>}
       <div className={`${COLS} text-[var(--faint)]`}>
         <span>Ticker</span><span>EPS result</span><span className="text-right">EPS</span><span className="text-right">Forecast</span><span className="text-right">Revenue</span><span className="text-right">Forecast</span>
       </div>

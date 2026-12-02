@@ -1,7 +1,7 @@
 'use client';
 
-/* components/chart/TopTabs.tsx — one window, three tabs, left of ATHI in the chart's top row (owner, 2 Dec 2026):
- * New listings, Economic events, Earnings. The open tab is remembered. A dot marks New listings when a
+/* components/chart/TopTabs.tsx — one window, four tabs, left of ATHI in the chart's top row (owner, 2 Dec 2026):
+ * Sum Alerts, Economic events, Earnings, Large orders. The open tab is remembered. A dot marks Sum Alerts when a
  * name joined since it was last open. */
 
 import React, { useState, useSyncExternalStore } from 'react';
@@ -9,9 +9,10 @@ import { clearListings, getListings, getServerListings, subscribeListings } from
 import { ListingsBody } from './NewListings';
 import EconBody from './EconPane';
 import EarningsBody from './EarningsPane';
+import LargeOrdersBody from './LargeOrdersPane';
 import SidePane from './SidePane';
 
-const TABS = [['listings', 'New listings'], ['econ', 'Economic events'], ['earnings', 'Earnings']] as const;
+const TABS = [['listings', 'Sum Alerts'], ['econ', 'Economic events'], ['earnings', 'Earnings'], ['orders', 'Large orders']] as const;
 type Tab = (typeof TABS)[number][0];
 const KEY = 'ctt_chart_top_tab';
 
@@ -35,7 +36,7 @@ export default function TopTabs({ current, onPick, fixture }: { current: string;
         {tab === 'econ' && <span className="ml-auto text-[var(--faint)]">ET</span>}
       </>
     }>
-      {tab === 'listings' ? <ListingsBody onPick={onPick} /> : tab === 'econ' ? <EconBody fixture={fixture} /> : <EarningsBody current={current} onPick={onPick} fixture={fixture} />}
+      {tab === 'listings' ? <ListingsBody onPick={onPick} /> : tab === 'econ' ? <EconBody fixture={fixture} /> : tab === 'orders' ? <LargeOrdersBody current={current} onPick={onPick} fixture={fixture} /> : <EarningsBody current={current} onPick={onPick} fixture={fixture} />}
     </SidePane>
   );
 }
