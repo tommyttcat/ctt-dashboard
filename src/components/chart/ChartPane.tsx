@@ -1125,15 +1125,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (m) { if (a.zone) { m.text = `${a.title} · ${m.text}`; m.color = a.color; } else m.text = `${m.text} · ${a.title}`; }
         else merged.set(k, { p: a.price, text: a.title, color: a.color, col: a.col ?? 0 });
       }
-      /* The two nearest levels above and below price also get a tag on the price axis (owner, 30 Nov
-         2026: "two levels up and down") — they follow price as it moves; the rest stay as text. */
-      const lastPx = shown[shown.length - 1].c, all = [...merged.values()];
-      const near = new Set([
-        ...all.filter(a => a.p >= lastPx).sort((x, y) => x.p - y.p).slice(0, 2),
-        ...all.filter(a => a.p < lastPx).sort((x, y) => y.p - x.p).slice(0, 2),
-      ]);
-      for (const a of near) linesRef.current.push(candle.createPriceLine({ price: a.p, color: a.color, lineVisible: false, axisLabelVisible: true, title: a.text, lineWidth: 1, ...quietLabel(a.color, c.bg) }));
-      topShapes.push({ kind: 'tags', t: shown[shown.length - 1].t, items: all.filter(a => !near.has(a)) });
+      /* Every level name is quiet text right of the last bar. The axis tags for the two nearest levels each way
+         (30 Nov 2026) are gone (owner, 1 Dec 2026): the axis keeps price, the position / orders and alerts only. */
+      topShapes.push({ kind: 'tags', t: shown[shown.length - 1].t, items: [...merged.values()] });
     }
 
     shapesRef.current?.set(shapes);
