@@ -40,7 +40,7 @@ Squawk can be silent for several minutes between headlines. Equity Squawk runs 6
 | No **Squawk** button | Check that CTT Squawk is on at `chrome://extensions`, then reload the chart. |
 | **Sign in to Benzinga** | Click it, sign in, go back to the chart, and click **Squawk** again. |
 | **Reload the Benzinga tab** | Reload that tab, then click **Squawk** again. |
-| **Update squawk** | Click it. The add-on updates and the page reloads. |
+| **Update squawk** | There's a newer version. Get the new zip, replace the files in your `ctt-squawk` folder, then click it. |
 | It stops on its own | The same Benzinga account may be playing squawk somewhere else. Close the other one. |
 | Still stuck | Click the round arrow on the CTT Squawk card at `chrome://extensions`, then reload the chart. |
 
