@@ -1,13 +1,40 @@
 {
   "manifest_version": 3,
   "name": "CTT Squawk",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Play, mute and set the volume of Benzinga Pro's Equity Squawk from the CTT chart.",
   "minimum_chrome_version": "116",
-  "host_permissions": ["https://pro.benzinga.com/*"],
-  "background": { "service_worker": "background.js" },
+  "host_permissions": [
+    "https://pro.benzinga.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
-    { "matches": ["https://pro.benzinga.com/*"], "exclude_matches": ["https://pro.benzinga.com/popout/*"], "js": ["benzinga.js"], "run_at": "document_idle" },
-    { "matches": ["https://app.confluencetradingtools.com/*", "https://ctt-dashboard.vercel.app/*"], "js": ["chart.js"], "run_at": "document_idle" }
+    {
+      "matches": [
+        "https://pro.benzinga.com/*"
+      ],
+      "exclude_matches": [
+        "https://pro.benzinga.com/popout/*"
+      ],
+      "js": [
+        "benzinga.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://app.confluencetradingtools.com/*",
+        "https://ctt-dashboard.vercel.app/*"
+      ],
+      "js": [
+        "chart.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "permissions": [
+    "scripting"
   ]
 }

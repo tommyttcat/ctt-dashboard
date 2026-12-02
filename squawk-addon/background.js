@@ -5,11 +5,25 @@ const CTT = ['https://app.confluencetradingtools.com', 'https://ctt-dashboard.ve
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let opening = null;
 
-async function bzTab() {
-  const tabs = (await chrome.tabs.query({ url: BZ })).filter(t => !new URL(t.url).pathname.startsWith('/popout/'));
-  return tabs.find(t => t.audible) || tabs.find(t => new URL(t.url).pathname.startsWith('/dashboard')) || tabs[0] || null;
-}
 const ask = (tab, msg) => chrome.tabs.sendMessage(tab.id, msg).catch(() => null);
+
+/** Asks a Benzinga tab; one opened before the add-on was installed gets the script put in first, no reload needed. */
+async function reach(tab, msg) {
+  let r = await ask(tab, msg);
+  if (r || tab.discarded || tab.status === 'loading') return r;
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['benzinga.js'] }).catch(() => null);
+  r = await ask(tab, msg);
+  return r;
+}
+/** The Benzinga tab to use, with its state. With several open: the one playing, then one ready to play, so squawk is
+ *  never started in two tabs at once (Benzinga cuts one off when that happens). */
+const RANK = { playing: 0, 'needs-click': 1, stopped: 2, 'sign-in': 3, loading: 4 };
+async function bzTab() {
+  const tabs = (await chrome.tabs.query({ url: BZ })).filter(t => !/^\/(popout|helpchat)\//.test(new URL(t.url).pathname));
+  const all = await Promise.all(tabs.map(async tab => ({ tab, now: await reach(tab, { cmd: 'status' }) })));
+  const rank = x => (x.now ? RANK[x.now.state] ?? 5 : 6);
+  return all.sort((x, y) => rank(x) - rank(y))[0] || null;
+}
 
 /** Opens the tab once, however many presses arrive, and waits for Benzinga to be ready. */
 async function openTab() {
@@ -28,22 +42,23 @@ async function openTab() {
 }
 
 async function run({ cmd, value }) {
-  let tab = await bzTab();
+  if (opening && cmd === 'status') return { state: 'loading' };
+  const found = await bzTab();
+  let tab = found?.tab;
   if (cmd === 'show') {
     tab ??= await chrome.tabs.create({ url: DASH, pinned: true });
     await chrome.tabs.update(tab.id, { active: true });
     await chrome.windows.update(tab.windowId, { focused: true });
     return { state: 'shown' };
   }
-  if (opening && cmd === 'status') return { state: 'loading' };
   if (!tab && cmd !== 'play') return { state: 'no-tab' };
+  if (cmd === 'status') return found.now || { state: 'reload-bz' };
   if (cmd === 'play') {
     if (!tab) tab = await openTab();
-    if (tab.discarded) { await chrome.tabs.reload(tab.id); await wait(4000); }
+    if (tab.discarded) { await chrome.tabs.reload(tab.id); await wait(6000); }
     await chrome.tabs.update(tab.id, { autoDiscardable: false });   // Chrome's memory saver must not put it to sleep
   }
-  // A Benzinga tab that was open before the add-on was installed has no script in it yet.
-  return (await ask(tab, { cmd, value })) || { state: 'reload-bz' };
+  return (await reach(tab, { cmd, value })) || { state: 'reload-bz' };
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {

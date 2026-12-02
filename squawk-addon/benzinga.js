@@ -1,5 +1,6 @@
 /* Runs on Benzinga Pro. Uses the page's own squawk panel: opens it, presses its Play / Pause button on Equity Squawk,
    and sets mute / volume on its audio players. Nothing here reads the login. */
+(() => {   // wrapped: the add-on may put this into a tab a second time after an update
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const icon = () => document.querySelector('.TUTORIAL_MenuBar-Squawk');
 const players = () => [...(icon()?.parentElement?.querySelectorAll('audio') ?? [])];
@@ -81,3 +82,4 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   handle(msg).then(reply, e => reply({ state: 'error', detail: String(e?.message || e).slice(0, 120) }));
   return true;
 });
+})();

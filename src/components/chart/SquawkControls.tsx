@@ -15,8 +15,9 @@ const NOTE: Record<string, string> = {
   loading: 'Benzinga is still loading — press play again in a moment',
   error: 'The squawk add-on could not reach Benzinga',
 };
-/** Problems the Benzinga tab itself has to fix: the chart brings that tab forward. */
-const SHOW = new Set(['sign-in', 'needs-click', 'reload-bz']);
+/** Problems fixed in the Benzinga tab: a short link beside the button opens it. The chart never jumps there by itself
+ *  (2 Dec 2026: every press threw the owner to that tab, again and again). */
+const FIX: Record<string, string> = { 'sign-in': 'Sign in to Benzinga', 'needs-click': 'Click in Benzinga once', 'reload-bz': 'Reload the Benzinga tab' };
 
 export default function SquawkControls({ onNote }: { onNote: (s: string) => void }) {
   const [on, setOn] = useState(false);        // the add-on is there
@@ -63,7 +64,6 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
     setSt(r); setBusy(false);
     if (r.state === 'playing' || (live && r.state === 'stopped')) return;
     onNote(r.detail || NOTE[r.state ?? ''] || 'Squawk did not start');
-    if (SHOW.has(r.state ?? '')) ask('show');
   };
   const mute = () => ask(st.muted ? 'unmute' : 'mute').then(r => setSt(s => ({ ...s, ...r })));
   const volume = (v: number) => { setSt(s => ({ ...s, volume: v })); ask('volume', v); };
@@ -76,6 +76,7 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
         <svg viewBox="0 0 24 24" className={`w-3.5 h-3.5 ${busy ? 'animate-pulse' : ''}`} fill="currentColor">{live ? <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /> : <path d="M8 5l11 7-11 7z" />}</svg>
         Squawk
       </button>
+      {!busy && FIX[st.state ?? ''] && <button onClick={() => ask('show')} title={NOTE[st.state ?? '']} className="whitespace-nowrap text-[12px] text-[var(--warn)] hover:underline">{FIX[st.state ?? '']}</button>}
       {live && <>
         <button onClick={mute} title={st.muted ? 'Unmute squawk' : 'Mute squawk'} aria-label={st.muted ? 'Unmute squawk' : 'Mute squawk'} aria-pressed={!!st.muted}
           className={`w-7 h-8 grid place-items-center rounded-lg ${st.muted ? 'text-[var(--down)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
