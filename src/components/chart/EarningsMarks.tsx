@@ -23,8 +23,8 @@ function load(s: string, maxAge: number): Promise<Report[] | null> {
 }
 
 const tone = (r: Result) => (r === 'beat' ? 'var(--up)' : r === 'miss' ? 'var(--down)' : r === 'inline' ? 'var(--warn)' : 'var(--muted)');
-/** The badge, its line and the card's edge: a beat is dark blue (owner, 2 Dec 2026), the words in the card stay green / red. */
-const badge = (r: Result) => (r === 'beat' ? '#1f4fa8' : tone(r));
+/** The badge, its line and the card's edge: a beat is dark blue, a miss dark red (owner, 2 Dec 2026), the words in the card stay green / red. */
+const badge = (r: Result) => (r === 'beat' ? '#1f4fa8' : r === 'miss' ? '#a82a3c' : tone(r));
 const eps = (v: number | null) => (v == null ? '—' : v < 0 ? `−${fix(-v)}` : fix(v));
 const fix = (v: number) => (Math.abs(v * 100 - Math.round(v * 100)) < 1e-6 ? v.toFixed(2) : v.toFixed(3));
 const money = (v: number | null) => {
