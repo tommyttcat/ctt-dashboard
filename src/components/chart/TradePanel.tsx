@@ -67,8 +67,10 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
   const [hotQty, setHotQty] = useState(() => (typeof window === 'undefined' ? '' : localStorage.getItem('ctt_trade_qty') || ''));
 
 
-  const send = async (init: RequestInit, url = '/api/admin/broker') => {
-    setBusy(true); setNote(null);
+  const [closing, setClosing] = useState<Set<string>>(() => new Set());
+  const send = async (init: RequestInit, url = '/api/admin/broker', lock = true) => {
+    if (lock) setBusy(true);
+    setNote(null);
     try {
       const r = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json' } });
       const j = await r.json().catch(() => ({}));
@@ -76,7 +78,7 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
       // Alpaca lists a new order a beat after accepting it: refresh now and again shortly.
       load(); setTimeout(load, 1500);
       return r.ok;
-    } finally { setBusy(false); }
+    } finally { if (lock) setBusy(false); }
   };
 
   if (fixture) return <p className="text-[var(--muted)]">Paper trading is off in sample mode.</p>;
@@ -134,9 +136,14 @@ export default function TradePanel({ sym, last, fixture, onPick }: { sym: string
                     {(p.qty ?? 0) < 0 ? 'Short' : 'Long'} {p.qty != null ? Math.abs(p.qty) : ''} @ {p.avg?.toFixed(2)}
                     {working.map(o => ` · ${o.side === 'buy' ? 'Buy' : 'Sell'} ${(o.qty ?? 0) - (o.filled ?? 0)} ${o.type.replace('_', ' ')}${o.stop != null ? ` ${o.stop.toFixed(2)}` : ''}${o.limit != null ? ` ${o.limit.toFixed(2)}` : ''}`).join('')}
                   </span>
-                  <button disabled={busy} onClick={() => send({ method: 'POST', body: JSON.stringify({ symbol: p.symbol, intent: 'flatten', price: here ? last ?? p.last : p.last }) }, '/api/admin/broker/hotkey')}
+                  {/* Its own busy state (2 Dec 2026: closing BE greyed SOXL's Close too and read as "both tried to close"). */}
+                  <button disabled={closing.has(p.symbol)} onClick={async () => {
+                    setClosing(c => new Set(c).add(p.symbol));
+                    try { await send({ method: 'POST', body: JSON.stringify({ symbol: p.symbol, intent: 'flatten', price: here ? last ?? p.last : p.last }) }, '/api/admin/broker/hotkey', false); }
+                    finally { setClosing(c => { const n = new Set(c); n.delete(p.symbol); return n; }); }
+                  }}
                     title={`Flatten ${p.symbol} (⇧F): cancel its open orders and close the position`}
-                    className="ml-auto h-5 px-2 rounded-md text-[10px] font-semibold text-[var(--down)] border border-[var(--line)] hover:bg-[var(--panel)] disabled:opacity-40">Close</button>
+                    className="ml-auto h-5 px-2 rounded-md text-[10px] font-semibold text-[var(--down)] border border-[var(--line)] hover:bg-[var(--panel)] disabled:opacity-40">{closing.has(p.symbol) ? 'Closing…' : 'Close'}</button>
                 </div>
               </div>
             );
