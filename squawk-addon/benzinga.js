@@ -46,15 +46,26 @@
     if (!icon()) return { state: /^\/(login|register|reset)/.test(location.pathname) ? 'sign-in' : 'loading' };
     return { state: players().some(live) ? 'live' : 'stopped', detail };
   }
-  /* The chart plays it, so this page is muted (no doubled sound). Muted players may run without a click. */
-  const hush = () => { for (const a of players()) { a.muted = true; if (a.srcObject && a.paused) a.play().catch(() => {}); } };
+  /* The chart plays it, so this page is muted (no doubled sound). Chrome only pulls a live sound in while some player
+     in the page is running, and in a page that was never clicked it runs a muted VIDEO player but not a muted audio
+     one (2 Dec 2026: the chart got pure silence). So a hidden muted video keeps the sound coming. */
+  let pump = null;
+  const hush = () => {
+    for (const a of players()) a.muted = true;
+    const stream = players().find(live)?.srcObject;
+    if (!stream) return;
+    if (!pump) { pump = document.createElement('video'); pump.muted = true; pump.playsInline = true; pump.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none'; document.body.append(pump); }
+    if (pump.srcObject !== stream) pump.srcObject = stream;
+    if (pump.paused) pump.play().catch(e => { pumpError = String(e?.name || e); });
+  };
+  let pumpError = '';
 
   const gathered = p => new Promise(r => {
     if (p.iceGatheringState === 'complete') return r();
     p.addEventListener('icegatheringstatechange', () => p.iceGatheringState === 'complete' && r());
     setTimeout(r, 2000);
   });
-  function drop() { clearTimeout(idle); idle = null; pc?.close(); pc = null; sender = null; }
+  function drop() { clearTimeout(idle); idle = null; pc?.close(); pc = null; sender = null; pump?.remove(); pump = null; }
   /** Offers this page's squawk track to the chart tab. */
   async function offer() {
     const a = players().find(live);
@@ -74,7 +85,9 @@
   /** Benzinga reconnected with a new track: swap it in, the chart keeps playing. */
   async function follow() {
     const t = players().find(live)?.srcObject.getAudioTracks()[0];
-    if (sender && t && sender.track !== t) { await sender.replaceTrack(t).catch(() => {}); hush(); }
+    if (!sender || !t) return;
+    if (sender.track !== t) await sender.replaceTrack(t).catch(() => {});
+    hush();
   }
 
   async function press(play) {
@@ -94,11 +107,21 @@
     return sdp ? { ...state(), offer: sdp } : state();
   }
 
+  /** For finding faults: what Benzinga's panel says and whether sound is going through here. No login data. */
+  async function debug() {
+    const energy = async () => { let e = null; if (pc) for (const x of (await pc.getStats()).values()) if (x.type === 'media-source') e = { level: x.audioLevel, total: x.totalAudioEnergy, secs: x.totalSamplesDuration }; return e; };
+    const a = await energy(); await wait(3000); const b = await energy();
+    const panel = await withPanel(async r => r?.status ?? 'no row');
+    return { state: 'debug', panel, link: pc?.connectionState, a, b, hidden: document.hidden, active: navigator.userActivation?.hasBeenActive, pump: pump ? [pump.paused, pump.currentTime, pumpError] : null,
+      players: players().map(x => ({ paused: x.paused, muted: x.muted, t: x.currentTime, tracks: x.srcObject?.getAudioTracks().map(t => `${t.readyState} muted:${t.muted} on:${t.enabled}`).join() })) };
+  }
   async function handle({ cmd, sdp }) {
     if (cmd === 'play') return press(true);
     if (cmd === 'stop') return press(false);
-    if (cmd === 'link') { const o = await offer(); return o ? { ...state(), offer: o } : state(); }
+    // Another chart tab has the sound: leave it there, or two open charts would keep taking it from each other.
+    if (cmd === 'link') { if (pc?.connectionState === 'connected') return state(); const o = await offer(); return o ? { ...state(), offer: o } : state(); }
     if (cmd === 'answer') { if (pc?.signalingState === 'have-local-offer') await pc.setRemoteDescription({ type: 'answer', sdp }); return state(); }
+    if (cmd === 'debug') return debug();
     if (cmd === 'status') await follow();
     return state();
   }

@@ -2,7 +2,7 @@
    hands its squawk audio over inside this browser (a direct tab-to-tab link, nothing leaves the computer), so that tab
    stays silent in the background and is never needed. Your click on Squawk is the click Chrome wants before sound. */
 (() => {
-  const COMMANDS = ['status', 'play', 'stop', 'mute', 'unmute', 'volume', 'show', 'update'];
+  const COMMANDS = ['status', 'play', 'stop', 'mute', 'unmute', 'volume', 'show', 'update', 'debug'];
   const VERSION = chrome.runtime.getManifest().version;
   const say = m => window.postMessage({ source: 'ctt-squawk-addon', ...m }, location.origin);
   const bg = msg => chrome.runtime.sendMessage(msg);

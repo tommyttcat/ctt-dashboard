@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { publishData } from '@/lib/cardsBus';
 import { useMarketData } from './MarketDataContext';
 
 /* The benchmark SMA strip — symbol, a Day/Week toggle, and a dot per moving
@@ -17,6 +18,8 @@ const PILL_WRAP = 'flex items-center gap-1.5 px-2 py-0.5 bg-[#161c2a] border bor
 
 export default function BenchmarkStrips() {
   const { benchmarks } = useMarketData();
+  // Also shown at the top of the chart's left column (components/chart/BenchmarkDots).
+  useEffect(() => { if (benchmarks?.length) publishData('benchmarks', benchmarks); }, [benchmarks]);
   if (!benchmarks?.length) return null;
   return (
     <div className="flex items-center justify-center gap-2 flex-wrap">

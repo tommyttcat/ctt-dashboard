@@ -19,6 +19,7 @@ import { CardsHarvestCtx, subscribeCards, subscribeData, type CardList, type Tie
 import { poll, pollMs } from '@/lib/poll';
 import { publishListingQuotes } from '@/lib/chart/newListings';
 import InfoDot from '@/components/InfoDot';
+import BenchmarkDots from './BenchmarkDots';
 import { paceOf, etMinuteNow } from '@/lib/scans/checklist';
 import type { CatalystsPayload, CatalystItem, Grade } from '@/lib/catalysts';
 import { ActiveChartProvider } from '@/components/TickerChartHover';
@@ -740,6 +741,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   return (
     <div className="text-[12px]">
       <div className="px-3 pt-3">
+        <BenchmarkDots fixture={fixture} onPick={onPick} />
         <MarketCard fixture={fixture} />
         <SectorsCard onPick={onPick} current={current} fixture={fixture} />
       </div>
