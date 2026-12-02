@@ -1491,7 +1491,7 @@ function MarketStrip({ fixture, onPick }: { fixture: boolean; onPick: (s: string
     const a = subscribeData<MQ>('marketQuotes', setQ), b = subscribeData<MKT>('market', setM);
     return () => { a(); b(); };
   }, [fixture]);
-  const keys = ['SPY', 'QQQ', 'DIA', 'IWM', 'VIX', 'TLT', 'GLD', 'SLV', 'USO', 'BTC', 'ETH'];   // the scorecard's tiles (owner, 2 Dec 2026)
+  const keys = ['SPY', 'QQQ', 'DIA', 'IWM', 'TLT', 'GLD', 'SLV', 'USO', 'BTC', 'ETH'];   // the scorecard's tiles, without VIX (owner, 2 Dec 2026)
   const fmtP = (k: string, v: number) => (k === 'BTC' || k === 'ETH' ? Math.round(v).toLocaleString('en-US') : v.toFixed(2));
   return (
     <div className="hidden xl:flex items-center gap-3 min-w-0 overflow-hidden text-[11px] tabular-nums">
