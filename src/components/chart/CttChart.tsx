@@ -58,7 +58,7 @@ import ChartPane, {
   TFS, tfOf, CHART_TYPES, RANGES, COMPARE_COLORS, DEFAULT_TOGGLES, PALETTE, TOOLS, DRAW_NAME, createPaneBus, fmt, rid, intraday,
   IconGrid, IconSearch, IconPanel, IconSun, IconMoon, IconMagnet, IconUndo, IconRedo, IconEye, IconTrash, IconCandles,
   IconCompare, IconCamera, IconX, IconLayers, IconLayout,
-  type Tf, type ChartType, type ScaleMode, type Toggles, type Tool, type PaneInfo, type PaneHandle,
+  type Tf, type ChartType, type ScaleMode, type Toggles, type Tool, type PaneInfo, type PaneHandle, type TradeAction,
 } from './ChartPane';
 
 const MarketSummary = dynamic(() => import('@/components/MarketSummary'), { ssr: false, loading: () => <p className="p-8 text-[12px] text-[var(--muted)]">Loading the summary cards…</p> });
@@ -518,6 +518,25 @@ export default function CttChart() {
       .catch(() => setFlash('Not moved — network error'))
       .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
   }, []);
+
+  /* The trade tags' hover buttons (owner, 2 Dec 2026, TradingView's): ⊖ on an order cancels it, ⊖ on the position
+     flattens it (⇧F), SL / TP dragged off the position set a stop loss / take profit for all of it (OCO when both). */
+  const tradeAction = useCallback((s: string, a: TradeAction) => {
+    if (fixture) { setFlash(`Sample mode · ${a.kind} (not sent)`); return; }
+    const done = () => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); };
+    if (a.kind === 'cancel') {
+      setFlash('Cancelling order…');
+      fetch(`/api/admin/broker?id=${encodeURIComponent(a.id)}`, { method: 'DELETE' })
+        .then(r => r.json().then(j => ({ ok: r.ok, j })))
+        .then(({ ok, j }) => setFlash(ok ? 'Order cancelled' : `Not cancelled: ${j.error || 'Alpaca refused it'}`))
+        .catch(() => setFlash('Not cancelled — network error')).finally(done);
+      return;
+    }
+    const body = a.kind === 'flatten' ? { symbol: s, intent: 'flatten', price: a.last } : { symbol: s, intent: a.kind, at: Math.round(a.price * 100) / 100, price: a.last };
+    setFlash(a.kind === 'flatten' ? `Flattening ${s}…` : `${a.kind === 'sl' ? 'Stop loss' : 'Take profit'} ${s} @ ${a.price.toFixed(2)}…`);
+    fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(r => r.json()).then(j => setFlash(j.message || 'Not sent')).catch(() => setFlash('Not sent — network error')).finally(done);
+  }, [fixture]);
 
   const addAlert = useCallback((s: string, pr: number, now: number) => {
     if (fixture) { setAlerts(a => ({ ...a, alerts: [...a.alerts, { id: rid(), s, price: pr, dir: pr >= now ? 'above' : 'below', email: '', createdAt: new Date().toISOString() }] })); return; }
@@ -1043,7 +1062,7 @@ export default function CttChart() {
                     chartType={chartType} scaleMode={scaleMode} autoScale={autoScale} ext={ext}
                     magnet={magnet} drawHidden={drawHidden} tool={p.id === activePane.id ? tool : 'none'} setTool={setTool}
                     pal={pal} light={theme === 'light'} fixture={fixture}
-                    alerts={alerts} addAlert={addAlert} placeStop={placeStop} moveOrder={fixture ? undefined : moveOrder} brief={brief}
+                    alerts={alerts} addAlert={addAlert} placeStop={placeStop} moveOrder={fixture ? undefined : moveOrder} tradeAction={fixture ? undefined : tradeAction} brief={brief}
                     compares={compares} setCompares={setCompares}
                     bus={bus} syncCross={ws.syncCross}
                   />

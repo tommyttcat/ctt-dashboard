@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
     }));
     return NextResponse.json({ orders: rows }, { headers: NO_STORE });
   }
-  const [acct, pos, ord] = await Promise.all([alpaca<any>('account'), alpaca<any[]>('positions'), alpaca<any[]>('orders?status=open&limit=50&direction=desc')]);
+  const [acct, pos, ord] = await Promise.all([alpaca<any>('account'), alpaca<any[]>('positions'), alpaca<any[]>('orders?status=open&limit=50&direction=desc&nested=true')]);
   if (!acct.ok) return NextResponse.json({ configured: true, error: msg(acct.data) }, { status: 502, headers: NO_STORE });
   const a = acct.data as any;
   const num = (v: unknown) => (v == null || v === '' ? null : Number(v));
@@ -56,7 +56,10 @@ export async function GET(req: NextRequest) {
       value: num(p.market_value), pl: num(p.unrealized_pl), plPct: p.unrealized_plpc != null ? Number(p.unrealized_plpc) * 100 : null,
       dayPl: num(p.unrealized_intraday_pl),
     })),
-    orders: (Array.isArray(ord.data) ? ord.data : []).map((o: any) => ({
+    // OCO / bracket legs come nested under their parent; list them all. An order Alpaca is still cancelling is gone
+    // as far as the owner is concerned (it lingered as "pending_cancel" and read as "can't cancel", 2 Dec 2026).
+    orders: (Array.isArray(ord.data) ? ord.data : []).flatMap((o: any) => [o, ...(Array.isArray(o.legs) ? o.legs : [])])
+      .filter((o: any) => !['pending_cancel', 'canceled', 'filled', 'expired', 'replaced'].includes(o.status)).map((o: any) => ({
       id: o.id, symbol: o.symbol, side: o.side, qty: num(o.qty), filled: num(o.filled_qty), type: o.type,
       limit: num(o.limit_price), stop: num(o.stop_price), tif: o.time_in_force, ext: !!o.extended_hours, status: o.status, at: o.submitted_at ?? o.created_at,
     })),
@@ -103,5 +106,11 @@ export async function DELETE(req: NextRequest) {
   if (!path) return NextResponse.json({ error: 'nothing to cancel' }, { status: 400, headers: NO_STORE });
   const r = await alpaca<any>(path, { method: 'DELETE' });
   if (!r.ok) return NextResponse.json({ error: msg(r.data) }, { status: r.status >= 400 && r.status < 500 ? r.status : 502, headers: NO_STORE });
+  // Alpaca cancels asynchronously: wait (≤ 2 s) until the order has really left, so the panel's refresh doesn't still show it.
+  for (let i = 0; id && ID.test(id) && i < 8; i++) {
+    const o = await alpaca<any>(`orders/${id}`);
+    if (!o.ok || ['canceled', 'filled', 'expired', 'replaced', 'rejected'].includes((o.data as any)?.status)) break;
+    await new Promise(res => setTimeout(res, 250));
+  }
   return NextResponse.json({ ok: true }, { headers: NO_STORE });
 }

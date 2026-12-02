@@ -259,6 +259,8 @@ export function createPaneBus(): PaneBus {
 
 /* ---- what a pane tells the workspace ---------------------------------------------------------- */
 
+export type TradeAction = { kind: 'cancel'; id: string } | { kind: 'flatten'; last: number | null } | { kind: 'sl' | 'tp'; price: number; last: number | null };
+
 export interface PaneInfo {
   id: string; sym: string; tf: Tf; isDaily: boolean;
   last: number | null; chg: number | null;
@@ -297,6 +299,8 @@ export interface PaneProps {
   placeStop?: (sym: string, price: number, last: number | null) => void;
   /** A dragged order line was dropped: replace that paper order at the new price(s). */
   moveOrder?: (id: string, prices: { limit?: number; stop?: number }) => void;
+  /** The trade tags' hover buttons: ⊖ cancels an order / closes the position, SL / TP dragged to a price. */
+  tradeAction?: (sym: string, a: TradeAction) => void;
   brief: unknown;
   compares: string[]; setCompares: React.Dispatch<React.SetStateAction<string[]>>;
   bus: PaneBus; syncCross: boolean;
@@ -307,7 +311,7 @@ export interface PaneProps {
 const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, ref) {
   const {
     id, sym, tf, active, multi, onActivate, onTfChange, onInfo, toggles, studies, setStudies, onEditStudy, onOpenIndicators,
-    chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, placeStop, moveOrder, brief,
+    chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, placeStop, moveOrder, tradeAction, brief,
     compares: comparesAll, setCompares, bus, syncCross,
   } = props;
   /* Compare lines only on the active chart: every pane fetching every compared ticker would be
@@ -1336,12 +1340,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
 
   /* The trade chips + their lines, on their own layer so the levels' redraw never wipes them (primitives 'trade').
      `items` are kept so a drag can move a chip with its line. */
-  type TradeItem = { id: string; p: number; color: string; line: string; dash: number[]; qty: string; text: string; textColor: string; fill: string; pos: boolean };
+  type TradeItem = { id: string; p: number; color: string; line: string; dash: number[]; qty: string; text: string; textColor: string; fill: string; pos: boolean; hover?: boolean };
+  const tradeHover = useRef<string | null>(null);
   const brokerTags = useRef<{ s: ISeriesApi<SeriesType>; prim: ShapesPrimitive; items: TradeItem[] } | null>(null);
   const drawBrokerTags = useCallback(() => {
     const bt = brokerTags.current;
     if (!bt) return;
-    bt.prim.set(bt.items.map(({ id: _id, ...t }) => ({ kind: 'trade' as const, ...t })));
+    bt.prim.set(bt.items.map(t => ({ kind: 'trade' as const, ...t, hover: t.id === tradeHover.current })));
   }, []);
 
   // Paper orders + position on this ticker (lib/chart/brokerBus), redrawn when they change or the series is rebuilt.
@@ -1424,6 +1429,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     /* Order lines slide like TradingView (owner, 1 Dec 2026): press within 5 px of a working order's line, drag,
        release — the order is replaced at the new price (stop-limit: both prices move together). */
     let odrag: { line: (typeof brokerLines.current)[number]; startPrice: number; cur: number; moved: boolean } | null = null;
+    let bdrag: { kind: 'sl' | 'tp'; cur: number; moved: boolean } | null = null;   // an SL / TP tag being dragged off the position
     const orderAt = (y: number) => {
       const c = candleRef.current;
       if (!c) return null;
@@ -1467,6 +1473,21 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const at = local(e);
       if (!at || !at.inPane) return;
       const t = toolRef.current;
+      const th = t === 'none' && tradeAction ? brokerTags.current?.prim.hitTrade(at.x, at.y) : null;
+      if (th && th.id !== 'ghost' && (th.part === 'x' || ((th.part === 'tag' || th.part === 'zone') && e.pointerType !== 'mouse'))) {
+        // ⊖ closes (no confirm, like the hotkeys). On a touch screen a tap on a tag shows its buttons (no hover there).
+        e.stopPropagation(); e.preventDefault();
+        if (th.part === 'x') { tradeHover.current = null; drawBrokerTags(); tradeAction?.(sym, th.id === 'pos' ? { kind: 'flatten', last: barsRef.current[barsRef.current.length - 1]?.c ?? null } : { kind: 'cancel', id: th.id }); return; }
+        if (tradeHover.current !== th.id) { tradeHover.current = th.id; drawBrokerTags(); return; }
+      }
+      if (th && (th.part === 'sl' || th.part === 'tp')) {
+        e.stopPropagation(); e.preventDefault();
+        const pos = brokerTags.current?.items.find(x => x.id === 'pos');
+        bdrag = { kind: th.part, cur: pos?.p ?? 0, moved: false };
+        chartRef.current?.applyOptions({ handleScroll: false, handleScale: false });
+        el.setPointerCapture?.(e.pointerId);
+        return;
+      }
       if (t !== 'none') {
         e.stopPropagation(); e.preventDefault();
         const pt = ptAt(at.x, at.y);
@@ -1516,6 +1537,19 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (t !== 'none' && t !== 'alert' && t !== 'stop') {
         layer.preview = { kind: t, pts: placed.current, cursor: at.inPane ? ptAt(at.x, at.y) : null, color: t === 'h' ? '#facc15' : '#38bdf8' };
         layer.update();
+        return;
+      }
+      if (bdrag) {
+        const p = candleRef.current?.coordinateToPrice(at.y), bt = brokerTags.current;
+        if (p == null || !bt) return;
+        const px = Math.round(p * 100) / 100, pos = bt.items.find(x => x.id === 'pos');
+        if (px !== bdrag.cur && px > 0) {
+          bdrag.cur = px; bdrag.moved = true;
+          const grey = '#94a3b8';
+          bt.items = [...bt.items.filter(x => x.id !== 'ghost'), { id: 'ghost', p: px, color: grey, line: 'rgba(148,163,184,0.85)', dash: [8, 3, 2, 3], qty: pos?.qty.replace('−', '') ?? '', text: `${bdrag.kind === 'sl' ? 'SL' : 'TP'} ${px.toFixed(2)}`, textColor: grey, fill: pos?.fill ?? '#000', pos: false }];
+          drawBrokerTags();
+        }
+        el.style.cursor = 'grabbing';
         return;
       }
       if (odrag) {
@@ -1568,7 +1602,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         layer.update();
         return;
       }
-      if (!at.inPane) { if (layer.hover) { layer.hover = null; layer.update(); } el.style.cursor = ''; return; }
+      if (!at.inPane) { if (layer.hover) { layer.hover = null; layer.update(); } if (tradeHover.current) { tradeHover.current = null; drawBrokerTags(); } el.style.cursor = ''; return; }
+      if (t === 'none' && tradeAction) {
+        const th = brokerTags.current?.prim.hitTrade(at.x, at.y) ?? null;
+        const hid = th && th.id !== 'ghost' ? th.id : null;
+        if (hid !== tradeHover.current && e.pointerType === 'mouse') { tradeHover.current = hid; drawBrokerTags(); }
+        if (th && th.part !== 'zone') { el.style.cursor = th.part === 'x' ? 'pointer' : th.part === 'tag' ? (th.id === 'pos' ? 'default' : 'ns-resize') : 'grab'; return; }
+      }
       if (moveOrder && t === 'none' && orderAt(at.y)) { el.style.cursor = 'ns-resize'; return; }
       const hit = layer.find(at.x, at.y);
       const hid = hit?.id ?? null;
@@ -1578,6 +1618,15 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
 
     const onUp = () => {
       vpan = null;
+      if (bdrag) {
+        const bd = bdrag, bt = brokerTags.current;
+        bdrag = null;
+        chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
+        el.style.cursor = '';
+        if (bt) { bt.items = bt.items.filter(x => x.id !== 'ghost'); tradeHover.current = null; drawBrokerTags(); }
+        if (bd.moved) tradeAction?.(sym, { kind: bd.kind, price: bd.cur, last: barsRef.current[barsRef.current.length - 1]?.c ?? null });
+        return;
+      }
       if (odrag) {
         const od = odrag;
         odrag = null;
@@ -1605,7 +1654,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     el.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     return () => { el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
-  }, [magnet, sym, selected, commit, addAlert, placeStop, moveOrder, setTool, drawBrokerTags]);
+  }, [magnet, sym, selected, commit, addAlert, placeStop, moveOrder, tradeAction, setTool, drawBrokerTags]);
 
   const screenshot = useCallback(() => {
     const chart = chartRef.current;

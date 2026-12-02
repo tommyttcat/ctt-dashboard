@@ -23,7 +23,9 @@ export type Shape =
   | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number }
   /* A paper position / order, drawn like TradingView's (owner, 2 Dec 2026): position = solid qty box joined to a dark
      P&L box; order = outlined "qty | Buy limit" tag with a pointed right end. The line runs either side of the tag. */
-  | { kind: 'trade'; p: number; color: string; line: string; dash: number[]; qty: string; text: string; textColor: string; fill: string; pos: boolean };
+  | { kind: 'trade'; id: string; p: number; color: string; line: string; dash: number[]; qty: string; text: string; textColor: string; fill: string; pos: boolean; hover?: boolean };
+
+export type TradeHit = { id: string; part: 'x' | 'sl' | 'tp' | 'tag' | 'zone'; x1: number; y1: number; x2: number; y2: number };
 
 export class ShapesPrimitive implements ISeriesPrimitive<Time> {
   private chart: IChartApi | null = null;
@@ -51,12 +53,22 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
 
   set(shapes: Shape[]) { this.shapes = shapes; this.request?.(); }
 
+  /* Where the trade tags and their hover buttons were last drawn (CSS px), for the pane's pointer handlers. */
+  tradeHits: TradeHit[] = [];
+  hitTrade(x: number, y: number): TradeHit | null {
+    const order = ['x', 'sl', 'tp', 'tag', 'zone'];
+    const hits = this.tradeHits.filter(h => x >= h.x1 && x <= h.x2 && y >= h.y1 && y <= h.y2);
+    hits.sort((a, b) => order.indexOf(a.part) - order.indexOf(b.part));
+    return hits[0] ?? null;
+  }
+
   private drawAll(target: CanvasRenderingTarget2D) {
     const chart = this.chart, series = this.series;
     if (!chart || !series) return;
     const ts = chart.timeScale();
     const X = (t: number) => ts.timeToCoordinate(t as UTCTimestamp);
     const Y = (p: number) => series.priceToCoordinate(p);
+    if (this.shapes.some(s => s.kind === 'trade')) this.tradeHits = [];
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
       for (const s of this.shapes) {
         if (s.kind === 'band') {
@@ -105,18 +117,46 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
             else { ctx.lineTo(x + w, top); ctx.lineTo(x + w + tip, top + h / 2); ctx.lineTo(x + w, top + h); }
             ctx.arcTo(x, top + h, x, top, r); ctx.arcTo(x, top, x + w, top, r); ctx.closePath();
           };
-          ctx.fillStyle = s.fill; shape(); ctx.fill();
+          const solid = !s.pos && s.hover;   // a hovered order fills in, like TradingView
+          ctx.fillStyle = solid ? s.color : s.fill; shape(); ctx.fill();
           if (s.pos) {
             ctx.save(); shape(); ctx.clip();
             ctx.fillStyle = s.color; ctx.fillRect(x, top, qw, h);
             ctx.restore();
           }
-          ctx.strokeStyle = s.color; ctx.lineWidth = 1; shape(); ctx.stroke();
+          ctx.strokeStyle = s.color; ctx.lineWidth = s.hover ? 1.5 : 1; shape(); ctx.stroke();
           if (!s.pos) {   // divider between qty and text
-            ctx.strokeStyle = s.line; ctx.beginPath(); ctx.moveTo(Math.round(x + qw) + 0.5, top + 5); ctx.lineTo(Math.round(x + qw) + 0.5, top + h - 5); ctx.stroke();
+            ctx.strokeStyle = solid ? 'rgba(255,255,255,0.55)' : s.line; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(Math.round(x + qw) + 0.5, top + 5); ctx.lineTo(Math.round(x + qw) + 0.5, top + h - 5); ctx.stroke();
           }
-          ctx.fillStyle = s.pos ? '#ffffff' : s.textColor; ctx.fillText(s.qty, x + pad, y + 0.5);
-          ctx.fillStyle = s.textColor; ctx.fillText(s.text, x + qw + pad, y + 0.5);
+          ctx.fillStyle = s.pos || solid ? '#ffffff' : s.textColor; ctx.fillText(s.qty, x + pad, y + 0.5);
+          ctx.fillStyle = solid ? '#ffffff' : s.textColor; ctx.fillText(s.text, x + qw + pad, y + 0.5);
+          this.tradeHits.push({ id: s.id, part: 'tag', x1: x, y1: top, x2: x + w + tip, y2: top + h });
+          if (s.id === 'ghost') continue;
+          const zoneTop = s.pos ? top - 34 : top - 4, zoneBot = s.pos ? top + h + 34 : top + h + 4;
+          this.tradeHits.push({ id: s.id, part: 'zone', x1: x - 34, y1: zoneTop, x2: x + w + tip + 4, y2: zoneBot });
+          if (!s.hover) continue;
+          // ⊖ — cancels an order / closes the position.
+          const cx = x - 18, R = 10;
+          ctx.beginPath(); ctx.arc(cx, y, R, 0, Math.PI * 2); ctx.fillStyle = s.fill; ctx.fill();
+          ctx.strokeStyle = s.color; ctx.lineWidth = 1.5; ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(cx - 5, y); ctx.lineTo(cx + 5, y); ctx.stroke();
+          this.tradeHits.push({ id: s.id, part: 'x', x1: cx - R - 2, y1: y - R - 2, x2: cx + R + 2, y2: y + R + 2 });
+          if (s.pos) {   // SL above, TP below: drag one to a price
+            ctx.font = '500 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
+            const GREY = 'rgba(148,163,184,0.9)';
+            for (const [part, ty] of [['sl', top - 28], ['tp', top + h + 6]] as const) {
+              const label = part === 'sl' ? 'SL' : 'TP', ch = 22, cw = ctx.measureText(label).width + 26, ct = ty, ctip = 6;
+              ctx.beginPath();
+              ctx.moveTo(x + r, ct); ctx.lineTo(x + cw, ct); ctx.lineTo(x + cw + ctip, ct + ch / 2); ctx.lineTo(x + cw, ct + ch);
+              ctx.arcTo(x, ct + ch, x, ct, r); ctx.arcTo(x, ct, x + cw, ct, r); ctx.closePath();
+              ctx.fillStyle = s.fill; ctx.fill(); ctx.strokeStyle = GREY; ctx.lineWidth = 1; ctx.stroke();
+              ctx.fillStyle = GREY;   // grip dots
+              for (const dx of [6, 10]) for (const dy of [-4, 0, 4]) { ctx.beginPath(); ctx.arc(x + dx, ct + ch / 2 + dy, 1, 0, Math.PI * 2); ctx.fill(); }
+              ctx.fillText(label, x + 16, ct + ch / 2 + 0.5);
+              this.tradeHits.push({ id: s.id, part, x1: x, y1: ct, x2: x + cw + ctip, y2: ct + ch });
+            }
+          }
         } else if (s.kind === 'profile') {
           // Volume profile: horizontal bars from the right edge of the plot area, longest = frac of it.
           const right = ts.width(), maxV = Math.max(1, ...s.bins.map(b => b.vol)), span = right * (s.frac ?? 0.22);
