@@ -31,6 +31,18 @@ const msg = (d: unknown) => (d && typeof d === 'object' && 'message' in d ? Stri
 export async function GET(req: NextRequest) {
   if (!(await admin())) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
   if (!alpacaConfig()) return NextResponse.json({ configured: false }, { headers: NO_STORE });
+  // ?debug=SYM — read-only: Alpaca's raw position + every order on the ticker (any status, legs nested), to see what
+  // holds the shares when a close is refused (2 Dec 2026).
+  const dbg = (req.nextUrl.searchParams.get('debug') || '').toUpperCase();
+  if (dbg && SYM.test(dbg)) {
+    const [pos, open, all] = await Promise.all([
+      alpaca<any>(`positions/${encodeURIComponent(dbg)}`),
+      alpaca<any[]>(`orders?status=open&symbols=${encodeURIComponent(dbg)}&limit=100&nested=true`),
+      alpaca<any[]>(`orders?status=all&symbols=${encodeURIComponent(dbg)}&limit=30&nested=true&direction=desc`),
+    ]);
+    const slim = (o: any): any => ({ id: o.id, created: o.created_at, side: o.side, qty: o.qty, type: o.type, class: o.order_class, limit: o.limit_price, stop: o.stop_price, status: o.status, filled: o.filled_qty, fillPx: o.filled_avg_price, ext: o.extended_hours, tif: o.time_in_force, legs: Array.isArray(o.legs) ? o.legs.map(slim) : undefined });
+    return NextResponse.json({ position: pos.data, open: Array.isArray(open.data) ? open.data.map(slim) : open.data, recent: Array.isArray(all.data) ? all.data.map(slim) : all.data }, { headers: NO_STORE });
+  }
   // ?history=1 — the last 40 orders of any status, for checking what a hotkey actually sent (2 Dec 2026).
   if (req.nextUrl.searchParams.get('history')) {
     const h = await alpaca<any[]>('orders?status=all&limit=40&direction=desc');
