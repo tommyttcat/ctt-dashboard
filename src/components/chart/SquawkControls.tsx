@@ -2,14 +2,14 @@
 
 /* components/chart/SquawkControls.tsx — play / mute / volume for Benzinga Pro's Equity Squawk (owner, 2 Dec 2026).
  * Talks to the owner's own Chrome add-on (squawk-addon/), which presses the buttons on a Benzinga Pro tab they are
- * signed in to. Shows nothing unless the add-on answers. Messages stay inside the browser: no server calls, no login. */
+ * signed in to and plays the sound in THIS tab, so the Benzinga tab never needs a visit. Shows nothing unless the add-on answers. Messages stay inside the browser: no server calls, no login. */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
-type Reply = { id?: number; hello?: boolean; state?: string; muted?: boolean; volume?: number; detail?: string };
+type Reply = { id?: number; hello?: boolean; version?: string; state?: string; muted?: boolean; volume?: number; detail?: string };
 const NOTE: Record<string, string> = {
   'sign-in': 'Sign in to Benzinga Pro in its tab, then press play again',
-  'needs-click': 'Connected. Chrome needs one click in the Benzinga tab: press Turn on sound',
+  old: 'Refresh the CTT Squawk add-on at chrome://extensions, then reload this page',
   'reload-bz': 'Reload the Benzinga tab once, then press play again',
   reload: 'Reload this page: the squawk add-on was updated',
   loading: 'Benzinga is still loading — press play again in a moment',
@@ -17,10 +17,11 @@ const NOTE: Record<string, string> = {
 };
 /** Problems fixed in the Benzinga tab: a short link beside the button opens it. The chart never jumps there by itself
  *  (2 Dec 2026: every press threw the owner to that tab, again and again). */
-const FIX: Record<string, string> = { 'sign-in': 'Sign in to Benzinga', 'needs-click': 'Turn on sound', 'reload-bz': 'Reload the Benzinga tab' };
+const FIX: Record<string, string> = { 'sign-in': 'Sign in to Benzinga', 'reload-bz': 'Reload the Benzinga tab' };
 
 export default function SquawkControls({ onNote }: { onNote: (s: string) => void }) {
   const [on, setOn] = useState(false);        // the add-on is there
+  const [old, setOld] = useState(false);      // the add-on needs a refresh
   const [busy, setBusy] = useState(false);
   const [st, setSt] = useState<Reply>({});
   const seq = useRef(0);
@@ -37,7 +38,7 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
     const onMsg = (e: MessageEvent) => {
       if (e.source !== window || e.origin !== window.location.origin || e.data?.source !== 'ctt-squawk-addon') return;
       const r = e.data as Reply;
-      if (r.hello) { setOn(true); return; }
+      if (r.hello) { setOn(true); setOld(Number((r.version ?? '1').split('.')[0]) < 2); return; }
       const done = r.id != null ? waiting.current.get(r.id) : undefined;
       if (done) { waiting.current.delete(r.id as number); done(r); }
     };
@@ -46,19 +47,20 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
     return () => window.removeEventListener('message', onMsg);
   }, []);
 
-  const live = st.state === 'playing' || st.state === 'needs-click';
+  const live = st.state === 'playing';
   useEffect(() => {
-    if (!on || busy) return;
+    if (!on || old || busy) return;
     let alive = true;
     const look = () => ask('status').then(r => { if (alive && r.state !== 'error') setSt(r); });
     look();
     const id = setInterval(look, live ? 3000 : 10_000);   // inside the browser only
     return () => { alive = false; clearInterval(id); };
-  }, [on, busy, live, ask]);
+  }, [on, old, busy, live, ask]);
 
   if (!on) return null;
 
   const toggle = async () => {
+    if (old) { onNote(NOTE.old); return; }
     setBusy(true);
     const r = await ask(live ? 'stop' : 'play', undefined, 40_000);   // first play may have to open and load Benzinga
     setSt(r); setBusy(false);
@@ -76,6 +78,7 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
         <svg viewBox="0 0 24 24" className={`w-3.5 h-3.5 ${busy ? 'animate-pulse' : ''}`} fill="currentColor">{live ? <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /> : <path d="M8 5l11 7-11 7z" />}</svg>
         Squawk
       </button>
+      {old && <span className="whitespace-nowrap text-[12px] text-[var(--warn)]" title={NOTE.old}>Refresh the add-on</span>}
       {!busy && FIX[st.state ?? ''] && <button onClick={() => ask('show')} title={NOTE[st.state ?? '']} className="whitespace-nowrap text-[12px] text-[var(--warn)] hover:underline">{FIX[st.state ?? '']}</button>}
       {live && <>
         <button onClick={mute} title={st.muted ? 'Unmute squawk' : 'Mute squawk'} aria-label={st.muted ? 'Unmute squawk' : 'Mute squawk'} aria-pressed={!!st.muted}

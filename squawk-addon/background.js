@@ -1,9 +1,9 @@
 /* Finds the Benzinga Pro tab and passes the chart's command to it. Opens one, pinned, when you press play without it.
-   Reads no cookies, no storage and no login: it can only play, stop, mute and set the volume. */
+   Reads no cookies, no storage and no login: it can only start and stop squawk and link its sound to the chart. */
 const BZ = 'https://pro.benzinga.com/*', DASH = 'https://pro.benzinga.com/dashboard';
 const CTT = ['https://app.confluencetradingtools.com', 'https://ctt-dashboard.vercel.app'];
 const wait = ms => new Promise(r => setTimeout(r, ms));
-let opening = null, chart = null;   // chart: the CTT tab that last asked for the Benzinga tab
+let opening = null;
 
 const ask = (tab, msg) => chrome.tabs.sendMessage(tab.id, msg).catch(() => null);
 
@@ -15,9 +15,9 @@ async function reach(tab, msg) {
   r = await ask(tab, msg);
   return r;
 }
-/** The Benzinga tab to use, with its state. With several open: the one playing, then one ready to play, so squawk is
+/** The Benzinga tab to use, with its state. With several open: the one connected, then one ready to play, so squawk is
  *  never started in two tabs at once (Benzinga cuts one off when that happens). */
-const RANK = { playing: 0, 'needs-click': 1, stopped: 2, 'sign-in': 3, loading: 4 };
+const RANK = { live: 0, stopped: 1, 'sign-in': 2, loading: 3 };
 async function bzTab() {
   const tabs = (await chrome.tabs.query({ url: BZ })).filter(t => !/^\/(popout|helpchat)\//.test(new URL(t.url).pathname));
   const all = await Promise.all(tabs.map(async tab => ({ tab, now: await reach(tab, { cmd: 'status' }) })));
@@ -41,7 +41,7 @@ async function openTab() {
   return opening;
 }
 
-async function run({ cmd, value }) {
+async function run({ cmd, sdp }) {
   if (opening && cmd === 'status') return { state: 'loading' };
   const found = await bzTab();
   let tab = found?.tab;
@@ -58,16 +58,12 @@ async function run({ cmd, value }) {
     if (tab.discarded) { await chrome.tabs.reload(tab.id); await wait(6000); }
     await chrome.tabs.update(tab.id, { autoDiscardable: false });   // Chrome's memory saver must not put it to sleep
   }
-  return (await reach(tab, { cmd, value })) || { state: 'reload-bz' };
+  return (await reach(tab, { cmd, sdp })) || { state: 'reload-bz' };
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (sender.origin === 'https://pro.benzinga.com' && msg.cmd === 'back') {   // sound is on: back to the chart
-    if (chart) chrome.tabs.update(chart.id, { active: true }).then(() => chrome.windows.update(chart.windowId, { focused: true })).catch(() => {});
-    return;
-  }
   if (!CTT.includes(sender.origin)) return;
-  if (msg.cmd === 'show' || msg.cmd === 'play') chart = sender.tab || chart;
+  if (msg.cmd === 'update') { reply({ state: 'reload' }); setTimeout(() => chrome.runtime.reload(), 200); return; }   // pick up new files
   run(msg).then(reply, () => reply({ state: 'error' }));
   return true;
 });
