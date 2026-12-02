@@ -1,7 +1,7 @@
 'use client';
 
 /* components/chart/EarningsMarks.tsx — the E badges at the foot of the price pane and the card on hover or click (owner,
- * 2 Dec 2026, after TradingView's). Green = beat on earnings, red = missed, amber = in line, grey = not out yet. */
+ * 2 Dec 2026, after TradingView's). Dark blue = beat on earnings, red = missed, amber = in line, grey = not out yet. */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -23,6 +23,8 @@ function load(s: string, maxAge: number): Promise<Report[] | null> {
 }
 
 const tone = (r: Result) => (r === 'beat' ? 'var(--up)' : r === 'miss' ? 'var(--down)' : r === 'inline' ? 'var(--warn)' : 'var(--muted)');
+/** The badge, its line and the card's edge: a beat is dark blue (owner, 2 Dec 2026), the words in the card stay green / red. */
+const badge = (r: Result) => (r === 'beat' ? '#1f4fa8' : tone(r));
 const eps = (v: number | null) => (v == null ? '—' : v < 0 ? `−${fix(-v)}` : fix(v));
 const fix = (v: number) => (Math.abs(v * 100 - Math.round(v * 100)) < 1e-6 ? v.toFixed(2) : v.toFixed(3));
 const money = (v: number | null) => {
@@ -102,7 +104,7 @@ export default function EarningsMarks({ sym, tf, bars, chart, height, width, fix
       {marks.map((m, k) => {
         const x = xs[k];
         if (x == null) return null;
-        const c = tone(resultOf(m.r)), on = open?.date === m.r.date;
+        const c = badge(resultOf(m.r)), on = open?.date === m.r.date;
         return (
           <React.Fragment key={m.r.date}>
             {on && <div className="pointer-events-none absolute top-0 z-10 w-0 border-l border-dashed" style={{ left: x, height, borderColor: c }} />}
@@ -124,7 +126,7 @@ export default function EarningsMarks({ sym, tf, bars, chart, height, width, fix
 const W = 268;
 const Card = React.forwardRef<HTMLDivElement, { sym: string; r: Report; all: Report[]; box: DOMRect; onEnter: () => void; onLeave: () => void }>(function Card({ sym, r, all, box, onEnter, onLeave }, ref) {
   const [list, setList] = useState(false);
-  const res = resultOf(r), c = tone(res), when = session(r.at), out = r.eps != null || r.rev != null;
+  const res = resultOf(r), c = badge(res), when = session(r.at), out = r.eps != null || r.rev != null;
   const left = Math.max(8, Math.min(box.left + box.width / 2 - W / 2, window.innerWidth - W - 8));
   const bottom = Math.max(8, window.innerHeight - box.top + 6);
   const block = (title: string, a: number | null, e: number | null, f: (v: number | null) => string) => {
