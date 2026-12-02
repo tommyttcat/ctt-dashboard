@@ -105,9 +105,6 @@ r = await key({ intent: 'sl', at: 45, smart: { side: 'short' } }); assert.ok(!r.
 reset(); held = 100; orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' })];
 r = await key({ intent: 'sl', at: 45, smart }); assert.ok(!r.ok && /already/.test(r.message) && !sent.length, r.message);   // looser: the old stop is not touched
 r = await key({ intent: 'sl', at: 47, smart }); assert.ok(r.ok, r.message); eq(sent[0], { cancel: '77' });   // tighter: replaced
-reset(); held = 100; process.env.TS_ENV = 'live'; process.env.TS_MAX_ORDER_USD = '100000';
-r = await key({ intent: 'sl', at: 45, smart }); assert.ok(!r.ok && /practice/.test(r.message) && !sent.length, r.message);
-delete process.env.TS_ENV; delete process.env.TS_MAX_ORDER_USD;
 
 reset(); held = 100; await key({ intent: 'stop', stop: 47 }); assert.equal(sent[0].TradeAction, 'SELL'); assert.equal(sent[0].Quantity, '100');
 reset(); await key({ intent: 'stop', stop: 52 }); assert.equal(sent[0].TradeAction, 'BUY'); assert.equal(sent[0].Quantity, '10');
@@ -133,5 +130,11 @@ process.env.TS_MAX_ORDER_USD = '600'; r = await key({ intent: 'buy' }); assert.o
 r = await key({ intent: 'stop', stop: 70 }); assert.ok(!r.ok && !sent.length);
 await assert.rejects(T.tsPlace({ symbol: 'ABC', side: 'buy', qty: 100, type: 'market' }), /order limit/);
 held = 1000; r = await key({ intent: 'flatten' }); assert.ok(r.ok && sent[0].Quantity === '1000');   // getting out is never capped
+// A smart stop on the live account: a stop on what is held, never capped, never an entry.
+held = 100; orders = []; r = await key({ intent: 'sl', at: 45, smart }); assert.ok(r.ok && r.message.startsWith('LIVE · '), r.message);
+assert.equal(sent[0].StopPrice, '45.00'); assert.equal(sent[0].TradeAction, 'SELL'); assert.equal(sent[0].AccountID, 'LIVE1');
+orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' })]; r = await key({ intent: 'sl', at: 45, smart }); assert.ok(!r.ok && /already/.test(r.message) && !sent.length);
+orders = []; held = 0; r = await key({ intent: 'sl', at: 45, smart }); assert.ok(!r.ok && !sent.length);
+held = 0; r = await key({ intent: 'buy', qty: 1, smart }); assert.ok(!r.ok && !sent.length);
 console.log('broker: ok');
 process.exit(0);

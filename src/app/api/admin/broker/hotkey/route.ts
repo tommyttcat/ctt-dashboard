@@ -12,7 +12,7 @@ import { cookies } from 'next/headers';
 import { verifySession, SESSION_COOKIE } from '@/lib/auth';
 import { alpaca, alpacaConfig, toAlpacaOrder, limitFromLast, alpacaLastTrade, alpacaSettled } from '@/lib/alpaca';
 import { getMarketSession } from '@/lib/indicators/marketScorecard';
-import { tsConfigured } from '@/lib/broker/tradestation';
+import { tsConfigured, tsEnv } from '@/lib/broker/tradestation';
 import { tsHotkey } from '@/lib/broker/tsBroker';
 import { logSmartStop } from '@/lib/broker/smartLog';
 
@@ -33,10 +33,10 @@ export async function POST(req: NextRequest) {
   const b = await req.json().catch(() => ({}));
   if (tsConfigured()) {
     const r = await tsHotkey(b ?? {});
-    if (r.ok && b?.smart) await logSmartStop(b);
+    if (r.ok && b?.smart) await logSmartStop(b, tsEnv());
     return out(r.message, r.ok, r.ok ? 200 : 409);
   }
-  if (b?.smart) return out('Smart stops need the TradeStation practice account', false, 409);
+  if (b?.smart) return out('Smart stops need TradeStation', false, 409);
   if (!alpacaConfig()) return out('Alpaca paper is not set up', false, 503);
 
   const sym = String(b?.symbol ?? '').toUpperCase();

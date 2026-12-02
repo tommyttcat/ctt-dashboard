@@ -205,8 +205,9 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
   const sym = String(b.symbol ?? '').toUpperCase(), intent = String(b.intent);
   if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(sym)) return no('ticker looks wrong');
   if (!['buy', 'sell', 'flatten', 'stop', 'sl', 'tp'].includes(intent)) return no('unknown hotkey');
-  // A smart stop never reaches a live account, not even for a quote.
-  if (b.smart && (intent !== 'sl' || tsEnv() === 'live')) return no('Smart stops work on the practice account only for now — not sent');
+  // A smart stop is only ever a stop on a position already held; it works like the other stops on either account
+  // (owner, 2 Dec 2026: "we are just creating a stop").
+  if (b.smart && intent !== 'sl') return no('a smart stop can only be a stop loss');
   const session = getMarketSession(), rth = session === 'Open';
   if (session === 'Closed' && ['buy', 'sell', 'flatten'].includes(intent)) return no(CLOSED);
   try {
@@ -238,7 +239,7 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
       const at = r2(Number(intent === 'stop' ? b.stop : b.at)), name = exit === 'sl' ? 'Stop loss' : 'Take profit';
       if (!(at > 0)) return no('no price');
       if (!held) return no(`No ${sym} position`);
-      // A smart stop (the chart's ⇧P, lib/chart/smartStop): practice money only, for the side still held.
+      // A smart stop (the chart's ⇧P, lib/chart/smartStop): for the side still held.
       const smart = b.smart && typeof b.smart === 'object' ? (b.smart as Row) : null;
       if (smart && smart.side !== (long ? 'long' : 'short')) return no(`Your ${sym} position changed — press ⇧P again`);
       const wrong = exit === 'sl' ? (long ? at >= last : at <= last) : (long ? at <= last : at >= last);

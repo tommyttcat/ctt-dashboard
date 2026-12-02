@@ -660,8 +660,8 @@ export default function CttChart() {
   const piRef = useRef(pi);
   const hotLock = useRef(0);   // time of the last hotkey order (one per second)
   useEffect(() => { piRef.current = pi; }, [pi]);
-  /* ⇧P / Protect: a stop on the whole position at the smart stop (owner, 2 Dec 2026). The server only takes it on the
-     practice account and never swaps a tighter stop for it; nothing held → it only says where it would go. */
+  /* ⇧P / Protect: a stop on the whole position at the smart stop (owner, 2 Dec 2026). The server never
+     swaps a tighter stop for it; nothing held → it only says where it would go. */
   const posRef = useRef<BusPos[]>([]);
   useEffect(() => subscribeBroker(s => { posRef.current = s.positions; }), []);
   const protectRef = useRef<() => void>(() => {});

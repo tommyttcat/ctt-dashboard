@@ -1,8 +1,8 @@
 'use client';
 
 /* components/chart/SmartStopBox.tsx — the Trade panel's smart stop (owner, 2 Dec 2026): where it goes and why, and how many
- * shares that allows for the dollars you are willing to lose. Nothing is sent from here except by Protect (= ⇧P), on the
- * practice account only. Every line keeps its height, so the ticket never moves. */
+ * shares that allows for the dollars you are willing to lose. Nothing is sent from here except by Protect (= ⇧P): a stop on
+ * the position held. Every line keeps its height, so the ticket never moves. */
 
 import React, { useSyncExternalStore } from 'react';
 import { sharesFor, type SmartResult } from '@/lib/chart/smartStop';
@@ -10,9 +10,9 @@ import { getSmartPrefs, serverSmartPrefs, setSmartPrefs, subscribeSmartPrefs } f
 
 const usd = (v: number) => `$${Math.round(v).toLocaleString('en-US')}`;
 
-export default function SmartStopBox({ smart, last, held, buyingPower, live, onUse }: {
+export default function SmartStopBox({ smart, last, held, buyingPower, onUse }: {
   smart: { long: SmartResult; short: SmartResult } | null; last: number | null;
-  held: number; buyingPower: number | null; live: boolean; onUse: (qty: number) => void;
+  held: number; buyingPower: number | null; onUse: (qty: number) => void;
 }) {
   const prefs = useSyncExternalStore(subscribeSmartPrefs, getSmartPrefs, serverSmartPrefs);
   const side = held > 0 ? 'long' : held < 0 ? 'short' : prefs.side;
@@ -31,9 +31,9 @@ export default function SmartStopBox({ smart, last, held, buyingPower, live, onU
       <div className="flex h-[24px] items-center gap-1.5">
         {held ? <>
           <span className="min-w-0 truncate text-[var(--muted)]">{r?.ok ? `${usd(Math.abs(held) * r.dist)} from here if it's hit` : ''}</span>
-          <button disabled={!r?.ok || live} onClick={() => window.dispatchEvent(new Event('ctt-smart-stop'))}
-            title={live ? 'Practice account only for now' : `⇧P: put a stop on all ${Math.abs(held)} shares at this price. It never replaces a tighter stop.`}
-            className="ml-auto h-[22px] shrink-0 rounded-md border border-[var(--line2)] px-2 text-[10px] font-semibold text-[var(--warn)] hover:bg-[var(--panel)] disabled:opacity-40">{live ? 'Practice only' : 'Protect ⇧P'}</button>
+          <button disabled={!r?.ok} onClick={() => window.dispatchEvent(new Event('ctt-smart-stop'))}
+            title={`⇧P: put a stop on all ${Math.abs(held)} shares at this price. It never replaces a tighter stop.`}
+            className="ml-auto h-[22px] shrink-0 rounded-md border border-[var(--line2)] px-2 text-[10px] font-semibold text-[var(--warn)] hover:bg-[var(--panel)] disabled:opacity-40">Protect ⇧P</button>
         </> : <>
           <label className="flex shrink-0 items-center gap-1"><span className="text-[var(--faint)]">Risk $</span>
             <input data-hotkeys="pass" inputMode="numeric" value={prefs.risk ? String(prefs.risk) : ''} placeholder="0"
