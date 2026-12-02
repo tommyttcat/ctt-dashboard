@@ -21,8 +21,8 @@ export type Shape =
      pushed right. */
   | { kind: 'tags'; t: number; items: { p: number; text: string; color: string; col: 0 | 1; bg?: string; above?: boolean }[] }   // above: sit just over the price (a trade line would strike through it)
   | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number }
-  /* A paper position / order, drawn like TradingView's (owner, 2 Dec 2026): position = solid qty box joined to a dark
-     P&L box; order = outlined "qty | Buy limit" tag with a pointed right end. The line runs either side of the tag. */
+  /* A paper position / order, drawn like TradingView's (owner, 2 Dec 2026): a solid qty box joined to a dark box
+     with the P&L or "Sell stop"; the line runs either side of the tag. */
   | { kind: 'trade'; id: string; p: number; color: string; line: string; dash: number[]; qty: string; text: string; textColor: string; fill: string; pos: boolean; hover?: boolean };
 
 export type TradeHit = { id: string; part: 'x' | 'sl' | 'tp' | 'tag' | 'zone'; x1: number; y1: number; x2: number; y2: number };
@@ -102,35 +102,28 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
           const y = Math.round(y0) + 0.5, right = ts.width();
           ctx.font = '500 12px ui-sans-serif, system-ui, -apple-system, sans-serif';
           ctx.textBaseline = 'middle';
-          const h = 22, r = 4, pad = 8, tip = s.pos ? 0 : 7;
+          // One shape for all (owner, 2 Dec 2026): solid qty box joined to a dark text box, close to the price axis.
+          const h = 22, r = 4, pad = 8, tip = 0;
           const qw = ctx.measureText(s.qty).width + pad * 2, tw = ctx.measureText(s.text).width + pad * 2;
-          const w = qw + tw, x = Math.round(right - w - tip - 70) + 0.5, top = Math.round(y - h / 2);
+          const w = qw + tw, x = Math.round(right - w - 10) + 0.5, top = Math.round(y - h / 2);
           // The line, broken around the tag.
           ctx.strokeStyle = s.line; ctx.lineWidth = 1; ctx.setLineDash(s.dash);
-          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(x, y); ctx.moveTo(x + w + tip, y); ctx.lineTo(right, y); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(x, y); ctx.moveTo(x + w, y); ctx.lineTo(right, y); ctx.stroke();
           ctx.setLineDash([]);
-          // Outline: rounded left, rounded (position) or pointed (order) right.
           const shape = () => {
             ctx.beginPath();
             ctx.moveTo(x + r, top);
-            if (s.pos) { ctx.arcTo(x + w, top, x + w, top + h, r); ctx.arcTo(x + w, top + h, x, top + h, r); }
-            else { ctx.lineTo(x + w, top); ctx.lineTo(x + w + tip, top + h / 2); ctx.lineTo(x + w, top + h); }
+            ctx.arcTo(x + w, top, x + w, top + h, r); ctx.arcTo(x + w, top + h, x, top + h, r);
             ctx.arcTo(x, top + h, x, top, r); ctx.arcTo(x, top, x + w, top, r); ctx.closePath();
           };
-          const solid = !s.pos && s.hover;   // a hovered order fills in, like TradingView
-          ctx.fillStyle = solid ? s.color : s.fill; shape(); ctx.fill();
-          if (s.pos) {
-            ctx.save(); shape(); ctx.clip();
-            ctx.fillStyle = s.color; ctx.fillRect(x, top, qw, h);
-            ctx.restore();
-          }
+          ctx.fillStyle = s.fill; shape(); ctx.fill();
+          ctx.save(); shape(); ctx.clip();
+          ctx.fillStyle = s.color; ctx.fillRect(x, top, qw, h);
+          if (s.hover) { ctx.globalAlpha = 0.18; ctx.fillRect(x + qw, top, tw, h); }   // hovered: the text box tints
+          ctx.restore();
           ctx.strokeStyle = s.color; ctx.lineWidth = s.hover ? 1.5 : 1; shape(); ctx.stroke();
-          if (!s.pos) {   // divider between qty and text
-            ctx.strokeStyle = solid ? 'rgba(255,255,255,0.55)' : s.line; ctx.lineWidth = 1;
-            ctx.beginPath(); ctx.moveTo(Math.round(x + qw) + 0.5, top + 5); ctx.lineTo(Math.round(x + qw) + 0.5, top + h - 5); ctx.stroke();
-          }
-          ctx.fillStyle = s.pos || solid ? '#ffffff' : s.textColor; ctx.fillText(s.qty, x + pad, y + 0.5);
-          ctx.fillStyle = solid ? '#ffffff' : s.textColor; ctx.fillText(s.text, x + qw + pad, y + 0.5);
+          ctx.fillStyle = '#ffffff'; ctx.fillText(s.qty, x + pad, y + 0.5);
+          ctx.fillStyle = s.textColor; ctx.fillText(s.text, x + qw + pad, y + 0.5);
           this.tradeHits.push({ id: s.id, part: 'tag', x1: x, y1: top, x2: x + w + tip, y2: top + h });
           if (s.id === 'ghost') continue;
           const zoneTop = s.pos ? top - 34 : top - 4, zoneBot = s.pos ? top + h + 34 : top + h + 4;
@@ -146,9 +139,9 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
             ctx.font = '500 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
             const GREY = 'rgba(148,163,184,0.9)';
             for (const [part, ty] of [['sl', top - 28], ['tp', top + h + 6]] as const) {
-              const label = part === 'sl' ? 'SL' : 'TP', ch = 22, cw = ctx.measureText(label).width + 26, ct = ty, ctip = 6;
+              const label = part === 'sl' ? 'SL' : 'TP', ch = 22, cw = ctx.measureText(label).width + 26, ct = ty, ctip = 0;
               ctx.beginPath();
-              ctx.moveTo(x + r, ct); ctx.lineTo(x + cw, ct); ctx.lineTo(x + cw + ctip, ct + ch / 2); ctx.lineTo(x + cw, ct + ch);
+              ctx.moveTo(x + r, ct); ctx.arcTo(x + cw, ct, x + cw, ct + ch, r); ctx.arcTo(x + cw, ct + ch, x, ct + ch, r);
               ctx.arcTo(x, ct + ch, x, ct, r); ctx.arcTo(x, ct, x + cw, ct, r); ctx.closePath();
               ctx.fillStyle = s.fill; ctx.fill(); ctx.strokeStyle = GREY; ctx.lineWidth = 1; ctx.stroke();
               ctx.fillStyle = GREY;   // grip dots
