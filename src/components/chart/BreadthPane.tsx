@@ -156,7 +156,8 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
     if (W < 200) return;
     /* A fixed ~10 px a bar, the latest ~130 px from the axis; a short history sits right-aligned with empty space
        on its left (as TradingView draws one) instead of 3-4 bars stretched across the pane (owner, 1 Dec 2026). */
-    const SP = 10;
+    /* A wide pane with a real history (20+ bars) spreads it across the width, up to 24 px a bar (owner, 2 Dec 2026: "wasted space"). */
+    const SP = n >= 20 ? Math.min(24, Math.max(10, (W - 130) / n)) : 10;
     chart.timeScale().setVisibleLogicalRange({ from: n - 1 - (W - 130) / SP, to: n - 1 + 130 / SP });
   };
   const frameRef = useRef(frame);

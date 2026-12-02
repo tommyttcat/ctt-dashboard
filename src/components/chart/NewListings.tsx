@@ -4,7 +4,7 @@
  * ATHI / ATLO in the "ATHI on top" layouts (owner, 2 Dec 2026: "maybe add a pane for the pop ups"), and pop-ups in
  * every other layout and on phones. */
 
-import React, { useEffect, useSyncExternalStore } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { clearListings, dismissListing, getListings, getServerListings, showListingsPane, subscribeListings, type Listing, type ListingQuote } from '@/lib/chart/newListings';
 import { cardColor } from './Watchlists';
 
@@ -28,11 +28,32 @@ function Tickers({ item, quotes, onPick, max }: { item: Listing; quotes: Record<
   );
 }
 
+const WIDTH_KEY = 'ctt_chart_listings_w', WIDTH = 0.24;   // the pane's share of the row: narrow (owner, 2 Dec 2026: "wasted space")
+const clampW = (f: number) => Math.min(0.7, Math.max(0.12, f));
+
 export function NewListingsPane({ onPick }: { onPick: (t: string) => void }) {
+  const [w, setW] = useState(() => { try { const v = Number(localStorage.getItem(WIDTH_KEY)); return v ? clampW(v) : WIDTH; } catch { return WIDTH; } });
+  const box = useRef<HTMLDivElement | null>(null);
+  const keep = (f: number) => { setW(f); try { localStorage.setItem(WIDTH_KEY, String(f)); } catch { /* storage off */ } };
+  /* The line between the two panes: drag to resize, double-click resets. */
+  const drag = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const el = e.currentTarget, row = box.current?.parentElement?.getBoundingClientRect();
+    if (!row) return;
+    el.setPointerCapture(e.pointerId);
+    const at = (ev: PointerEvent) => clampW((ev.clientX - row.left) / row.width);
+    const move = (ev: PointerEvent) => setW(at(ev));
+    const up = (ev: PointerEvent) => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); keep(at(ev)); };
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
+  };
   const { log, fresh, quotes } = useListings();
   useEffect(() => showListingsPane(), []);
   return (
-    <div className="flex-1 min-w-0 min-h-0 flex flex-col border border-[var(--line)]">
+    <div ref={box} className="relative shrink-0 min-w-0 min-h-0 flex flex-col border border-[var(--line)]" style={{ width: `${w * 100}%` }}>
+      <div role="separator" aria-orientation="vertical" title="Drag to resize · double-click to reset" onPointerDown={drag} onDoubleClick={() => keep(WIDTH)}
+        className="group absolute -right-[6px] top-0 bottom-0 z-20 w-[8px] cursor-col-resize touch-none">
+        <div className="mx-auto h-full w-px bg-transparent group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
+      </div>
       <div className="h-[26px] shrink-0 flex items-center gap-2 px-2.5 border-b border-[var(--line)] bg-[var(--panel)] text-[11px] select-none">
         <span className="font-semibold text-[var(--text)]">New listings</span>
         <span className="text-[var(--muted)]">today</span>
@@ -41,12 +62,12 @@ export function NewListingsPane({ onPick }: { onPick: (t: string) => void }) {
       <div className="flex-1 min-h-0 overflow-y-auto py-1 text-[11px]">
         {log.length === 0 && <p className="px-2.5 py-2 text-[var(--muted)]">Nothing new yet. When a stock joins a card on the left, it shows here.</p>}
         {log.map(a => (
-          <div key={a.id} className={`flex items-baseline gap-2.5 px-2.5 py-[3px] transition-colors duration-500 ${fresh.includes(a.id) ? 'bg-[var(--accent-soft)]' : ''}`}>
-            <span className="w-[54px] shrink-0 whitespace-nowrap tabular-nums text-[var(--faint)]">{TIME.format(new Date(a.at))}</span>
-            <span className="flex w-[148px] shrink-0 items-center gap-1.5 text-[var(--muted)]" title={a.label}>
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: cardColor(a.label) }} /><span className="truncate">{a.label}</span>
-            </span>
-            <span className="flex min-w-0 flex-wrap gap-x-3"><Tickers item={a} quotes={quotes} onPick={onPick} max={12} /></span>
+          <div key={a.id} className={`px-2.5 py-[3px] transition-colors duration-500 ${fresh.includes(a.id) ? 'bg-[var(--accent-soft)]' : ''}`}>
+            <div className="flex items-center gap-1.5 text-[var(--muted)]" title={a.label}>
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: cardColor(a.label) }} /><span className="min-w-0 truncate">{a.label}</span>
+              <span className="ml-auto shrink-0 whitespace-nowrap tabular-nums text-[var(--faint)]">{TIME.format(new Date(a.at))}</span>
+            </div>
+            <div className="flex min-w-0 flex-wrap gap-x-3 pl-3"><Tickers item={a} quotes={quotes} onPick={onPick} max={12} /></div>
           </div>
         ))}
       </div>
