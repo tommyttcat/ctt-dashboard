@@ -1125,9 +1125,16 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (m) { if (a.zone) { m.text = `${a.title} · ${m.text}`; m.color = a.color; } else m.text = `${m.text} · ${a.title}`; }
         else merged.set(k, { p: a.price, text: a.title, color: a.color, col: a.col ?? 0 });
       }
-      /* Every level name is quiet text right of the last bar. The axis tags for the two nearest levels each way
-         (30 Nov 2026) are gone (owner, 1 Dec 2026): the axis keeps price, the position / orders and alerts only. */
-      topShapes.push({ kind: 'tags', t: shown[shown.length - 1].t, items: [...merged.values()] });
+      /* Every level NAME is quiet text right of the last bar. The two nearest levels each way (30 Nov 2026: "two
+         levels up and down") keep their PRICE on the axis, in their tint, with no name box there (owner, 1 Dec 2026:
+         "ORH should be around the cross with only the price highlighted"). */
+      const lastPx = shown[shown.length - 1].c, all = [...merged.values()];
+      const near = [
+        ...all.filter(a => a.p >= lastPx).sort((x, y) => x.p - y.p).slice(0, 2),
+        ...all.filter(a => a.p < lastPx).sort((x, y) => y.p - x.p).slice(0, 2),
+      ];
+      for (const a of near) linesRef.current.push(candle.createPriceLine({ price: a.p, color: a.color, lineVisible: false, axisLabelVisible: true, title: '', lineWidth: 1, ...quietLabel(a.color, c.bg) }));
+      topShapes.push({ kind: 'tags', t: shown[shown.length - 1].t, items: all });
     }
 
     shapesRef.current?.set(shapes);
@@ -1316,13 +1323,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
 
   /* The order / position titles as quiet text right of the last bar (a 'tags' shape on their own layer, so the
      levels' redraw never wipes them). `items` are kept so a drag can move a title with its line. */
-  const brokerTags = useRef<{ s: ISeriesApi<SeriesType>; prim: ShapesPrimitive; items: { id: string; p: number; text: string; color: string; col: 0 | 1 }[] } | null>(null);
+  const brokerTags = useRef<{ s: ISeriesApi<SeriesType>; prim: ShapesPrimitive; items: { id: string; p: number; text: string; color: string; col: 0 | 1; bg?: string }[] } | null>(null);
   const drawBrokerTags = useCallback(() => {
     const bt = brokerTags.current;
     if (!bt) return;
     const ts = [...ohlcRef.current.keys()];
     const t = ts[ts.length - 1];
-    bt.prim.set(t != null && bt.items.length ? [{ kind: 'tags', t, items: bt.items.map(({ p, text, color, col }) => ({ p, text, color, col })) }] : []);
+    bt.prim.set(t != null && bt.items.length ? [{ kind: 'tags', t, items: bt.items.map(({ p, text, color, col, bg }) => ({ p, text, color, col, bg })) }] : []);
   }, []);
 
   // Paper orders + position on this ticker (lib/chart/brokerBus), redrawn when they change or the series is rebuilt.
@@ -1342,11 +1349,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       candle.attachPrimitive(prim);
       brokerTags.current = { s: candle, prim, items: [] };
     }
-    const items: { id: string; p: number; text: string; color: string; col: 0 | 1 }[] = [];
+    const items: { id: string; p: number; text: string; color: string; col: 0 | 1; bg?: string }[] = [];
     const add = (price: number, color: string, style: LineStyle, title: string, width: 1 | 2 = 1, text = '#ffffff', o?: { id: string; type: string; limit: number | null; stop: number | null }) => {
       const l = candle.createPriceLine({ price, color, lineStyle: style, lineWidth: width, axisLabelVisible: true, title: '', axisLabelColor: color, axisLabelTextColor: text });
       brokerLines.current.push({ s: candle, price, o, l });
-      items.push({ id: o?.id ?? 'pos', p: price, text: title, color, col: 0 });
+      items.push({ id: o?.id ?? 'pos', p: price, text: title, color, col: 0, bg: pal.chart.bg });
     };
     for (const o of broker.orders) {
       if (o.symbol !== sym) continue;

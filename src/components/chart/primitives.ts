@@ -19,7 +19,7 @@ export type Shape =
   /* Level names as quiet text right of the last bar (like TradingView's Pine labels), not as tags on
      the price axis. col 0 sits nearer the bars than col 1; a name that would overlap another is
      pushed right. */
-  | { kind: 'tags'; t: number; items: { p: number; text: string; color: string; col: 0 | 1 }[] }
+  | { kind: 'tags'; t: number; items: { p: number; text: string; color: string; col: 0 | 1; bg?: string }[] }   // bg: a backing so a line under the name doesn't strike through it
   | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number };
 
 export class ShapesPrimitive implements ISeriesPrimitive<Time> {
@@ -115,6 +115,7 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
               x = hit.x2 + 10;
             }
             if (!ok || x + w > mediaSize.width - 2) continue;
+            if (it.bg) { ctx.fillStyle = it.bg; ctx.fillRect(x - 3, y - 6, w + 6, 12); }
             ctx.fillStyle = it.color;
             ctx.fillText(it.text, x, y);
             placed.push({ x1: x, x2: x + w, y });
