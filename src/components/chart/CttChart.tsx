@@ -1150,6 +1150,13 @@ export default function CttChart() {
               </section>
             )}
 
+            {/* Order ticket + account, Alpaca paper (owner, 1 Dec 2026), under News, above Volatility & stretch (owner's order). */}
+            {!isBreadthSym(sym) && (
+              <Section title="Trade · paper">
+                <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} />
+              </Section>
+            )}
+
             <Section title="Volatility & stretch">
               <Meter label="RMV" value={lastRmv ?? null} min={0} max={100}
                 zones={[{ to: 20, color: 'rgba(168,85,247,0.55)' }, { to: 70, color: 'rgba(148,163,184,0.25)' }, { to: 100, color: 'rgba(249,115,22,0.55)' }]}
@@ -1161,13 +1168,6 @@ export default function CttChart() {
                 tip="RME — stretch from the 50 SMA, scaled to the biggest stretch of the last 250 bars (−100 to +100). Beyond ±70 is stretched." />
               {lastReg?.live && <p className="mt-1.5 text-[11px] leading-[1.45] text-[var(--muted)]"><span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span> · {lastReg.live}.</p>}
             </Section>
-
-            {/* Order ticket + account, Alpaca paper (owner, 1 Dec 2026), above BDRD support & resistance. */}
-            {!isBreadthSym(sym) && (
-              <Section title="Trade · paper">
-                <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} />
-              </Section>
-            )}
 
             {pi?.bdrdCluster && pi.bdrdCluster.some(r => r.role !== 'off') && (() => {
               const z = bdrdZones(pi.bdrdCluster, pi.bdrdBase ?? [], pi.tf, pi.last, pi.today?.atr ?? null);
@@ -1207,7 +1207,6 @@ export default function CttChart() {
                 </Section>
               );
             })()}
-
 
             <Section title="Alerts">
               {alerts.alerts.length === 0 ? <p className="text-[var(--muted)]">None. Pick the bell, then click a price.</p> : alerts.alerts.map(a => (
