@@ -13,7 +13,7 @@
  * Keyboard: ↑ / ↓ move through the list holding the charted ticker.
  */
 
-import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import { CardsHarvestCtx, subscribeCards, subscribeData, type CardList, type Tier } from '@/lib/cardsBus';
 import { poll, pollMs } from '@/lib/poll';
@@ -414,7 +414,7 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
                     <div className="mt-1 text-slate-500">{c.url ? 'Click the grade badge to open the filing or article.' : 'No source link on this read.'}</div>
                   </div>
                 }>
-                  <div role="button" tabIndex={-1} onClick={() => onPick(c.ticker)}
+                  <div role="button" tabIndex={-1} data-wl-row={c.ticker} data-wl-list="Top Catalysts" onClick={() => onPick(c.ticker)}
                     className={`px-3 h-[26px] grid ${COLS} items-center gap-1.5 text-[11px] tabular-nums cursor-pointer outline-none transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}
                     style={{ background: on ? 'var(--accent-soft)' : tier && tier !== 'red' ? TINT[tier] : undefined }}>
                     {/* The grade badge opens the filing / article; the rest of the row charts the name. */}
@@ -596,27 +596,39 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     return () => { on = false; stop(); };
   }, [symKey, fixture]);
 
-  // ↑ / ↓ through the list holding the charted ticker.
+  /* ↑ / ↓ steps through every row on screen, top to bottom, from one open list into the next (owner, 2 Dec 2026: "even from
+     list to list… sequential"). Read from the page, so it is always the order shown; folded lists are skipped. A ticker can
+     be on several lists, so the row stepped to or clicked is remembered as list + ticker. */
+  const rootRef = useRef<HTMLDivElement>(null);
+  const atRow = useRef<{ list: string; t: string } | null>(null);
+  const rowFor = useCallback((t: string) => {
+    const rows = [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-wl-row]') ?? [])];
+    const a = atRow.current;
+    const here = a && a.t === t ? rows.findIndex(r => r.dataset.wlRow === t && r.dataset.wlList === a.list) : -1;
+    return { rows, i: here >= 0 ? here : rows.findIndex(r => r.dataset.wlRow === t) };
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;   // ⌘↑↓ zoom, ⇧↑↓ chart tabs
-      const list = shown.find(l => opened.has(openKey(l.label)) && l.tickers.includes(current)) ?? shown.find(l => opened.has(openKey(l.label)));
-      if (!list) return;
-      // The order on screen (the list's sort), not the card's own order — else ↓ seems to skip rows.
-      const rows = ordered(list);
-      const i = rows.indexOf(current);
-      const next = rows[i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
-      if (next && next !== current) { e.preventDefault(); onPick(next); }
+      const el = e.target as HTMLElement | null;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName ?? '') || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;   // ⌘↑↓ zoom, ⇧↑↓ chart tabs
+      const { rows, i } = rowFor(current);
+      if (!rows.length) return;
+      e.preventDefault();
+      const row = rows[i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+      const t = row.dataset.wlRow!;
+      atRow.current = { list: row.dataset.wlList ?? '', t };
+      row.scrollIntoView({ block: 'nearest' });
+      if (t !== current) onPick(t);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [shown, opened, current, onPick, ordered]);
+  }, [current, onPick, rowFor]);
 
-  // Keep the charted row in view while stepping through a list.
+  // Keep the charted row in view.
   useEffect(() => {
-    document.querySelector<HTMLElement>('[data-wl-current="1"]')?.scrollIntoView({ block: 'nearest' });
-  }, [current]);
+    const { rows, i } = rowFor(current);
+    if (i >= 0) rows[i].scrollIntoView({ block: 'nearest' });
+  }, [current, rowFor]);
 
   const renderList = (l: CardList, li: number) => {
             const groupHead = isScan(l.label) && (li === 0 || !isScan(shown[li - 1].label));
@@ -694,27 +706,32 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                       const q = quotes[t];
                       const on = t === current;
                       const tier = l.tiers[t];
-                      return (
-                        <InfoDot key={t} block place="above" content={
+                      const star = newsFlags[t] ? <span className="text-[8px] leading-none text-[#facc15]">★</span> : null;
+                      /* The news pop-up opens only over the ★, the full height of the row (owner, 2 Dec 2026: the whole-row
+                         hover "is annoying"). No ★, no pop-up. */
+                      const starHover = (cell: React.ReactNode) => (star ? (
+                        <InfoDot block place="above" className="-ml-3 flex h-[26px] w-[26px] items-center justify-center pl-[6px]" content={
                           <div className="max-w-[300px]">
                             <div className="font-semibold text-slate-100">{t}{tier ? <span className="ml-2 font-normal text-slate-400">{tier[0].toUpperCase()}{tier.slice(1)} on the {l.label} checklist</span> : null}</div>
                             <CatalystBlurb s={t} fixture={fixture} />
                           </div>
-                        }>
-                        <button data-wl-current={on ? '1' : undefined} onClick={ev => { onPick(t); ev.currentTarget.blur(); }}
+                        }>{cell}</InfoDot>
+                      ) : cell);
+                      return (
+                        <button key={t} data-wl-row={t} data-wl-list={l.label} onClick={ev => { onPick(t); ev.currentTarget.blur(); }}
                           style={{ background: on ? 'var(--accent-soft)' : tier && tier !== 'red' ? TINT[tier] : undefined }}
                           className={`group/row w-full grid ${ROW_COLS} items-center gap-1.5 px-3 h-[26px] text-left outline-none text-[11px] tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
                           {l.label === FAV ? (
                             /* Favorites: the dot turns into a remove × while the row is hovered (owner, 1 Dec 2026). */
-                            <span className="relative w-2 h-3 grid place-items-center">
-                              <span className="group-hover/row:opacity-0">{newsFlags[t] && <span title="News behind the move — hover the row for it" className="text-[8px] leading-none text-[#facc15]">★</span>}</span>
+                            starHover(<span className="relative w-2 h-3 grid place-items-center">
+                              <span className="group-hover/row:opacity-0">{star}</span>
                               <span role="button" aria-label={`Remove ${t} from Favorites`} title={`Remove ${t} from Favorites`}
                                 onClick={e => { e.stopPropagation(); onRemoveFav(t); }}
                                 className="absolute inset-0 -m-1 grid place-items-center text-[13px] leading-none opacity-0 group-hover/row:opacity-100 text-[var(--muted)] hover:text-[var(--down)]">×</span>
-                            </span>
+                            </span>)
                           ) : (
                             /* No checklist dot (owner, 1 Dec 2026 — the row tint carries the colour); the news ★ lives here. */
-                            <span className="grid place-items-center">{newsFlags[t] && <span title="News behind the move — hover the row for it" className="text-[8px] leading-none text-[#facc15]">★</span>}</span>
+                            starHover(<span className="grid h-full place-items-center">{star}</span>)
                           )}
                           <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{t}</span>
                           <span className="text-right font-medium" style={{ color: cnfColor(metric(t, 'cnf')) }}>{metric(t, 'cnf') ?? '—'}</span>
@@ -730,7 +747,6 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                           <span className="text-right text-[var(--muted)]">{fmtBig(metric(t, 'dvol'))}</span>
                           <span className="text-right" style={{ color: rvolColor(metric(t, 'rvol')) }}>{metric(t, 'rvol') != null ? `${(metric(t, 'rvol') as number).toFixed(1)}x` : '—'}</span>
                         </button>
-                        </InfoDot>
                       );
                     })}
                   </div>
@@ -741,7 +757,8 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   };
 
   return (
-    <div className="text-[12px]">
+    <div ref={rootRef} className="text-[12px]"
+      onClickCapture={e => { const r = (e.target as HTMLElement).closest<HTMLElement>('[data-wl-row]'); if (r) atRow.current = { list: r.dataset.wlList ?? '', t: r.dataset.wlRow! }; }}>
       <div className="px-3 pt-3">
         <BenchmarkDots fixture={fixture} onPick={onPick} />
         <MarketCard fixture={fixture} />

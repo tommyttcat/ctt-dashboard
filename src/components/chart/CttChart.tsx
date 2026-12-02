@@ -1487,7 +1487,7 @@ export function regimeWord(code: string | undefined | null): string {
 
 /** The Help list. Keep it in step with the key handler above. */
 const HELP: [string, [string, string][]][] = [
-  ['Chart', [['Type letters', 'Find a ticker'], ['65 then ⏎', 'Change timeframe'], ['↑ ↓', 'Next ticker in the open list'], ['⌘ ↑ ↓', 'Zoom in / out'], ['⌘ ← →', 'Scroll the chart'], ['⇧ ↑ ↓', 'Switch chart tabs'], ['/', 'Indicators'], ['Esc', 'Cancel or close']]],
+  ['Chart', [['Type letters', 'Find a ticker'], ['65 then ⏎', 'Change timeframe'], ['↑ ↓', 'Next ticker, from list to list'], ['⌘ ↑ ↓', 'Zoom in / out'], ['⌘ ← →', 'Scroll the chart'], ['⇧ ↑ ↓', 'Switch chart tabs'], ['/', 'Indicators'], ['Esc', 'Cancel or close']]],
   ['Trade', [['⇧ B', 'Buy'], ['⇧ S', 'Sell'], ['⇧ F', 'Flatten (close the position)'], ['⇧ L', 'Limit mode on / off'], ['⇧ X then click', 'Stop order at that price'], ['⇧ Q', 'Set hotkey shares']]],
   ['Draw', [['⌥ T', 'Trend line'], ['⌥ H', 'Horizontal line'], ['⌥ V', 'Vertical line'], ['⌥ F', 'Fib retracement'], ['Delete', 'Remove the selected drawing'], ['⌘ Z / ⇧⌘ Z', 'Undo / redo']]],
   ['More', [['⌥ A', 'Alert at a price'], ['⌥ W', 'Add or remove favorite'], ['⌥ R', 'Reset all charts'], ['⌥ L', 'Log scale'], ['⌥ P', 'Percent scale'], ['⌥ I', 'Flip the scale'], ['⌥ S', 'Save a picture']]],
