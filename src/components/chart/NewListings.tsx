@@ -1,10 +1,10 @@
 'use client';
 
-/* components/chart/NewListings.tsx — tickers that just joined a summary card (lib/chart/newListings): a tab beside
- * ATHI / ATLO in the "ATHI on top" layouts (components/chart/TopTabs), and pop-ups whenever that tab isn't on screen. */
+/* components/chart/NewListings.tsx — tickers that just joined a summary card (lib/chart/newListings): the New listings
+ * tab beside ATHI / ATLO (components/chart/TopTabs). The on-screen pop-ups went once there was a list (owner, 2 Dec 2026). */
 
-import React, { useEffect, useSyncExternalStore } from 'react';
-import { dismissListing, getListings, getServerListings, showListingsPane, subscribeListings, type Listing, type ListingQuote } from '@/lib/chart/newListings';
+import React, { useSyncExternalStore } from 'react';
+import { getListings, getServerListings, subscribeListings, type Listing, type ListingQuote } from '@/lib/chart/newListings';
 import { cardColor } from './Watchlists';
 
 const useListings = () => useSyncExternalStore(subscribeListings, getListings, getServerListings);
@@ -29,7 +29,6 @@ function Tickers({ item, quotes, onPick, max }: { item: Listing; quotes: Record<
 
 export function ListingsBody({ onPick }: { onPick: (t: string) => void }) {
   const { log, fresh, quotes } = useListings();
-  useEffect(() => showListingsPane(), []);   // on screen: no pop-ups needed
   return (
     <>
         {log.length === 0 && <p className="px-2.5 py-2 text-[var(--muted)]">Nothing new yet. When a stock joins a card on the left, it shows here.</p>}
@@ -43,26 +42,5 @@ export function ListingsBody({ onPick }: { onPick: (t: string) => void }) {
           </div>
         ))}
     </>
-  );
-}
-
-/** Pop-ups for the layouts without the pane. Rendered inside the chart's own root, so its theme colours apply. */
-export function NewListingsPopups({ onPick }: { onPick: (t: string) => void }) {
-  const { log, fresh, quotes, panes } = useListings();
-  if (panes > 0) return null;
-  const items = log.filter(a => fresh.includes(a.id)).slice(0, 5);
-  if (!items.length) return null;
-  return (
-    <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[9999] flex w-[min(92vw,360px)] flex-col gap-2 pointer-events-none text-[12px]">
-      {items.map(a => (
-        <div key={a.id} className="pointer-events-auto rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-3 py-2 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]" style={{ borderLeft: `3px solid ${cardColor(a.label)}` }}>
-          <div className="flex items-center gap-2">
-            <span className="truncate text-[var(--muted)]">New in {a.label}</span>
-            <button onClick={() => dismissListing(a.id)} aria-label="Dismiss" className="ml-auto w-6 h-6 grid place-items-center rounded text-[var(--faint)] hover:text-[var(--text)] hover:bg-[var(--raise)]">×</button>
-          </div>
-          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1"><Tickers item={a} quotes={quotes} onPick={t => { onPick(t); dismissListing(a.id); }} max={8} /></div>
-        </div>
-      ))}
-    </div>
   );
 }

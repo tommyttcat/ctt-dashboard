@@ -38,7 +38,6 @@ import { cttRead } from '@/lib/chart/rating';
 import type { StreetItem } from '@/lib/news/street';
 import { TAG_META } from '@/lib/newsView';
 import BreadthPane, { isBreadthSym } from './BreadthPane';
-import { NewListingsPopups } from './NewListings';
 import SquawkControls from './SquawkControls';
 import TopTabs from './TopTabs';
 import { sampleListings, watchListings } from '@/lib/chart/newListings';
@@ -806,7 +805,6 @@ export default function CttChart() {
   return (
     <div className="ctt-chart fixed inset-0 flex flex-col bg-[var(--bg)] text-[var(--text)] font-sans antialiased" style={pal.vars as React.CSSProperties}>
       {!fixture && <CardsHarvester />}
-      <NewListingsPopups onPick={go} />
       {/* ---------------- header ---------------- */}
       <header className="relative z-30 h-14 shrink-0 flex items-center gap-3 px-4 border-b border-[var(--line)] bg-[var(--panel)]">
         <a href="/dashboard" title="Back to the dashboard" className="shrink-0 opacity-90 hover:opacity-100"><img src="/logo.svg" alt="CTT" className="ctt-logo h-6 w-auto" /></a>

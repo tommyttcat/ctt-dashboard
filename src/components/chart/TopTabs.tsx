@@ -1,8 +1,8 @@
 'use client';
 
 /* components/chart/TopTabs.tsx — one window, three tabs, left of ATHI in the chart's top row (owner, 2 Dec 2026):
- * New listings, Economic events, Earnings. The open tab is remembered. While New listings isn't the open tab a new name
- * still pops up on screen (its body, when open, is what keeps the pop-ups away). */
+ * New listings, Economic events, Earnings. The open tab is remembered. A dot marks New listings when a
+ * name joined since it was last open. */
 
 import React, { useState, useSyncExternalStore } from 'react';
 import { clearListings, getListings, getServerListings, subscribeListings } from '@/lib/chart/newListings';
@@ -17,8 +17,9 @@ const KEY = 'ctt_chart_top_tab';
 
 export default function TopTabs({ current, onPick, fixture }: { current: string; onPick: (s: string) => void; fixture: boolean }) {
   const [tab, setTab] = useState<Tab>(() => { try { const v = localStorage.getItem(KEY); return TABS.some(([k]) => k === v) ? (v as Tab) : 'listings'; } catch { return 'listings'; } });
-  const { log, fresh } = useSyncExternalStore(subscribeListings, getListings, getServerListings);
-  const open = (k: Tab) => { setTab(k); try { localStorage.setItem(KEY, k); } catch { /* storage off */ } };
+  const [seenAt, setSeenAt] = useState(0);   // the newest name when New listings was last left
+  const { log } = useSyncExternalStore(subscribeListings, getListings, getServerListings);
+  const open = (k: Tab) => { if (tab === 'listings' && k !== tab) setSeenAt(log[0]?.at ?? 0); setTab(k); try { localStorage.setItem(KEY, k); } catch { /* storage off */ } };
   return (
     <SidePane id="ctt_chart_tabs_w" width={0.26} header={
       <>
@@ -26,7 +27,7 @@ export default function TopTabs({ current, onPick, fixture }: { current: string;
           {TABS.map(([k, name]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => open(k)}
               className={`flex items-center gap-1 border-b-2 whitespace-nowrap ${tab === k ? 'border-[var(--accent)] font-semibold text-[var(--text)]' : 'border-transparent text-[var(--muted)] hover:text-[var(--text)]'}`}>
-              {name}{k === 'listings' && tab !== 'listings' && fresh.length > 0 && <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" title="New since you last looked" />}
+              {name}{k === 'listings' && tab !== 'listings' && (log[0]?.at ?? 0) > seenAt && <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" title="New since you last looked" />}
             </button>
           ))}
         </div>
