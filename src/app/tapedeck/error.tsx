@@ -3,11 +3,13 @@
 /* A crash on TapeDeck reloads the page by itself (owner, 3 Dec 2026: the iPad "keeps going to a reload page"), at most three times in
    two minutes; after that it says what went wrong. Charts, layout and trailing stops are kept in the browser. */
 import { useEffect, useState } from 'react';
+import { reportCrash } from '@/lib/chart/crashReport';
 
 export default function TapeDeckError({ error }: { error: Error & { digest?: string } }) {
   const [stopped, setStopped] = useState(false);
   useEffect(() => {
     console.error('TapeDeck crashed', error);
+    reportCrash('error', error.message, error.stack ?? '');
     let n: number[] = [];
     try { n = (JSON.parse(sessionStorage.getItem('td_reloads') ?? '[]') as number[]).filter(t => Date.now() - t < 120_000); } catch { /* storage off */ }
     if (n.length >= 3) { setStopped(true); return; }

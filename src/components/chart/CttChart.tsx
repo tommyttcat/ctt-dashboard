@@ -46,6 +46,7 @@ import DashPanel from './DashPanel';
 import dynamic from 'next/dynamic';
 import { subscribeBroker, type BusOrder, type BusPos } from '@/lib/chart/brokerBus';
 import { getSmartPrefs } from '@/lib/chart/smartPrefs';
+import { watchForKill } from '@/lib/chart/crashReport';
 import { breakEvenStep, nextCandleStop } from '@/lib/chart/smartStop';
 import { getTrails, inHours, runTrailer, startTrail, stopTrail, trailerLeads } from '@/lib/chart/trailer';
 import type { RmveBar } from '@/lib/chart/indicators';
@@ -712,6 +713,7 @@ export default function CttChart() {
       .then(x => x.json()).then(j => setFlash(j.message || 'Not sent')).catch(() => setFlash('Not sent — network error'))
       .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
   };
+  useEffect(() => (fixture ? undefined : watchForKill()), [fixture]);
   /* ⇧T: the stop trails under the last two candles of this chart, candle by candle (lib/chart/trail, trailer); ⇧T again is off. */
   useEffect(() => { if (!fixture) runTrailer(setFlash); }, [fixture]);
   const trailRef = useRef<() => void>(() => {});
