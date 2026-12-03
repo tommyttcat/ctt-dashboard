@@ -1245,6 +1245,7 @@ export default function CttChart() {
                     onActivate={onActivate} onTfChange={onTfChange} onInfo={onInfo}
                     toggles={p.toggles ?? toggles} studies={p.studies ?? studies} look={p.look ?? NO_LOOK}
                     setStudies={v => setPaneStudies(p.id, v)} onEditStudy={uid => setEditing({ pane: p.id, uid })} onOpenIndicators={onOpenIndicators}
+                    onEditClouds={() => setEditLayer('clouds')} onRemoveClouds={() => setOwn(p.id, () => ({ toggles: { ...(p.toggles ?? toggles), clouds: false } }))}
                     chartType={chartType} scaleMode={scaleMode} autoScale={autoScale} ext={ext}
                     magnet={magnet} drawHidden={drawHidden} tool={p.id === activePane.id ? tool : 'none'} setTool={setTool}
                     pal={pal} light={theme === 'light'} fixture={fixture}

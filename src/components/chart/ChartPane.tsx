@@ -311,6 +311,8 @@ export interface PaneProps {
   toggles: Toggles; studies: StudyInst[]; setStudies: React.Dispatch<React.SetStateAction<StudyInst[]>>;
   /** The CTT indicators' own colours on this chart (lib/chart/look). */ look?: Looks;
   onEditStudy: (uid: string) => void; onOpenIndicators: () => void;
+  /** The EMA Clouds row's settings and its × (not on the phone). */
+  onEditClouds?: () => void; onRemoveClouds?: () => void;
   chartType: ChartType; scaleMode: ScaleMode; autoScale: boolean; ext: boolean;
   magnet: boolean; drawHidden: boolean; tool: Tool; setTool: (t: Tool) => void;
   pal: Pal; light: boolean; fixture: boolean;
@@ -331,7 +333,7 @@ export interface PaneProps {
 
 const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, ref) {
   const {
-    id, sym, tf, active, multi, onActivate, onTfChange, onInfo, toggles, studies, setStudies, onEditStudy, onOpenIndicators, look = NO_LOOK,
+    id, sym, tf, active, multi, onActivate, onTfChange, onInfo, toggles, studies, setStudies, onEditStudy, onOpenIndicators, onEditClouds, onRemoveClouds, look = NO_LOOK,
     chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, placeStop, moveOrder, tradeAction, brief,
     compares: comparesAll, setCompares, bus, syncCross, phone = false,
   } = props;
@@ -2050,7 +2052,18 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
               <span>{(toggles.clouds ? 1 : 0) + studyOut.length} indicator{(toggles.clouds ? 1 : 0) + studyOut.length === 1 ? '' : 's'}</span>
             </button>
           )}
-          {legendOpen && toggles.clouds && <div className="text-[var(--faint)]">EMA Clouds 8/9 · 5/12 · 34/50</div>}
+          {legendOpen && toggles.clouds && (
+            <div title={onEditClouds ? 'Double-click for settings' : undefined} onDoubleClick={onEditClouds}
+              className="group pointer-events-auto flex items-center gap-2 h-[20px] w-fit pr-1 rounded hover:bg-[var(--panel)]/80">
+              <span className="text-[var(--muted)]">EMA Clouds 8/9 · 5/12 · 34/50</span>
+              {onEditClouds && (
+                <span className="hidden group-hover:flex items-center gap-0.5 ml-1">
+                  <LegendBtn label="Settings" onClick={onEditClouds}><IconGear /></LegendBtn>
+                  {onRemoveClouds && <LegendBtn label="Remove" onClick={onRemoveClouds}><IconX /></LegendBtn>}
+                </span>
+              )}
+            </div>
+          )}
           {legendOpen && studyOut.map(({ st, out }) => {
             const idx = hover.bar ? view.findIndex(b => toChartTime(b.t, isDaily) === hover.bar!.t) : view.length - 1;
             return (
