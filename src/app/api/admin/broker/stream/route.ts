@@ -1,0 +1,49 @@
+// app/api/admin/broker/stream/route.ts — the held positions as TradeStation reports them, pushed to the Trade panel (owner,
+// 3 Dec 2026: "this is still really slow"; TradeStation's last price measured 1-2 s ahead of FMP's). Admin only. Listens only:
+// one GET to TradeStation's position stream, passed on as server-sent events. It can't place, move or cancel anything.
+//
+// Cost: one open function while the panel shows a position and the tab is visible (the browser closes it otherwise), ended and
+// reopened every ~4.5 minutes. No KV beyond the sign-in token, no FMP, no Webull. Owner only, flat in subscribers.
+
+import { type NextRequest } from 'next/server';
+import { brokerGuard } from '@/lib/broker/guard';
+import { account, openStream, tsConfigured } from '@/lib/broker/tradestation';
+import { JsonObjects, slimPosition } from '@/lib/broker/streamParse';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
+const LIFE_MS = 270_000;
+
+export async function GET(req: NextRequest) {
+  const bad = await brokerGuard(req, false);
+  if (bad) return bad;
+  if (!tsConfigured()) return new Response('not TradeStation', { status: 404 });
+  const ctl = new AbortController();
+  req.signal.addEventListener('abort', () => ctl.abort());
+  const life = setTimeout(() => ctl.abort(), LIFE_MS);
+  let up: Response;
+  try { up = await openStream(`/brokerage/stream/accounts/${encodeURIComponent(await account())}/positions`, ctl.signal); }
+  catch (e) { clearTimeout(life); return new Response((e as Error).message.slice(0, 200), { status: 502, headers: { 'Cache-Control': 'no-store' } }); }
+  const enc = new TextEncoder(), dec = new TextDecoder(), objs = new JsonObjects();
+  const body = new ReadableStream<Uint8Array>({
+    async start(c) {
+      const send = (s: string) => { try { c.enqueue(enc.encode(s)); } catch { ctl.abort(); } };
+      send('retry: 800\n\n');
+      try {
+        const rd = up.body!.getReader();
+        for (;;) {
+          const { done, value } = await rd.read();
+          if (done) break;
+          for (const o of objs.push(dec.decode(value, { stream: true }))) {
+            const p = slimPosition(o);
+            send(p ? `data: ${JSON.stringify(p)}\n\n` : ': \n\n');
+          }
+        }
+      } catch { /* aborted, or TradeStation hung up: the browser reopens it */ }
+      clearTimeout(life);
+      try { c.close(); } catch { /* already closed */ }
+    },
+    cancel() { clearTimeout(life); ctl.abort(); },
+  });
+  return new Response(body, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' } });
+}

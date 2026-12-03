@@ -6,6 +6,14 @@ export type BusOrder = { id: string; symbol: string; side: string; qty: number |
 export type BusPos = { symbol: string; qty: number | null; avg: number | null; pl: number | null; plPct: number | null };
 export type BrokerState = { orders: BusOrder[]; positions: BusPos[] };
 
+/* Each held stock's open profit as the broker streams it, for the position tag on the chart. */
+export type LivePl = { pl: number; at: number };
+const pls = new Map<string, LivePl>();
+const plSubs = new Set<() => void>();
+export const publishPl = (symbol: string, pl: number) => { pls.set(symbol, { pl, at: Date.now() }); plSubs.forEach(f => f()); };
+export const getPl = (symbol: string): number | null => { const x = pls.get(symbol); return x && Date.now() - x.at < 6000 ? x.pl : null; };
+export const subscribePl = (f: () => void) => { plSubs.add(f); return () => { plSubs.delete(f); }; };
+
 let state: BrokerState = { orders: [], positions: [] };
 const subs = new Set<(s: BrokerState) => void>();
 

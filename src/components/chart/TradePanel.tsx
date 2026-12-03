@@ -10,7 +10,8 @@ import { poll } from '@/lib/poll';
 import { limitFromLast, type OrderType } from '@/lib/alpaca';
 import EquityLine from './EquityLine';
 import ConnectTradeStation from './ConnectTradeStation';
-import { publishBroker } from '@/lib/chart/brokerBus';
+import { publishBroker, publishPl } from '@/lib/chart/brokerBus';
+import type { LivePos } from '@/lib/broker/streamParse';
 import { setSmartPrefs } from '@/lib/chart/smartPrefs';
 import { subscribeTick } from '@/lib/chart/liveTicks';
 
@@ -64,13 +65,37 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   useEffect(() => { load(); return poll(load, 15_000); }, [load]);
   /* Each held stock's last price, once a second, in the charts' one shared request: the positions' value and profit move with
      it (owner, 3 Dec 2026: "slow at updating"); the broker's own figures come every 15 s. */
-  const [ticks, setTicks] = useState<Record<string, { p: number; at: number }>>({});
+  const [ticks, setTicks] = useState<Record<string, { p: number; at: number; tsAt?: number }>>({});
   const heldKey = (d?.positions ?? []).map(p => p.symbol).filter(s => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s)).sort().join(',');
   useEffect(() => {
     if (fixture || !heldKey) return;
-    const offs = heldKey.split(',').map(s => subscribeTick(s, t => setTicks(prev => (prev[s]?.p === t.p && Date.now() - prev[s].at < 5_000 ? prev : { ...prev, [s]: { p: t.p, at: Date.now() } }))));
+    const offs = heldKey.split(',').map(s => subscribeTick(s, t => setTicks(prev => (prev[s]?.tsAt && Date.now() - prev[s].tsAt! < 6_000 ? prev : prev[s]?.p === t.p && Date.now() - prev[s].at < 5_000 ? prev : { ...prev, [s]: { p: t.p, at: Date.now() } }))));
     return () => offs.forEach(f => f());
   }, [heldKey, fixture]);
+  /* The broker's own position stream (api/admin/broker/stream): its last price runs 1-2 s ahead of FMP's. Open only while something
+     is held and the tab is visible; the ticks above carry on if it drops. */
+  useEffect(() => {
+    if (fixture || !heldKey || d?.broker !== 'tradestation') return;
+    let es: EventSource | null = null, fails = 0;
+    const open = () => {
+      if (es || document.hidden || fails > 5) return;
+      es = new EventSource('/api/admin/broker/stream');
+      es.onmessage = e => {
+        let p: LivePos;
+        try { p = JSON.parse(e.data as string); } catch { return; }
+        fails = 0;
+        if (p.gone) { load(); return; }
+        if (p.pl != null) publishPl(p.symbol, p.pl);
+        if (p.last != null) setTicks(prev => ({ ...prev, [p.symbol]: { p: p.last as number, at: Date.now(), tsAt: Date.now() } }));
+      };
+      es.onerror = () => { fails++; if (es?.readyState === EventSource.CLOSED || fails > 5) { es?.close(); es = null; } };
+    };
+    const close = () => { es?.close(); es = null; };
+    const vis = () => { if (document.hidden) close(); else { fails = 0; open(); } };
+    open();
+    document.addEventListener('visibilitychange', vis);
+    return () => { document.removeEventListener('visibilitychange', vis); close(); };
+  }, [heldKey, fixture, d?.broker, load]);
   /* Shares per ⇧B / ⇧S press, remembered in this browser (ctt_trade_qty, read by CttChart's hotkeys). */
   const [hotQty, setHotQty] = useState(() => (typeof window === 'undefined' ? '' : localStorage.getItem('ctt_trade_qty') || ''));
   // The chart's hotkeys refresh this at once (CttChart dispatches ctt-broker-refresh after each press).

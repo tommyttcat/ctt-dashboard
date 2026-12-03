@@ -22,7 +22,7 @@
  */
 
 import { subscribeData } from '@/lib/cardsBus';
-import { subscribeBroker, type BrokerState } from '@/lib/chart/brokerBus';
+import { getPl, subscribeBroker, subscribePl, type BrokerState } from '@/lib/chart/brokerBus';
 import { vpci as runVpci, VPCI_TONE_COLOR, type VpciResult } from '@/lib/chart/vpci';
 import VpciSettings, { useVpciOpts } from './VpciSettings';
 import InfoDot from '@/components/InfoDot';
@@ -1426,8 +1426,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     bt.prim.set(bt.items.map(t => ({ kind: 'trade' as const, ...t, hover: t.id === tradeHover.current })));
   }, []);
 
-  /* Open profit at the last tick (under 20 s old), else the broker's figure. */
+  /* Open profit as the broker streams it, else at the last tick (under 20 s old), else the broker's last read. */
   const livePl = useCallback((p: { symbol: string; qty: number | null; avg: number | null; pl: number | null }): number | null => {
+    const streamed = getPl(p.symbol);
+    if (streamed != null) return streamed;
     const lt = liveBarRef.current;
     return lt && lt.s === p.symbol && Date.now() - lt.at < 20_000 && p.avg != null && p.qty ? (lt.b.c - p.avg) * p.qty : p.pl;
   }, []);
@@ -1474,15 +1476,24 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     brokerTags.current.items = items;
     drawBrokerTags();
   }, [broker, sym, light, pal, chartType, chartGen, barsKey, drawBrokerTags, livePl, trailing]);
-  // The amount moves with every tick (owner, 3 Dec 2026: "slow at updating"): the broker's own only comes every 15 s.
+  // The amount moves with every tick and every message of the broker's stream (owner, 3 Dec 2026: "slow at updating"). Straight on
+  // the tag, one paint a frame: no pane re-renders for it.
   useEffect(() => {
-    const bt = brokerTags.current, tag = bt?.items.find(x => x.id === 'pos'), p = broker.positions.find(x => x.symbol === sym);
-    const pl = p ? livePl(p) : null;
-    if (!tag || pl == null) return;
-    const text = `${pl >= 0 ? '+' : '−'}${Math.abs(pl).toFixed(2)} USD`;
-    if (tag.text === text) return;
-    tag.text = text; tag.textColor = pl >= 0 ? pal.chart.up : pal.chart.down;
-    drawBrokerTags();
+    const p = broker.positions.find(x => x.symbol === sym);
+    let raf = 0;
+    const paint = () => {
+      raf = 0;
+      const tag = brokerTags.current?.items.find(x => x.id === 'pos'), pl = p ? livePl(p) : null;
+      if (!tag || pl == null) return;
+      const text = `${pl >= 0 ? '+' : '−'}${Math.abs(pl).toFixed(2)} USD`;
+      if (tag.text === text) return;
+      tag.text = text; tag.textColor = pl >= 0 ? pal.chart.up : pal.chart.down;
+      drawBrokerTags();
+    };
+    if (!p) return;
+    paint();
+    const off = subscribePl(() => { if (!raf) raf = requestAnimationFrame(paint); });
+    return () => { off(); if (raf) cancelAnimationFrame(raf); };
   }, [live, broker, sym, pal, livePl, drawBrokerTags]);
 
   // Drawings → layer.

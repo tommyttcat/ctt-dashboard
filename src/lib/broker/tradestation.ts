@@ -87,6 +87,13 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return j as T;
 }
 
+/** A streaming read (never an order): the open response, or an error. */
+export async function openStream(path: string, signal: AbortSignal): Promise<Response> {
+  const res = await fetch(`${base()}${path}`, { cache: 'no-store', signal, headers: { Authorization: `Bearer ${await access()}`, Accept: 'application/vnd.tradestation.streams.v2+json' } });
+  if (!res.ok || !res.body) throw new Error(`TradeStation ${res.status}: ${(await res.text().catch(() => '')).slice(0, 160)}`);
+  return res;
+}
+
 export const num = (v: unknown) => { if (v == null || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
 
 /** The equities account orders go to: the one chosen, else the first Margin / Cash account. */
