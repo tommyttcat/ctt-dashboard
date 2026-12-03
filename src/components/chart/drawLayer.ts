@@ -8,7 +8,7 @@
 
 import type { IChartApi, ISeriesApi, ISeriesPrimitive, IPrimitivePaneView, IPrimitivePaneRenderer, ISeriesPrimitiveAxisView, SeriesType, Time, Logical } from 'lightweight-charts';
 import type { CanvasRenderingTarget2D } from 'fancy-canvas';
-import type { Drawing, DrawKind, DrawPoint } from '@/lib/chart/drawings';
+import { anchoredVwap, type Drawing, type DrawKind, type DrawPoint } from '@/lib/chart/drawings';
 
 export const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 const FIB_COLORS = ['#94a3b8', '#f0566a', '#f5b94a', '#3ddc97', '#38bdf8', '#8b7cf6', '#94a3b8'];
@@ -70,6 +70,8 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
   hover: string | null = null;
   preview: Preview | null = null;
   map = new TimeMap();
+  /** The chart's bars (chart times), for the anchored VWAP; the page keeps it the same array its live ticks patch. */
+  bars: { t: number; h: number; l: number; c: number; v: number }[] = [];
   theme = { bg: '#070b14', text: '#e7eaf3', muted: '#8a94a8' };
   private views: IPrimitivePaneView[];
   private axis: ISeriesPrimitiveAxisView[] = [];
@@ -114,15 +116,51 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
     return { t, p: p >= 1 ? Math.round(p * 100) / 100 : Math.round(p * 10000) / 10000 };
   }
 
+  private avCache = new Map<number, { key: string; bars: unknown; out: ReturnType<typeof anchoredVwap> }>();
+  private avwap(t: number) {
+    const n = this.bars.length, b = this.bars[n - 1];
+    const key = b ? `${n}|${this.bars[0].t}|${b.t}|${b.h}|${b.l}|${b.c}|${b.v}` : '';
+    const had = this.avCache.get(t);
+    if (had && had.key === key && had.bars === this.bars) return had.out;
+    if (this.avCache.size > 60) this.avCache.clear();
+    const out = anchoredVwap(this.bars, t, this.map.step);
+    this.avCache.set(t, { key, bars: this.bars, out });
+    return out;
+  }
+  /** The line's points inside the pane, in pixels. */
+  private avPath(t: number): XY[] {
+    const av = this.avwap(t), ch = this.chart, s = this.series;
+    if (!av || !ch || !s) return [];
+    const vr = ch.timeScale().getVisibleLogicalRange();
+    const a = Math.max(0, Math.floor((vr?.from ?? 0)) - av.from - 1), z = Math.min(av.values.length - 1, Math.ceil(vr?.to ?? 1e9) - av.from + 1);
+    const out: XY[] = [];
+    for (let k = a; k <= z; k++) {
+      const x = ch.timeScale().logicalToCoordinate((av.from + k) as Logical), y = s.priceToCoordinate(av.values[k]);
+      if (x != null && y != null) out.push({ x, y });
+    }
+    return out;
+  }
+  /** A drawing's points in pixels; an anchored VWAP's handle sits on the start of its line, not where it was clicked. */
+  private pixels(d: Drawing): XY[] | null {
+    const q = d.pts.map(p => this.xy(p));
+    if (q.some(v => !v)) return null;
+    if (d.kind === 'avwap') {
+      const av = this.avwap(d.pts[0].t);
+      const y = av && this.series ? this.series.priceToCoordinate(av.values[0]) : null;
+      const x = av && this.chart ? this.chart.timeScale().logicalToCoordinate(av.from as Logical) : null;
+      if (x != null && y != null) return [{ x, y }];
+    }
+    return q as XY[];
+  }
+
   // ---- hit testing (pane pixels) ----
   find(x: number, y: number): Hit | null {
     const w = this.width();
     const P = { x, y };
     for (let i = this.drawings.length - 1; i >= 0; i--) {
       const d = this.drawings[i];
-      const xs = d.pts.map(p => this.xy(p));
-      if (xs.some(v => !v)) continue;
-      const q = xs as XY[];
+      const q = this.pixels(d);
+      if (!q) continue;
       if (d.id === this.selected || d.id === this.hover) {
         const hi = q.findIndex(h => dist(h, P) <= 9);
         if (hi >= 0 && d.kind !== 'h' && d.kind !== 'v') return { id: d.id, handle: hi };
@@ -136,7 +174,10 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
     switch (d.kind) {
       case 'h': return Math.abs(P.y - q[0].y) <= tol;
       case 'v': return Math.abs(P.x - q[0].x) <= tol;
-      case 'trend': return distToSeg(P, q[0], q[1]) <= tol;
+      case 'trend': case 'info': return distToSeg(P, q[0], q[1]) <= tol;
+      case 'arrow': return distToSeg(P, q[0], q[1]) <= 9;
+      case 'hray': return Math.abs(P.y - q[0].y) <= tol && P.x >= q[0].x - tol;
+      case 'avwap': { const a = this.avPath(d.pts[0].t); return a.some((v, i) => i > 0 && distToSeg(P, a[i - 1], v) <= tol); }
       case 'ray': { const [a, b] = stretch(q[0], q[1], w, false); return distToSeg(P, a, b) <= tol; }
       case 'ext': { const [a, b] = stretch(q[0], q[1], w, true); return distToSeg(P, a, b) <= tol; }
       case 'channel': {
@@ -180,7 +221,8 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
       textColor: () => '#0b0f19', backColor: () => color, visible: () => true, tickVisible: () => true,
     });
     for (const d of this.drawings) {
-      if (d.kind === 'h') add(d.pts[0].p, d.color);
+      if (d.kind === 'h' || d.kind === 'hray') add(d.pts[0].p, d.color);
+      else if (d.kind === 'avwap') { const v = this.avwap(d.pts[0].t)?.values; if (v?.length) add(v[v.length - 1], d.color); }
       else if (d.id === this.selected) for (const p of d.pts) add(p.p, d.color);
     }
     this.axis = out;
@@ -196,15 +238,14 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
       if (pv && (pv.pts.length || pv.cursor)) {
         const pts = pv.cursor ? [...pv.pts, pv.cursor] : pv.pts;
         const ghost: Drawing = { id: '_preview', kind: pv.kind, pts: completePreview(pv.kind, pts), color: pv.color, text: pv.kind === 'text' ? 'Text' : undefined };
-        if (ghost.pts.length >= (pv.kind === 'channel' ? 2 : 1)) this.drawOne(ctx, ghost, w, h, true, false);
+        if (ghost.pts.length >= (['h', 'v', 'text', 'hray', 'avwap'].includes(pv.kind) ? 1 : 2)) this.drawOne(ctx, ghost, w, h, true, false);
       }
     });
   }
 
   private drawOne(ctx: CanvasRenderingContext2D, d: Drawing, w: number, h: number, selected: boolean, hovered: boolean) {
-    const xs = d.pts.map(p => this.xy(p));
-    if (xs.some(v => !v)) return;
-    const q = xs as XY[];
+    const q = this.pixels(d);
+    if (!q) return;
     const c = d.color;
     ctx.save();
     ctx.lineWidth = selected || hovered ? 2 : 1.5;
@@ -223,6 +264,30 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
       case 'h': line({ x: 0, y: q[0].y }, { x: w, y: q[0].y }); break;
       case 'v': line({ x: q[0].x, y: 0 }, { x: q[0].x, y: h }); break;
       case 'trend': line(q[0], q[1]); break;
+      case 'hray': line(q[0], { x: w, y: q[0].y }); break;
+      case 'info': {
+        line(q[0], q[1]);
+        const dp = d.pts[1].p - d.pts[0].p, n = Math.round(this.map.toLogical(d.pts[1].t) - this.map.toLogical(d.pts[0].t));
+        const mx = (q[0].x + q[1].x) / 2, my = (q[0].y + q[1].y) / 2, right = mx + 150 < w;
+        tag(`${dp >= 0 ? '+' : '−'}${Math.abs(dp).toFixed(2)} (${pct(d.pts[0].p, d.pts[1].p)}) · ${Math.abs(n)} bars`, right ? mx + 10 : mx - 10, my + ((q[1].y < q[0].y) === (q[1].x > q[0].x) ? 14 : -14), dp >= 0 ? '#3ddc97' : '#f0566a', right ? 'left' : 'right');
+        break;
+      }
+      case 'arrow': {
+        const L = dist(q[0], q[1]);
+        if (L < 4) break;
+        const ux = (q[1].x - q[0].x) / L, uy = (q[1].y - q[0].y) / L, head = Math.min(18, L * 0.5), at = (f: number, s: number): XY => ({ x: q[0].x + ux * f - uy * s, y: q[0].y + uy * f + ux * s });
+        const pts = [at(0, 1.5), at(L - head, 3.5), at(L - head, 9), at(L, 0), at(L - head, -9), at(L - head, -3.5), at(0, -1.5)];
+        ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath();
+        ctx.fillStyle = alpha(c, 0.25); ctx.fill(); ctx.lineJoin = 'round'; ctx.stroke();
+        break;
+      }
+      case 'avwap': {
+        const a = this.avPath(d.pts[0].t);
+        if (!this.avwap(d.pts[0].t)) { if (this.bars.length && d.pts[0].t < this.bars[0].t) tag('AVWAP starts before this chart’s history', 8, h - 16, c); break; }
+        ctx.lineJoin = 'round';
+        ctx.beginPath(); a.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.stroke();
+        break;
+      }
       case 'ray': { const [a, b] = stretch(q[0], q[1], w, false); line(a, b); break; }
       case 'ext': { const [a, b] = stretch(q[0], q[1], w, true); line(a, b); break; }
       case 'channel': {

@@ -14,7 +14,8 @@ export interface DrawPoint { t: number; p: number }
 
 export type DrawKind =
   | 'h' | 'v' | 'trend' | 'ray' | 'ext' | 'channel'
-  | 'rect' | 'fib' | 'text' | 'measure' | 'long' | 'short';
+  | 'rect' | 'fib' | 'text' | 'measure' | 'long' | 'short'
+  | 'hray' | 'info' | 'arrow' | 'avwap';   // the owner's TradingView bar, 3 Dec 2026
 
 export interface Drawing { id: string; kind: DrawKind; pts: DrawPoint[]; color: string; text?: string }
 
@@ -22,6 +23,7 @@ export interface Drawing { id: string; kind: DrawKind; pts: DrawPoint[]; color: 
  *  twice the stop distance and is dragged from there). */
 export const TOOL_POINTS: Record<DrawKind, number> = {
   h: 1, v: 1, text: 1, trend: 2, ray: 2, ext: 2, rect: 2, fib: 2, measure: 2, long: 2, short: 2, channel: 3,
+  hray: 1, avwap: 1, info: 2, arrow: 2,
 };
 
 /** Points each kind is stored with (long / short gain the target as a third point). */
@@ -58,6 +60,21 @@ export function cleanDrawings(raw: unknown): Drawing[] {
     out.push(d);
   }
   return out;
+}
+
+/** Anchored VWAP (hlc3 by volume) from the bar holding time `t`, one value per bar from there on. Null when the anchor is older
+ *  than the first bar loaded (a later start would be a different line). `step` = the bar's seconds. */
+export function anchoredVwap(bars: { t: number; h: number; l: number; c: number; v: number }[], t: number, step: number): { from: number; values: number[] } | null {
+  const n = bars.length;
+  if (!n || t < bars[0].t) return null;
+  let i = bars.findIndex(b => b.t > t);
+  i = i < 0 ? n - 1 : i - 1;                      // the last bar starting at or before t …
+  if (t >= bars[i].t + step) i++;                 // … unless t is past its end (overnight): then the next one
+  if (i >= n) return null;
+  let pv = 0, v = 0;
+  const values: number[] = [];
+  for (let k = i; k < n; k++) { const b = bars[k], x = (b.h + b.l + b.c) / 3; pv += x * b.v; v += b.v; values.push(v > 0 ? pv / v : x); }
+  return { from: i, values };
 }
 
 /** A long / short position's target, from its entry and stop: twice the stop distance. */

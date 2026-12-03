@@ -184,6 +184,10 @@ export const IconSun = () => <I d={<><circle cx="12" cy="12" r="4" /><path d="M1
 export const IconMoon = () => <I d={<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />} />;
 export const IconCursor = () => <I d={<path d="M5 3.5 18.5 11l-6 1.6L9.6 18.5z" />} />;
 export const IconRay = () => <I d={<><path d="M4 18 21 6" /><circle cx="4" cy="18" r="1.8" fill="currentColor" /><circle cx="11" cy="13" r="1.8" fill="currentColor" /></>} />;
+export const IconHRay = () => <I d={<><path d="M5 12h16" /><circle cx="5" cy="12" r="1.8" fill="currentColor" /></>} />;
+export const IconInfo = () => <I d={<><path d="M4 19 19 4" /><circle cx="4" cy="19" r="1.8" fill="currentColor" /><circle cx="19" cy="4" r="1.8" fill="currentColor" /><rect x="13" y="14" width="8" height="6" rx="1.5" /></>} />;
+export const IconArrow = () => <I d={<path d="M4 20 13.5 8.5 11 6.5 20.5 4 19 13.5l-2.3-2.2z" />} />;
+export const IconAvwap = () => <I d={<><path d="M3 17c4 0 4-5 8-5s5-5 10-6" /><circle cx="3.6" cy="17" r="1.8" fill="currentColor" /><path d="M9 5v3M9 16v4M16 9v2M16 18v3" strokeOpacity={0.6} /><rect x="7.2" y="8" width="3.6" height="8" strokeOpacity={0.6} /><rect x="14.2" y="11" width="3.6" height="7" strokeOpacity={0.6} /></>} />;
 export const IconExt = () => <I d={<><path d="M2 19 22 5" /><circle cx="8" cy="15" r="1.8" fill="currentColor" /><circle cx="16" cy="9" r="1.8" fill="currentColor" /></>} />;
 export const IconVLine = () => <I d={<><path d="M12 3v18" /><circle cx="12" cy="12" r="1.6" fill="currentColor" /></>} />;
 export const IconChannel = () => <I d={<><path d="M3 15 15 5M9 19 21 9" /></>} />;
@@ -207,13 +211,16 @@ export const IconLayout = () => <I d={<><rect x="3.5" y="4.5" width="17" height=
 
 export const TOOLS: { id: Tool; label: string; key?: string; icon: React.ReactNode }[][] = [
   [{ id: 'none', label: 'Select / move', icon: <IconCursor /> }],
+  // The owner's own eight, in their TradingView order (3 Dec 2026); the rest below.
   [
-    { id: 'trend', label: 'Trend line', icon: <IconTrend /> }, { id: 'ray', label: 'Ray', icon: <IconRay /> },
-    { id: 'ext', label: 'Extended line', icon: <IconExt /> }, { id: 'h', label: 'Horizontal line', icon: <IconLine /> },
-    { id: 'v', label: 'Vertical line', icon: <IconVLine /> }, { id: 'channel', label: 'Parallel channel (3 clicks)', icon: <IconChannel /> },
+    { id: 'avwap', label: 'Anchored VWAP', icon: <IconAvwap /> }, { id: 'channel', label: 'Parallel channel (3 clicks)', icon: <IconChannel /> },
+    { id: 'trend', label: 'Trend line', icon: <IconTrend /> }, { id: 'h', label: 'Horizontal line', icon: <IconLine /> },
+    { id: 'info', label: 'Info line', icon: <IconInfo /> }, { id: 'arrow', label: 'Arrow', icon: <IconArrow /> },
+    { id: 'rect', label: 'Rectangle', icon: <IconRect /> }, { id: 'hray', label: 'Horizontal ray', icon: <IconHRay /> },
   ],
   [
-    { id: 'fib', label: 'Fib retracement', icon: <IconFib /> }, { id: 'rect', label: 'Rectangle', icon: <IconRect /> },
+    { id: 'ray', label: 'Ray', icon: <IconRay /> }, { id: 'ext', label: 'Extended line', icon: <IconExt /> },
+    { id: 'v', label: 'Vertical line', icon: <IconVLine /> }, { id: 'fib', label: 'Fib retracement', icon: <IconFib /> },
     { id: 'text', label: 'Text note', icon: <IconText /> }, { id: 'measure', label: 'Measure', icon: <IconMeasure /> },
   ],
   [{ id: 'long', label: 'Long position (entry, then stop)', icon: <IconLong /> }, { id: 'short', label: 'Short position (entry, then stop)', icon: <IconShort /> }],
@@ -221,7 +228,7 @@ export const TOOLS: { id: Tool; label: string; key?: string; icon: React.ReactNo
 ];
 const TOOL_LABEL: Record<string, string> = Object.fromEntries(TOOLS.flat().map(t => [t.id, t.label]));
 const SWATCHES = ['#facc15', '#38bdf8', '#3ddc97', '#f0566a', '#b4a7ff', '#f5f7fb', '#fb923c'];
-export const DRAW_NAME: Record<DrawKind, string> = { h: 'Horizontal', v: 'Vertical', trend: 'Trend', ray: 'Ray', ext: 'Extended', channel: 'Channel', rect: 'Rectangle', fib: 'Fib', text: 'Text', measure: 'Measure', long: 'Long', short: 'Short' };
+export const DRAW_NAME: Record<DrawKind, string> = { h: 'Horizontal', v: 'Vertical', trend: 'Trend', ray: 'Ray', ext: 'Extended', channel: 'Channel', rect: 'Rectangle', fib: 'Fib', text: 'Text', measure: 'Measure', long: 'Long', short: 'Short', hray: 'Horizontal ray', info: 'Info line', arrow: 'Arrow', avwap: 'Anchored VWAP' };
 
 /* ---- the bus panes share ---------------------------------------------------------------------- */
 
@@ -1145,6 +1152,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     // Drawings layer: bar times for the time ↔ logical map, OHLC for the magnet.
     const layer = layerRef.current;
     if (layer) {
+      layer.bars = shown;
       layer.map.set(shown.map(b => b.t), tf === 'W' ? 7 * 86400 : tf === 'D' ? 86400 : TF_MIN[tf] * 60);
       layer.update();
     }
@@ -1323,6 +1331,15 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     };
   });
 
+  // An anchored VWAP older than the loaded bars: page back to its start (at most 8 pages a ticker and timeframe).
+  const avPages = useRef<{ k: string; n: number }>({ k: '', n: 0 });
+  useEffect(() => {
+    const k = `${sym}|${tf}`, first = barsRef.current[0]?.t;
+    if (avPages.current.k !== k) avPages.current = { k, n: 0 };
+    if (drawHidden || first == null || barsKey !== k || avPages.current.n >= 8 || older.current.loading || older.current.end) return;
+    if (drawings.some(d => d.kind === 'avwap' && d.pts[0].t < first)) { avPages.current.n++; loadOlderRef.current?.(); }
+  }, [bars, drawings, drawHidden, sym, tf, barsKey]);
+
   // Compared tickers: their bars at this timeframe, refreshed every minute (not 15 s: Webull's
   // 60-a-minute limit is shared with the dashboard).
   useEffect(() => {
@@ -1496,7 +1513,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const finish = (kind: DrawKind, pts: DrawPoint[]) => {
       let final = pts;
       if (kind === 'long' || kind === 'short') final = [pts[0], pts[1], { t: pts[1].t, p: Math.round(defaultTarget(pts[0].p, pts[1].p) * 100) / 100 }];
-      const d: Drawing = { id: rid(), kind, pts: final, color: kind === 'long' || kind === 'short' ? '#94a3b8' : kind === 'h' ? '#facc15' : '#38bdf8' };
+      const d: Drawing = { id: rid(), kind, pts: final, color: kind === 'long' || kind === 'short' ? '#94a3b8' : kind === 'h' || kind === 'hray' ? '#facc15' : '#38bdf8' };
       if (kind === 'text') {
         const txt = window.prompt('Note text', '');
         if (!txt) return;
@@ -1574,7 +1591,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (!at || !layer) return;
       const t = toolRef.current;
       if (t !== 'none' && t !== 'alert' && t !== 'stop') {
-        layer.preview = { kind: t, pts: placed.current, cursor: at.inPane ? ptAt(at.x, at.y) : null, color: t === 'h' ? '#facc15' : '#38bdf8' };
+        layer.preview = { kind: t, pts: placed.current, cursor: at.inPane ? ptAt(at.x, at.y) : null, color: t === 'h' || t === 'hray' ? '#facc15' : '#38bdf8' };
         layer.update();
         return;
       }
