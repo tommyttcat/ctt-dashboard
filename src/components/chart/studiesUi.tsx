@@ -17,6 +17,7 @@ import type { Bar } from '@/lib/chart/indicators';
 import { fixtureIntraday } from '@/lib/chart/fixture';
 import { parseColor, restyle, type Look, type Looks, type Part } from '@/lib/chart/look';
 import { ShapesPrimitive } from './primitives';
+import ColorBox from './ColorBox';
 
 export interface StudyInst { uid: string; id: string; inputs: Record<string, number | string | boolean>; hidden?: boolean; look?: Looks }
 
@@ -227,7 +228,7 @@ export function LookRows({ parts, looks, onChange, defaultWidth = 2, lead }: { p
         return (
           <div key={p.key} className="flex items-center gap-2 py-0.5 text-[13px]">
             {lead ? lead(i) : <span className="flex-1 min-w-0 truncate text-[var(--muted)]" title={p.label}>{p.label}</span>}
-            <input type="color" value={l.c ?? d.hex} onChange={e => set(p.key, { c: e.target.value })} aria-label={`${p.label} color`} className="h-7 w-9 cursor-pointer rounded border border-[var(--line)] bg-transparent p-0.5" />
+            <ColorBox value={l.c ?? d.hex} onChange={c => set(p.key, { c })} label={`${p.label} color`} />
             <span className="flex w-[132px] items-center gap-1.5">
               <input type="range" min={0} max={100} step={5} value={100 - a} onChange={e => set(p.key, { a: 100 - Number(e.target.value) })} aria-label={`${p.label} transparency`} className="h-1 w-[92px] accent-[var(--accent)]" />
               <span className="w-9 text-right text-[11px] tabular-nums text-[var(--muted)]">{100 - a}%</span>
