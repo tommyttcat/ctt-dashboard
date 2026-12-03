@@ -187,7 +187,9 @@ export default function PhoneApp() {
       <style>{`
         .ctt-phone{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
         .ctt-phone [data-wl-row]{height:40px;font-size:12.5px}
-        .ctt-phone input,.ctt-phone select{font-size:16px!important;min-height:38px}
+        .ctt-phone input:not([type=checkbox]):not([type=color]),.ctt-phone select{font-size:16px!important;height:40px;border-radius:10px;-webkit-appearance:none;appearance:none}
+        .ctt-phone select{padding-right:28px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238a93a6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center}
+        .ctt-phone [data-ticket] label>span{display:block;margin-bottom:3px}
         .ctt-phone [data-ticket] button{min-height:36px}
         .ctt-phone .pos-rows button{min-height:32px}
       `}</style>

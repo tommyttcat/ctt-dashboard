@@ -489,9 +489,10 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   /* RVOL for rows no scan card carries (owner, 1 Dec 2026: blank on most Top Catalysts rows): live volume over
      the 20-session average (api/admin/chart/avgvol), paced to the time of day like the scans (paceOf). */
   const [avgVol, setAvgVol] = useState<Record<string, number>>({});
+  const [cnfLive, setCnfLive] = useState<Record<string, number>>({});   // CNF for names no card scores (api/admin/chart/cnf)
   const etNow = etMinuteNow();
   const metric = (t: string, k: SortKey): number | null => {
-    if (k === 'cnf') return cnfAll[t] ?? null;
+    if (k === 'cnf') return cnfAll[t] ?? cnfLive[t] ?? null;
     const q = quotes[t];
     if (k === 'price') return q?.price ?? null;
     if (k === 'chg') return q?.pct ?? null;
@@ -581,6 +582,17 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     }, 1500);
     return () => clearTimeout(t);
   }, [avgKey, fixture]);
+
+  // CNF for the shown names no scan lists (owner, 2 Dec 2026: "CNF isn't fully populating"). Asked after the lists settle.
+  const cnfKey = useMemo(() => [...new Set([...favorites, ...catTickers, ...shown.flatMap(l => l.tickers)])].filter(t => cnfAll[t] == null).slice(0, 60).sort().join(','), [favorites, catTickers, shown, cnfAll]);
+  useEffect(() => {
+    if (fixture || !cnfKey) return;
+    let on = true;
+    const load = () => fetch(`/api/admin/chart/cnf?s=${cnfKey}`).then(r => (r.ok ? r.json() : null)).then(j => { if (on && j?.cnf) setCnfLive(prev => ({ ...prev, ...j.cnf })); }).catch(() => {});
+    const t = setTimeout(load, 4000);
+    const stop = poll(load, pollMs.marketHours(300_000, 3_600_000));
+    return () => { on = false; clearTimeout(t); stop(); };
+  }, [cnfKey, fixture]);
 
   const flagKey = useMemo(() => Array.from(new Set(shown.flatMap(l => l.tickers))).sort().join(','), [shown]);
   useEffect(() => {

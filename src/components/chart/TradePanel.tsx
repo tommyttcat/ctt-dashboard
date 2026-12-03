@@ -99,7 +99,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, s
       Trade<span className={live ? 'rounded bg-[var(--down)] px-1.5 text-white' : ''}>{live ? where : `· ${where}`}</span>
     </h3>
   );
-  if (fixture) return <>{head}<p className="mb-2 text-[var(--muted)]">Trading is off in sample mode.</p><SmartStopBox smart={smart} last={last} held={0} buyingPower={100_000} onUse={useShares} /></>;
+  if (fixture) return <>{head}<p className="mb-2 text-[var(--muted)]">Trading is off in sample mode.</p><SmartStopBox smart={smart} last={last} held={0} buyingPower={100_000} onUse={useShares} phone={!!ask} /></>;
   if (!d) return <>{head}<p className="text-[var(--muted)]">Loading the account…</p></>;
   if (d.broker === 'tradestation' && d.connected === false) return <>{head}<ConnectTradeStation env={d.env ?? 'sim'} onDone={load} /></>;
   if (!d.configured) return <>{head}<p className="text-[var(--muted)]">No broker is set up.</p></>;
@@ -167,8 +167,8 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, s
         <p className="h-[16px] truncate text-[11px] leading-[16px]" title={note?.text} style={{ color: note?.ok ? 'var(--up)' : 'var(--down)' }}>{note?.text}</p>
       </div>
 
-      {/* Hotkeys */}
-      <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
+      {/* Hotkeys: not on the phone, which has no keyboard (owner, 2 Dec 2026). */}
+      {!ask && <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
         <label className="flex items-center gap-1.5"><span className="whitespace-nowrap text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Hotkey shares</span>
           <input data-hotkeys="pass" inputMode="numeric" value={hotQty} placeholder="0"
             onChange={e => { const v = e.target.value.replace(/[^0-9]/g, ''); setHotQty(v); try { localStorage.setItem('ctt_trade_qty', v); } catch { /* storage off */ } }}
@@ -176,8 +176,8 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, s
         <button onClick={() => { const v = !limitMode; setLimitMode(v); try { localStorage.setItem('ctt_trade_limit', v ? '1' : '0'); } catch { /* storage off */ } }}
           title="⇧L — limit mode: ⇧B / ⇧S send limits at the last price ± 0.05% (min 1¢: buys above, sells below) instead of market orders. Outside regular hours they are always limits priced that way."
           className={`h-6 px-1.5 rounded-md text-[10px] font-semibold tracking-[0.06em] ${limitMode ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--faint)]'}`}>{limitMode ? 'LMT' : 'MKT'}</button>
-      </div>
-      <SmartStopBox smart={smart} last={last} held={(d.positions ?? []).find(p => p.symbol === sym)?.qty ?? 0} buyingPower={a.buyingPower} onUse={useShares} />
+      </div>}
+      <SmartStopBox smart={smart} last={last} held={(d.positions ?? []).find(p => p.symbol === sym)?.qty ?? 0} buyingPower={a.buyingPower} onUse={useShares} phone={!!ask} />
       {/* Open orders, every symbol: last, under the hotkeys (owner, 2 Dec 2026). Takes any spare room, so the slider moves the
           account and the ticket together ("slider should move both"). */}
       <div className="flex flex-1 flex-col">
