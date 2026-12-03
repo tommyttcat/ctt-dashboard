@@ -637,6 +637,24 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
      list to list… sequential"). Read from the page, so it is always the order shown; folded lists are skipped. A ticker can
      be on several lists, so the row stepped to or clicked is remembered as list + ticker. */
   const rootRef = useRef<HTMLDivElement>(null);
+  const topRef = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    const top = topRef.current;
+    let box: HTMLElement | null = top?.parentElement ?? null;
+    while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    if (phone || !top || !box) return;
+    const col = box;
+    const fit = () => {
+      const h = top.offsetHeight, ok = h > 0 && h <= 0.7 * col.clientHeight;
+      setStuck(ok);
+      col.style.scrollPaddingTop = ok ? `${h}px` : '';   // a row brought into view stops below it, not behind it
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(top); ro.observe(col);
+    return () => { ro.disconnect(); col.style.scrollPaddingTop = ''; };
+  }, [phone]);
   const atRow = useRef<{ list: string; t: string } | null>(null);
   const rowFor = useCallback((t: string) => {
     const rows = [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-wl-row]') ?? [])];
@@ -810,7 +828,9 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   return (
     <div ref={rootRef} className="text-[12px]"
       onClickCapture={e => { const r = (e.target as HTMLElement).closest<HTMLElement>('[data-wl-row]'); if (r) atRow.current = { list: r.dataset.wlList ?? '', t: r.dataset.wlRow! }; }}>
-      <div className={phone && show !== 'market' ? 'hidden' : phone ? 'px-2 pt-3' : 'px-3 pt-3'}>
+      {/* Static on the desktop (owner, 3 Dec 2026): only the lists under it scroll. On a short screen, where it would leave them
+          under 30% of the column, it scrolls with the rest until Sectors is collapsed. */}
+      <div ref={topRef} className={phone && show !== 'market' ? 'hidden' : phone ? 'px-2 pt-3' : `px-3 pt-3 pb-px bg-[var(--panel)] ${stuck ? 'sticky top-0 z-[9] shadow-[0_8px_12px_-8px_rgba(0,0,0,0.55)]' : ''}`}>
         <BenchmarkDots fixture={fixture} onPick={onPick} />
         <MarketCard fixture={fixture} />
         <SectorsCard onPick={onPick} current={current} fixture={fixture} />
