@@ -629,11 +629,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const b = subscribeData<string>('scoreTiles', x => { try { const j = x ? JSON.parse(x) : null; setHl({ nh: j?.nh ?? null, nl: j?.nl ?? null }); } catch { /* keep the last */ } });
     return () => { a(); b(); };
   }, [marketSym, fixture]);
-  const mkmTf = useMkm(marketSym && toggles.vpci && !fixture, TF_MIN[tf]);
+  const mkmTf = useMkm(toggles.vpci && !fixture && (!phone || marketSym), TF_MIN[tf]);
   const shownCells = useMemo(() => {
     if (!vpciOut) return [];
     if (marketSym) return marketCells(vpciOut.cells, { quotes: mktQuotes, mkm: mkmTf ?? mkm, nh: hl.nh, nl: hl.nl });
-    const m = mkmCell(mkm);
+    const m = mkmCell(mkmTf ?? mkm);
     return m ? [...vpciOut.cells, m] : vpciOut.cells;
   }, [vpciOut, marketSym, mktQuotes, mkm, mkmTf, hl]);
   /* The readings that follow the cursor keep one width each — room for the widest text they show on this chart — so the row

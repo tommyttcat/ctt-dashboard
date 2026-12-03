@@ -1,15 +1,16 @@
 'use client';
 
-/* components/chart/useMkm.ts — MKM for the QQQ chart's VPCI (owner, 3 Dec 2026: "fix the blank MKM on QQQ").
+/* components/chart/useMkm.ts — MKM for VPCI (owner, 3 Dec 2026: "fix the blank MKM on QQQ", then "all tickers").
  *
  * The scorecard's own MKM needs a daily history that is gone from the database (athi_atlo_history). TradingView's VPCI works MKM
  * out on the chart's timeframe; this does the same from our ATHI / ATLO counts (lib/breadth/athi, mkmSeries): the last five
  * sessions, 3 / 5 / 15-minute bars. A 45m, 65m, daily or weekly chart reads 15-minute bars — too few of its own.
  *
- * Cost: only while a QQQ chart is open and the tab is visible: today's samples once a minute (1 KV LRANGE, browser-cached 30 s),
- * past sessions once (browser-cached a day). Owner only, flat in subscribers. */
+ * Cost: one request a minute for the whole page while a chart with VPCI is open and the tab is visible: today's samples (1 KV
+ * LRANGE, browser-cached 30 s); past sessions once (browser-cached a day). Owner only, flat in subscribers. The phone asks only on
+ * QQQ: its other profile has no MKM. */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { poll, pollMs } from '@/lib/poll';
 import { isTradingDay } from '@/lib/marketCalendar';
 import { bucketSamples, mkmSeries, type Sample } from '@/lib/breadth/athi';
@@ -33,18 +34,34 @@ export function mkmOf(days: Record<string, Sample[]>, min: number): MkmRead | nu
   return { mkm: v, mkmSignal: s, mkmRising: rising, mkmTone: mkmCellTone(v, s, rising), bar };
 }
 
+/* One set of samples for the whole page: every chart pane reads it, one request a minute in all. */
+let days: Record<string, Sample[]> = {};
+const EMPTY: Record<string, Sample[]> = {};
+const subs = new Set<() => void>();
+let stopAll: (() => void) | null = null;
+
+function begin(): () => void {
+  let stale = false;
+  const load = (d: string) => fetch(`/api/admin/chart/athi?d=${d}`).then(r => (r.ok ? r.json() : null)).then(j => {
+    if (!stale && Array.isArray(j?.samples)) { days = { ...days, [d]: j.samples as Sample[] }; subs.forEach(f => f()); }
+  }).catch(() => {});
+  let today = etDay(Date.now());
+  lastSessions(5).forEach(load);
+  const stop = poll(() => {
+    const d = etDay(Date.now());
+    if (d !== today) { today = d; const keep = lastSessions(5); days = Object.fromEntries(Object.entries(days).filter(([k]) => keep.includes(k))); keep.forEach(load); }   // left open overnight
+    else if (isTradingDay(d)) load(d);
+  }, pollMs.marketHours(60_000, 900_000));
+  return () => { stale = true; stop(); };
+}
+function subscribe(f: () => void): () => void {
+  subs.add(f);
+  stopAll ??= begin();
+  return () => { subs.delete(f); if (!subs.size && stopAll) { stopAll(); stopAll = null; } };
+}
+const idle = () => () => {};
+
 export function useMkm(on: boolean, min: number): MkmRead | null {
-  const [days, setDays] = useState<Record<string, Sample[]>>({});
-  useEffect(() => {
-    if (!on) return;
-    let stale = false;
-    const load = (d: string) => fetch(`/api/admin/chart/athi?d=${d}`).then(r => (r.ok ? r.json() : null)).then(j => {
-      if (!stale && Array.isArray(j?.samples)) setDays(prev => ({ ...prev, [d]: j.samples as Sample[] }));
-    }).catch(() => {});
-    const dates = lastSessions(5), today = etDay(Date.now());
-    dates.forEach(load);
-    const stop = dates.includes(today) ? poll(() => load(today), pollMs.marketHours(60_000, 900_000)) : () => {};
-    return () => { stale = true; stop(); };
-  }, [on]);
-  return useMemo(() => (on ? mkmOf(days, min) : null), [on, days, min]);
+  const got = useSyncExternalStore(on ? subscribe : idle, () => (on ? days : EMPTY), () => EMPTY);
+  return useMemo(() => (on ? mkmOf(got, min) : null), [on, got, min]);
 }
