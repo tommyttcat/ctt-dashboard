@@ -397,10 +397,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const [paneW, setPaneW] = useState<number | null>(null);
   /* The VPCI tables' own widths, so they sit side by side only when both fit (measured after paint). */
   const tblMRef = useRef<HTMLDivElement | null>(null), tblVRef = useRef<HTMLDivElement | null>(null);
-  const [tblW, setTblW] = useState<{ m: number; v: number } | null>(null);
+  const tblPx = useRef(9), tblPad = useRef(0);   // the text size and the cells' side padding they were drawn with
+  const [tblW, setTblW] = useState<{ m: number; v: number; px: number; pad: number } | null>(null);
   useLayoutEffect(() => {
     const m = tblMRef.current?.offsetWidth, v = tblVRef.current?.offsetWidth;
-    if (m && v && (tblW?.m !== m || tblW?.v !== v)) setTblW({ m, v });
+    const px = tblPx.current, pad = tblPad.current;
+    if (m && v && (tblW?.m !== m || tblW?.v !== v || tblW?.px !== px || tblW?.pad !== pad)) setTblW({ m, v, px, pad });
   });
   const [legendOpen, setLegendOpen] = useState(false);
   /* MKM for VPCI's metrics table: the dashboard scorecard's Market Momentum (lib/cardsBus 'market'). */
@@ -1886,9 +1888,17 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           /* As on TradingView (owner's screenshot): no boxes — muted labels over larger values with a
              dotted rule between; CHG% VTR MF bottom left, RVOL … RHY bottom right of the price pane. */
           const narrowT = paneW != null && paneW < 760;
-          /* As big as the two tables fit side by side (owner, 2 Dec 2026: four charts across read too small at 9 px):
-             four charts on a wide screen are about 640 px each. */
-          const cellPx = paneW == null || paneW >= 640 ? 12 : paneW >= 590 ? 11 : paneW >= 550 ? 10 : 9;
+          /* The biggest size (9-12 px) at which both tables fit side by side, from their real widths (owner, 2 Dec 2026: three and
+             four charts across read too small). Only the text grows with the size, not the cells' padding. */
+          const nCells = vpciOut.cells.length + (mkm?.mkm != null ? 1 : 0), pad = nCells * (narrowT ? 8 : 16);
+          const perPx = tblW ? (tblW.m + tblW.v - tblW.pad) / tblW.px : null, room = paneW != null ? paneW - 52 : null;   // 52: the left edge, a gap, and the slack by the price axis
+          const fits = (px: number) => perPx == null || room == null || pad + perPx * px <= room;
+          const stack = perPx != null ? !fits(9) : paneW != null && paneW < 420;
+          // Stacked, only the wider table has to fit.
+          const one = tblW ? Math.max(tblW.m, tblW.v) : 0;
+          const fitsOne = (px: number) => tblW == null || paneW == null || one * (px / tblW.px) <= paneW - 16;
+          const cellPx = [12, 11, 10, 9].find(stack ? fitsOne : fits) ?? 9;
+          tblPx.current = cellPx; tblPad.current = pad;
           const table = (which: 'volume' | 'metrics') => (
             <div className="flex select-none">
               {[...vpciOut.cells.filter(c => c.table === which), ...(which === 'metrics' && mkm?.mkm != null ? [{
@@ -1920,8 +1930,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
              axis (owner, 30 Nov 2026: stacked at the right looked broken in the 2+3 layout). */
           // Owner, 1 Dec 2026: "always like the top" — side by side whenever the two measured tables
           // fit between the left edge and the price axis; stacked at the left only when they can't.
-          const stack = tblW && paneW ? tblW.m + tblW.v + 12 + 72 + 16 > paneW : paneW != null && paneW < 520;
-          const top = pane0H != null ? pane0H - (stack ? 76 : cellPx === 9 ? 44 : cellPx === 10 ? 47 : cellPx === 11 ? 50 : 53) - 18 : undefined;   // 18: room for the E badges under them
+          const top = pane0H != null ? pane0H - (stack ? 2 * (cellPx * 3 + 9) + 4 : cellPx * 3 + 17) - 18 : undefined;   // 18: room for the E badges under them
           return stack ? (
             <div onDoubleClick={() => setVpciEdit(true)} title="Double-click for VPCI settings" className="absolute left-2 z-20 flex flex-col items-start gap-1" style={top != null ? { top } : { bottom: 40 }}>
               <div ref={tblMRef}>{table('metrics')}</div><div ref={tblVRef}>{table('volume')}</div>
