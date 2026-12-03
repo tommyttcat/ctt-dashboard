@@ -1509,6 +1509,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   // An inactive pane keeps no selection (Delete and the toolbar act on the active pane).
   useEffect(() => { if (!active) setSelected(null); }, [active]);
 
+  const scaleCtl = useRef<{ freeze: () => void; thaw: () => void } | null>(null);
   const panState = useRef<{ v: { x: number; y: number; at: number; touch: boolean; on?: boolean; lx?: number; ly?: number } | null; easing: number; frozen: boolean; axis: boolean; lock: { from: number; to: number } | null; wheelEnd?: ReturnType<typeof setTimeout> }>({ v: null, easing: 0, frozen: false, axis: false, lock: null });
   useEffect(() => {   // another ticker / timeframe: a fit still easing belongs to the old one
     const P = panState.current;
@@ -1569,6 +1570,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     };
     /** After the library has moved the chart with the finger: put the prices back where they were. */
     const onTouchMove = () => { if (P.lock && P.v?.on) chartRef.current?.priceScale('right').setVisibleRange(P.lock); };
+    const thawLater = () => { if (!P.frozen) return; clearTimeout(P.wheelEnd); P.wheelEnd = setTimeout(() => thawY(false), 180); };
+    scaleCtl.current = { freeze: () => { if (P.frozen || chartRef.current?.priceScale('right').options().autoScale) freezeY(); }, thaw: thawLater };
     const thawY = (waitStill: boolean) => {
       if (!P.frozen) return;
       const ps = chartRef.current?.priceScale('right');
@@ -1889,22 +1892,45 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
 
   const selectedRef = useRef<string | null>(null);
   useEffect(() => { selectedRef.current = selected; }, [selected]);
+  /* The arrow keys move and zoom with a short glide; a held key keeps adding to where it is heading. */
+  const keyTarget = useRef<{ from: number; to: number } | null>(null);
+  const keyRaf = useRef(0);
+  useEffect(() => () => { if (keyRaf.current) cancelAnimationFrame(keyRaf.current); keyRaf.current = 0; keyTarget.current = null; }, [sym, tf, chartGen]);
+  const glide = (to: { from: number; to: number }) => {
+    keyTarget.current = to;
+    scaleCtl.current?.freeze();
+    if (keyRaf.current) return;
+    let seen = '', stuck = 0;   // at the end of the data the library won't go further: stop asking
+    const step = () => {
+      const ts = chartRef.current?.timeScale(), t = keyTarget.current, r = ts?.getVisibleLogicalRange();
+      if (!ts || !t || !r) { keyRaf.current = 0; keyTarget.current = null; return; }
+      const now = `${r.from.toFixed(3)}|${r.to.toFixed(3)}`;
+      stuck = now === seen ? stuck + 1 : 0; seen = now;
+      const da = t.from - r.from, db = t.to - r.to, near = stuck > 3 || Math.abs(da) + Math.abs(db) < 0.02;
+      ts.setVisibleLogicalRange(near ? t : { from: r.from + da * 0.45, to: r.to + db * 0.45 });
+      if (near) { keyRaf.current = 0; keyTarget.current = null; scaleCtl.current?.thaw(); } else keyRaf.current = requestAnimationFrame(step);
+    };
+    keyRaf.current = requestAnimationFrame(step);
+  };
   useImperativeHandle(ref, () => ({
     undo, redo, screenshot, pickRange,
     pan: (dir: 1 | -1) => {
       touchedRef.current = true;
-      const ts = chartRef.current?.timeScale();
-      const r = ts?.getVisibleLogicalRange();
-      if (!ts || !r) return;
-      const step = Math.max(3, Math.round((r.to - r.from) / 10));
-      ts.scrollToPosition(ts.scrollPosition() + dir * step, false);
+      const r = keyTarget.current ?? chartRef.current?.timeScale().getVisibleLogicalRange();
+      if (!r) return;
+      const step = dir * Math.max(2, (r.to - r.from) / 12);
+      glide({ from: r.from + step, to: r.to + step });
     },
     zoom: (dir: 1 | -1) => {
       touchedRef.current = true;
       const ts = chartRef.current?.timeScale();
-      if (!ts) return;
-      const bs = ts.options().barSpacing;
-      ts.applyOptions({ barSpacing: Math.max(0.5, Math.min(60, bs * (dir > 0 ? 1.3 : 1 / 1.3))) });
+      const r = keyTarget.current ?? ts?.getVisibleLogicalRange();
+      if (!ts || !r) return;
+      /* In place (owner, 3 Dec 2026): the newest candle stays where it is; scrolled back in time, the middle of the view does. */
+      const last = barsRef.current.length - 1, pivot = last >= r.from && last <= r.to ? last : (r.from + r.to) / 2;
+      const px = ts.width() / (r.to - r.from), f = Math.max(0.6, Math.min(60, px * (dir > 0 ? 1.2 : 1 / 1.2)));
+      const k = px / f;
+      glide({ from: pivot - (pivot - r.from) * k, to: pivot + (r.to - pivot) * k });
     },
     resetView: () => {
       /* ⌥R = the chart's own default view (owner, 1 Dec 2026): the same framing a freshly opened chart gets —
