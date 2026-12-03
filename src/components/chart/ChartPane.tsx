@@ -1460,6 +1460,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   // An inactive pane keeps no selection (Delete and the toolbar act on the active pane).
   useEffect(() => { if (!active) setSelected(null); }, [active]);
 
+  const panState = useRef<{ v: { x: number; y: number; at: number; touch: boolean; on?: boolean; lx?: number; ly?: number } | null; easing: number; frozen: boolean; wheelEnd?: ReturnType<typeof setTimeout> }>({ v: null, easing: 0, frozen: false });
+  useEffect(() => {   // another ticker / timeframe: a fit still easing belongs to the old one
+    const P = panState.current;
+    if (P.easing) cancelAnimationFrame(P.easing);
+    clearTimeout(P.wheelEnd);
+    P.easing = 0; P.frozen = false; P.v = null;
+  }, [sym, tf, chartGen]);
   // Pointer interaction on the price pane: placing tools, selecting, dragging. Runs in the capture
   // phase so a drag on a drawing never also pans the chart.
   const toolRef = useRef<Tool>('none');
@@ -1476,11 +1483,59 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const el = boxRef.current;
     if (!el) return;
     let drag: { id: string; handle: number; start: DrawPoint; orig: DrawPoint[]; moved: boolean } | null = null;
-    /* Drag the price pane up / down straight away (owner, 1 Dec 2026), as on TradingView: with the
-       scale on auto the library ignores vertical drags, so a mostly-vertical drag turns auto off and
-       moves the price range with the pointer. Later drags pan natively (auto is off). A new ticker /
-       timeframe, ⌥R, Auto or a double-click on the price axis fits it again. */
-    let vpan: { x: number; y: number; at: number; touch: boolean; mode?: 'side' | 'free'; from?: number; to?: number; ppp?: number } | null = null;
+    /* A drag moves the price pane both ways, as on TradingView, and nothing re-fits until it ends (owner, 3 Dec 2026: "jittery";
+       measured: with auto on, one sideways drag re-fitted the scale 18 times, moving the candles 150 px up and down). After a
+       mostly sideways drag, or a trackpad pan, auto comes back with one eased fit; after a clear up / down drag it stays off
+       until a new ticker / timeframe, ⌥R, Auto or a double-click on the price axis. */
+    const P = panState.current;   // kept across this effect's re-runs: a live tick mid-drag must not lose the drag
+    const freezeY = () => {
+      const ps = chartRef.current?.priceScale('right');
+      if (P.easing) { cancelAnimationFrame(P.easing); P.easing = 0; }
+      clearTimeout(P.wheelEnd);
+      if (!ps) return;
+      ps.applyOptions({ autoScale: false }); manualYRef.current = true; P.frozen = true;
+    };
+    /** Where auto would put the price scale now: the low and high of everything drawn on it in view. */
+    const fitRange = (): { from: number; to: number } | null => {
+      const chart = chartRef.current, vr = chart?.timeScale().getVisibleRange();
+      if (!chart || !vr || chart.priceScale('right').options().mode !== PriceScaleMode.Normal) return null;
+      const a = vr.from as number, b = vr.to as number;
+      let lo = Infinity, hi = -Infinity;
+      for (const s of chart.panes()[0]?.getSeries() ?? []) {
+        if (s.options().visible === false || (s.options().priceScaleId ?? 'right') !== 'right') continue;
+        for (const d of s.data() as unknown as { time: number; value?: number; high?: number; low?: number }[]) {
+          if (d.time < a || d.time > b) continue;
+          const l = d.low ?? d.value, h = d.high ?? d.value;
+          if (l != null && l < lo) lo = l;
+          if (h != null && h > hi) hi = h;
+        }
+      }
+      return hi > lo ? { from: lo, to: hi } : null;
+    };
+    const thawY = (waitStill: boolean) => {
+      if (!P.frozen) return;
+      const ps = chartRef.current?.priceScale('right');
+      const done = () => { P.easing = 0; P.frozen = false; manualYRef.current = false; if (autoScaleRef.current) ps?.applyOptions({ autoScale: true }); };
+      if (!ps || !autoScaleRef.current) { done(); return; }
+      let still = 0, last = '';
+      const ease = () => {
+        const from = ps.getVisibleRange(), to = fitRange(), t0 = performance.now();
+        if (!from || !to) { done(); return; }
+        const step = () => {
+          const k = Math.min(1, (performance.now() - t0) / 220), e = 1 - (1 - k) ** 3;
+          ps.setVisibleRange({ from: from.from + (to.from - from.from) * e, to: from.to + (to.to - from.to) * e });
+          P.easing = k < 1 ? requestAnimationFrame(step) : 0;
+          if (k >= 1) done();
+        };
+        P.easing = requestAnimationFrame(step);
+      };
+      const hold = () => {   // a flicked phone chart keeps gliding: fit when it stops
+        const r = JSON.stringify(chartRef.current?.timeScale().getVisibleLogicalRange() ?? null);
+        still = r === last ? still + 1 : 0; last = r;
+        if (still >= 4) ease(); else P.easing = requestAnimationFrame(hold);
+      };
+      P.easing = requestAnimationFrame(waitStill ? hold : ease);
+    };
     /* Order lines slide like TradingView (owner, 1 Dec 2026): press within 5 px of a working order's line, drag,
        release — the order is replaced at the new price (stop-limit: both prices move together). */
     let odrag: { line: (typeof brokerLines.current)[number]; startPrice: number; cur: number; moved: boolean } | null = null;
@@ -1573,7 +1628,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         return;
       }
       const hit = phone ? null : layerRef.current?.find(at.x, at.y);   // phone: drawings are looked at, never dragged; the finger slides the chart
-      if (!hit) { if (selected) setSelected(null); vpan = e.isPrimary ? { x: at.x, y: at.y, at: Date.now(), touch: e.pointerType !== 'mouse' } : null; return; }   // a second finger is a pinch
+      if (!hit) { if (selected) setSelected(null);
+        if (!e.isPrimary && P.v?.on) thawY(true);
+        P.v = e.isPrimary ? { x: at.x, y: at.y, at: Date.now(), touch: e.pointerType !== 'mouse' } : null; return; }   // a second finger is a pinch
       e.stopPropagation(); e.preventDefault();
       setSelected(hit.id);
       const d = drawingsRef.current.find(x => x.id === hit.id);
@@ -1618,28 +1675,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         el.style.cursor = 'ns-resize';
         return;
       }
-      if (vpan && !drag && (e.buttons & 1)) {
-        const chart = chartRef.current, ps = chart?.priceScale('right');
-        if (vpan.touch && !vpan.mode && Date.now() - vpan.at > 230 && Math.abs(at.x - vpan.x) + Math.abs(at.y - vpan.y) < 5) vpan = null;   // a held finger is the crosshair's
-        else if (chart && ps) {
-          const dx = at.x - vpan.x, dy = at.y - vpan.y;
-          if (!vpan.mode && Math.abs(dx) + Math.abs(dy) >= 4) {
-            if (!ps.options().autoScale) vpan = null;   // auto already off: the library moves both ways
-            else if (Math.abs(dy) > Math.abs(dx)) { ps.applyOptions({ autoScale: false }); manualYRef.current = true; vpan = null; }   // before the library's own start, so it follows the mouse 1:1
-            else vpan.mode = 'side';
-          } else if (vpan.mode === 'side' && Math.abs(dy) > 40) {
-            // Sideways first, then clearly up or down: free the price scale from HERE (no jump).
-            const top = candleRef.current?.coordinateToPrice(0), low = candleRef.current?.coordinateToPrice(100), rg = ps.getVisibleRange();
-            if (ps.options().mode === PriceScaleMode.Normal && top != null && low != null && rg) {
-              ps.applyOptions({ autoScale: false }); manualYRef.current = true;
-              vpan = { ...vpan, mode: 'free', y: at.y, from: rg.from, to: rg.to, ppp: (top - low) / 100 };
-            }
-          }
-          if (vpan?.mode === 'free' && vpan.from != null && vpan.to != null && vpan.ppp) {
-            const shift = (at.y - vpan.y) * vpan.ppp;
-            ps.setVisibleRange({ from: vpan.from + shift, to: vpan.to + shift });
-          }
+      if (P.v && !drag && (e.buttons & 1)) {
+        const ps = chartRef.current?.priceScale('right'), moved = Math.abs(at.x - P.v.x) + Math.abs(at.y - P.v.y);
+        if (P.v.touch && !P.v.on && Date.now() - P.v.at > 230 && moved < 5) P.v = null;   // a held finger is the crosshair's
+        else if (ps && !P.v.on && moved >= 4) {
+          if (!ps.options().autoScale && !P.frozen) P.v = null;   // auto already off: the library moves both ways and nothing re-fits
+          else { freezeY(); P.v.on = true; }         // before the library's own start, so it follows the mouse both ways, 1:1
         }
+        if (P.v) { P.v.lx = at.x; P.v.ly = at.y; }
       }
       if (drag) {
         const cur = ptAt(at.x, at.y);
@@ -1680,7 +1723,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     };
 
     const onUp = () => {
-      vpan = null;
+      // Mostly sideways → fit the price scale again, once, eased. Clearly up or down → it stays where it was put.
+      if (P.v?.on) { const dx = Math.abs((P.v.lx ?? P.v.x) - P.v.x), dy = Math.abs((P.v.ly ?? P.v.y) - P.v.y); if (dy <= 40 || dy <= 0.5 * dx) thawY(P.v.touch); else P.frozen = false; }
+      P.v = null;
       if (bdrag) {
         const bd = bdrag, bt = brokerTags.current;
         bdrag = null;
@@ -1719,8 +1764,15 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || !e.isTrusted && (e as WheelEvent & { cttAxis?: boolean }).cttAxis) return;
       const ax = Math.abs(e.deltaX), ay = Math.abs(e.deltaY), now = performance.now();
+      const had = axis;
       if (!axis || now - wheelAt > 180 || (axis === 'x' ? ay > 2 * ax + 2 : ax > 2 * ay + 2)) axis = ax > ay ? 'x' : 'y';
       wheelAt = now;
+      // A sideways trackpad swipe is a drag too: hold the scale still, fit once it stops.
+      if (axis === 'x' && ax > 0 && autoScaleRef.current) {
+        if (!P.frozen && chartRef.current?.priceScale('right').options().autoScale) freezeY();
+        else if (P.frozen && P.easing) { cancelAnimationFrame(P.easing); P.easing = 0; }
+        if (P.frozen) { clearTimeout(P.wheelEnd); P.wheelEnd = setTimeout(() => thawY(false), 160); }
+      } else if (had === 'x' && axis === 'y' && P.frozen) { clearTimeout(P.wheelEnd); thawY(false); }
       if (!ax || !ay) { if ((axis === 'x' ? ax : ay) > 0) return; e.preventDefault(); e.stopPropagation(); return; }
       e.preventDefault(); e.stopPropagation();
       const one = new WheelEvent('wheel', { bubbles: true, cancelable: true, composed: true, clientX: e.clientX, clientY: e.clientY, deltaMode: e.deltaMode, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey, deltaX: axis === 'x' ? e.deltaX : 0, deltaY: axis === 'y' ? e.deltaY : 0 });
