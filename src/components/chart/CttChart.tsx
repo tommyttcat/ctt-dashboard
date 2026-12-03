@@ -46,7 +46,7 @@ import DashPanel from './DashPanel';
 import dynamic from 'next/dynamic';
 import { subscribeBroker, type BusOrder, type BusPos } from '@/lib/chart/brokerBus';
 import { getSmartPrefs } from '@/lib/chart/smartPrefs';
-import { nextCandleStop } from '@/lib/chart/smartStop';
+import { breakEvenStep, nextCandleStop } from '@/lib/chart/smartStop';
 import { getTrails, inHours, runTrailer, startTrail, stopTrail, trailerLeads } from '@/lib/chart/trailer';
 import type { RmveBar } from '@/lib/chart/indicators';
 import { regimeColor, regimeWord } from '@/lib/chart/regime';
@@ -699,8 +699,10 @@ export default function CttChart() {
       if (!next && !(r.ok && closer(r.stop))) { setFlash(`${sym} stop ${had.toFixed(2)} is already as close as this candle allows`); return; }
       if (next) r = { ok: true, side, stop: next.stop, names: [next.n === 0 ? 'this candle' : next.n === 1 ? 'the last candle' : `the last ${next.n} candles`], zone: [next.stop, next.stop], dist: Math.abs(p.last - next.stop), pct: (Math.abs(p.last - next.stop) / p.last) * 100, atrs: 0, past: 0 };
     }
+    const be = had != null && r.ok ? breakEvenStep(had, r.stop, held?.avg, side) : null;
+    if (be != null) r = { ok: true, side, stop: be, names: ['break-even'], zone: [be, be], dist: Math.abs(p.last - be), pct: (Math.abs(p.last - be) / p.last) * 100, atrs: 0, past: 0 };
     if (!r.ok) { setFlash(`No Smart STP for ${sym}: ${r.why}`); return; }
-    const where = `${r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2)} (${r.side === 'long' ? 'below' : 'above'} ${r.names.join(' + ')})`;
+    const where = `${r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2)} (${be != null ? 'break-even' : `${r.side === 'long' ? 'below' : 'above'} ${r.names.join(' + ')}`})`;
     if (!qty) { setFlash(`No ${sym} position. A Smart STP would go at ${where}`); return; }
     if (fixture) { setFlash(`Sample mode · stop ${sym} at ${where} (not sent)`); return; }
     if (Date.now() - hotLock.current < 1000) { setFlash('Wait a second between hotkey orders'); return; }

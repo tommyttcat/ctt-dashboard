@@ -136,6 +136,16 @@ export function nextCandleStop(steps: { n: number; stop: number }[], had: number
   return up.find(x => x.n <= 2) ?? up[up.length - 1] ?? null;
 }
 
+/** Break-even, when it lies between the working stop and the stop's next step: ⇧P stops there first (owner, 3 Dec 2026: "if break
+ *  even is between candles … it should hit break even on shift p"). The average cost to the cent on the winning side, and off a nickel
+ *  or dime as the server sends it (offRound), so the next press sees it as done and walks on. Null when it is not between. */
+export function breakEvenStep(had: number, next: number, avg: number | null | undefined, side: StopSide): number | null {
+  if (!(avg != null && avg > 0)) return null;
+  const long = side === 'long', s = long ? 1 : -1;
+  const be = offRound((long ? Math.ceil(avg * 100 - 1e-6) : Math.floor(avg * 100 + 1e-6)) / 100, side);
+  return s * (be - had) > 0.004 && s * (next - be) > 0.004 ? be : null;
+}
+
 /** In this chart's own candles (14-bar ATR); RANGE_BACK in candles. */
 export const RANGE_TALL = 0.6, RANGE_WICK = 0.15, RANGE_PAD = 0.05, RANGE_BACK = 12;
 
