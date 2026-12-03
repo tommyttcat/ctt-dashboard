@@ -47,6 +47,24 @@ export type LiveQuotesPayload = {
   error?: string;
 };
 
+/* The last price and day change for names Webull did not answer for (owner, 2 Dec 2026: a failed call left every price blank;
+   "these need to show last price at close"). FMP's batch quote: its price is the close once the session is over. Asked only for
+   the missing names, so it costs nothing while Webull answers. */
+async function backupQuotes(symbols: string[]): Promise<Record<string, LiveQuote>> {
+  const key = (process.env.FMP_API_KEY || '').trim(), out: Record<string, LiveQuote> = {};
+  if (!key || !symbols.length) return out;
+  try {
+    const r = await fetch(`https://financialmodelingprep.com/stable/batch-quote?symbols=${symbols.join(',')}&apikey=${key}`, { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+    const j = r.ok ? await r.json() : null;
+    for (const q of Array.isArray(j) ? j : []) {
+      const price = Number(q?.price), prevClose = Number(q?.previousClose);
+      if (!(price > 0) || !(prevClose > 0)) continue;
+      out[String(q.symbol)] = { price, prevClose, pct: +(((price - prevClose) / prevClose) * 100).toFixed(2), vol: Number(q.volume) > 0 ? Number(q.volume) : null, ext: null };
+    }
+  } catch { /* none */ }
+  return out;
+}
+
 export async function GET(req: Request) {
   const jar = await cookies();
   const session = await verifySession(jar.get(SESSION_COOKIE)?.value).catch(() => null);
@@ -89,10 +107,12 @@ export async function GET(req: Request) {
         : regClose > 0 ? { price: xp, pct: +(((xp - regClose) / regClose) * 100).toFixed(2) } : null;
       quotes[q.symbol] = { price, prevClose, pct: +(((price - prevClose) / prevClose) * 100).toFixed(2), vol: vol != null && vol > 0 ? vol : null, ext };
     }
-    return NextResponse.json({ ...base, live: Object.keys(quotes).length > 0, quotes }, { headers: cacheHeaders(EDGE) });
+    const live = Object.keys(quotes).length > 0;
+    Object.assign(quotes, await backupQuotes(symbols.filter(t => !quotes[t])));
+    return NextResponse.json({ ...base, live, quotes }, { headers: cacheHeaders(EDGE) });
   } catch (e) {
     const error = String((e as Error)?.message || e).slice(0, 160);
     console.error('LIVE_QUOTES_ERROR', error);
-    return NextResponse.json({ ...base, error }, { headers: cacheHeaders(EDGE) });
+    return NextResponse.json({ ...base, quotes: await backupQuotes(symbols), error }, { headers: cacheHeaders(EDGE) });
   }
 }

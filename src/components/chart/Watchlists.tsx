@@ -608,7 +608,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     let on = true;
     const load = () => fetch(`/api/live-quotes?s=${symKey}`).then(r => (r.ok ? r.json() : null)).then(j => {
       if (!on || !j) return;
-      setQuotes(j.quotes ?? {}); setLive(!!j.live); if (typeof j.session === 'string') setSession(j.session);
+      setQuotes(prev => ({ ...prev, ...(j.quotes ?? {}) })); setLive(!!j.live); if (typeof j.session === 'string') setSession(j.session);
     }).catch(() => {});
     load();
     const stop = poll(load, pollMs.marketHours(30_000, 300_000));
