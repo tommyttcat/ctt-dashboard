@@ -1211,7 +1211,7 @@ export default function CttChart() {
             footer={<div ref={setTicketHost} style={tradeH != null ? { height: tradeH } : undefined} className="flex shrink-0 flex-col bg-[var(--panel)] text-[12px] leading-[1.55] empty:hidden md:max-h-[85%]" />}>
             {/* In the ATHI-on-top layouts these are tabs in the top row instead (owner, 2 Dec 2026). */}
             {topN(grid) !== 1 && <TodayEvents current={sym} onPick={go} fixture={fixture} />}
-            <Section title={`${sym} today`} clear>
+            <Section title={<><span className={`text-[15px] tracking-normal ${theme === 'light' ? 'text-[var(--text)]' : 'text-white'}`}>{sym}</span> today</>} clear>
               <div className="grid grid-cols-[0.8fr_0.8fr_1.2fr_1.2fr] gap-1.5 mb-3">   {/* RS / Stage are short; RMVE and MCAP get the room */}
                 <Stat label="RS" tip={`12-month relative strength percentile${ctx?.rsAsOf ? `, as of ${ctx.rsAsOf}` : ''}.${ctx?.rsReason ? ' ' + ctx.rsReason : ''}`}>
                   <span style={{ color: rsColor(ctx?.rs ?? null) }}>{ctx?.rs ?? '—'}</span>
@@ -1589,10 +1589,10 @@ function Switch({ on }: { on: boolean }) {
 }
 
 /** `clear`: the title starts past the column's pin button, which sits over its corner. */
-function Section({ title, children, clear = false }: { title: string; children: React.ReactNode; clear?: boolean }) {
+function Section({ title, children, clear = false }: { title: React.ReactNode; children: React.ReactNode; clear?: boolean }) {
   return (
     <section className="px-4 py-4 border-b border-[var(--line)] text-[12px] leading-[1.55]">
-      <h3 className={`mb-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)] ${clear ? 'md:pl-4' : ''}`}>{title}</h3>
+      <h3 className={`mb-2.5 h-[16px] text-[10px] leading-[16px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)] ${clear ? 'md:pl-4' : ''}`}>{title}</h3>
       {children}
     </section>
   );

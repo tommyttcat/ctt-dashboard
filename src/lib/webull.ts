@@ -161,6 +161,10 @@ const refusedIn = (msg: string): string[] => {
   return m ? m[1].split(',').map(x => x.trim()).filter(Boolean) : [];
 };
 
+/* Night-trading data is its own Webull subscription; without it a call that asks for it fails whole (403, 2 Dec 2026: every
+   live price went blank). Refused once, it is not asked for again by this instance for an hour. */
+let noOvernightUntil = 0;
+
 /* Real-time Level 1 snapshot. Max 100 symbols per call. `price` is the
    regular-session last; `extPrice` carries the pre/post print when one exists. */
 export async function webullSnapshot(
@@ -174,14 +178,19 @@ export async function webullSnapshot(
   const call = (list: string[]) => {
     const query: Record<string, string> = { symbols: list.join(','), category };
     if (opts.extendedHours) query.extend_hour_required = 'true';
-    if (opts.overnight) query.overnight_required = 'true';
+    if (opts.overnight && Date.now() > noOvernightUntil) query.overnight_required = 'true';
     return webullGet<any[]>('/market-data/stocks/snapshots/list', query);
   };
   let raw: any[];
   try {
     raw = await call(syms);
   } catch (e) {
-    const bad = refusedIn(String((e as Error)?.message ?? e));
+    const msg = String((e as Error)?.message ?? e);
+    if (opts.overnight && Date.now() > noOvernightUntil && /NOT_SUBSCRIBED/.test(msg)) {
+      noOvernightUntil = Date.now() + 3_600_000;
+      return webullSnapshot(symbols, category, { ...opts, overnight: false });
+    }
+    const bad = refusedIn(msg);
     if (!bad.length) throw e;
     bad.forEach(b => skip.add(b)); refused.set(category, skip);
     syms = syms.filter(s => !skip.has(s));
