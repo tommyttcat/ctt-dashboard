@@ -211,7 +211,7 @@ type RawDef = StudyDef;
 const maStudy = (id: string, name: string, short: string, color: string, fn: (src: Num[], len: number, vol: number[]) => Num[]): RawDef => ({
   id, name, short, category: 'Moving averages', overlay: true,
   inputs: [iInt('len', 'Length', 20), iSrc('close')],
-  plots: [{ key: 'ma', label: short, kind: 'line', color, width: 2 }],
+  plots: [{ key: 'ma', label: short, kind: 'line', color }],
   compute: (bars, p) => ({ series: { ma: fn(source(bars, srcIn(p)), int(p, 'len', 20), vols(bars)) } }),
 });
 
@@ -220,7 +220,7 @@ const maStudy = (id: string, name: string, short: string, color: string, fn: (sr
 const ma4Study = (id: string, name: string, short: string, lines: [number, string][], fn: (src: Num[], len: number) => Num[]): RawDef => ({
   id, name, short, category: 'Moving averages', overlay: true,
   inputs: [...lines.flatMap(([len], i) => [iBool(`on${i + 1}`, `Line ${i + 1}`, true), iInt(maLenKey(i), `Length ${i + 1}`, len)]), iSrc('close')],
-  plots: lines.map(([, color], i) => ({ key: i ? `ma${i + 1}` : 'ma', label: `Line ${i + 1}`, kind: 'line' as const, color, width: 2 as const })),
+  plots: lines.map(([, color], i) => ({ key: i ? `ma${i + 1}` : 'ma', label: `Line ${i + 1}`, kind: 'line' as const, color })),
   compute: (bars, p) => {
     const src = source(bars, srcIn(p));
     return { series: Object.fromEntries(lines.map(([len], i) => [i ? `ma${i + 1}` : 'ma', bool(p, `on${i + 1}`, true) ? fn(src, int(p, maLenKey(i), len)) : nulls(bars.length)])) };
@@ -252,7 +252,7 @@ const RAW: RawDef[] = [
     id: 'vwap', name: 'Volume Weighted Average Price', short: 'VWAP', category: 'Trend', overlay: true,
     inputs: [iSrc('hlc3'), iBool('bands', 'Show bands', true), iFlt('mult1', 'Band 1 multiplier', 1, 0.5, 0), iFlt('mult2', 'Band 2 multiplier', 2, 0.5, 0)],
     plots: [
-      { key: 'vwap', label: 'VWAP', kind: 'line', color: 'rgba(255,255,255,0.5)', width: 2 },   // white at 50% (owner, 2 Dec 2026); drawn dark on the light theme
+      { key: 'vwap', label: 'VWAP', kind: 'line', color: 'rgba(255,255,255,0.5)' },   // white at 50% (owner, 2 Dec 2026); drawn dark on the light theme
       { key: 'up1', label: 'Upper 1', kind: 'line', color: C.teal, width: 1 },
       { key: 'lo1', label: 'Lower 1', kind: 'line', color: C.teal, width: 1 },
       { key: 'up2', label: 'Upper 2', kind: 'line', color: C.slate, width: 1 },
@@ -334,7 +334,7 @@ const RAW: RawDef[] = [
   {
     id: 'supertrend', name: 'Supertrend', short: 'ST', category: 'Trend', overlay: true,
     inputs: [iInt('atrLen', 'ATR length', 10), iFlt('factor', 'Factor', 3, 0.1, 0.01)],
-    plots: [{ key: 'st', label: 'Supertrend', kind: 'line', color: C.up, width: 2 }],
+    plots: [{ key: 'st', label: 'Supertrend', kind: 'line', color: C.up }],
     compute: (bars, p) => {
       // Pine ta.supertrend. direction -1 = up trend (line below price), +1 = down trend.
       const a = atr(bars, int(p, 'atrLen', 10)), f = flt(p, 'factor', 3), n = bars.length;
@@ -404,7 +404,7 @@ const RAW: RawDef[] = [
     id: 'rsi', name: 'Relative Strength Index', short: 'RSI', category: 'Momentum', overlay: false,
     inputs: [iInt('len', 'Length', 14), iSrc('close'), iInt('maLen', 'Smoothing (SMA) length', 14)],
     plots: [
-      { key: 'rsi', label: 'RSI', kind: 'line', color: C.violet, width: 2 },
+      { key: 'rsi', label: 'RSI', kind: 'line', color: C.violet },
       { key: 'ma', label: 'RSI MA', kind: 'line', color: C.amber, width: 1 },
     ],
     levels: [{ value: 70, label: 'Overbought' }, { value: 50 }, { value: 30, label: 'Oversold' }],
@@ -419,7 +419,7 @@ const RAW: RawDef[] = [
       iSel('oscType', 'Oscillator MA type', ['EMA', 'SMA'], 'EMA'), iSel('sigType', 'Signal MA type', ['EMA', 'SMA'], 'EMA')],
     plots: [
       { key: 'hist', label: 'Histogram', kind: 'histogram', color: C.slate },
-      { key: 'macd', label: 'MACD', kind: 'line', color: C.blue, width: 2 },
+      { key: 'macd', label: 'MACD', kind: 'line', color: C.blue },
       { key: 'signal', label: 'Signal', kind: 'line', color: C.orange, width: 1 },
     ],
     levels: [{ value: 0 }],
@@ -444,7 +444,7 @@ const RAW: RawDef[] = [
     id: 'stoch', name: 'Stochastic', short: 'Stoch', category: 'Momentum', overlay: false,
     inputs: [iInt('len', '%K length', 14), iInt('smoothK', '%K smoothing', 1), iInt('smoothD', '%D smoothing', 3)],
     plots: [
-      { key: 'k', label: '%K', kind: 'line', color: C.blue, width: 2 },
+      { key: 'k', label: '%K', kind: 'line', color: C.blue },
       { key: 'd', label: '%D', kind: 'line', color: C.orange, width: 1 },
     ],
     levels: [{ value: 80, label: 'Upper' }, { value: 50 }, { value: 20, label: 'Lower' }],
@@ -458,7 +458,7 @@ const RAW: RawDef[] = [
     id: 'stoch-rsi', name: 'Stochastic RSI', short: 'Stoch RSI', category: 'Momentum', overlay: false,
     inputs: [iInt('smoothK', 'K', 3), iInt('smoothD', 'D', 3), iInt('rsiLen', 'RSI length', 14), iInt('stochLen', 'Stochastic length', 14), iSrc('close')],
     plots: [
-      { key: 'k', label: 'K', kind: 'line', color: C.blue, width: 2 },
+      { key: 'k', label: 'K', kind: 'line', color: C.blue },
       { key: 'd', label: 'D', kind: 'line', color: C.orange, width: 1 },
     ],
     levels: [{ value: 80, label: 'Upper' }, { value: 50 }, { value: 20, label: 'Lower' }],
@@ -471,7 +471,7 @@ const RAW: RawDef[] = [
   {
     id: 'cci', name: 'Commodity Channel Index', short: 'CCI', category: 'Momentum', overlay: false,
     inputs: [iInt('len', 'Length', 20), iSrc('hlc3')],
-    plots: [{ key: 'cci', label: 'CCI', kind: 'line', color: C.teal, width: 2 }],
+    plots: [{ key: 'cci', label: 'CCI', kind: 'line', color: C.teal }],
     levels: [{ value: 100, label: 'Upper' }, { value: 0 }, { value: -100, label: 'Lower' }],
     compute: (bars, p) => {
       const src = source(bars, srcIn(p, 'src', 'hlc3')), len = int(p, 'len', 20);
@@ -482,7 +482,7 @@ const RAW: RawDef[] = [
   {
     id: 'willr', name: 'Williams %R', short: '%R', category: 'Momentum', overlay: false,
     inputs: [iInt('len', 'Length', 14), iSrc('close')],
-    plots: [{ key: 'r', label: '%R', kind: 'line', color: C.violet, width: 2 }],
+    plots: [{ key: 'r', label: '%R', kind: 'line', color: C.violet }],
     levels: [{ value: -20, label: 'Upper' }, { value: -50 }, { value: -80, label: 'Lower' }],
     compute: (bars, p) => {
       const len = int(p, 'len', 14), src = source(bars, srcIn(p));
@@ -501,7 +501,7 @@ const RAW: RawDef[] = [
   {
     id: 'roc', name: 'Rate Of Change', short: 'ROC', category: 'Momentum', overlay: false,
     inputs: [iInt('len', 'Length', 9), iSrc('close')],
-    plots: [{ key: 'roc', label: 'ROC', kind: 'line', color: C.blue, width: 2 }],
+    plots: [{ key: 'roc', label: 'ROC', kind: 'line', color: C.blue }],
     levels: [{ value: 0 }],
     compute: (bars, p) => {
       const src = source(bars, srcIn(p)), len = int(p, 'len', 9);
@@ -520,7 +520,7 @@ const RAW: RawDef[] = [
     plots: [
       { key: 'hist', label: 'Histogram', kind: 'histogram', color: 'rgba(120,123,134,0.45)' },
       { key: 'slow', label: 'Slow', kind: 'line', color: 'rgba(120,123,134,0.9)', width: 1 },
-      { key: 'fast', label: 'Fast', kind: 'line', color: '#22c55e', width: 2 },
+      { key: 'fast', label: 'Fast', kind: 'line', color: '#22c55e' },
     ],
     levels: [{ value: 0 }],
     compute: (bars, p) => {
@@ -552,7 +552,7 @@ const RAW: RawDef[] = [
   {
     id: 'atr', name: 'Average True Range', short: 'ATR', category: 'Volatility', overlay: false,
     inputs: [iInt('len', 'Length', 14), iSel('smoothing', 'Smoothing', ['RMA', 'SMA', 'EMA', 'WMA'], 'RMA')],
-    plots: [{ key: 'atr', label: 'ATR', kind: 'line', color: C.rose, width: 2 }],
+    plots: [{ key: 'atr', label: 'ATR', kind: 'line', color: C.rose }],
     compute: (bars, p) => {
       const len = int(p, 'len', 14), tr = trueRange(bars);
       const s = sel(p, 'smoothing', ['RMA', 'SMA', 'EMA', 'WMA'], 'RMA');
@@ -563,7 +563,7 @@ const RAW: RawDef[] = [
     id: 'dmi', name: 'Directional Movement Index', short: 'ADX', category: 'Volatility', overlay: false,
     inputs: [iInt('adxLen', 'ADX smoothing', 14), iInt('diLen', 'DI length', 14)],
     plots: [
-      { key: 'adx', label: 'ADX', kind: 'line', color: C.amber, width: 2 },
+      { key: 'adx', label: 'ADX', kind: 'line', color: C.amber },
       { key: 'plus', label: '+DI', kind: 'line', color: C.up, width: 1 },
       { key: 'minus', label: '−DI', kind: 'line', color: C.down, width: 1 },
     ],
@@ -589,7 +589,7 @@ const RAW: RawDef[] = [
   {
     id: 'hv', name: 'Historical Volatility', short: 'HV', category: 'Volatility', overlay: false,
     inputs: [iInt('len', 'Length', 10), iInt('periods', 'Periods per year', 365)],
-    plots: [{ key: 'hv', label: 'HV', kind: 'line', color: C.teal, width: 2 }],
+    plots: [{ key: 'hv', label: 'HV', kind: 'line', color: C.teal }],
     compute: (bars, p) => {
       const logr: Num[] = bars.map((b, i) => (i === 0 || bars[i - 1].c <= 0 || b.c <= 0 ? null : Math.log(b.c / bars[i - 1].c)));
       const k = Math.sqrt(int(p, 'periods', 365));
@@ -601,7 +601,7 @@ const RAW: RawDef[] = [
   {
     id: 'obv', name: 'On Balance Volume', short: 'OBV', category: 'Volume', overlay: false,
     inputs: [],
-    plots: [{ key: 'obv', label: 'OBV', kind: 'line', color: C.blue, width: 2 }],
+    plots: [{ key: 'obv', label: 'OBV', kind: 'line', color: C.blue }],
     compute: bars => {
       let cum = 0;
       return { series: { obv: bars.map((b, i) => { if (i > 0) cum += Math.sign(b.c - bars[i - 1].c) * (Number.isFinite(b.v) ? b.v : 0); return cum; }) } };
@@ -610,7 +610,7 @@ const RAW: RawDef[] = [
   {
     id: 'mfi', name: 'Money Flow Index', short: 'MFI', category: 'Volume', overlay: false,
     inputs: [iInt('len', 'Length', 14)],
-    plots: [{ key: 'mfi', label: 'MFI', kind: 'line', color: C.violet, width: 2 }],
+    plots: [{ key: 'mfi', label: 'MFI', kind: 'line', color: C.violet }],
     levels: [{ value: 80, label: 'Overbought' }, { value: 50 }, { value: 20, label: 'Oversold' }],
     compute: (bars, p) => {
       const src = source(bars, 'hlc3'), v = vols(bars), ch = change(src), len = int(p, 'len', 14);

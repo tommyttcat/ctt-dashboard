@@ -108,11 +108,11 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
       rightPriceScale: { borderColor: c.border }, timeScale: { borderColor: c.border, rightOffset: 8, barSpacing: 7, timeVisible: true },
       crosshair: { vertLine: { color: c.cross, labelBackgroundColor: c.crossLabel }, horzLine: { color: c.cross, labelBackgroundColor: c.crossLabel } },
     });
-    const hi = chart.addSeries(LineSeries, { color: c.candleUp, lineWidth: 2, priceLineVisible: false, title: 'ATHI' });
-    const lo = chart.addSeries(LineSeries, { color: c.candleDown, lineWidth: 2, priceLineVisible: false, title: 'ATLO' });
+    const hi = chart.addSeries(LineSeries, { color: c.candleUp, lineWidth: 1, priceLineVisible: false, title: 'ATHI' });
+    const lo = chart.addSeries(LineSeries, { color: c.candleDown, lineWidth: 1, priceLineVisible: false, title: 'ATLO' });
     // Lower pane: Adv Breadth Mom — columns, orange signal, dashed zero, dotted ±50 (the Pine's hlines).
     const mom = chart.addSeries(HistogramSeries, { priceLineVisible: false, title: 'BRD Mom', base: 0 }, 1);
-    const sig = chart.addSeries(LineSeries, { color: BREADTH_MOM_COLORS.signal, lineWidth: 2, priceLineVisible: false, lastValueVisible: false }, 1);
+    const sig = chart.addSeries(LineSeries, { color: BREADTH_MOM_COLORS.signal, lineWidth: 1, priceLineVisible: false, lastValueVisible: false }, 1);
     mom.createPriceLine({ price: 0, color: '#787B86', lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: false });
     mom.createPriceLine({ price: BREADTH_MOM.ob, color: '#B71C1C', lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: false });
     mom.createPriceLine({ price: BREADTH_MOM.os, color: '#089981', lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: false });

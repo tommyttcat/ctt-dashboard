@@ -1063,7 +1063,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       // RMVE pane.
       let pane = toggles.vol ? 2 : 1;
       if (toggles.rmve) {
-        const rme = chart.addSeries(LineSeries, { lineWidth: look.rm1?.w ?? 2, priceLineVisible: false, lastValueVisible: true, priceFormat: { type: 'price', precision: 1, minMove: 0.1 } }, pane);
+        const rme = chart.addSeries(LineSeries, { lineWidth: look.rm1?.w ?? 1, priceLineVisible: false, lastValueVisible: true, priceFormat: { type: 'price', precision: 1, minMove: 0.1 } }, pane);
         rme.setData(shown.flatMap((b, i) => {
           const v = calc.rme[i];
           if (v == null) return [];
@@ -1090,7 +1090,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         pane++;
       }
       if (toggles.rmv) {
-        const rmv = chart.addSeries(LineSeries, { lineWidth: look.rv1?.w ?? 2, priceLineVisible: false, priceFormat: { type: 'price', precision: 1, minMove: 0.1 } }, pane);
+        const rmv = chart.addSeries(LineSeries, { lineWidth: look.rv1?.w ?? 1, priceLineVisible: false, priceFormat: { type: 'price', precision: 1, minMove: 0.1 } }, pane);
         rmv.setData(shown.flatMap((b, i) => {
           const v = calc.rmv[i];
           return v == null ? [] : [{ time: b.t as UTCTimestamp, value: v, color: v <= 20 ? lk('rv1', '#d16bf7') : v >= 70 ? lk('rv3', '#f08a4b') : lk('rv2', '#5b9cf6') }];
@@ -1150,7 +1150,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       }
       const g = bdrdOut.glb;
       if (g?.visible) {
-        topShapes.push({ kind: 'seg', t1: Math.max(firstT, T(g.fromT)), p1: g.price, t2: lastT, p2: g.price, color: lk('glb', 'rgba(34,197,94,0.85)'), width: 1.5, dash: SMALL_DASH });
+        topShapes.push({ kind: 'seg', t1: Math.max(firstT, T(g.fromT)), p1: g.price, t2: lastT, p2: g.price, color: lk('glb', 'rgba(34,197,94,0.85)'), width: 1, dash: SMALL_DASH });
         axisLabels.push({ price: g.price, color: lk('glb', 'rgba(34,197,94,0.85)'), title: g.label || 'GLB', col: 1 });
       }
       /* The strongest support and resistance (the right panel's BDRD summary), marked on the chart

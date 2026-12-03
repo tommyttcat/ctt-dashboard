@@ -80,7 +80,7 @@ export function drawStudy(
     } else {
       const dots = plot.kind === 'dots';
       const l = chart.addSeries(LineSeries, {
-        color: restyle(lk?.c == null && light && plot.color === '#ffffff' ? '#0f172a' : lk?.c == null && light && plot.color.startsWith('rgba(255,255,255,') ? plot.color.replace('rgba(255,255,255,', 'rgba(15,23,42,') : plot.color, lk), lineWidth: lk?.w ?? plot.width ?? (def.overlay ? 1 : 2), priceLineVisible: false, lastValueVisible: !def.overlay,
+        color: restyle(lk?.c == null && light && plot.color === '#ffffff' ? '#0f172a' : lk?.c == null && light && plot.color.startsWith('rgba(255,255,255,') ? plot.color.replace('rgba(255,255,255,', 'rgba(15,23,42,') : plot.color, lk), lineWidth: lk?.w ?? plot.width ?? 1, priceLineVisible: false, lastValueVisible: !def.overlay,
         crosshairMarkerVisible: !dots, lineVisible: !dots, pointMarkersVisible: dots, pointMarkersRadius: dots ? 1.6 : undefined,
         ...(fmtPrice ? { priceFormat: fmtPrice } : {}),
       }, p);
@@ -218,7 +218,7 @@ function partsOf(inst: StudyInst): Part[] {
 }
 
 /** Colour, transparency and (for lines) width of each part. */
-export function LookRows({ parts, looks, onChange, defaultWidth = 2, lead }: { parts: Part[]; looks: Looks; onChange: (l: Looks) => void; defaultWidth?: number; /** Shown in place of the name. */ lead?: (i: number) => React.ReactNode }) {
+export function LookRows({ parts, looks, onChange, defaultWidth = 1, lead }: { parts: Part[]; looks: Looks; onChange: (l: Looks) => void; defaultWidth?: number; /** Shown in place of the name. */ lead?: (i: number) => React.ReactNode }) {
   const set = (k: string, v: Look) => onChange({ ...looks, [k]: { ...looks[k], ...v } });
   return (
     <div className="space-y-1">
