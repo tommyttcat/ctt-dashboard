@@ -260,7 +260,7 @@ const RAW: RawDef[] = [
     id: 'bb', name: 'Bollinger Bands', short: 'BB', category: 'Trend', overlay: true,
     inputs: [iInt('len', 'Length', 20), iSel('maType', 'Basis MA type', MA_TYPES, 'SMA'), iSrc('close'), iFlt('mult', 'StdDev', 2, 0.1, 0.001, 50)],
     plots: [
-      { key: 'basis', label: 'Basis', kind: 'line', color: C.orange, width: 1 },
+      // No middle line (owner, 3 Dec 2026: "get rid of the 20 for BB").
       // No fill; the outer lines gray at 18% opacity (owner, 1 Dec 2026: 50%, 30%, then "dim the bands even more").
       { key: 'upper', label: 'Upper', kind: 'line', color: 'rgba(148,163,184,0.12)', width: 1 },
       { key: 'lower', label: 'Lower', kind: 'line', color: 'rgba(148,163,184,0.12)', width: 1 },

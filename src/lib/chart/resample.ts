@@ -21,6 +21,25 @@ export function bucketStart(m: number, n: number): number {
   return CLOSE + Math.floor((m - CLOSE) / n) * n;
 }
 
+/** ET minute the bar holding minute `m` ends: session-anchored, cut at 9:30 and 4:00 like the bars themselves. */
+export function bucketEnd(m: number, n: number): number {
+  if (m < OPEN) return OPEN - (Math.ceil((OPEN - m) / n) - 1) * n;
+  if (m < CLOSE) return Math.min(CLOSE, OPEN + (Math.floor((m - OPEN) / n) + 1) * n);
+  return CLOSE + (Math.floor((m - CLOSE) / n) + 1) * n;
+}
+
+/** Seconds left in the forming candle (countdown on the price axis), or null when none is forming: `n` = minutes, 0 = daily.
+ *  Stocks: 4 am - 8 pm ET on trading days, only 9:30 - 4 (`ext` false, and daily); crypto never stops. */
+export function secondsLeft(now: number, n: number, o: { crypto: boolean; ext: boolean; trading: boolean; close?: number }): number | null {
+  if (o.crypto) { const d = n ? n * 60 : 86_400; return d - Math.floor(now / 1000) % d; }
+  const { mins } = etClock(now), sec = Math.floor(now / 1000) % 60, close = o.close ?? CLOSE;
+  if (!o.trading || mins < PRE || mins >= 1200) return null;
+  const rth = mins >= OPEN && mins < close;
+  if (!rth && (!n || !o.ext)) return null;
+  return (n ? (rth ? Math.min(close, bucketEnd(mins, n)) : bucketEnd(mins, n)) - mins : close - mins) * 60 - sec;
+}
+export const clockText = (s: number) => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60, p = (v: number) => String(v).padStart(2, '0'); return h ? `${h}:${p(m)}:${p(x)}` : `${p(m)}:${p(x)}`; };
+
 /** Fold oldest-first intraday bars (opening-time UTC ms) into `n`-minute session-anchored bars. */
 export function resampleIntraday(bars: Bar[], n: number): Bar[] {
   const out: Bar[] = [];

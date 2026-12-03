@@ -44,10 +44,11 @@ import { cleanDrawings, TOOL_POINTS, defaultTarget, type Drawing, type DrawKind,
 import { DrawLayer } from './drawLayer';
 import { drawStudy, computeInst, instLabel, lastValues, type StudyInst } from './studiesUi';
 import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/lib/chart/fixture';
-import { RESAMPLED, resampleIntraday, bucketStart } from '@/lib/chart/resample';
+import { RESAMPLED, resampleIntraday, bucketStart, clockText, secondsLeft } from '@/lib/chart/resample';
+import { getMarketDay } from '@/lib/marketCalendar';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
-import { ShapesPrimitive, type Shape } from './primitives';
+import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
 import EarningsMarks from './EarningsMarks';
 import { smartStops, type SmartResult } from '@/lib/chart/smartStop';
 
@@ -829,6 +830,18 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     }
   }), [bus, id]);
 
+  // Time left in the candle, under the last price on the axis. Redrawn each second in this browser only (no requests).
+  const countdownRef = useRef<CountdownLabel | null>(null);
+  useEffect(() => {
+    const tick = () => {
+      const b = barsRef.current[barsRef.current.length - 1], now = new Date();
+      const day = getMarketDay(now);
+      const left = !b || tf === 'W' ? null : secondsLeft(now.getTime(), TF_MIN[tf], { crypto: CRYPTO.test(sym), ext, trading: day.isTradingDay, close: day.status === 'early-close' ? 780 : 960 });
+      countdownRef.current?.set(left == null ? '' : clockText(left), b && b.c >= b.o ? pal.chart.candleUp : pal.chart.candleDown);
+    };
+    tick();
+    return poll(tick, 1000);
+  }, [sym, tf, ext, pal, chartGen]);
   // The price series, by chart type; drawings and overlays ride on it.
   useEffect(() => {
     const chart = chartRef.current;
@@ -845,6 +858,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     main.attachPrimitive(top);
     const layer = new DrawLayer();
     main.attachPrimitive(layer);
+    const countdown = new CountdownLabel(() => barsRef.current[barsRef.current.length - 1]?.c ?? null);
+    main.attachPrimitive(countdown);
+    countdownRef.current = countdown;
     layerRef.current = layer; candleRef.current = main; shapesRef.current = shapes; topShapesRef.current = top;
     vpRef.current = null;
     markersRef.current = createSeriesMarkers(main, []);

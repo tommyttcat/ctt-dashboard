@@ -95,8 +95,8 @@ ok('MACD uses 4 colours', new Set(m.colors!.hist.filter(Boolean)).size === 4);
 // ---- Bollinger (population stdev) ----
 // 2,4,4,4,5,5,7,9: mean 5, population stdev 2 -> upper 9, lower 1
 const bb = run('bb', closes([2, 4, 4, 4, 5, 5, 7, 9]), { len: 8, mult: 2 }).series;
-near('BB basis', bb.basis[7], 5);
-near('BB upper - basis = 2 * stdev', (bb.upper[7] as number) - (bb.basis[7] as number), 4);
+near('BB upper = 5 + 2 * stdev', bb.upper[7], 9);
+ok('BB has no middle line (owner, 3 Dec 2026)', !('basis' in bb));
 near('BB lower', bb.lower[7], 1);
 eq('BB warm-up', bb.upper[6], null);
 

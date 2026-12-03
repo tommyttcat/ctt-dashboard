@@ -8,7 +8,7 @@
  *   cols  — full-height background columns per bar (RMVE squeeze / expansion shading)
  */
 
-import type { IChartApi, ISeriesApi, ISeriesPrimitive, IPrimitivePaneView, IPrimitivePaneRenderer, SeriesType, Time, UTCTimestamp } from 'lightweight-charts';
+import type { IChartApi, ISeriesApi, ISeriesPrimitive, ISeriesPrimitiveAxisView, IPrimitivePaneView, IPrimitivePaneRenderer, SeriesType, Time, UTCTimestamp } from 'lightweight-charts';
 import type { CanvasRenderingTarget2D } from 'fancy-canvas';
 
 export type Shape =
@@ -199,5 +199,26 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
         }
       }
     });
+  }
+}
+
+/** Time left in the candle, on the price axis right under the last price, in its colour (owner, 3 Dec 2026, as TradingView). */
+export class CountdownLabel implements ISeriesPrimitive<Time> {
+  private series: ISeriesApi<SeriesType> | null = null;
+  private request: (() => void) | null = null;
+  private text = ''; private color = '';
+  constructor(private price: () => number | null) {}   // read at draw time, so it moves with every tick
+  private views: ISeriesPrimitiveAxisView[] = [{
+    coordinate: () => { const p = this.price(), y = p == null ? null : this.series?.priceToCoordinate(p); return y == null ? -100 : y + 15; },
+    text: () => this.text, textColor: () => '#ffffff', backColor: () => this.color,
+    visible: () => !!this.text && this.price() != null, tickVisible: () => false,
+  }];
+  attached(p: { series: unknown; requestUpdate: () => void }) { this.series = p.series as ISeriesApi<SeriesType>; this.request = p.requestUpdate; }
+  detached() { this.series = null; this.request = null; }
+  priceAxisViews() { return this.views; }
+  updateAllViews() {}
+  set(text: string, color: string) {
+    if (text === this.text && color === this.color) return;
+    this.text = text; this.color = color; this.request?.();
   }
 }
