@@ -1,4 +1,4 @@
-/* lib/chart/fillSound.ts — the sound when an order fills: a small bell, once for a buy, twice and lower for a sell. Made in the browser, no file.
+/* lib/chart/fillSound.ts — the sound when an order fills: two knocks on a wood block, up for a buy, down for a sell. Made in the browser, no file.
  * A browser allows sound only after a click, tap or key on the page, so the first one wakes it (armFillSound). With TapeDeck open in
  * two tabs only the first to notice plays it. */
 
@@ -26,20 +26,31 @@ export function playFill(dir: 'buy' | 'sell'): boolean {
   return true;
 }
 
-/** A small struck bell: a clear note with a bell's uneven overtones, each fading faster than the one below it, and a soft tap at the
- *  start. A buy rings once, high; a sell twice, lower. */
+/** A wood block (the owner's pick of six, 3 Dec 2026): two knocks, rising for a buy, falling for a sell. Each is a short low note, a
+ *  quick overtone and a tap of noise. */
 export function ring(c: AudioContext, to: AudioNode, dir: 'buy' | 'sell'): void {
-  const hits: [number, number][] = dir === 'buy' ? [[0, 1318.5]] : [[0, 987.77], [0.16, 783.99]];
-  for (const [at, hz] of hits) {
-    const t = c.currentTime + 0.01 + at;
-    for (const [mul, vol, fade] of [[1, 0.3, 1.1], [2, 0.1, 0.7], [2.76, 0.08, 0.45], [5.4, 0.035, 0.2]]) {
-      const o = c.createOscillator(), g = c.createGain();
-      o.frequency.value = hz * mul;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(vol, t + 0.003);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + fade);
-      o.connect(g).connect(to);
-      o.start(t); o.stop(t + fade + 0.02);
-    }
-  }
+  const tone = (hz: number, t: number, vol: number, fade: number) => {
+    const o = c.createOscillator(), g = c.createGain();
+    o.frequency.value = hz;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + fade);
+    o.connect(g).connect(to);
+    o.start(t); o.stop(t + fade + 0.02);
+  };
+  const tap = (t: number) => {
+    const n = c.createBufferSource(), b = c.createBuffer(1, Math.ceil(c.sampleRate * 0.02), c.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    n.buffer = b;
+    const f = c.createBiquadFilter(), g = c.createGain();
+    f.type = 'bandpass'; f.frequency.value = 2500; f.Q.value = 1;
+    g.gain.setValueAtTime(0.15, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.02);
+    n.connect(f).connect(g).connect(to);
+    n.start(t);
+  };
+  (dir === 'buy' ? [523, 784] : [784, 523]).forEach((hz, i) => {
+    const t = c.currentTime + 0.02 + i * 0.11;
+    tone(hz, t, 0.4, 0.35); tone(hz * 3.9, t, 0.12, 0.09); tap(t);
+  });
 }
