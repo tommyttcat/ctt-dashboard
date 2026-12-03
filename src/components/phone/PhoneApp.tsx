@@ -243,7 +243,7 @@ export default function PhoneApp() {
                   {vpciKeys.map(k => { const c = cells.find(x => x.key === k); return (
                     <button key={k} onClick={() => setTipKey(t => (t === k ? null : k))} className={`min-w-0 rounded ${tipKey === k ? 'bg-[var(--panel)]' : ''}`}>
                       <div className="text-[9px] uppercase tracking-[0.04em] text-[var(--muted)]">{k}</div>
-                      <div className="truncate text-[12px]" style={{ color: c ? VPCI_TONE_COLOR[c.tone] : 'var(--faint)' }}>{c?.text ?? '—'}</div>
+                      <div className="truncate text-[12px] font-light" style={{ color: c ? VPCI_TONE_COLOR[c.tone] : 'var(--faint)' }}>{c?.text ?? '—'}</div>
                     </button>
                   ); })}
                 </div>
