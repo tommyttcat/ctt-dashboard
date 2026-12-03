@@ -68,6 +68,8 @@ const CARD_ORDER = ['Setups Summary', 'Top Movers', '$Vol Summary', 'Oversold Bo
 const SCAN_ORDER = ['Stocks in Play', 'Daily Setups', 'EP9M', 'VCP', 'Swing', '10/21', '$Vol Scanner'];
 /* Liquid Leaders' lists at the very bottom, under their own heading (owner, 1 Dec 2026: "this can go to the bottom"). */
 const ORDER = [...CARD_ORDER, ...SCAN_ORDER, 'Liquid Leaders'];
+/* The phone's Movers screen: every card but Liquid Leaders, under Top Catalysts, the movers first (owner, 3 Dec 2026). */
+const PHONE_ORDER = ['Top Movers', '$Vol Summary', 'Setups Summary', 'Oversold Bounce', 'Social Sentiment', 'ETF Flow', 'Money Flow'];
 const isLeaders = (label: string) => label.startsWith('Liquid Leaders');
 const isScan = (label: string) => SCAN_ORDER.some(k => label === k);
 const FAV = 'Favorites';
@@ -452,8 +454,8 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
   );
 }
 
-/* `phone` (the phone app, owner 2 Dec 2026): only Favorites, Top Movers and $Vol Summary, in three screens picked by `show`
-   ('market' = dots, Market, Sectors; 'favs' = Favorites, always open; 'movers' = Top Catalysts, Top Movers, $Vol). Both stay mounted, so the swipe order
+/* `phone` (the phone app, owner 2 Dec 2026): Favorites and the dashboard's cards (no scan tables, no Liquid Leaders), in three screens picked by `show`
+   ('market' = dots, Market, Sectors; 'favs' = Favorites, always open; 'movers' = Top Catalysts, then PHONE_ORDER). Both stay mounted, so the swipe order
    runs through all of them. Lists start open; pop-ups open on a tap of the star or grade. */
 export default function Watchlists({ current, onPick, fixture, favorites, onRemoveFav, flags, onUnflag, phone = false, show = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; flags: Flags; onUnflag: (t: string, f: Flag) => void; phone?: boolean; show?: 'market' | 'favs' | 'movers' | null }) {
   const [lists, setLists] = useState<CardList[]>(fixture ? FIXTURE_LISTS : []);
@@ -541,7 +543,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   useEffect(() => { if (fixture) { setLists(FIXTURE_LISTS); return; } return subscribeCards(setLists); }, [fixture]);
   useEffect(() => { publishListingQuotes(quotes); }, [quotes]);   // the New listings pane shows each name's % from these
   useEffect(() => {
-    try { setOpened(new Set(JSON.parse(localStorage.getItem(phone ? 'ctt_phone_wl_open' : 'ctt_chart_wl_open') || (phone ? JSON.stringify([FAV, 'Top Movers', '$Vol Summary']) : '[]')))); } catch { /* none */ }
+    try { setOpened(new Set(JSON.parse(localStorage.getItem(phone ? 'ctt_phone_wl_open' : 'ctt_chart_wl_open') || (phone ? JSON.stringify([FAV, ...PHONE_ORDER]) : '[]')))); } catch { /* none */ }
   }, [phone]);
   const toggle = (label: string) => setOpened(prev => {
     const next = new Set(prev);
@@ -552,9 +554,10 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
 
   // Fixed order: the dashboard's cards as the dashboard lists them, then the scans as the Scanners page does.
   const shown = useMemo(() => {
-    const rank = (label: string) => { const i = ORDER.findIndex(k => label.startsWith(k)); return i < 0 ? ORDER.length : i; };
+    const order = phone ? PHONE_ORDER : ORDER;
+    const rank = (label: string) => { const i = order.findIndex(k => label.startsWith(k)); return i < 0 ? order.length : i; };
     // No Institutional Buys / Selling here (owner, 3 Dec 2026): the Large orders tab has them.
-    const all = lists.filter(l => l.tickers.length && !l.label.startsWith('Institutional Buys') && (!phone || isMover(l.label) || l.label === '$Vol Summary')).sort((a, b) => rank(a.label) - rank(b.label) || a.label.localeCompare(b.label));
+    const all = lists.filter(l => l.tickers.length && !l.label.startsWith('Institutional Buys') && !(phone && isLeaders(l.label))).sort((a, b) => rank(a.label) - rank(b.label) || a.label.localeCompare(b.label));
     const movers = all.filter(l => isMover(l.label));
     const pick = movers.find(l => l.label === moverTab) ?? movers.find(l => l.label === 'Top Movers') ?? movers[0];
     const cards = all.filter(l => !isMover(l.label) || l === pick);
@@ -562,6 +565,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     const tiers: Record<string, Tier> = {};
     for (const t of mine) for (const l of cards) { const tr = l.tiers[t]; if (tr) { tiers[t] = tr; break; } }
     // Favorites renders above Top Catalysts; under Catalysts come Social Sentiment, then the rest (owner, 1 Dec 2026).
+    if (phone) return [{ label: FAV, tickers: mine, tiers, rvol: {}, cnf: {} }, ...cards];
     const SS = 'Social Sentiment';
     return [...cards.filter(l => l.label === SS), { label: FAV, tickers: mine, tiers, rvol: {}, cnf: {} }, ...cards.filter(l => l.label !== SS)];
   }, [lists, mine, moverTab, phone]);
