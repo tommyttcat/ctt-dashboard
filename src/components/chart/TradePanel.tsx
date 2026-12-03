@@ -17,7 +17,7 @@ import { subscribeTick } from '@/lib/chart/liveTicks';
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
 type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null };
 type Ord = { id: string; symbol: string; side: string; qty: number | null; filled: number | null; type: string; limit: number | null; stop: number | null; tif: string; ext: boolean; status: string };
-type Data = { configured: boolean; broker?: string; env?: string; connected?: boolean; maxOrderUsd?: number | null; error?: string; account?: Acct; positions?: Pos[]; orders?: Ord[] };
+type Data = { configured: boolean; broker?: string; env?: string; connected?: boolean; maxOrderUsd?: number | null; acctTail?: string; error?: string; account?: Acct; positions?: Pos[]; orders?: Ord[] };
 
 const money = (v: number | null | undefined, dp = 2) => (v == null ? '—' : `${v < 0 ? '−' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })}`);
 const signed = (v: number | null | undefined) => (v == null ? '—' : `${v >= 0 ? '+' : '−'}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
@@ -103,7 +103,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   const live = d?.env === 'live', where = d?.broker === 'tradestation' ? (live ? 'TradeStation LIVE' : 'TradeStation practice') : 'Alpaca paper';
   const head = (
     <h3 title={live ? 'TradeStation live account: real money' : 'Simulated money'} className="mb-1 flex shrink-0 items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">
-      Trade<span className={live ? 'rounded bg-[var(--down)] px-1.5 text-white' : ''}>{live ? where : `· ${where}`}</span>
+      Trade<span className={live ? 'rounded bg-[var(--down)] px-1.5 text-white' : ''}>{live ? where : `· ${where}`}{d?.acctTail ? ` ··${d.acctTail}` : ''}</span>
     </h3>
   );
   if (fixture) return <>{head}<p className="mb-2 text-[var(--muted)]">Trading is off in sample mode.</p></>;

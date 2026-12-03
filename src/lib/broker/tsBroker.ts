@@ -108,7 +108,7 @@ export async function tsSnapshot() {
   const b = bal.Balances?.[0] ?? {}, equity = num(b.Equity), today = num(b.TodaysProfitLoss);
   if (equity) await recordEquity(a, equity).catch(() => { /* the chart only */ });
   return {
-    configured: true, broker: 'tradestation', env, paper: env === 'sim', maxOrderUsd: maxUsd(),
+    configured: true, broker: 'tradestation', env, paper: env === 'sim', maxOrderUsd: maxUsd(), acctTail: decodeURIComponent(a).slice(-4),   // which account, on screen (3 Dec 2026)
     account: { equity, lastEquity: open ?? (equity != null && today != null ? equity - today : null), cash: num(b.CashBalance), buyingPower: num(b.BuyingPower), status: null, blocked: false },
     positions: (pos.Positions ?? []).map(p => {
       const q = Math.abs(num(p.Quantity) ?? 0), qty = /short/i.test(String(p.LongShort)) ? -q : q;
