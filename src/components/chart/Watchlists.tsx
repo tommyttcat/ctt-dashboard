@@ -207,7 +207,7 @@ function MarketCard({ fixture }: { fixture: boolean }) {
     <section className="rounded-xl bg-[var(--raise)] overflow-hidden mb-2.5 px-3.5 py-3">
       <div className="flex items-center gap-2.5 mb-2.5">
         <span className="w-2 h-2 rounded-full shrink-0" style={{ background: m?.tone === 'BULLISH' ? 'var(--up)' : m?.tone === 'BEARISH' ? 'var(--down)' : 'var(--warn)' }} />
-        <span className="font-medium text-[13px]">Market</span>
+        <span className="font-semibold text-[13px]">Market</span>
       </div>
       {st && st.tiles.length > 0 && (
         <div className="grid grid-cols-12 gap-1.5 mb-4">
@@ -217,7 +217,7 @@ function MarketCard({ fixture }: { fixture: boolean }) {
               style={{ gridColumn: `span ${i < 4 || st.tiles.length <= 4 ? 3 : 12 / Math.min(4, Math.max(1, st.tiles.length - 4)) | 0}` }} title={`${t.label}: ${t.value}${t.sub ? ' · ' + t.sub : ''}`}>
               <div className="text-[8px] uppercase tracking-[0.08em] text-[var(--faint)] truncate">{TILE_SHORT[t.label] ?? t.label}</div>
               {/* As the dashboard draws them: big movers up ▲ green / down ▼ red; a value with a direction coloured and arrowed. */}
-              <div className="text-[11.5px] font-medium tabular-nums whitespace-nowrap" style={{ color: t.dir ? (t.dir > 0 ? 'var(--up)' : 'var(--down)') : TONE_COLOR[t.color] }}>
+              <div className="text-[12px] font-semibold tabular-nums whitespace-nowrap" style={{ color: t.dir ? (t.dir > 0 ? 'var(--up)' : 'var(--down)') : TONE_COLOR[t.color] }}>
                 {t.split ? <><span className="text-[var(--up)]">{t.split[0]}▲</span><span className="text-[var(--faint)] mx-1.5">/</span><span className="text-[var(--down)]">{t.split[1]}▼</span></>
                   : <>{t.value}{t.dir ? <span className="text-[8px] ml-0.5">{t.dir > 0 ? '▲' : '▼'}</span> : null}</>}
               </div>
