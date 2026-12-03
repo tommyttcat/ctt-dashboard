@@ -3,6 +3,7 @@
 import { publishCard, rvolOf, cnfOf } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { cachedJson } from '@/lib/scannerLatest';
+import { poll } from '@/lib/poll';
 import TickerChartHover, { useFreezeWhileChartOpen, WatchlistBtn } from './TickerChartHover';
 import { WatchlistToggle } from './WatchlistPanel';
 import { CatalystChip, NewsStars } from '@/lib/catalyst';
@@ -261,7 +262,8 @@ export default function DollarVolumeScanner() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  // Every 5 minutes while the tab is seen (2 Dec 2026): it loaded once and leaned on the page reload, which TapeDeck no longer does.
+  useEffect(() => { load(); return poll(load, 300_000); }, [load]);
 
   /* ONE band at a time. These were additive, which made "Micro + Small" a
      thing you could ask for but not a thing anyone wanted — the question the
