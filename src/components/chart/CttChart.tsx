@@ -46,6 +46,7 @@ import DashPanel from './DashPanel';
 import dynamic from 'next/dynamic';
 import { subscribeBroker, type BusOrder, type BusPos } from '@/lib/chart/brokerBus';
 import { getSmartPrefs } from '@/lib/chart/smartPrefs';
+import { getQty, setQty } from '@/lib/chart/hotQty';
 import { watchForKill } from '@/lib/chart/crashReport';
 import { breakEvenStep, nextCandleStop } from '@/lib/chart/smartStop';
 import { getTrails, inHours, runTrailer, startTrail, stopTrail, trailerLeads } from '@/lib/chart/trailer';
@@ -315,8 +316,8 @@ export default function CttChart() {
   const tfTypeRef = useRef('');
   tfTypeRef.current = tfType;
   useEffect(() => { if (!tfType) return; const id = setTimeout(() => setTfType(''), 4000); return () => clearTimeout(id); }, [tfType]);
-  /* ⇧Q: type the hotkey share count on the chart (owner, 2 Dec 2026) — digits, ⏎ saves to ctt_trade_qty (the Trade
-     panel's "Hotkey shares"), Esc cancels. null = not typing. */
+  /* ⇧Q: type the hotkey share count on the chart (owner, 2 Dec 2026) — digits, ⏎ saves it for this chart window (lib/chart/hotQty;
+     the Trade panel's "Hotkey shares" shows the active window's), Esc cancels. null = not typing. */
   const [qtyType, setQtyType] = useState<string | null>(null);
   const qtyTypeRef = useRef<string | null>(null);
   qtyTypeRef.current = qtyType;
@@ -346,6 +347,10 @@ export default function CttChart() {
   const handles = useRef(new Map<string, PaneHandle>());
 
   const activePane = ws.panes.find(p => p.id === ws.active) ?? ws.panes[0];
+  /* The window the hotkeys act on, read at the moment of the press: two windows can show the same ticker with different shares. */
+  const winRef = useRef(activePane.id);
+  winRef.current = activePane.id;
+  useEffect(() => { setQtyType(null); }, [activePane.id]);   // another window clicked mid-typing: nothing is saved
 
   // ---- chart tabs ----
   /* "News" (was "Dash", news only since 3 Dec 2026) sits before the chart tabs. */
@@ -541,7 +546,7 @@ export default function CttChart() {
   const placeStop = useCallback((s: string, price: number, last: number | null) => {
     const px = Math.round(price * 100) / 100;
     if (fixture) { setFlash(`Sample mode · stop ${s} @ ${px.toFixed(2)} (not sent)`); return; }
-    const qty = Number(localStorage.getItem('ctt_trade_qty')) || 0;
+    const qty = Number(getQty(winRef.current)) || 0;
     setFlash(`Stop ${s} @ ${px.toFixed(2)}…`);
     fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: s, intent: 'stop', stop: px, price: last, qty }) })
       .then(r => r.json()).then(j => setFlash(j.message || 'Stop not sent')).catch(() => setFlash('Stop not sent — network error'))
@@ -750,9 +755,9 @@ export default function CttChart() {
           const v = qtyTypeRef.current;
           setQtyType(null);
           if (v) {
-            try { localStorage.setItem('ctt_trade_qty', v); } catch { /* storage off */ }
+            setQty(winRef.current, v);
             window.dispatchEvent(new Event('ctt-broker-refresh'));
-            setFlash(`Hotkey shares: ${Number(v).toLocaleString()}`);
+            setFlash(`This window’s hotkey shares: ${Number(v).toLocaleString()}`);
           }
         }
         return;
@@ -831,7 +836,7 @@ export default function CttChart() {
         const okPrice = !!pinfo && pinfo.sym === sym && pinfo.last != null;
         if (!okPrice && intent !== 'flatten') { setFlash(`${sym} chart still loading — not sent`); return; }   // flatten never waits on the chart
         hotLock.current = Date.now();
-        const qty = Number(localStorage.getItem('ctt_trade_qty')) || 0;
+        const qty = Number(getQty(winRef.current)) || 0;
         const limit = localStorage.getItem('ctt_trade_limit') === '1';
         setFlash(`${intent === 'flatten' ? 'Flattening' : intent === 'buy' ? 'Buying' : 'Selling'} ${sym}…`);
         fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent, qty, limit, price: okPrice ? pinfo!.last : null }) })
@@ -1181,7 +1186,7 @@ export default function CttChart() {
           {dash && !barBetween && <DashPanel fixture={fixture} onPick={t => { setDash(false); go(t); }} />}
           {(tfType || flash || qtyType != null) && (
             <div className="pointer-events-none absolute left-1/2 top-[28%] -translate-x-1/2 z-40 rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-4 py-2.5 text-[13px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
-              {qtyType != null ? <span className="tabular-nums">Hotkey shares <b className="text-[var(--accent)]">{qtyType ? Number(qtyType).toLocaleString() : <span className="text-[var(--faint)] font-normal">{Number(localStorage.getItem('ctt_trade_qty')) || 0}</span>}</b> <span className="text-[var(--faint)]">⏎ · Esc</span></span>
+              {qtyType != null ? <span className="tabular-nums">{activePane.sym} {activePane.tf} · hotkey shares <b className="text-[var(--accent)]">{qtyType ? Number(qtyType).toLocaleString() : <span className="text-[var(--faint)] font-normal">{Number(getQty(activePane.id)) || 0}</span>}</b> <span className="text-[var(--faint)]">⏎ · Esc</span></span>
                 : tfType ? <span className="tabular-nums">Timeframe <b className="text-[var(--accent)]">{tfType}</b> <span className="text-[var(--faint)]">⏎</span></span> : flash}
             </div>
           )}
@@ -1465,7 +1470,7 @@ export default function CttChart() {
                   <span className="h-[3px] w-10 rounded-full bg-[var(--line2)] group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
                 </div>
                 <div className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-1">
-                  <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} slid={tradeH != null} />
+                  <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} slid={tradeH != null} win={activePane.id} />
                 </div>
               </>, ticketHost)}
           </DockAside>

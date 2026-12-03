@@ -14,6 +14,7 @@ import { publishBroker, publishPl } from '@/lib/chart/brokerBus';
 import type { LivePos } from '@/lib/broker/streamParse';
 import { setSmartPrefs } from '@/lib/chart/smartPrefs';
 import { subscribeTick } from '@/lib/chart/liveTicks';
+import { getQty, setQty as keepQty } from '@/lib/chart/hotQty';
 import { FillWatch } from '@/lib/chart/fills';
 import { armFillSound, playFill } from '@/lib/chart/fillSound';
 
@@ -34,7 +35,9 @@ function rthNow(): boolean {
   return m >= 570 && m < 960;
 }
 
-export default function TradePanel({ sym, last, fixture, onPick, slid = false, ask, wantSide = null }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void; slid?: boolean;
+export default function TradePanel({ sym, last, fixture, onPick, slid = false, ask, wantSide = null, win }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void; slid?: boolean;
+  /** The chart window the hotkey shares belong to (lib/chart/hotQty); unset on the phone. */
+  win?: string;
   /** The phone app: every order, cancel and close is confirmed here first. Unset: fires at once, as on the big chart. */
   ask?: (title: string, lines: [string, string][], yes: string, danger: boolean) => Promise<boolean>;
   wantSide?: { side: 'buy' | 'sell'; at: number } | null }) {
@@ -112,13 +115,14 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     document.addEventListener('visibilitychange', vis);
     return () => { document.removeEventListener('visibilitychange', vis); lock.abort(); close(); };
   }, [heldKey, waiting, fixture, d?.broker, load]);
-  /* Shares per ⇧B / ⇧S press, remembered in this browser (ctt_trade_qty, read by CttChart's hotkeys). */
-  const [hotQty, setHotQty] = useState(() => (typeof window === 'undefined' ? '' : localStorage.getItem('ctt_trade_qty') || ''));
+  /* Shares per ⇧B / ⇧S press, one count per chart window, remembered in this browser (lib/chart/hotQty, read by CttChart's hotkeys). */
+  const [, bumpQty] = useState(0);
+  const hotQty = getQty(win);
   // The chart's hotkeys refresh this at once (CttChart dispatches ctt-broker-refresh after each press).
   /* ⇧L limit mode (ctt_trade_limit), flipped by CttChart's hotkey or the chip below. */
   const [limitMode, setLimitMode] = useState(() => typeof window !== 'undefined' && localStorage.getItem('ctt_trade_limit') === '1');
   useEffect(() => {
-    const on = () => { load(); setLimitMode(localStorage.getItem('ctt_trade_limit') === '1'); setHotQty(localStorage.getItem('ctt_trade_qty') || ''); };
+    const on = () => { load(); setLimitMode(localStorage.getItem('ctt_trade_limit') === '1'); bumpQty(x => x + 1); };
     window.addEventListener('ctt-broker-refresh', on);
     return () => window.removeEventListener('ctt-broker-refresh', on);
   }, [load]);
@@ -225,7 +229,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       {!ask && <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
         <label className="flex items-center gap-1.5"><span className="whitespace-nowrap text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Hotkey shares</span>
           <input data-hotkeys="pass" inputMode="numeric" value={hotQty} placeholder="0"
-            onChange={e => { const v = e.target.value.replace(/[^0-9]/g, ''); setHotQty(v); try { localStorage.setItem('ctt_trade_qty', v); } catch { /* storage off */ } }}
+            onChange={e => { const v = e.target.value.replace(/[^0-9]/g, ''); keepQty(win, v.slice(0, 6)); bumpQty(x => x + 1); }}
             className="h-7 w-16 rounded-md bg-[var(--raise)] border border-[var(--line)] px-2 text-right text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" /></label>
         <button onClick={() => { const v = !limitMode; setLimitMode(v); try { localStorage.setItem('ctt_trade_limit', v ? '1' : '0'); } catch { /* storage off */ } }}
           title="⇧L — limit mode: ⇧B / ⇧S send limits at the last price ± 0.05% (min 1¢: buys above, sells below) instead of market orders. Outside regular hours they are always limits priced that way."
