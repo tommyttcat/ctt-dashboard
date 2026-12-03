@@ -1823,7 +1823,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   }, [active, sym, tf, barsKey, view, daily, today, bdrdOut, bdrdBase, smartPx]);
   const smartPrefs = useSyncExternalStore(subscribeSmartPrefs, getSmartPrefs, serverSmartPrefs);
   const heldQty = broker.positions.find(x => x.symbol === sym)?.qty ?? 0;
-  const smartNow = !phone && smartPrefs.on && smart ? smart[heldQty > 0 ? 'long' : heldQty < 0 ? 'short' : smartPrefs.side] : null;
+  /* A stop already working on this side → no Smart STP line (owner, 3 Dec 2026). */
+  const exitSide = heldQty < 0 || (!heldQty && smartPrefs.side === 'short') ? 'buy' : 'sell';
+  const stopSet = broker.orders.some(o => o.symbol === sym && o.side === exitSide && /stop|trail/.test(o.type) && o.status !== 'pending_cancel');
+  const smartNow = !phone && !stopSet && smartPrefs.on && smart ? smart[heldQty > 0 ? 'long' : heldQty < 0 ? 'short' : smartPrefs.side] : null;
   const smartAt = smartNow?.ok ? smartNow.stop : null;
   useEffect(() => {
     const candle = candleRef.current;

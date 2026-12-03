@@ -9,7 +9,7 @@ export const COINS = ['BTC', 'ETH', 'SOL', 'XRP'] as const;
 export interface CryptoItem { id: string; coins: string[]; title: string; summary: string; url: string; publishedUtc: string; publisher: string }
 
 /* Price guesses, wallet-watching and recap pages: nothing about why the price moved. */
-const NOISE = /price (prediction|analysis|forecast|outlook|target)|predicts?\b|\bwhat['’]?s next\b|trending now|market radar|liquidity radar|interest index|korea|reactivates|dormant|santa rally|on the cards|best crypto|presale|top \d+ (crypto|coins|altcoins)|how to buy|next 100x|could hit|is next\??$|in focus$|buying opportunity/i;
+const NOISE = /price (prediction|analysis|forecast|outlook|target)|predicts?\b|\bwhat['’]?s next\b|trending now|market radar|liquidity radar|interest index|korea|reactivates|awakens?\b|dormant|satoshi-era|og wallets?|santa rally|on the cards|best crypto|presale|top \d+ (crypto|coins|altcoins)|how to buy|next 100x|could hit|is next\??$|in focus$|buying opportunity/i;
 const SPONSORED = /sponsored|press release|partner content|casino|betting/i;
 const PER_PUBLISHER = 2, MAX = 14;
 
