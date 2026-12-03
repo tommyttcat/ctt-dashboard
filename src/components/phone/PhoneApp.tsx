@@ -2,7 +2,7 @@
 
 /* components/phone/PhoneApp.tsx — TapeDeck on the phone, the app at /tapedeck/phone (owner, 2 Dec 2026: "something I can look at when I'm on my
  * phone… only need to see one chart at a time"). Six screens built from the big chart's own parts:
- *   Market  QQQ / SPY dots, Market, Sectors       Favorites       Movers  Top Catalysts, Top Movers, $Vol Summary
+ *   Market  QQQ / SPY dots, Market, Sectors       Movers  Top Catalysts, Top Movers, $Vol Summary       Favorites
  *   Chart   one chart (VPCI Day Trader Mobile), scans, RS, stage, newest headline, Buy / Sell (no RMVE or Smart STP: owner)
  *   Trades  account, positions, ticket, orders (everything asks first: ./confirm)
  *   Alerts  Sum Alerts, Econ Events, Earnings, Large Orders, price alerts
@@ -28,8 +28,8 @@ import { ConfirmHost, ask } from './confirm';
 type Tab = 'market' | 'favs' | 'movers' | 'chart' | 'trades' | 'alerts';
 const TABS: [Tab, string, React.ReactNode][] = [
   ['market', 'Market', <path key="a" d="M3 12h4l3-8 4 16 3-8h4" />],
-  ['favs', 'Favorites', <path key="f" d="M12 4l2.5 5.1 5.6.8-4 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4-4 5.6-.8z" />],
   ['movers', 'Movers', <path key="b" d="M4 17l6-6 4 4 6-8M15 7h5v5" />],
+  ['favs', 'Favorites', <path key="f" d="M12 4l2.5 5.1 5.6.8-4 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4-4 5.6-.8z" />],
   ['chart', 'Chart', <path key="c" d="M7 4v3m0 8v5M5 7h4v8H5zM17 3v4m0 6v6M15 7h4v6h-4z" />],
   ['trades', 'Trades', <path key="d" d="M4 8h16v11H4zM9 8V5h6v3M4 13h16" />],
   ['alerts', 'Alerts', <path key="e" d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20h4" />],
@@ -173,7 +173,7 @@ export default function PhoneApp() {
       `}</style>
       {ready && (
         <div className="relative min-h-0 flex-1">
-          {/* Market, Favorites and Movers are one list component, so the swipe order runs through both. */}
+          {/* Market, Movers and Favorites are one list component, so the swipe order runs through both. */}
           <div className={`absolute inset-0 ${scroll} ${tab === 'market' || tab === 'favs' || tab === 'movers' ? '' : 'invisible pointer-events-none'}`}>
             <Watchlists phone show={tab === 'movers' || tab === 'favs' ? tab : 'market'} current={sym} onPick={go} fixture={fixture} favorites={favs} onRemoveFav={toggleFav} />
           </div>

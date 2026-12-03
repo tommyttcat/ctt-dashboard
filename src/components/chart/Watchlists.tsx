@@ -776,6 +776,12 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
             );
   };
 
+  // After Movers on the phone, so a swipe runs in the tabs' order.
+  const favList = (
+      <div className={phone && show !== 'favs' ? 'hidden' : phone ? 'px-3 py-3' : 'px-3 pb-2.5'}>
+        {shown.map((l, li) => (l.label === FAV ? renderList(l, li) : null))}
+      </div>
+  );
   return (
     <div ref={rootRef} className="text-[12px]"
       onClickCapture={e => { const r = (e.target as HTMLElement).closest<HTMLElement>('[data-wl-row]'); if (r) atRow.current = { list: r.dataset.wlList ?? '', t: r.dataset.wlRow! }; }}>
@@ -785,9 +791,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
         <SectorsCard onPick={onPick} current={current} fixture={fixture} />
       </div>
       {/* The Watchlists heading and Favorites sit above Top Catalysts (owner, 1 Dec 2026). */}
-      <div className={phone && show !== 'favs' ? 'hidden' : phone ? 'px-3 py-3' : 'px-3 pb-2.5'}>
-        {shown.map((l, li) => (l.label === FAV ? renderList(l, li) : null))}
-      </div>
+      {!phone && favList}
       <div className={phone && show !== 'movers' ? 'hidden' : phone ? 'px-3 pt-3' : 'px-3'}>
         <CatalystsCard onPick={onPick} current={current} quotes={quotes} fixture={fixture} onTickers={setCatTickers} metric={metric} showExt={showExt} tierOf={tierOf} dimCnf={dimCnf} phone={phone} />
       </div>
@@ -797,6 +801,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
           {shown.map((l, li) => (l.label === FAV ? null : renderList(l, li)))}
         </div>
       </div>
+      {phone && favList}
     </div>
   );
 }
