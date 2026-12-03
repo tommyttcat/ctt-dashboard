@@ -10,6 +10,7 @@ const FULL_ACCESS_TIERS = ['pro', ...TRIAL_TIERS];
 
 const ROUTE_TIERS: [string, string[]][] = [
   ['/admin', ['__admin__']],
+  ['/tapedeck', ['__admin__']],
   ['/dashboard', [...FULL_ACCESS_TIERS, 'core']],
   ['/analyst', [...FULL_ACCESS_TIERS, 'core']],
   /* Built entirely from the scan pool the dashboard already shows core, so
@@ -119,5 +120,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/', '/login', '/pricing', '/dashboard', '/analyst', '/news', '/confluence', '/track', '/scanners', '/admin', '/admin/chart', '/admin/phone', '/invite', '/subscribe', '/welcome'],
+  matcher: ['/', '/login', '/pricing', '/dashboard', '/analyst', '/news', '/confluence', '/track', '/scanners', '/admin', '/tapedeck', '/tapedeck/phone', '/invite', '/subscribe', '/welcome'],
 };

@@ -23,7 +23,7 @@
  * candles, hairline dividers, tabular numbers; follows the site's dark / light switch. Desktop
  * first: watchlists on the left, tool rail, charts, CTT panel on the right, status bar.
  *
- * Dev only: /admin/chart?fixture=1 on localhost draws sample data and makes no network calls.
+ * Dev only: /tapedeck?fixture=1 on localhost draws sample data and makes no network calls.
  *
  * Chart engine attribution (Apache-2.0 licence of lightweight-charts): the on-chart logo is off
  * (owner, 1 Dec 2026), so the licence's link requirement is met by the "Chart engine by
@@ -1047,7 +1047,7 @@ export default function CttChart() {
       {/* ---------------- header ---------------- */}
       <header className={`relative z-30 ${barUp ? 'h-14' : 'h-11'} shrink-0 flex items-center gap-2 px-3 border-b border-[var(--line)] bg-[var(--panel)]`}>
         <div className={`flex items-center gap-2 ${barUp ? 'shrink-0' : 'flex-1 basis-0 min-w-max'}`}>
-        <a href="/dashboard" title="Back to the dashboard" className="shrink-0 opacity-90 hover:opacity-100"><img src="/logo.svg" alt="CTT" className="ctt-logo h-6 w-auto" /></a>
+        <a href="/dashboard" title="Back to the dashboard" className="shrink-0 opacity-90 hover:opacity-100"><span className="flex items-center gap-2"><img src="/logo.svg" alt="" className="ctt-logo h-6 w-auto" /><span className="hidden md:inline text-[14px] font-semibold tracking-[-0.01em]">TapeDeck</span></span></a>
         <span className="w-px h-6 bg-[var(--line)]" />
         <span className="hidden md:block"><HeadBtn active={watchOpen} onClick={() => setWatchOpen(o => !o)} label="Watchlists"><IconList /></HeadBtn></span>
         </div>
@@ -1211,7 +1211,7 @@ export default function CttChart() {
             footer={<div ref={setTicketHost} style={tradeH != null ? { height: tradeH } : undefined} className="flex shrink-0 flex-col bg-[var(--panel)] text-[12px] leading-[1.55] empty:hidden md:max-h-[85%]" />}>
             {/* In the ATHI-on-top layouts these are tabs in the top row instead (owner, 2 Dec 2026). */}
             {topN(grid) !== 1 && <TodayEvents current={sym} onPick={go} fixture={fixture} />}
-            <Section title="On CTT today">
+            <Section title={`${sym} today`} clear>
               <div className="grid grid-cols-[0.8fr_0.8fr_1.2fr_1.2fr] gap-1.5 mb-3">   {/* RS / Stage are short; RMVE and MCAP get the room */}
                 <Stat label="RS" tip={`12-month relative strength percentile${ctx?.rsAsOf ? `, as of ${ctx.rsAsOf}` : ''}.${ctx?.rsReason ? ' ' + ctx.rsReason : ''}`}>
                   <span style={{ color: rsColor(ctx?.rs ?? null) }}>{ctx?.rs ?? '—'}</span>
@@ -1588,10 +1588,11 @@ function Switch({ on }: { on: boolean }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+/** `clear`: the title starts past the column's pin button, which sits over its corner. */
+function Section({ title, children, clear = false }: { title: string; children: React.ReactNode; clear?: boolean }) {
   return (
     <section className="px-4 py-4 border-b border-[var(--line)] text-[12px] leading-[1.55]">
-      <h3 className="mb-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">{title}</h3>
+      <h3 className={`mb-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)] ${clear ? 'md:pl-4' : ''}`}>{title}</h3>
       {children}
     </section>
   );

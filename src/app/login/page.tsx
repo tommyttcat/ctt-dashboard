@@ -72,7 +72,7 @@ export default function LoginPage() {
       await fetch(u.pathname + u.search, { credentials: 'include', redirect: 'manual' });
       const ok = await fetch('/api/auth/session', { cache: 'no-store' }).then(r => r.json()).then(j => !!(j?.user || j?.email || j?.session || j?.authenticated)).catch(() => false);
       const app = window.matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
-      if (ok) window.location.href = app ? '/admin/phone' : '/dashboard';
+      if (ok) window.location.href = app ? '/tapedeck' : '/dashboard';
       else setError('That link has expired. Ask for a new one.');
     } catch { setError('Network error. Please try again.'); } finally { setLoading(false); }
   }

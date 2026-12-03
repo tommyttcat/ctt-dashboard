@@ -1,6 +1,6 @@
 'use client';
 
-/* components/phone/PhoneApp.tsx — CTT Pocket, the phone app at /admin/phone (owner, 2 Dec 2026: "something I can look at when I'm on my
+/* components/phone/PhoneApp.tsx — TapeDeck on the phone, the app at /tapedeck/phone (owner, 2 Dec 2026: "something I can look at when I'm on my
  * phone… only need to see one chart at a time"). Five screens built from the big chart's own parts:
  *   Market  QQQ / SPY dots, Market, Sectors, Favorites       Movers  Top Catalysts, Top Movers, $Vol Summary
  *   Chart   one chart (VPCI Day Trader Mobile), scans, RS, stage, RMVE, Smart STP, newest headline, Buy / Sell

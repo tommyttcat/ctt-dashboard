@@ -1,7 +1,7 @@
 /* lib/chart/fixture.ts — sample data for looking at the CTT chart locally (dev only).
  *
  * `next dev` here is wired to PRODUCTION KV (CLAUDE.md), and the chart's routes are admin-only,
- * so the page cannot be seen locally with real data. `/admin/chart?fixture=1` on localhost draws
+ * so the page cannot be seen locally with real data. `/tapedeck?fixture=1` on localhost draws
  * this made-up random walk instead and makes NO network calls — nothing reads or writes KV.
  * CttChart ignores the flag outside development.
  */

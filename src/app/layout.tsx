@@ -23,7 +23,7 @@ export const metadata: Metadata = {
  * polling that exhausted the KV quota on 12 Aug 2026. It also read as a bounce
  * in analytics on exactly the pages meant to rank.
  */
-const REFRESH_ROUTES = /^\/(?:dashboard|analyst|confluence|scanners|admin)(?:\/|$)/;
+const REFRESH_ROUTES = /^\/(?:dashboard|analyst|confluence|scanners|admin|tapedeck)(?:\/|$)/;
 
 const THEME_AND_REFRESH = [
   `try{if(localStorage.getItem('ctt-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}`,

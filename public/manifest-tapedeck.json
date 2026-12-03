@@ -1,12 +1,12 @@
 {
-  "id": "/admin/phone",
-  "name": "CTT Pocket",
-  "short_name": "CTT Pocket",
+  "id": "/tapedeck",
+  "name": "TapeDeck",
+  "short_name": "TapeDeck",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
   ],
-  "start_url": "/admin/phone",
+  "start_url": "/tapedeck",
   "scope": "/",
   "display": "standalone",
   "background_color": "#070b14",
