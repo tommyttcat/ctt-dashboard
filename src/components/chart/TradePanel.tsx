@@ -69,7 +69,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       setD(j);
       // The chart panes draw these as price lines (lib/chart/brokerBus).
       if (j.account) (fills.current ??= new FillWatch()).all(j.positions ?? [], began).forEach(f => playFill(f.dir));
-      if (j.account) (stops.current ??= new StopWatch()).all(j.positions ?? [], j.orders ?? []).forEach(m => playStopMove(m.key));
+      if (j.account) (stops.current ??= new StopWatch()).all(j.positions ?? [], j.orders ?? []).forEach(m => playStopMove(m.symbol));
       if (j.account) publishBroker({ orders: j.orders ?? [], positions: j.positions ?? [] });
     }).catch(() => setD(prev => prev ?? { configured: true, error: 'no answer' }));
   }, [fixture]);

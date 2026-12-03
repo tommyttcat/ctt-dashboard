@@ -256,9 +256,24 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
       // It never loosens a stop that is already there.
       const had = exits.find(o => o.type === 'stop' || o.type === 'stop_limit')?.stop ?? null;
       if (smart && had != null && (long ? had >= at : had <= at)) return no(`Your ${sym} stop at ${had.toFixed(2)} is already as tight or tighter — left alone`);
+      /* A lone working stop for the whole position is changed in one call (owner, 3 Dec 2026: moving it "seems delayed"): quicker, and
+         the position is never without a stop in between. Refused or unclear → read again and do it the old way, below. */
+      const lone = exit === 'sl' && exits.length === 1 && exits[0].type === 'stop' && exits[0].qty === Math.abs(held) && !exits[0].filled ? exits[0] : null;
+      let working2 = exits;
+      if (lone) {
+        try {
+          const j = await api<{ Error?: string; Message?: string }>(`/orderexecution/orders/${encodeURIComponent(lone.id)}`, { method: 'PUT', body: JSON.stringify({ StopPrice: px(at) }) });
+          if (j?.Error) throw new Error(j.Message || j.Error);
+          console.log('[ts/move]', tsEnv(), sym, px(at), lone.id);
+          return { ok: true, message: `${tag()}${name} ${Math.abs(held)} ${sym} @ ${at.toFixed(2)}${rth ? '' : ' · works from the open'}` };
+        } catch (e) {
+          console.error('[ts/move] refused', sym, (e as Error).message.slice(0, 200));
+          working2 = (await openOrders(sym)).filter(o => o.side === exitSide);
+        }
+      }
       const sl = exit === 'sl' ? at : exits.find(o => o.type === 'stop' || o.type === 'stop_limit')?.stop ?? null;
       const tp = exit === 'tp' ? at : exits.find(o => o.type === 'limit')?.limit ?? null;
-      await cancelAll(exits, sym);
+      await cancelAll(working2, sym);
       const left = Math.abs((await position(sym)).qty);
       if (!left) return no(`The ${sym} position closed while its orders were being replaced`);
       const slBody = sl != null ? orderBody(acctId, sym, exitAction, left, { type: 'stop', stop: sl, duration: 'GTC' }) : null;

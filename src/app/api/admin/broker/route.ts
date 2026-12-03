@@ -121,7 +121,7 @@ export async function PATCH(req: NextRequest) {
   if (stp) body.stop_price = stp;
   if (!lim && !stp) return NextResponse.json({ error: 'no new price' }, { status: 400, headers: NO_STORE });
   if (tsConfigured()) {
-    try { await tsReplace(id, { limit: lim ? Number(lim) : undefined, stop: stp ? Number(stp) : undefined }); return NextResponse.json({ ok: true, id }, { headers: NO_STORE }); } catch (e) { return tsError(e); }
+    try { await tsReplace(id, { limit: lim ? Number(lim) : undefined, stop: stp ? Number(stp) : undefined }); return NextResponse.json({ ok: true, id }, { headers: NO_STORE }); } catch (e) { console.error('[ts/move] refused', id, (e as Error).message?.slice(0, 200)); return tsError(e); }
   }
   /* A dragged SL / TP that is half of a pair (OCO): re-send the pair with the new price (review, 2 Dec 2026). */
   const all = await alpaca<any[]>('orders?status=open&limit=200&nested=true');

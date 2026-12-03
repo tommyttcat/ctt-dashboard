@@ -46,6 +46,7 @@ import DashPanel from './DashPanel';
 import dynamic from 'next/dynamic';
 import { subscribeBroker, type BusOrder, type BusPos } from '@/lib/chart/brokerBus';
 import { getSmartPrefs } from '@/lib/chart/smartPrefs';
+import { playStopMove } from '@/lib/chart/fillSound';
 import { getQty, setQty } from '@/lib/chart/hotQty';
 import { watchForKill } from '@/lib/chart/crashReport';
 import { breakEvenStep, nextCandleStop } from '@/lib/chart/smartStop';
@@ -559,7 +560,7 @@ export default function CttChart() {
     setFlash(`Moving order to ${at}…`);
     fetch(`/api/admin/broker?id=${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(prices) })
       .then(r => r.json().then(j => ({ ok: r.ok, j })))
-      .then(({ ok, j }) => setFlash(ok ? `Order moved to ${at}` : `Not moved: ${j.error || 'the broker refused it'}`))
+      .then(({ ok, j }) => { if (ok && prices.stop != null) { const o = ordRef.current.find(x => x.id === id); if (o) playStopMove(o.symbol, true); } setFlash(ok ? `Order moved to ${at}` : `Not moved: ${j.error || 'the broker refused it'}`); })
       .catch(() => setFlash('Not moved — network error'))
       .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
   }, []);
@@ -715,7 +716,7 @@ export default function CttChart() {
     hotLock.current = Date.now();
     setFlash(`Smart STP ${sym} at ${where}…`);
     fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent: 'sl', at: r.stop, price: p.last, smart: { side: r.side, names: r.names, atrs: r.atrs, pct: r.pct, tf: p.tf, avg: held?.avg ?? null, qty } }) })
-      .then(x => x.json()).then(j => setFlash(j.message || 'Not sent')).catch(() => setFlash('Not sent — network error'))
+      .then(x => x.json()).then(j => { setFlash(j.message || 'Not sent'); if (j.ok && had != null) playStopMove(sym, true); }).catch(() => setFlash('Not sent — network error'))
       .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
   };
   useEffect(() => (fixture ? undefined : watchForKill()), [fixture]);

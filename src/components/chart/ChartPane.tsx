@@ -969,7 +969,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (lt && lt.s === sym && lt.tf === tf && Date.now() - lt.at < 20_000 && shown.length) {   // a fresh tick only
       const lastB = shown[shown.length - 1];
       if (lt.b.t === lastB.t) shown[shown.length - 1] = { ...lastB, h: Math.max(lastB.h, lt.b.h), l: Math.min(lastB.l, lt.b.l), c: lt.b.c };
-      else if (lt.b.t > lastB.t && lt.b.t - lastB.t <= (isDaily ? 7 * 86400 : TF_MIN[tf] * 60 * 2)) shown.push({ ...lt.b, v: 0 });
+      else if (lt.b.t > lastB.t && lt.b.t - lastB.t <= (isDaily ? 7 * 86400 : TF_MIN[tf] * 60 * 2)) shown.push({ ...lt.b, v: 0 });   // one bar more than `view` and everything in `calc`: read those with ?. (3 Dec 2026: this crashed the iPad)
     }
     barsRef.current = shown;
     const src = chartType === 'ha' ? heikinAshi(shown) : shown;
@@ -1086,7 +1086,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         }
         const bg = new ShapesPrimitive('bottom');
         rme.attachPrimitive(bg);
-        bg.set([{ kind: 'cols', pts: shown.flatMap((b, i) => (calc.regime[i].squeeze ? [{ t: b.t, color: 'rgba(155,89,182,0.10)' }] : calc.regime[i].expansion ? [{ t: b.t, color: 'rgba(230,126,34,0.045)' }] : [])) }]);
+        bg.set([{ kind: 'cols', pts: shown.flatMap((b, i) => (calc.regime[i]?.squeeze ? [{ t: b.t, color: 'rgba(155,89,182,0.10)' }] : calc.regime[i]?.expansion ? [{ t: b.t, color: 'rgba(230,126,34,0.045)' }] : [])) }]);
         const rmeMarks: SeriesMarker<Time>[] = [];
         calc.regime.forEach((r, i) => {
           if (r.breakout && calc.rme[i] != null) {

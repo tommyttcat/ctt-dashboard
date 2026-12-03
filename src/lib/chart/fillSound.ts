@@ -26,16 +26,17 @@ export function playFill(dir: 'buy' | 'sell'): boolean {
   return true;
 }
 
-/** One knock: a stop moved. `key` is the ticker and its new price, so two open tabs (they read the broker at different times) knock once. */
-export function playStopMove(key: string): void {
+/** One knock: a stop moved. `direct`: the broker has just confirmed a move made here, so it plays at once; the panel's next read of the
+ *  same move (or another open tab's) stays quiet. */
+export function playStopMove(symbol: string, direct = false): void {
   try { if (sessionStorage.getItem('ctt_squawk_skip')) return; } catch { /* storage off */ }
   try { ctx ??= new AudioContext(); } catch { return; }
   void ctx.resume().catch(() => {});
   if (ctx.state !== 'running') return;
   try {
-    const last = JSON.parse(localStorage.getItem('ctt_stop_sound') ?? 'null') as { key: string; at: number } | null;
-    if (last && last.key === key && Date.now() - last.at < 60_000) return;
-    localStorage.setItem('ctt_stop_sound', JSON.stringify({ key, at: Date.now() }));
+    const last = JSON.parse(localStorage.getItem('ctt_stop_sound') ?? 'null') as { symbol: string; at: number } | null;
+    if (!direct && last && last.symbol === symbol && Date.now() - last.at < 18_000) return;   // another tab reads every 15 s
+    localStorage.setItem('ctt_stop_sound', JSON.stringify({ symbol, at: Date.now() }));
   } catch { /* storage off */ }
   ring(ctx, ctx.destination, 'move');
 }

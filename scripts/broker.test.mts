@@ -9,7 +9,7 @@ const eq: (a: unknown, b: unknown) => void = assert.deepEqual;
 
 // ---- the stand-in broker
 type Row = Record<string, any>;
-let held = 0, last = 50, orders: Row[] = [], sent: Row[] = [], hosts = new Set<string>(), refuse = '', stickyCancel = 0, nextId = 1000;
+let held = 0, last = 50, orders: Row[] = [], sent: Row[] = [], hosts = new Set<string>(), refuse = '', refusePut = '', stickyCancel = 0, nextId = 1000;
 const kvStore = new Map<string, unknown>();
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status });
 globalThis.fetch = (async (input: any, init: any = {}) => {
@@ -29,6 +29,7 @@ globalThis.fetch = (async (input: any, init: any = {}) => {
   if (/\/orders$/.test(p) && m === 'GET') return json({ Orders: orders });
   if (p.startsWith('/marketdata/quotes/')) return json({ Quotes: [{ Last: String(last), Bid: String(last - 0.01), Ask: String(last + 0.01) }] });
   if (m === 'DELETE') { const id = p.split('/').pop(); if (stickyCancel-- > 0) return json({ OrderID: id }); orders = orders.filter(o => o.OrderID !== id); sent.push({ cancel: id }); return json({ OrderID: id }); }
+  if (m === 'PUT' && refusePut) return json({ Error: 'FAILED', Message: refusePut }, 400);
   if (m === 'PUT') { sent.push({ replace: p.split('/').pop(), ...body }); return json({ OrderID: '1' }); }
   if (refuse) return json({ Errors: [{ Error: 'FAILED', Message: refuse }] });
   if (p === '/orderexecution/orders') { sent.push(body); return json({ Orders: [{ OrderID: String(nextId++), Message: 'ok' }] }); }
@@ -111,7 +112,11 @@ reset(); held = 100; r = await key({ intent: 'sl', at: 45, smart }); assert.ok(r
 r = await key({ intent: 'sl', at: 45, smart: { side: 'short' } }); assert.ok(!r.ok && /changed/.test(r.message));
 reset(); held = 100; orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' })];
 r = await key({ intent: 'sl', at: 45, smart }); assert.ok(!r.ok && /already/.test(r.message) && !sent.length, r.message);   // looser: the old stop is not touched
-r = await key({ intent: 'sl', at: 47, smart }); assert.ok(r.ok, r.message); eq(sent[0], { cancel: '77' });   // tighter: replaced
+r = await key({ intent: 'sl', at: 47, smart }); assert.ok(r.ok, r.message); eq(sent, [{ replace: '77', StopPrice: '46.98' }]);   // tighter: the same order, moved in one call
+refusePut = 'no'; r = await key({ intent: 'sl', at: 47, smart }); refusePut = ''; assert.ok(r.ok, r.message); eq(sent[0], { cancel: '77' }); assert.equal(sent[1].OrderType, 'StopMarket'); assert.equal(sent[1].StopPrice, '46.98'); assert.equal(sent[1].Quantity, '100'); assert.equal(sent.length, 2);   // refused: the old way
+// not the whole position, or a target beside it: cancelled and sent again for all of it
+reset(); held = 150; orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' })]; r = await key({ intent: 'sl', at: 47, smart }); eq(sent[0], { cancel: '77' }); assert.equal(sent[1].Quantity, '150');
+reset(); held = 100; orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' }), order({ OrderID: '78' })]; r = await key({ intent: 'sl', at: 47, smart }); assert.equal(sent.filter(x => x.cancel).length, 2); assert.equal(sent[2].Type, 'OCO');
 
 reset(); held = 100; await key({ intent: 'stop', stop: 47 }); assert.equal(sent[0].TradeAction, 'SELL'); assert.equal(sent[0].Quantity, '100');
 reset(); await key({ intent: 'stop', stop: 52 }); assert.equal(sent[0].TradeAction, 'BUY'); assert.equal(sent[0].Quantity, '10');
