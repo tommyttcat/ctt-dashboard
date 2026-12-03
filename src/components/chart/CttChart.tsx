@@ -57,6 +57,7 @@ import { ChartPickCtx, ActiveChartProvider } from '@/components/TickerChartHover
 import { WatchlistProvider } from '@/components/WatchlistContext';
 import { MarketDataProvider } from '@/components/MarketDataContext';
 import { useTheme } from '@/components/ThemeProvider';
+import { FlagIcon, FlagMenu, useFavorites } from './favorites';
 import Watchlists, { CardsHarvester } from './Watchlists';
 import TodayEvents from './TodayEvents';
 import TradePanel from './TradePanel';
@@ -288,20 +289,6 @@ export default function CttChart() {
   const [tool, setTool] = useState<Tool>('none');
   const [magnet, setMagnet] = useState(true);
   const [drawHidden, setDrawHidden] = useState(false);
-  /* Favorites watchlist (owner, 30 Nov 2026): ⌥W or the star adds / removes the charted ticker.
-     Kept in KV (api/admin/chart/favorites) so every device sees the same list; sample mode keeps it local. */
-  const [favorites, setFavorites] = useState<string[]>([]);
-  const favRef = useRef<string[]>([]);
-  favRef.current = favorites;
-  const saveFavs = useCallback((next: string[]) => {
-    setFavorites(next);
-    if (fixtureRef.current) return;
-    fetch('/api/admin/chart/favorites', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tickers: next }) }).catch(() => {});
-  }, []);
-  const toggleFav = useCallback((t: string) => {
-    const cur = favRef.current;
-    saveFavs(cur.includes(t) ? cur.filter(x => x !== t) : [...cur, t]);
-  }, [saveFavs]);
   const [flash, setFlash] = useState<string | null>(null);   // a one-line note for a hotkey that did something you can't see
   useEffect(() => { if (!flash) return; const id = setTimeout(() => setFlash(null), 2600); return () => clearTimeout(id); }, [flash]);
   const [tfType, setTfType] = useState('');   // TradingView-style interval typing: 65 ⏎ → 65m
@@ -319,10 +306,12 @@ export default function CttChart() {
   const [fixture, setFixture] = useState(false);
   const fixtureRef = useRef(false);
   fixtureRef.current = fixture;
-  useEffect(() => {
-    if (fixture) { setFavorites(['NVDA', 'AAPL', 'TSLA']); return; }
-    fetch('/api/admin/chart/favorites', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => { if (Array.isArray(j?.tickers)) setFavorites(j.tickers); }).catch(() => {});
-  }, [fixture]);
+  /* Favorites watchlist (owner, 30 Nov 2026): ⌥W or the star adds / removes the charted ticker; the flag beside it puts it
+     on a coloured list (2 Dec). Loaded once the page knows whether it is in sample mode. */
+  const { favorites, flags, toggleFav, setFlag } = useFavorites(ready, fixture, setFlash);
+  const favRef = useRef<string[]>([]);
+  favRef.current = favorites;
+  const [flagOpen, setFlagOpen] = useState(false);
   const [chartType, setChartType] = useState<ChartType>('candles');
   const [scaleMode, setScaleMode] = useState<ScaleMode>('normal');
   const [autoScale, setAutoScale] = useState(true);
@@ -870,7 +859,7 @@ export default function CttChart() {
     <>
         {/* Ticker, search, star and price sit tight together in one box of fixed width (owner, 2 Dec 2026: "tightened up"),
             so a longer ticker or price still never shifts the timeframes, tools or market strip (1 Dec: "static"). */}
-        <div className="w-[268px] shrink-0 flex items-center gap-1.5">
+        <div className="w-[288px] shrink-0 flex items-center gap-1.5">
         <div className="relative flex items-center shrink-0">
           <button onClick={() => { setSearchOpen(true); setQuery(''); setTimeout(() => searchRef.current?.focus(), 0); }}
             className="group flex items-baseline gap-1.5 rounded-lg px-1 py-1 hover:bg-[var(--raise)] transition-colors">
@@ -882,6 +871,15 @@ export default function CttChart() {
             className={`px-1 text-[15px] leading-none ${favorites.includes(sym) ? 'text-[var(--warn)]' : 'text-[var(--faint)] hover:text-[var(--muted)]'}`}>
             {favorites.includes(sym) ? '★' : '☆'}
           </button>
+          <button onClick={() => setFlagOpen(v => !v)} aria-expanded={flagOpen} title="Coloured lists" aria-label={`Coloured lists for ${sym}`} className="grid h-6 w-5 shrink-0 place-items-center text-[var(--faint)] hover:text-[var(--muted)]">
+            {flags[sym] ? <FlagIcon f={flags[sym]} size={11} /> : <svg width="11" height="11" viewBox="-0.5 -0.5 11 11" fill="none" stroke="currentColor" aria-hidden="true"><path d="M0 0h10L7 5l3 5H0z" /></svg>}
+          </button>
+          {flagOpen && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setFlagOpen(false)} />
+              <div className="absolute left-0 top-[calc(100%+6px)] z-50"><FlagMenu sym={sym} favorites={favorites} flags={flags} toggleFav={toggleFav} setFlag={setFlag} onClose={() => setFlagOpen(false)} /></div>
+            </>
+          )}
           {searchOpen && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setSearchOpen(false)} />
@@ -1113,7 +1111,7 @@ export default function CttChart() {
         {watchOpen && (
           <DockAside side="left" pinned={dockPin.left} onPin={() => setDockPin(p => ({ ...p, left: !p.left }))} widthCls="w-[380px]"
             className="hidden md:block border-r border-[var(--line)]">
-            <Watchlists current={sym} onPick={go} fixture={fixture} favorites={favorites} onRemoveFav={toggleFav} />
+            <Watchlists current={sym} onPick={go} fixture={fixture} favorites={favorites} onRemoveFav={toggleFav} flags={flags} onUnflag={setFlag} />
           </DockAside>
         )}
 

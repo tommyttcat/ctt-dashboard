@@ -19,6 +19,8 @@ import { CardsHarvestCtx, subscribeCards, subscribeData, type CardList, type Tie
 import { poll, pollMs } from '@/lib/poll';
 import { getListings, getServerListings, publishListingQuotes, subscribeListings } from '@/lib/chart/newListings';
 import InfoDot from '@/components/InfoDot';
+import { FlagIcon, FlagRow } from './favorites';
+import { flagName, isFlag, type Flag, type Flags } from '@/lib/chart/flags';
 import BenchmarkDots from './BenchmarkDots';
 import { paceOf, etMinuteNow } from '@/lib/scans/checklist';
 import type { CatalystsPayload, CatalystItem, Grade } from '@/lib/catalysts';
@@ -447,7 +449,7 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
 /* `phone` (the phone app, owner 2 Dec 2026): only Favorites, Top Movers and $Vol Summary, in three screens picked by `show`
    ('market' = dots, Market, Sectors; 'favs' = Favorites, always open; 'movers' = Top Catalysts, Top Movers, $Vol). Both stay mounted, so the swipe order
    runs through all of them. Lists start open; pop-ups open on a tap of the star or grade. */
-export default function Watchlists({ current, onPick, fixture, favorites, onRemoveFav, phone = false, show = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; phone?: boolean; show?: 'market' | 'favs' | 'movers' | null }) {
+export default function Watchlists({ current, onPick, fixture, favorites, onRemoveFav, flags, onUnflag, phone = false, show = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; flags: Flags; onUnflag: (t: string, f: Flag) => void; phone?: boolean; show?: 'market' | 'favs' | 'movers' | null }) {
   const [lists, setLists] = useState<CardList[]>(fixture ? FIXTURE_LISTS : []);
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const [live, setLive] = useState<boolean | null>(null);
@@ -462,6 +464,11 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   /* Colour filter per list (owner, 1 Dec 2026): click the green / yellow / red count in a list's header
      to show only those rows; click it again for all. Remembered in this browser. */
   const [tierOnly, setTierOnly] = useState<Record<string, Tier>>({});
+  /* Which of your lists the Favorites box shows: ★ Favorites or one of the six colours (owner, 2 Dec 2026, TradingView's). */
+  const [favTab, setFavTab] = useState<Flag | 'main'>('main');
+  useEffect(() => { const v = localStorage.getItem('ctt_chart_wl_fav'); if (isFlag(v)) setFavTab(v); }, []);
+  const pickFav = (k: Flag | 'main') => { setFavTab(k); localStorage.setItem('ctt_chart_wl_fav', k); };
+  const mine = useMemo(() => (favTab === 'main' ? favorites : Object.keys(flags).filter(t => flags[t] === favTab)), [favTab, favorites, flags]);
   const [moverTab, setMoverTab] = useState('Top Movers');
   useEffect(() => { const v = localStorage.getItem('ctt_chart_wl_mover'); if (v && isMover(v)) setMoverTab(v); }, []);
   const pickMover = (k: string) => { setMoverTab(k); localStorage.setItem('ctt_chart_wl_mover', k); };
@@ -546,11 +553,11 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     const cards = all.filter(l => !isMover(l.label) || l === pick);
     /* Favorites first, always shown (owner, 30 Nov 2026). A ticker's colour is the one a card gives it. */
     const tiers: Record<string, Tier> = {};
-    for (const t of favorites) for (const l of cards) { const tr = l.tiers[t]; if (tr) { tiers[t] = tr; break; } }
+    for (const t of mine) for (const l of cards) { const tr = l.tiers[t]; if (tr) { tiers[t] = tr; break; } }
     // Favorites renders above Top Catalysts; under Catalysts come Social Sentiment, then the rest (owner, 1 Dec 2026).
     const SS = 'Social Sentiment';
-    return [...cards.filter(l => l.label === SS), { label: FAV, tickers: favorites, tiers, rvol: {}, cnf: {} }, ...cards.filter(l => l.label !== SS)];
-  }, [lists, favorites, moverTab, phone]);
+    return [...cards.filter(l => l.label === SS), { label: FAV, tickers: mine, tiers, rvol: {}, cnf: {} }, ...cards.filter(l => l.label !== SS)];
+  }, [lists, mine, moverTab, phone]);
   const [catTickers, setCatTickers] = useState<string[]>([]);
   /* ★ = news behind the move (CTT's own: scan article / headline, catalyst read) — one batch lookup
      every 10 min for the shown tickers (api/admin/chart/news-flags). */
@@ -583,7 +590,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   }, [avgKey, fixture]);
 
   // CNF for the shown names no scan lists (owner, 2 Dec 2026: "CNF isn't fully populating"). Asked after the lists settle.
-  const cnfKey = useMemo(() => [...new Set([...favorites, ...catTickers, ...shown.flatMap(l => l.tickers)])].filter(t => cnfAll[t] == null).slice(0, 60).sort().join(','), [favorites, catTickers, shown, cnfAll]);
+  const cnfKey = useMemo(() => [...new Set([...mine, ...catTickers, ...shown.flatMap(l => l.tickers)])].filter(t => cnfAll[t] == null).slice(0, 60).sort().join(','), [mine, catTickers, shown, cnfAll]);
   useEffect(() => {
     if (fixture || !cnfKey) return;
     let on = true;
@@ -680,7 +687,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                     <button onClick={() => toggle(key)} aria-expanded={open} style={{ background: lead ? HEAD_TINT[lead] : undefined }}
                       className="relative w-full flex items-center gap-2 px-3.5 h-10 text-left">
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ background: lead ? C[lead] : cardColor(l.label) }} />
-                      <span className="font-medium text-[13px] truncate">{openKey(l.label)}</span>
+                      <span className="font-medium text-[13px] truncate">{l.label === FAV && favTab !== 'main' ? `${flagName(favTab)} list` : openKey(l.label)}</span>
                       {isMover(l.label) && (
                         <span className="flex items-center gap-0.5 text-[10px] font-medium shrink-0">
                           {MOVER_TABS.filter(([k]) => lists.some(x => x.label === k && x.tickers.length)).map(([k, txt]) => (
@@ -709,6 +716,12 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                 })()}
                 {open && (
                   <div className="pb-2">
+                    {l.label === FAV && (
+                      <div className="px-3 pt-2 pb-1.5">
+                        <FlagRow big={phone} on={k => k === favTab} onStar={() => pickFav('main')} onFlag={pickFav}
+                          labels={k => (k === 'main' ? `Favorites (${favorites.length})` : `${flagName(k)} list (${Object.values(flags).filter(f => f === k).length})`)} />
+                      </div>
+                    )}
                     <div className={`grid ${ROW_COLS} items-center gap-1.5 px-3 h-6 text-[9px] uppercase tracking-[0.08em] text-[var(--faint)] select-none`}>
                       {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['cnf', 'CNF', 'CNF score'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Change'], ['ext', 'Ext%', 'Extended hours: pre-market vs yesterday’s close, after-hours vs today’s close'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).filter(([k]) => (k !== 'ext' || showExt) && (k !== 'vol' || !showExt)).map(([k, txt, tip]) => {
                         const so = l.label in sorts ? sorts[l.label] : defaultSort(l.label);
@@ -721,7 +734,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                         );
                       })}
                     </div>
-                    {l.label === FAV && l.tickers.length === 0 && <p className="px-3.5 py-2 text-[11px] text-[var(--muted)]">Empty. ⌥W or the ☆ by the ticker adds the charted one.</p>}
+                    {l.label === FAV && l.tickers.length === 0 && <p className="px-3.5 py-2 text-[11px] text-[var(--muted)]">{favTab === 'main' ? (phone ? 'Empty. The ☆ on the Chart adds the stock.' : 'Empty. ⌥W or the ☆ by the ticker adds the charted one.') : `Empty. ${phone ? 'Tap the ☆ on the Chart' : 'Click the flag by the ticker'}, then ${favTab}.`}</p>}
                     {ordered(l).map(t => {
                       const q = quotes[t];
                       const on = t === current;
@@ -740,13 +753,14 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                       return (
                         <button key={t} data-wl-row={t} data-wl-list={l.label} onClick={ev => { onPick(t); ev.currentTarget.blur(); }}
                           style={{ background: on ? 'var(--accent-soft)' : tier && tier !== 'red' ? TINT[tier] : undefined }}
-                          className={`group/row w-full grid ${ROW_COLS} items-center gap-1.5 px-3 h-[26px] text-left outline-none text-[11px] tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
+                          className={`group/row relative w-full grid ${ROW_COLS} items-center gap-1.5 px-3 h-[26px] text-left outline-none text-[11px] tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
+                          {flags[t] && <span className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2"><FlagIcon f={flags[t]} size={phone ? 8 : 7} /></span>}
                           {l.label === FAV ? (
                             /* Favorites: the dot turns into a remove × while the row is hovered (owner, 1 Dec 2026). */
                             starHover(<span className="relative w-2 h-3 grid place-items-center">
                               <span className={phone ? '' : 'group-hover/row:opacity-0'}>{star}</span>
-                              {/* not on the phone: a tap there removed the stock by accident; the ☆ on its Chart does it */}{!phone && <span role="button" aria-label={`Remove ${t} from Favorites`} title={`Remove ${t} from Favorites`}
-                                onClick={e => { e.stopPropagation(); onRemoveFav(t); }}
+                              {/* not on the phone: a tap there removed the stock by accident; the ☆ on its Chart does it */}{!phone && <span role="button" aria-label={`Remove ${t} from this list`} title={`Remove ${t} from this list`}
+                                onClick={e => { e.stopPropagation(); if (favTab === 'main') onRemoveFav(t); else onUnflag(t, favTab); }}
                                 className="absolute inset-0 -m-1 grid place-items-center text-[13px] leading-none opacity-0 group-hover/row:opacity-100 text-[var(--muted)] hover:text-[var(--down)]">×</span>}
                             </span>)
                           ) : (

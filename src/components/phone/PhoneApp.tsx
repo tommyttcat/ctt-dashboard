@@ -11,7 +11,8 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTheme } from '@/components/ThemeProvider';
-import ChartPane, { PALETTE, createPaneBus, fmt, tfOf, type PaneInfo, type Tf, type Toggles } from '@/components/chart/ChartPane';
+import ChartPane, { IconSearch, PALETTE, createPaneBus, fmt, tfOf, type PaneInfo, type Tf, type Toggles } from '@/components/chart/ChartPane';
+import { FlagIcon, FlagMenu, useFavorites } from '@/components/chart/favorites';
 import Watchlists, { CardsHarvester } from '@/components/chart/Watchlists';
 import TradePanel from '@/components/chart/TradePanel';
 import { ListingsBody } from '@/components/chart/NewListings';
@@ -69,7 +70,7 @@ export default function PhoneApp() {
   const setTf = useCallback((t: Tf) => { setTfRaw(t); save('ctt_phone_tf', t); }, []);
   const go = useCallback((s: string) => {
     const v = s.trim().toUpperCase();
-    if (!SYM.test(v)) return;
+    if (!SYM.test(v)) { setFlash(`${v} is not a ticker`); return; }
     setSymRaw(v); save('ctt_phone_sym', v); setTab('chart');
   }, [setTab]);
   const land = useSyncExternalStore(subLand, getLand, () => false);
@@ -78,18 +79,10 @@ export default function PhoneApp() {
   const [flash, setFlash] = useState<string | null>(null);
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), 3500); return () => clearTimeout(t); }, [flash]);
 
-  // ---- favorites (the same list as the big chart)
-  const [favs, setFavs] = useState<string[]>([]);
-  useEffect(() => {
-    if (!ready) return;
-    if (fixture) { setFavs(['NVDA', 'AAPL', 'TSLA']); return; }
-    fetch('/api/admin/chart/favorites', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => { if (Array.isArray(j?.tickers)) setFavs(j.tickers); }).catch(() => {});
-  }, [ready, fixture]);
-  const toggleFav = useCallback((t: string) => setFavs(cur => {
-    const next = cur.includes(t) ? cur.filter(x => x !== t) : [...cur, t];
-    if (!fixture) fetch('/api/admin/chart/favorites', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tickers: next }) }).catch(() => {});
-    return next;
-  }), [fixture]);
+  // ---- favorites and the coloured lists (the same ones as the big chart)
+  const { favorites: favs, flags, toggleFav, setFlag } = useFavorites(ready, fixture, setFlash);
+  const [flagOpen, setFlagOpen] = useState(false);
+  useEffect(() => { setFlagOpen(false); }, [sym, tab]);
 
   // ---- price alerts
   const [alerts, setAlerts] = useState<AlertStore>({ alerts: [], fired: [] });
@@ -137,6 +130,22 @@ export default function PhoneApp() {
   };
   const touch = useRef<{ x: number; y: number } | null>(null);
   const [find, setFind] = useState<string | null>(null);   // typing a ticker
+  // Search suggestions: the last eight looked at, then whatever is on your lists (read off the page, nothing fetched).
+  const [recent, setRecent] = useState<string[]>([]);
+  useEffect(() => {
+    if (!ready) return;
+    let old: string[] = [];
+    try { const j = JSON.parse(read('ctt_phone_recent', '[]')); if (Array.isArray(j)) old = j; } catch { /* unreadable: start over */ }
+    const next = [sym, ...old.filter(x => x !== sym)].slice(0, 8);
+    setRecent(next); save('ctt_phone_recent', JSON.stringify(next));
+  }, [ready, sym]);
+  const matches = useMemo(() => {
+    if (find == null) return [];
+    if (!find) return recent.filter(x => x !== sym);
+    const listed = [...(root.current?.querySelectorAll<HTMLElement>('[data-wl-row]') ?? [])].map(r => r.dataset.wlRow!);
+    return [...new Set([find, ...[...recent, ...favs, ...listed].filter(x => x.startsWith(find))])].slice(0, 8);
+  }, [find, recent, favs, sym]);
+  const pick = (v: string) => { setFind(null); go(v); };
 
   // ---- news: the newest headline for the stock on screen
   const [news, setNews] = useState<{ s: string; item: StreetItem | null } | null>(null);
@@ -175,30 +184,44 @@ export default function PhoneApp() {
         <div className="relative min-h-0 flex-1">
           {/* Market, Movers and Favorites are one list component, so the swipe order runs through both. */}
           <div className={`absolute inset-0 ${scroll} ${tab === 'market' || tab === 'favs' || tab === 'movers' ? '' : 'invisible pointer-events-none'}`}>
-            <Watchlists phone show={tab === 'movers' || tab === 'favs' ? tab : 'market'} current={sym} onPick={go} fixture={fixture} favorites={favs} onRemoveFav={toggleFav} />
+            <Watchlists phone show={tab === 'movers' || tab === 'favs' ? tab : 'market'} current={sym} onPick={go} fixture={fixture} favorites={favs} onRemoveFav={toggleFav} flags={flags} onUnflag={setFlag} />
           </div>
 
           {/* ---- Chart ---- */}
           <div className={`${screen('chart')} flex flex-col`}>
             {!full && <>
-              <div className="flex h-11 shrink-0 items-center gap-1 px-1"
+              <div className="relative flex h-11 shrink-0 items-center gap-1 px-1"
                 onTouchStart={e => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
                 onTouchEnd={e => { const s = touch.current; touch.current = null; if (!s) return; const dx = e.changedTouches[0].clientX - s.x, dy = e.changedTouches[0].clientY - s.y; if (Math.abs(dx) > 45 && Math.abs(dx) > 2 * Math.abs(dy)) step(dx < 0 ? 1 : -1); }}>
-                <button onClick={() => step(-1)} aria-label="Previous stock" className="h-11 w-10 shrink-0 text-[22px] text-[var(--muted)]">‹</button>
+                {find == null && <button onClick={() => step(-1)} aria-label="Previous stock" className="h-11 w-10 shrink-0 text-[22px] text-[var(--muted)]">‹</button>}
                 {find == null ? (
-                  <button onClick={() => setFind('')} aria-label={`${sym}, tap to type another ticker`} className="text-[18px] font-semibold">{sym}</button>
+                  <button onClick={() => setFind('')} aria-label={`${sym}, search for another ticker`} className="flex h-11 items-center gap-1.5 text-[18px] font-semibold">{sym}<span className="text-[var(--muted)] [&_svg]:h-[18px] [&_svg]:w-[18px]"><IconSearch /></span></button>
                 ) : (
-                  <form className="min-w-0 flex-1" onSubmit={e => { e.preventDefault(); const v = find; setFind(null); if (v) go(v); }}>
-                    <input autoFocus value={find} onChange={e => setFind(e.target.value.toUpperCase())} onBlur={() => setFind(null)} placeholder="Ticker" autoCapitalize="characters" autoCorrect="off" spellCheck={false} enterKeyHint="go"
+                  <form className="ml-1 min-w-0 flex-1" onSubmit={e => { e.preventDefault(); if (find) pick(find); else setFind(null); }}>
+                    <input autoFocus value={find} onChange={e => setFind(e.target.value.toUpperCase().replace(/[^A-Z0-9.\-]/g, ''))} onBlur={() => setFind(null)} placeholder="Search ticker" aria-label="Search ticker" autoCapitalize="characters" autoCorrect="off" spellCheck={false} enterKeyHint="go"
                       className="w-full rounded-lg bg-[var(--raise)] px-3 font-semibold outline-none" />
                   </form>
                 )}
                 {find == null && <>
-                  <button onClick={() => toggleFav(sym)} aria-pressed={favs.includes(sym)} aria-label={favs.includes(sym) ? 'Remove from Favorites' : 'Add to Favorites'} className={`h-11 w-8 text-[17px] ${favs.includes(sym) ? 'text-[var(--warn)]' : 'text-[var(--faint)]'}`}>{favs.includes(sym) ? '★' : '☆'}</button>
+                  <button onClick={() => setFlagOpen(v => !v)} aria-expanded={flagOpen} aria-label={`Lists for ${sym}`} className={`flex h-11 min-w-8 items-center justify-center gap-1 px-1 text-[17px] ${favs.includes(sym) ? 'text-[var(--warn)]' : 'text-[var(--faint)]'}`}>{favs.includes(sym) ? '★' : flags[sym] ? null : '☆'}{flags[sym] && <FlagIcon f={flags[sym]} size={13} />}</button>
                   <span className="ml-auto text-[16px] font-medium tabular-nums">{fmt(pi?.last)}</span>
                   {pi?.chg != null && <span className="ml-1.5 text-[13px] font-semibold tabular-nums" style={{ color: up ? 'var(--up)' : 'var(--down)' }}>{pi.chg >= 0 ? '+' : ''}{pi.chg.toFixed(2)}%</span>}
                 </>}
-                <button onClick={() => step(1)} aria-label="Next stock" className="h-11 w-10 shrink-0 text-[22px] text-[var(--muted)]">›</button>
+                {find == null
+                  ? <button onClick={() => step(1)} aria-label="Next stock" className="h-11 w-10 shrink-0 text-[22px] text-[var(--muted)]">›</button>
+                  : <button onClick={() => setFind(null)} className="h-11 shrink-0 px-2 text-[14px] text-[var(--accent)]">Cancel</button>}
+                {flagOpen && find == null && (
+                  <>
+                    <div className="fixed inset-0 z-30" onClick={() => setFlagOpen(false)} />
+                    <div className="absolute inset-x-2 top-full z-40"><FlagMenu big sym={sym} favorites={favs} flags={flags} toggleFav={toggleFav} setFlag={setFlag} onClose={() => setFlagOpen(false)} /></div>
+                  </>
+                )}
+                {matches.length > 0 && (
+                  <div className="absolute inset-x-2 top-full z-40 overflow-hidden rounded-xl border border-[var(--line2)] bg-[var(--panel)] shadow-2xl">
+                    {/* mousedown kept from the field, or it would lose focus and close before the tap lands */}
+                    {matches.map(m => <button key={m} onMouseDown={e => e.preventDefault()} onClick={() => pick(m)} className="block h-11 w-full px-4 text-left text-[15px] font-medium [&+&]:border-t [&+&]:border-[var(--line)]">{m}</button>)}
+                  </div>
+                )}
               </div>
               <div className="flex shrink-0 gap-1 px-2 pb-1.5">
                 {TFS.map(t => <button key={t} onClick={() => setTf(t)} aria-pressed={tf === t} className={`h-8 flex-1 rounded-lg text-[13px] font-medium ${tf === t ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--muted)]'}`}>{t}</button>)}

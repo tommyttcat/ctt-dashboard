@@ -29,7 +29,7 @@ import InfoDot from '@/components/InfoDot';
 import { bdrd as runBdrd, type BdrdResult, type BdrdClusterRow } from '@/lib/chart/bdrd';
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  createChart, createSeriesMarkers, createTextWatermark, CandlestickSeries, BarSeries, AreaSeries, BaselineSeries, HistogramSeries, LineSeries, CrosshairMode, LineStyle, PriceScaleMode,
+  createChart, createSeriesMarkers, createTextWatermark, CandlestickSeries, BarSeries, AreaSeries, BaselineSeries, HistogramSeries, LineSeries, CrosshairMode, LineStyle, PriceScaleMode, TrackingModeExitMode,
   type IChartApi, type ISeriesApi, type IPriceLine, type ISeriesMarkersPluginApi, type SeriesMarker, type Time, type UTCTimestamp,
   type MouseEventParams, type SeriesType, type ITextWatermarkPluginApi,
 } from 'lightweight-charts';
@@ -752,6 +752,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       layout: { fontFamily: 'ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif', fontSize: 10, attributionLogo: false },   // 10 px: the axis tags read lighter (owner, 1 Dec 2026)
       timeScale: { rightOffset: 22, barSpacing: 7 },   // room right of the last bar for the level names
       crosshair: { mode: CrosshairMode.Normal },
+      // Phone: a held finger shows the crosshair only until it lifts. The library's default keeps it until the next tap, so
+      // after one slow press every slide moved the crosshair and never the chart (owner, 2 Dec 2026).
+      ...(phone ? { trackingMode: { exitMode: TrackingModeExitMode.OnTouchEnd } } : {}),
     });
     chartRef.current = chart;
     if (process.env.NODE_ENV === 'development') ((window as unknown as { __cttCharts?: Record<string, IChartApi> }).__cttCharts ??= {})[id] = chart;   // dev-only, for checks
@@ -1537,7 +1540,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         el.setPointerCapture?.(e.pointerId);
         return;
       }
-      const hit = layerRef.current?.find(at.x, at.y);
+      const hit = phone ? null : layerRef.current?.find(at.x, at.y);   // phone: drawings are looked at, never dragged; the finger slides the chart
       if (!hit) { if (selected) setSelected(null); vpan = { x: at.x, y: at.y, active: false }; return; }
       e.stopPropagation(); e.preventDefault();
       setSelected(hit.id);
@@ -1673,8 +1676,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     el.addEventListener('pointerdown', onDown, true);
     el.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
-    return () => { el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
-  }, [magnet, sym, selected, commit, addAlert, placeStop, moveOrder, tradeAction, setTool, drawBrokerTags]);
+    window.addEventListener('pointercancel', onUp);   // the system took the touch: a drag left open kept the chart locked
+    return () => { window.removeEventListener('pointercancel', onUp); el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
+  }, [magnet, sym, selected, commit, addAlert, placeStop, moveOrder, tradeAction, setTool, drawBrokerTags, phone]);
 
   const screenshot = useCallback(() => {
     const chart = chartRef.current;
@@ -1878,7 +1882,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           </div>
         )}
 
-        <div ref={boxRef} className={`absolute inset-0 ${tool !== 'none' ? 'cursor-crosshair' : ''}`} />
+        <div ref={boxRef} className={`absolute inset-0 ${phone ? 'touch-none' : ''} ${tool !== 'none' ? 'cursor-crosshair' : ''}`} />
         {!phone && vpciOut && vpciOut.cells.length > 0 && (() => {
           /* The VPCI tables, bottom right as on TradingView. MST / TRD / VM / CNF follow the bar under
              the crosshair (perBar); the rest are the last bar's. */
