@@ -1,4 +1,4 @@
-/* lib/chart/fillSound.ts — the sound when an order fills: two notes, up for a buy, down for a sell. Made in the browser, no file.
+/* lib/chart/fillSound.ts — the sound when an order fills: a small bell, once for a buy, twice and lower for a sell. Made in the browser, no file.
  * A browser allows sound only after a click, tap or key on the page, so the first one wakes it (armFillSound). With TapeDeck open in
  * two tabs only the first to notice plays it. */
 
@@ -22,15 +22,24 @@ export function playFill(dir: 'buy' | 'sell'): boolean {
   if (c.state !== 'running') return false;
   // A fill often comes in several pieces, and another tab may have seen it too: one sound per 1.2 s.
   try { const last = Number(localStorage.getItem(KEY) ?? 0); if (Date.now() - last < 1200) return false; localStorage.setItem(KEY, String(Date.now())); } catch { /* storage off */ }
-  const notes = dir === 'buy' ? [659.25, 987.77] : [783.99, 523.25];
-  notes.forEach((hz, i) => {
-    const t = c.currentTime + i * 0.13, o = c.createOscillator(), g = c.createGain();
-    o.type = 'triangle'; o.frequency.value = hz;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.35, t + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + (i ? 0.45 : 0.2));
-    o.connect(g).connect(c.destination);
-    o.start(t); o.stop(t + 0.5);
-  });
+  ring(c, c.destination, dir);
   return true;
+}
+
+/** A small struck bell: a clear note with a bell's uneven overtones, each fading faster than the one below it, and a soft tap at the
+ *  start. A buy rings once, high; a sell twice, lower. */
+export function ring(c: AudioContext, to: AudioNode, dir: 'buy' | 'sell'): void {
+  const hits: [number, number][] = dir === 'buy' ? [[0, 1318.5]] : [[0, 987.77], [0.16, 783.99]];
+  for (const [at, hz] of hits) {
+    const t = c.currentTime + 0.01 + at;
+    for (const [mul, vol, fade] of [[1, 0.3, 1.1], [2, 0.1, 0.7], [2.76, 0.08, 0.45], [5.4, 0.035, 0.2]]) {
+      const o = c.createOscillator(), g = c.createGain();
+      o.frequency.value = hz * mul;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + fade);
+      o.connect(g).connect(to);
+      o.start(t); o.stop(t + fade + 0.02);
+    }
+  }
 }

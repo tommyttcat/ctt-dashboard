@@ -42,6 +42,7 @@ import { briefLevels, type BriefLevel } from '@/lib/chart/briefLevels';
 import { computeStageDetail } from '@/lib/indicators/stage';
 import { cleanDrawings, TOOL_POINTS, defaultTarget, type Drawing, type DrawKind, type DrawPoint, type AlertStore } from '@/lib/chart/drawings';
 import { DrawLayer } from './drawLayer';
+import { steadyAxis } from '@/lib/chart/steadyAxis';
 import { drawStudy, computeInst, instLabel, lastValues, type StudyInst } from './studiesUi';
 import { restyle, type Looks } from '@/lib/chart/look';
 import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/lib/chart/fixture';
@@ -698,6 +699,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   autoScaleRef.current = autoScale;
   /** The owner dragged the price pane up / down: don't re-fit it on zoom / scroll until reset. */
   const manualYRef = useRef(false);
+  const axisRef = useRef<ReturnType<typeof steadyAxis> | null>(null);
   const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const shapesRef = useRef<ShapesPrimitive | null>(null);
   const topShapesRef = useRef<ShapesPrimitive | null>(null);
@@ -789,6 +791,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       ...(phone ? { trackingMode: { exitMode: TrackingModeExitMode.OnTouchEnd } } : {}),
     });
     chartRef.current = chart;
+    axisRef.current = steadyAxis(chart);
     if (process.env.NODE_ENV === 'development') ((window as unknown as { __cttCharts?: Record<string, IChartApi> }).__cttCharts ??= {})[id] = chart;   // dev-only, for checks
     // Scroll-back: near the left edge, load an older page.
     /* Zooming or dragging the candles re-fits the price scale (owner, 1 Dec 2026): a drag on the
@@ -827,9 +830,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     return () => {
       chart.unsubscribeCrosshairMove(onMove); chart.unsubscribeDblClick(onDbl); chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
       wmRef.current?.detach(); wmRef.current = null;
+      axisRef.current?.stop(); axisRef.current = null;
       chart.remove(); chartRef.current = null; candleRef.current = null; extraRef.current = []; linesRef.current = [];
     };
   }, []);
+
+  useEffect(() => { axisRef.current?.reset(); }, [sym, tf, scaleMode]);
 
   // Another pane's crosshair: show ours at the same moment (latest bar at or before it).
   useEffect(() => bus.onCross((from, ev) => {
@@ -1015,7 +1021,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (calc) {
       // EMA Clouds: invisible lines keep the clouds inside the auto-scale (as Pine's plots do).
       for (const [ci, cl] of calc.clouds.entries()) {
-        const up = lk(`c${ci}u`, `${cl.spec.bull}33`), dn = lk(`c${ci}d`, `${cl.spec.bear}33`);   // 80% transparent (owner, 3 Dec 2026)
+        const up = lk(`c${ci}u`, `${cl.spec.bull}1a`), dn = lk(`c${ci}d`, `${cl.spec.bear}1a`);   // 90% transparent (owner, 3 Dec 2026)
         const pts: { t: number; a: number; b: number; color: string }[] = [];
         for (let i = 0; i < shown.length; i++) {
           const a = cl.short[i], b = cl.long[i];
@@ -1039,7 +1045,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         const dayStart = di >= 0 ? shown[di].t : lastT;
         if (d.orh != null && d.orl != null && d.orStart != null && d.orh > d.orl) {
           const px = shown[shown.length - 1].c;
-          const col = px > d.orh ? 'rgba(61,220,151,0.05)' : px < d.orl ? 'rgba(240,86,106,0.05)' : 'rgba(148,163,184,0.05)';
+          const col = px > d.orh ? 'rgba(61,220,151,0.03)' : px < d.orl ? 'rgba(240,86,106,0.03)' : 'rgba(148,163,184,0.05)';
           if (timeSet.has(T(d.orStart))) shapes.push({ kind: 'rect', t1: T(d.orStart), t2: lastT, p1: d.orh, p2: d.orl, color: col });
         }
         for (const l of levelLines(d)) {

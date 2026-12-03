@@ -15,6 +15,7 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { createChart, createTextWatermark, createSeriesMarkers, LineSeries, HistogramSeries, LineStyle, type IChartApi, type ISeriesApi, type ISeriesMarkersPluginApi, type UTCTimestamp, type MouseEventParams, type Time } from 'lightweight-charts';
 import { poll, pollMs } from '@/lib/poll';
+import { steadyAxis } from '@/lib/chart/steadyAxis';
 import { isTradingDay } from '@/lib/marketCalendar';
 import { bucketSamples, weeklyOf, breadthMomentum, BREADTH_MOM, BREADTH_MOM_COLORS, type Sample, type DailyPoint, type BreadthBar } from '@/lib/breadth/athi';
 import { TF_MIN, intraday, type Tf, type Pal, type PaneHandle } from './ChartPane';
@@ -125,9 +126,10 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
     }) : null;
     const onMove = (p: MouseEventParams<Time>) => setHover(p.time == null ? null : (p.time as number));
     chart.subscribeCrosshairMove(onMove);
+    const axis = steadyAxis(chart);
     chartRef.current = chart; sRef.current = { hi, lo, mom, sig, dots };
     if (process.env.NODE_ENV === 'development') ((window as unknown as { __cttCharts?: Record<string, IChartApi> }).__cttCharts ??= {})[`breadth-${id}`] = chart;   // dev-only, for checks
-    return () => { chart.unsubscribeCrosshairMove(onMove); wm?.detach(); chart.remove(); chartRef.current = null; sRef.current = null; };
+    return () => { chart.unsubscribeCrosshairMove(onMove); wm?.detach(); axis.stop(); chart.remove(); chartRef.current = null; sRef.current = null; };
   }, [pal, sym, tf]);
 
   useEffect(() => {
