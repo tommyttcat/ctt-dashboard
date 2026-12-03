@@ -128,6 +128,7 @@ import { computeDotDetail } from '@/lib/indicators/dots';
 import { computeTradePlan } from '@/lib/indicators/tradeplan';
 import { choppiness, CHOP_PERIOD_DEFAULT, CHOP_CHOP_MIN, CHOP_TREND_MAX } from '@/lib/indicators/chop';
 import { loadRsRatings, type RsLookup } from '@/lib/indicators/rs';
+import { isFastRun, skipFastRun } from '@/lib/fastRun';
 import { rawRsScore, percentileRank } from '@/lib/indicators/vcp';
 import { pickBestNews, type NewsItem } from '@/lib/indicators/news';
 import { paceOf, etMinuteNow, sessionShare } from '@/lib/scans/checklist';
@@ -745,6 +746,7 @@ const readFreshMacroInsights = async (): Promise<any | null> => {
 async function runScan(request: Request) {
   const { searchParams } = new URL(request.url);
   const forceRefresh = searchParams.get('force') === 'true' || searchParams.get('refresh') === 'true';
+  const fastRun = isFastRun(request);
 
   const estNow = new Date(new Date().toLocaleString("en-US", { timeZone: "America/New_York" }));
   const hour = estNow.getHours();
@@ -797,7 +799,7 @@ async function runScan(request: Request) {
     try {
       const lastScanTime = await kv.get<number>('last_scan_time_v6');
       const cachedTopMovers = await kv.get<any>('top_movers_v6');
-      const isRecent = lastScanTime && (Date.now() - lastScanTime) < 5 * 60 * 1000;
+      const isRecent = lastScanTime && (Date.now() - lastScanTime) < 3 * 60 * 1000;   // was 5: a scan takes up to a minute, so every other 5-minute run would have been skipped (2 Dec 2026)
       const hasData = cachedTopMovers?.['Gainers']?.length > 0;
 
       if (isRecent && hasData) {
@@ -1751,7 +1753,8 @@ async function runScan(request: Request) {
 
       t.tradeType = deriveTradeType(t.setupName);
 
-      t.scanStreak = currentPhase !== 'Offline'
+      // Counted on the 15-minute runs only: CNF pays for staying on the list that long, and 5-minute runs would triple it.
+      t.scanStreak = currentPhase !== 'Offline' && !fastRun
         ? (prevStreaks[t.ticker] || 0) + 1
         : (prevStreaks[t.ticker] || 1);
       newStreaks[t.ticker] = t.scanStreak;
@@ -1849,7 +1852,7 @@ async function runScan(request: Request) {
       enrichedMap.set(t.ticker, t);
     });
 
-    if (currentPhase !== 'Offline') {
+    if (currentPhase !== 'Offline' && !fastRun) {
       try {
         await kv.set('scan_streaks_v6', { date: currentDate, counts: newStreaks });
       } catch (e) { console.error('streak persist failed', e); }
@@ -2174,6 +2177,7 @@ async function scheduleAfterResponse(work: () => Promise<any>): Promise<boolean>
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
+  if (skipFastRun(request)) return NextResponse.json({ success: true, skipped: 'fast run outside regular hours' });   // lib/fastRun
   const background = searchParams.get('bg') === 'true';
   if (!background) return runScan(request);
 

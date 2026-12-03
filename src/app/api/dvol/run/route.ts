@@ -39,6 +39,7 @@ import { kv } from '@vercel/kv';
 import { runInBackground, isDetachedRun, BG_HEADERS } from '@/lib/background';
 import { computeStage } from '@/lib/indicators/stage';
 import { loadRsRatings } from '@/lib/indicators/rs';
+import { skipFastRun } from '@/lib/fastRun';
 import { rawRsScore, percentileRank } from '@/lib/indicators/vcp';
 import { pickBestNews } from '@/lib/indicators/news';
 import { fetchFreeNewsIndex } from '@/lib/indicators/newsAlt';
@@ -588,6 +589,7 @@ async function runScan(req: Request) {
 }
 
 export async function GET(request: Request) {
+  if (skipFastRun(request)) return NextResponse.json({ success: true, skipped: 'fast run outside regular hours' });   // lib/fastRun
   const background = new URL(request.url).searchParams.get('bg') === 'true';
   if (!background || isDetachedRun(request)) return runScan(request);
 

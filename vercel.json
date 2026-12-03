@@ -77,8 +77,16 @@
       "schedule": "5,20,35,50 8-23 * * 1-5"
     },
     {
+      "path": "/api/scanner/run?fast=1",
+      "schedule": "0,10,15,25,30,40,45,55 13-20 * * 1-5"
+    },
+    {
       "path": "/api/ep9m/run",
       "schedule": "7,22,37,52 13-21 * * 1-5"
+    },
+    {
+      "path": "/api/ep9m/run?fast=1",
+      "schedule": "2,12,17,27,32,42,47,57 13-20 * * 1-5"
     },
     {
       "path": "/api/swing-candidates/run",
@@ -91,6 +99,10 @@
     {
       "path": "/api/dvol/run",
       "schedule": "7,22,37,52 8-23 * * 1-5"
+    },
+    {
+      "path": "/api/dvol/run?fast=1",
+      "schedule": "2,12,17,27,32,42,47,57 13-20 * * 1-5"
     },
     {
       "path": "/api/hrs/run",

@@ -145,6 +145,7 @@ import { choppiness, CHOP_PERIOD_DEFAULT, CHOP_CHOP_MIN, CHOP_TREND_MAX } from '
 import { EP9M, EP9M_META } from '@/lib/scanConfig';
 import { enrichWithFundamentals } from '@/lib/indicators/fundamentals';
 import { loadRsRatings, type RsLookup } from '@/lib/indicators/rs';
+import { skipFastRun } from '@/lib/fastRun';
 import { rawRsScore, percentileRank } from '@/lib/indicators/vcp';
 import { cleanSectorDescription } from '@/lib/sectors';
 import { sma, ema, atr, adrPct, stochK, pctReturn } from '@/lib/indicators/marketMath';
@@ -1017,6 +1018,7 @@ async function runScan(request: Request) {
    platform cut it off, with none of them ever finishing. */
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
+  if (skipFastRun(request)) return NextResponse.json({ success: true, skipped: 'fast run outside regular hours' });   // lib/fastRun
   const background = searchParams.get('bg') === 'true' && !isDetachedRun(request);
 
   if (!background) return runScan(request);
