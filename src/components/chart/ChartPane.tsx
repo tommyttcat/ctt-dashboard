@@ -43,6 +43,7 @@ import { computeStageDetail } from '@/lib/indicators/stage';
 import { cleanDrawings, TOOL_POINTS, defaultTarget, type Drawing, type DrawKind, type DrawPoint, type AlertStore } from '@/lib/chart/drawings';
 import { DrawLayer } from './drawLayer';
 import { steadyAxis } from '@/lib/chart/steadyAxis';
+import { settle, type Fit } from '@/lib/chart/fitOnce';
 import { drawStudy, computeInst, instLabel, lastValues, type StudyInst } from './studiesUi';
 import { restyle, type Looks } from '@/lib/chart/look';
 import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/lib/chart/fixture';
@@ -413,6 +414,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const [paneW, setPaneW] = useState<number | null>(null);
   /* The VPCI tables' own widths, so they sit side by side only when both fit (measured after paint). */
   const tblMRef = useRef<HTMLDivElement | null>(null), tblVRef = useRef<HTMLDivElement | null>(null);
+  const fitMem = useRef<Fit | null>(null);
   const tblPx = useRef(9), tblPad = useRef(0);   // the text size and the cells' side padding they were drawn with
   const [tblW, setTblW] = useState<{ m: number; v: number; px: number; pad: number } | null>(null);
   useLayoutEffect(() => {
@@ -2146,11 +2148,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           const nCells = shownCells.length, pad = nCells * (narrowT ? 8 : 16);
           const perPx = tblW ? (tblW.m + tblW.v - tblW.pad) / tblW.px : null, room = paneW != null ? paneW - 52 : null;   // 52: the left edge, a gap, and the slack by the price axis
           const fits = (px: number) => perPx == null || room == null || pad + perPx * px <= room;
-          const stack = perPx != null ? !fits(9) : paneW != null && paneW < 420;
+          const stackNow = perPx != null ? !fits(9) : paneW != null && paneW < 420;
           // Stacked, only the wider table has to fit.
           const one = tblW ? Math.max(tblW.m, tblW.v) : 0;
           const fitsOne = (px: number) => tblW == null || paneW == null || one * (px / tblW.px) <= paneW - 16;
-          const cellPx = [12, 11, 10, 9].find(stack ? fitsOne : fits) ?? 9;
+          // Until the tables are measured nothing is remembered; after that the size only shrinks in this layout (fitOnce).
+          const fitKey = `${paneW}|${nCells}|${pad}|${sym}|${tf}`, pxNow = [12, 11, 10, 9].find(stackNow ? fitsOne : fits) ?? 9;
+          if (tblW) fitMem.current = settle(fitMem.current, fitKey, pxNow, stackNow);
+          const stack = tblW && fitMem.current ? fitMem.current.stack : stackNow, cellPx = tblW && fitMem.current ? fitMem.current.px : pxNow;
           tblPx.current = cellPx; tblPad.current = pad;
           const table = (which: 'volume' | 'metrics') => (
             <div className="flex select-none">
