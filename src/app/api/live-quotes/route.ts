@@ -64,7 +64,7 @@ export async function GET(req: Request) {
   const preMarket = mkt === 'Pre-Market';
   try {
     const etHour = Number(new Date().toLocaleString('en-US', { timeZone: 'America/New_York', hour: '2-digit', hour12: false })) % 24;
-    const overnight = mkt === 'Closed' && (etHour >= 20 || etHour < 4);
+    const overnight = false && mkt === 'Closed' && (etHour >= 20 || etHour < 4);   // our Webull key has no night-trading data (403 fails the whole call, 2 Dec 2026)
     const snaps = await webullSnapshot(symbols, 'US_STOCK', { extendedHours: mkt !== 'Open', overnight });   // same single call; adds the extended-hours fields
     /* ?raw=1 (signed in): the snapshot fields behind each change, to check the pre-market base. */
     if (new URL(req.url).searchParams.get('raw') === '1') {
