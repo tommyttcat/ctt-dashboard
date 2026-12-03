@@ -56,17 +56,24 @@ export async function disconnect(): Promise<void> { mem = null; await kv.del(KEY
 async function stored(): Promise<Stored | null> {
   if (mem) return mem;
   const s = await kv.get<Stored>(KEY);
-  mem = s?.refresh ? { refresh: s.refresh, accounts: s.accounts } : null;
+  mem = s?.refresh ? { refresh: s.refresh, accounts: s.accounts, access: s.access, exp: s.exp } : null;
   return mem;
 }
 
+let signing: Promise<string> | null = null;   // several reads at once on a fresh instance: one sign-in
 async function access(): Promise<string> {
   const s = await stored();
   if (!s) throw new NotConnected();
   if (s.access && s.exp && s.exp > Date.now() + 60_000) return s.access;
+  signing ??= signIn(s).finally(() => { signing = null; });
+  return signing;
+}
+async function signIn(s: Stored): Promise<string> {
   const t = await tokenCall({ grant_type: 'refresh_token', refresh_token: s.refresh });
   s.access = t.access_token; s.exp = Date.now() + (t.expires_in ?? 1200) * 1000;
-  if (t.refresh_token && t.refresh_token !== s.refresh) { s.refresh = t.refresh_token; await kv.set(KEY, { refresh: s.refresh, accounts: s.accounts }); }   // rotating refresh tokens
+  if (t.refresh_token) s.refresh = t.refresh_token;   // rotating refresh tokens
+  // The 20-minute token is kept beside the refresh token, so a fresh server instance doesn't sign in again before an order (3 Dec 2026).
+  await kv.set(KEY, { refresh: s.refresh, accounts: s.accounts, access: s.access, exp: s.exp }).catch(e => { if (t.refresh_token) throw e; });
   return s.access;
 }
 
@@ -104,7 +111,7 @@ export async function account(): Promise<string> {
   const j = await api<{ Accounts?: { AccountID: string; AccountType?: string }[] }>('/brokerage/accounts');
   const acc = (j.Accounts ?? []).find(a => /margin|cash/i.test(a.AccountType ?? '')) ?? j.Accounts?.[0];
   if (!acc) throw new Error('TradeStation returned no accounts');
-  if (s) { s.accounts = { ...s.accounts, [env]: acc.AccountID }; await kv.set(KEY, { refresh: s.refresh, accounts: s.accounts }); }
+  if (s) { s.accounts = { ...s.accounts, [env]: acc.AccountID }; await kv.set(KEY, { refresh: s.refresh, accounts: s.accounts, access: s.access, exp: s.exp }); }
   return acc.AccountID;
 }
 

@@ -162,14 +162,15 @@ export async function tsCancel(id: string): Promise<void> {
   await api(`/orderexecution/orders/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
-/** Cancels orders and waits (≤ 4 s) until they are really gone. */
+/** Cancels orders and waits (≤ 4 s) until they are really gone, looking every 0.1 s at first (3 Dec 2026: it was every 0.4 s, and a
+ *  close is usually cancelled well before that). */
 async function cancelAll(list: TsOrder[], sym: string): Promise<void> {
   if (!list.length) return;
   const ids = new Set(list.map(o => o.id));
   await Promise.all(list.map(o => tsCancel(o.id).catch(() => { /* already gone: the check below decides */ })));
-  for (let i = 0; i < 10; i++) {
+  for (const t0 = Date.now(), tries = { n: 0 }; tries.n < 24 && Date.now() - t0 < 4000; tries.n++) {
     if (!(await openOrders(sym)).some(o => ids.has(o.id))) return;
-    await wait(400);
+    await wait(tries.n < 8 ? 100 : 250);
   }
 }
 export async function tsReplace(id: string, p: { limit?: number; stop?: number }): Promise<void> {
@@ -217,24 +218,27 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
   try {
     const last = Number(b.price), acctId = await account();
     const marketClose = intent === 'flatten' && rth;   // a market close needs no price and is never blocked
+    /* Reads that don't depend on each other go out together (owner, 3 Dec 2026: "closing orders is way delayed"). */
+    const [q, pos, working] = await Promise.all([marketClose ? null : quote(sym), position(sym), intent === 'flatten' ? openOrders(sym) : null]);
     if (!marketClose) {
-      const ref = (await quote(sym)).last;
+      const ref = q!.last;
       if (!(Number.isFinite(last) && last > 0)) return no(`No chart price for ${sym} — not sent`);
       if (!ref) return no(`Couldn't confirm ${sym}'s price with TradeStation — not sent`);
       if (Math.abs(last - ref) / ref > 0.01) return no(`${sym} chart price ${last.toFixed(2)} ≠ TradeStation last ${ref.toFixed(2)} — not sent (reload the chart)`);
     }
-    const pos = await position(sym), held = pos.qty, long = held > 0;
+    const held = pos.qty, long = held > 0;
     const exitSide: OrderSide = long ? 'sell' : 'buy', exitAction: Action = long ? 'SELL' : 'BUYTOCOVER';
 
     if (intent === 'flatten') {
-      const open = await openOrders(sym);
+      const open = working ?? [], began = Date.now();
       await cancelAll(open, sym);
       const cancelled = open.length ? ` · ${open.length} order${open.length === 1 ? '' : 's'} cancelled` : '';
-      const now = await position(sym), left = Math.abs(now.qty);   // an order may have filled meanwhile
+      const now = await position(sym), left = Math.abs(now.qty);   // read last, always: a stop may have filled meanwhile, and must not be sold twice
       if (!left) return { ok: true, message: `No ${sym} position${cancelled}` };
       const side: OrderSide = now.qty > 0 ? 'sell' : 'buy', action: Action = now.qty > 0 ? 'SELL' : 'BUYTOCOVER';
       if (rth) await post(orderBody(acctId, sym, action, left, { type: 'market', duration: 'DAY' }));
       else await post(orderBody(acctId, sym, action, left, { type: 'limit', limit: limitFromLast(last, side), duration: 'DYP' }));
+      console.log('[ts/time] flatten', sym, `${Date.now() - began} ms after the first reads`, `${open.length} cancelled`);
       return { ok: true, message: `${tag()}Flatten ${sym}: ${side} ${left} ${rth ? 'at market' : `@ ${px(limitFromLast(last, side))} ext`}${cancelled}` };
     }
 

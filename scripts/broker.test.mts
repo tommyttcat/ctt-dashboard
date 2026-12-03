@@ -90,6 +90,13 @@ assert.ok(r.ok, r.message); eq(sent[0], { cancel: '77' }); assert.equal(sent[1].
 held = -30; orders = []; await key({ intent: 'flatten' }); assert.equal(sent[0].TradeAction, 'BUYTOCOVER'); assert.equal(sent[0].Quantity, '30');
 held = 0; r = await key({ intent: 'flatten' }); assert.ok(r.ok && /No ABC position/.test(r.message) && !sent.length);
 
+// a stop that fills while the close is being sent is never sold twice
+reset(); held = 100; orders = [order({ OrderType: 'StopMarket', StopPrice: '49' })];
+{ const real = globalThis.fetch; globalThis.fetch = (async (i: any, init: any = {}) => { const res = await real(i, init); if ((init.method ?? 'GET') === 'DELETE') held = 0; return res; }) as any;
+  r = await key({ intent: 'flatten' }); globalThis.fetch = real; assert.ok(/No ABC position/.test(r.message)); eq(sent, [{ cancel: '77' }]); }
+// the 20-minute token is kept for the next server instance
+assert.match(JSON.stringify(kvStore.get('ts_auth_v1')), /access/);
+
 // ---- stop loss / take profit
 reset(); held = 100;
 await key({ intent: 'sl', at: 45 }); assert.equal(sent[0].OrderType, 'StopMarket'); assert.equal(sent[0].StopPrice, '44.98'); assert.equal(sent[0].TimeInForce.Duration, 'GTC');
