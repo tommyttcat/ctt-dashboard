@@ -5,9 +5,9 @@
  *    lows, today's low / high, VWAP, the last swing on this chart, and the daily 10 / 21 / 50 averages. Close ones are one zone.
  * 2. The stop goes BUFFER past the far edge of the nearest zone that fits: 0.20 of a normal day's range (daily ATR), 0.25 before
  *    10:00 and outside regular hours. It must be past normal noise (`min`) and within `max`; no zone fits → no stop, and it says so.
- *    A tight range comes first of all (owner, 3 Dec 2026, SOXL 3m: "I would put this stop under this range" — picked the last
- *    candles since the breakout over the whole base): on an intraday chart, the last 3+ finished candles that together are no
- *    taller than 1.5 normal ones → just past them, inside what rule 2 calls noise. Untested; small dips will take it out.
+ *    A tight range comes first of all (owner, 3 Dec 2026, two SOXL 3m charts: "I would put this stop under this range", "below the
+ *    next range … like this"): on an intraday chart, just past the candle bodies of the newest tight range behind the price
+ *    (tightRange), inside what rule 2 calls noise. Untested; small dips will take it out.
  *    VWAP is next (owner, 3 Dec 2026: "I would put the stop just below VWAP, not all the way down"): on an intraday chart, VWAP
  *    on the losing side and in range → VWAP_BUFFER past it, whatever else is near. Closer than normal noise → the zones as before.
  *    Untested, and by the study below a cushion this thin is shaken out more often.
@@ -30,8 +30,10 @@ export interface NoStop { ok: false; side: StopSide; why: string }
 export type SmartResult = SmartStop | NoStop;
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
-/** Sub-dollar names need the fourth decimal; the rest trade in cents. */
-const tick = (v: number) => (v < 1 ? Math.round(v * 1e4) / 1e4 : r2(v));
+/** Whole cents: the order route rounds to them, so a finer stop could land on a round price there. */
+const tick = (v: number) => r2(v);
+/** A stop in whole cents; under $1, where a cent is a lot, always rounded to the far side of the level. */
+const stopTick = (v: number, s: number) => (v < 1 ? (s > 0 ? Math.floor(v * 100 + 1e-9) : Math.ceil(v * 100 - 1e-9)) / 100 : r2(v));
 
 /** How far a stop may sit, in daily ATRs, by the chart it is read from. */
 export const STOP_RANGE = { intraday: { min: 0.15, max: 1 }, D: { min: 0.75, max: 2 }, W: { min: 1.5, max: 4 } } as const;
@@ -43,9 +45,8 @@ export const BUFFER = { early: 0.25, late: 0.2 } as const;
 export const VWAP_BUFFER = 0.05;
 
 /** Off the round prices, always to the far side: a sell stop to the next price ending in 4 or 9, a buy stop in 1 or 6. Under
- *  $5 a few cents matter, so there it only leaves the nickels and dimes; under $1 (four decimals) it is left alone. */
+ *  $5 a few cents matter, so there it only leaves the nickels and dimes. */
 export function dodgeRound(p: number, side: StopSide): number {
-  if (p < 1) return p;
   let c = Math.round(p * 100);
   const d = side === 'long' ? -1 : 1;
   const ok = p < 5 ? (x: number) => x % 5 !== 0 : side === 'long' ? (x: number) => x % 5 === 4 : (x: number) => x % 5 === 1;
@@ -53,22 +54,30 @@ export function dodgeRound(p: number, side: StopSide): number {
   return c / 100;
 }
 
-/** The tight range the chart is in: the most finished candles in a row, 3 to 20 and all today's, that together are at most
- *  1.5 of this chart's normal candles tall. Null when there is none or the forming candle has left it. */
-export function tightRange(view: Bar[], atrC: number | null): { lo: number; hi: number; n: number } | null {
+/** The nearest tight range behind the price, newest first: 3+ finished candles of today in a row whose BODIES together are at
+ *  most RANGE_TALL of this chart's normal candle tall, ending within the last RANGE_BACK candles. It still counts after the price
+ *  has run away from it. Long wicks are ignored; a wick that barely leaves the bodies (RANGE_WICK) counts as the edge. */
+export function tightRange(view: Bar[], atrC: number | null, side: StopSide, last: number): { edge: number; lo: number; hi: number; n: number } | null {
   if (!(atrC != null && atrC > 0) || view.length < 4) return null;
-  const day = etClock(view[view.length - 1].t).date, live = view[view.length - 1];
-  let lo = Infinity, hi = -Infinity, n = 0;
-  for (let i = view.length - 2; i >= 0 && n < 20 && etClock(view[i].t).date === day; i--) {
-    const l = Math.min(lo, view[i].l), h = Math.max(hi, view[i].h);
-    if (h - l > RANGE_TALL * atrC) break;
-    lo = l; hi = h; n++;
+  const day = etClock(view[view.length - 1].t).date, end = view.length - 2;
+  for (let j = end; j > end - RANGE_BACK && j >= 2 && etClock(view[j].t).date === day; j--) {
+    let lo = Infinity, hi = -Infinity, n = 0;
+    for (let i = j; i >= 0 && n < 20 && etClock(view[i].t).date === day; i--) {
+      const l = Math.min(lo, view[i].o, view[i].c), h = Math.max(hi, view[i].o, view[i].c);
+      if (h - l > RANGE_TALL * atrC) break;
+      lo = l; hi = h; n++;
+    }
+    if (n < 3) continue;
+    const run = view.slice(j - n + 1, j + 1), near = RANGE_WICK * atrC;
+    const edge = side === 'long' ? Math.min(lo, ...run.map(b => b.l).filter(v => lo - v <= near)) : Math.max(hi, ...run.map(b => b.h).filter(v => v - hi <= near));
+    if (side === 'long' ? edge < last : edge > last) return { edge, lo, hi, n };
   }
-  return n >= 3 && live.l >= lo - RANGE_PAD * atrC && live.h <= hi + RANGE_PAD * atrC ? { lo, hi, n } : null;
+  return null;
 }
-export const RANGE_TALL = 1.5, RANGE_PAD = 0.1;   // in this chart's own candles (14-bar ATR)
+/** In this chart's own candles (14-bar ATR); RANGE_BACK in candles. */
+export const RANGE_TALL = 0.6, RANGE_WICK = 0.15, RANGE_PAD = 0.05, RANGE_BACK = 12;
 
-export function smartStop(input: { side: StopSide; last: number; atrD: number | null; atrC: number | null; kind: keyof typeof STOP_RANGE; levels: StopLevel[]; early?: boolean; range?: { lo: number; hi: number; n: number } | null }): SmartResult {
+export function smartStop(input: { side: StopSide; last: number; atrD: number | null; atrC: number | null; kind: keyof typeof STOP_RANGE; levels: StopLevel[]; early?: boolean; range?: { edge: number; lo: number; hi: number; n: number } | null }): SmartResult {
   const { side, last, atrD, atrC, kind, levels, early = false, range: tight = null } = input, s = side === 'long' ? 1 : -1;
   const no = (why: string): NoStop => ({ ok: false, side, why });
   if (!(last > 0)) return no('no price yet');
@@ -80,13 +89,13 @@ export function smartStop(input: { side: StopSide; last: number; atrD: number | 
 
   const below = levels.filter(l => Number.isFinite(l.p) && l.p > 0 && s * (last - l.p) > 0).sort((a, b) => s * (b.p - a.p));   // nearest first
   if (tight && kind === 'intraday' && atrC) {
-    const edge = side === 'long' ? tight.lo : tight.hi, stop = dodgeRound(tick(edge - s * Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01)), side), dist = s * (last - stop);
+    const stop = dodgeRound(stopTick(tight.edge - s * Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01), s), side), dist = s * (last - stop);
     if (stop > 0 && dist >= last * 0.001 && dist <= max) return { ok: true, side, stop, names: [`the ${tight.n}-candle range`], zone: [tick(tight.lo), tick(tight.hi)], dist, pct: (dist / last) * 100, atrs: dist / atrD, past: (RANGE_PAD * atrC) / atrD };
   }
   if (min > max) return no('this chart swings too much for a stop within one day’s range');
   const vw = kind === 'intraday' ? below.find(l => l.name === 'VWAP') : undefined;
   if (vw) {
-    const stop = dodgeRound(tick(vw.p - s * Math.max(VWAP_BUFFER * atrD, last < 1 ? 0.0005 : 0.01)), side), dist = s * (last - stop);
+    const stop = dodgeRound(stopTick(vw.p - s * Math.max(VWAP_BUFFER * atrD, last < 1 ? 0.0005 : 0.01), s), side), dist = s * (last - stop);
     if (stop > 0 && dist >= min && dist <= max) return { ok: true, side, stop, names: ['VWAP'], zone: [tick(vw.p), tick(vw.p)], dist, pct: (dist / last) * 100, atrs: dist / atrD, past: VWAP_BUFFER };
   }
   const zones: { lo: number; hi: number; names: string[]; w: number }[] = [];
@@ -97,7 +106,7 @@ export function smartStop(input: { side: StopSide; last: number; atrD: number | 
       z.lo = Math.min(z.lo, l.p); z.hi = Math.max(z.hi, l.p); z.w += l.w; if (!z.names.includes(l.name)) z.names.push(l.name);
     } else zones.push({ lo: l.p, hi: l.p, names: [l.name], w: l.w });
   }
-  const fit = zones.map(z => ({ z, stop: dodgeRound(tick((side === 'long' ? z.lo : z.hi) - s * pad), side) }))
+  const fit = zones.map(z => ({ z, stop: dodgeRound(stopTick((side === 'long' ? z.lo : z.hi) - s * pad, s), side) }))
     .map(x => ({ ...x, dist: s * (last - x.stop) })).filter(x => x.stop > 0 && x.dist >= min && x.dist <= max);
   if (!fit.length) return no(`no level ${(min / atrD).toFixed(2)}–${(max / atrD).toFixed(1)} ATR ${side === 'long' ? 'below' : 'above'} the price`);
   const x = fit[0];   // the nearest that fits: more levels in a zone did not make it hold better
@@ -156,7 +165,6 @@ export function smartStops(x: { view: Bar[]; daily: Bar[]; kind: keyof typeof ST
   const end = (a: (number | null)[]) => (a.length ? a[a.length - 1] : null);
   const atrD = done.length >= 20 ? end(atrOf(done, 14)) : null, atrC = x.view.length >= 20 ? end(atrOf(x.view, 14)) : null;
   const m = x.view.length && x.kind === 'intraday' ? etClock(x.view[x.view.length - 1].t).mins : 720, early = m < 600 || m >= 960;
-  const range = x.kind === 'intraday' ? tightRange(x.view, atrC) : null;
-  const of = (side: StopSide) => smartStop({ side, range, last: x.last ?? 0, atrD, atrC, kind: x.kind, early, levels: collectLevels(side, { view: x.view, daily: done, intraday: x.kind === 'intraday', today: x.today, bdrd: x.bdrd }) });
+  const of = (side: StopSide) => smartStop({ side, range: x.kind === 'intraday' ? tightRange(x.view, atrC, side, x.last ?? 0) : null, last: x.last ?? 0, atrD, atrC, kind: x.kind, early, levels: collectLevels(side, { view: x.view, daily: done, intraday: x.kind === 'intraday', today: x.today, bdrd: x.bdrd }) });
   return { long: of('long'), short: of('short') };
 }
