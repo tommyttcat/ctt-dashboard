@@ -112,7 +112,13 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   if (!d.configured) return <>{head}<p className="text-[var(--muted)]">No broker is set up.</p></>;
   if (d.error && !d.account) return <>{head}<p className="text-[var(--down)]">{d.error}</p></>;
 
-  const a = d.account!;
+  /* Between the broker's reads (15 s) the account moves with each held stock's live price (owner, 3 Dec 2026: "this updates slow");
+     every read puts the broker's own figure back. */
+  const drift = (d.positions ?? []).reduce((sum, p) => {
+    const tk = ticks[p.symbol];
+    return tk && Date.now() - tk.at < 20_000 && p.last != null && p.qty ? sum + (tk.p - p.last) * p.qty : sum;
+  }, 0);
+  const a = { ...d.account!, equity: d.account!.equity != null ? Math.round((d.account!.equity + drift) * 100) / 100 : null };
   const dayPl = a.equity != null && a.lastEquity != null ? a.equity - a.lastEquity : null;
   const dayPct = dayPl != null && a.lastEquity ? (dayPl / a.lastEquity) * 100 : null;   // of yesterday's closing equity
   const orders = d.orders ?? [];
