@@ -92,15 +92,15 @@ held = 0; r = await key({ intent: 'flatten' }); assert.ok(r.ok && /No ABC positi
 
 // ---- stop loss / take profit
 reset(); held = 100;
-await key({ intent: 'sl', at: 45 }); assert.equal(sent[0].OrderType, 'StopMarket'); assert.equal(sent[0].StopPrice, '45.00'); assert.equal(sent[0].TimeInForce.Duration, 'GTC');
+await key({ intent: 'sl', at: 45 }); assert.equal(sent[0].OrderType, 'StopMarket'); assert.equal(sent[0].StopPrice, '44.98'); assert.equal(sent[0].TimeInForce.Duration, 'GTC');
 r = await key({ intent: 'sl', at: 55 }); assert.ok(!r.ok && /below/.test(r.message) && !sent.length);
 r = await key({ intent: 'tp', at: 45 }); assert.ok(!r.ok && /above/.test(r.message));
 orders = [order({})]; r = await key({ intent: 'sl', at: 45 });
-eq(sent[0], { cancel: '77' }); assert.equal(sent[1].Type, 'OCO'); eq(sent[1].Orders.map((o: Row) => [o.TradeAction, o.LimitPrice ?? o.StopPrice, o.Quantity]), [['SELL', '55.00', '100'], ['SELL', '45.00', '100']]);
+eq(sent[0], { cancel: '77' }); assert.equal(sent[1].Type, 'OCO'); eq(sent[1].Orders.map((o: Row) => [o.TradeAction, o.LimitPrice ?? o.StopPrice, o.Quantity]), [['SELL', '55.00', '100'], ['SELL', '44.98', '100']]);
 orders = [order({})]; refuse = 'Rejected'; r = await key({ intent: 'sl', at: 45 }); assert.ok(!r.ok && /NO exit order/.test(r.message), r.message);   // says the position is unprotected
 // ---- smart stop (chart ⇧P)
 const smart = { side: 'long', names: ['VWAP'] };
-reset(); held = 100; r = await key({ intent: 'sl', at: 45, smart }); assert.ok(r.ok, r.message); assert.equal(sent[0].StopPrice, '45.00');
+reset(); held = 100; r = await key({ intent: 'sl', at: 45, smart }); assert.ok(r.ok, r.message); assert.equal(sent[0].StopPrice, '44.98');
 r = await key({ intent: 'sl', at: 45, smart: { side: 'short' } }); assert.ok(!r.ok && /changed/.test(r.message));
 reset(); held = 100; orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' })];
 r = await key({ intent: 'sl', at: 45, smart }); assert.ok(!r.ok && /already/.test(r.message) && !sent.length, r.message);   // looser: the old stop is not touched
@@ -132,7 +132,7 @@ await assert.rejects(T.tsPlace({ symbol: 'ABC', side: 'buy', qty: 100, type: 'ma
 held = 1000; r = await key({ intent: 'flatten' }); assert.ok(r.ok && sent[0].Quantity === '1000');   // getting out is never capped
 // A smart stop on the live account: a stop on what is held, never capped, never an entry.
 held = 100; orders = []; r = await key({ intent: 'sl', at: 45, smart }); assert.ok(r.ok && r.message.startsWith('LIVE · '), r.message);
-assert.equal(sent[0].StopPrice, '45.00'); assert.equal(sent[0].TradeAction, 'SELL'); assert.equal(sent[0].AccountID, 'LIVE1');
+assert.equal(sent[0].StopPrice, '44.98'); assert.equal(sent[0].TradeAction, 'SELL'); assert.equal(sent[0].AccountID, 'LIVE1');
 orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' })]; r = await key({ intent: 'sl', at: 45, smart }); assert.ok(!r.ok && /already/.test(r.message) && !sent.length);
 orders = []; held = 0; r = await key({ intent: 'sl', at: 45, smart }); assert.ok(!r.ok && !sent.length);
 held = 0; r = await key({ intent: 'buy', qty: 1, smart }); assert.ok(!r.ok && !sent.length);

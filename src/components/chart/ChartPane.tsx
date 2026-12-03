@@ -51,7 +51,7 @@ import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
 import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
 import EarningsMarks from './EarningsMarks';
-import { smartStops, type SmartResult } from '@/lib/chart/smartStop';
+import { offRound, smartStops, type SmartResult } from '@/lib/chart/smartStop';
 
 /* ---- shared definitions (the workspace imports these) ---------------------------------------- */
 
@@ -353,7 +353,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const [broker, setBroker] = useState<BrokerState>({ orders: [], positions: [] });
   useEffect(() => subscribeBroker(setBroker), []);
   // `o`: the working order a line stands for, so a drag can move it (owner, 1 Dec 2026: "slidable in the chart").
-  const brokerLines = useRef<{ s: ISeriesApi<SeriesType>; l: ReturnType<ISeriesApi<SeriesType>['createPriceLine']>; price: number; o?: { id: string; type: string; limit: number | null; stop: number | null } }[]>([]);
+  const brokerLines = useRef<{ s: ISeriesApi<SeriesType>; l: ReturnType<ISeriesApi<SeriesType>['createPriceLine']>; price: number; o?: { id: string; side: string; type: string; limit: number | null; stop: number | null } }[]>([]);
   const [rangeTick, setRangeTick] = useState(0);
   const rangeRef = useRef<Range | null>(null);
   const older = useRef<{ loading: boolean; end: boolean }>({ loading: false, end: false });
@@ -1447,7 +1447,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       brokerTags.current = { s: candle, prim, items: [] };
     }
     const items: TradeItem[] = [];
-    const add = (price: number, color: string, it: Omit<TradeItem, 'p' | 'color' | 'line' | 'fill' | 'id'>, o?: { id: string; type: string; limit: number | null; stop: number | null }) => {
+    const add = (price: number, color: string, it: Omit<TradeItem, 'p' | 'color' | 'line' | 'fill' | 'id'>, o?: { id: string; side: string; type: string; limit: number | null; stop: number | null }) => {
       const l = candle.createPriceLine({ price, color, lineVisible: false, axisLabelVisible: true, title: '', axisLabelColor: color, axisLabelTextColor: '#ffffff' });
       brokerLines.current.push({ s: candle, price, o, l });
       items.push({ id: o?.id ?? 'pos', p: price, color, line: soft(color, 0.85), fill: FILL, ...it });
@@ -1460,7 +1460,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const kind = o.type === 'limit' ? 'limit' : o.type === 'stop' ? 'stop' : o.type === 'stop_limit' ? 'stop limit' : o.type;
       const color = o.side === 'buy' ? BLUE : RED;
       add(px, color, { qty: String(left), text: `${o.side === 'buy' ? 'Buy' : 'Sell'} ${kind}`, textColor: color, dash: o.type === 'stop' || o.type === 'stop_limit' ? [] : [8, 3, 2, 3], pos: false },   // stops solid (owner, 3 Dec 2026)
-        { id: o.id, type: o.type, limit: o.limit, stop: o.stop });
+        { id: o.id, side: o.side, type: o.type, limit: o.limit, stop: o.stop });
     }
     const p = broker.positions.find(x => x.symbol === sym);
     if (p?.avg != null && p.qty) {
@@ -1701,7 +1701,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (bdrag) {
         const p = candleRef.current?.coordinateToPrice(at.y), bt = brokerTags.current;
         if (p == null || !bt) return;
-        const px = Math.round(p * 100) / 100, pos = bt.items.find(x => x.id === 'pos');
+        const pos = bt.items.find(x => x.id === 'pos'), raw = Math.round(p * 100) / 100, px = bdrag.kind === 'sl' ? offRound(raw, pos?.qty.startsWith('−') ? 'short' : 'long') : raw;
         if (px !== bdrag.cur && px > 0) {
           bdrag.cur = px; bdrag.moved = true;
           const grey = '#94a3b8';
@@ -1714,7 +1714,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (odrag) {
         const p = candleRef.current?.coordinateToPrice(at.y);
         if (p == null) return;
-        const px = Math.round(p * 100) / 100;
+        // A dragged stop never lands on a round price (owner, 3 Dec 2026: 2.50, "this can't happen").
+        const raw = Math.round(p * 100) / 100, oo = odrag.line.o, px = oo && oo.type !== 'limit' ? offRound(raw, oo.side === 'buy' ? 'short' : 'long') : raw;
         if (px !== odrag.cur && px > 0) { odrag.cur = px; odrag.moved = true; odrag.line.l.applyOptions({ price: px });
           const tag = brokerTags.current?.items.find(x => x.id === odrag!.line.o?.id);
           if (tag) { tag.p = px; drawBrokerTags(); }

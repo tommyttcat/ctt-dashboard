@@ -16,6 +16,7 @@
 import { kv } from '@vercel/kv';
 import { getMarketSession } from '@/lib/indicators/marketScorecard';
 import { limitFromLast, toAlpacaOrder, type OrderInput, type OrderSide } from '@/lib/alpaca';
+import { offRound } from '@/lib/chart/smartStop';
 import { account, api, NotConnected, num, position, quote, tsEnv, type Action } from './tradestation';
 
 export type TsOrder = { id: string; symbol: string; side: OrderSide; qty: number | null; filled: number | null; type: 'limit' | 'market' | 'stop' | 'stop_limit'; limit: number | null; stop: number | null; tif: string; ext: boolean; status: string; at: string | null };
@@ -174,7 +175,10 @@ async function cancelAll(list: TsOrder[], sym: string): Promise<void> {
 export async function tsReplace(id: string, p: { limit?: number; stop?: number }): Promise<void> {
   const body: Row = {};
   if (p.limit) body.LimitPrice = px(p.limit);
-  if (p.stop) body.StopPrice = px(p.stop);
+  if (p.stop) {   // a moved stop never sits on a round price either (offRound); its side decides which way
+    const o = (await openOrders().catch(() => [] as TsOrder[])).find(x => x.id === id);
+    body.StopPrice = px(o ? offRound(r2(p.stop), o.side === 'buy' ? 'short' : 'long') : p.stop);
+  }
   const j = await api<{ Error?: string; Message?: string }>(`/orderexecution/orders/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
   if (j?.Error) throw new Error(j.Message || j.Error);
 }
@@ -236,7 +240,7 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
 
     const exit = intent === 'sl' || intent === 'tp' ? intent : intent === 'stop' && held ? 'sl' : null;
     if (exit) {
-      const at = r2(Number(intent === 'stop' ? b.stop : b.at)), name = exit === 'sl' ? 'Stop loss' : 'Take profit';
+      const asked = r2(Number(intent === 'stop' ? b.stop : b.at)), at = exit === 'sl' && asked > 0 && held ? offRound(asked, long ? 'long' : 'short') : asked, name = exit === 'sl' ? 'Stop loss' : 'Take profit';
       if (!(at > 0)) return no('no price');
       if (!held) return no(`No ${sym} position`);
       // A smart stop (the chart's ⇧P, lib/chart/smartStop): for the side still held.
@@ -267,9 +271,9 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
     const qty = Number(b.qty);
     if (!Number.isInteger(qty) || qty <= 0) return no('set the hotkey shares first');
     if (intent === 'stop') {
-      const at = r2(Number(b.stop));
-      if (!(at > 0)) return no('no stop price');
-      const side: OrderSide = at > last ? 'buy' : 'sell', cap = capProblem(tsEnv(), maxUsd(), true, qty, at);
+      const raw = r2(Number(b.stop));
+      if (!(raw > 0)) return no('no stop price');
+      const side: OrderSide = raw > last ? 'buy' : 'sell', at = offRound(raw, side === 'sell' ? 'long' : 'short'), cap = capProblem(tsEnv(), maxUsd(), true, qty, at);
       if (cap) return no(cap);
       await post(orderBody(acctId, sym, side === 'buy' ? 'BUY' : 'SELLSHORT', qty, { type: 'stop', stop: at, duration: 'DAY' }));
       return { ok: true, message: `${tag()}${side === 'buy' ? 'Buy' : 'Sell short'} stop ${qty} ${sym} @ ${at.toFixed(2)}${rth ? '' : ' · works from the open'}` };

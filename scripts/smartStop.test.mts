@@ -1,6 +1,6 @@
 // scripts/smartStop.test.mts — where a smart stop goes, and how many shares (lib/chart/smartStop).
 import assert from 'node:assert/strict';
-import { dodgeRound, recentEdge, sharesFor, smartStop, tightRange, todayVwap, type StopLevel } from '../src/lib/chart/smartStop';
+import { dodgeRound, offRound, recentEdge, sharesFor, smartStop, tightRange, todayVwap, type StopLevel } from '../src/lib/chart/smartStop';
 
 const L = (p: number, name: string, w = 1): StopLevel => ({ p, name, w });
 const base = { last: 100, atrD: 4, atrC: 0.3, kind: 'intraday' as const };
@@ -8,30 +8,30 @@ const get = (side: 'long' | 'short', levels: StopLevel[], more = {}) => smartSto
 
 // 0.20 of the daily ATR past the level (0.8 here), then off the round price: 98 - 0.8 = 97.20 -> 97.19.
 let r = get('long', [L(98, 'swing low', 1.5)]);
-assert.ok(r.ok && r.stop === 97.19 && r.names[0] === 'swing low' && r.past === 0.2, JSON.stringify(r));
+assert.ok(r.ok && r.stop === 97.18 && r.names[0] === 'swing low' && r.past === 0.2, JSON.stringify(r));
 // Early in the day: 0.25 past.
 r = get('long', [L(98, 'swing low', 1.5)], { early: true });
-assert.ok(r.ok && r.stop === 96.99 && r.past === 0.25);
+assert.ok(r.ok && r.stop === 96.98 && r.past === 0.25);
 // The nearest zone that fits; one further than a day's range gives no stop rather than a guess.
 r = get('long', [L(99.7, 'swing low'), L(97, 'opening range low', 2)]);
-assert.ok(r.ok && r.names[0] === 'swing low' && r.stop === 98.89);
+assert.ok(r.ok && r.names[0] === 'swing low' && r.stop === 98.88);
 r = get('long', [L(96.5, '50-day', 2)]);
 assert.ok(!r.ok && /no level/.test(r.why));
 assert.ok(!get('long', []).ok); assert.ok(!get('long', [L(98, 'VWAP')], { atrD: null }).ok); assert.ok(!get('long', [L(98, 'VWAP')], { last: 0 }).ok);
 // Levels close together are one zone; the stop goes past its far edge.
 r = get('long', [L(98, 'swing low', 1.5), L(97.7, 'opening range low', 2)]);
-assert.ok(r.ok && r.names.length === 2 && r.stop === 96.89);
+assert.ok(r.ok && r.names.length === 2 && r.stop === 96.88);
 // A ladder of levels never merges into one tall zone.
 r = get('long', [98.9, 98.6, 98.3, 98, 97.7, 97.4].map((p, i) => L(p, `l${i}`, 1)));
 assert.ok(r.ok && r.zone[1] - r.zone[0] <= 1.0001);
 // Shorts mirror, and levels on the wrong side never count.
 r = get('short', [L(102, 'swing high', 1.5), L(98, 'opening range low', 5)]);
-assert.ok(r.ok && r.stop === 102.81 && r.names[0] === 'swing high');
+assert.ok(r.ok && r.stop === 102.82 && r.names[0] === 'swing high');
 // VWAP first, 0.05 ATR (0.2 here) past it, over nearer levels and zone-mates, both sides; too close or too far → the zones.
 r = get('long', [L(99, 'opening range low', 2), L(98.5, 'VWAP', 1.5), L(98.2, 'yesterday’s low', 2)], { early: true });
-assert.ok(r.ok && r.stop === 98.29 && r.names.join() === 'VWAP' && r.past === 0.05, JSON.stringify(r));
+assert.ok(r.ok && r.stop === 98.28 && r.names.join() === 'VWAP' && r.past === 0.05, JSON.stringify(r));
 r = get('short', [L(101.5, 'VWAP', 1.5), L(101, 'opening range high', 2)]);
-assert.ok(r.ok && r.stop === 101.71 && r.names.join() === 'VWAP');
+assert.ok(r.ok && r.stop === 101.72 && r.names.join() === 'VWAP');
 r = get('long', [L(99.9, 'VWAP', 1.5), L(98, 'opening range low', 2)]);
 assert.ok(r.ok && r.names[0] !== 'VWAP' || r.ok && r.stop < 99.4);
 r = get('long', [L(95, 'VWAP', 1.5), L(98, 'opening range low', 2)]);
@@ -51,10 +51,10 @@ assert.ok(r.ok && r.stop > 0.46 && r.stop < 0.48);
 // Never a round price, and always moved away from the market.
 for (let c = 2000; c < 2200; c++) {
   const s = Math.round(dodgeRound(c / 100, 'long') * 100), b = Math.round(dodgeRound(c / 100, 'short') * 100);
-  assert.ok(s % 5 === 4 && s <= c && c - s < 5, `${c} ${s}`); assert.ok(b % 5 === 1 && b >= c && b - c < 5, `${c} ${b}`);
+  assert.ok(s % 5 === 3 && s <= c && c - s < 5, `${c} ${s}`); assert.ok(b % 5 === 2 && b >= c && b - c < 5, `${c} ${b}`);
 }
-assert.equal(dodgeRound(50, 'long'), 49.99); assert.equal(dodgeRound(50, 'short'), 50.01); assert.equal(dodgeRound(20.1, 'long'), 20.09);
-assert.equal(dodgeRound(3.5, 'long'), 3.49); assert.equal(dodgeRound(3.47, 'long'), 3.47); assert.equal(dodgeRound(0.5, 'long'), 0.49);
+assert.equal(dodgeRound(50, 'long'), 49.98); assert.equal(dodgeRound(50, 'short'), 50.02); assert.equal(dodgeRound(20.1, 'long'), 20.08);
+assert.equal(dodgeRound(3.5, 'long'), 3.48); assert.equal(dodgeRound(3.49, 'long'), 3.48); assert.equal(dodgeRound(3.47, 'long'), 3.47); assert.equal(dodgeRound(0.5, 'long'), 0.48);
 
 assert.deepEqual(sharesFor(100, 2.16, 100, null), { qty: 46, capped: false });
 assert.deepEqual(sharesFor(100, 0.5, 100, 5000), { qty: 50, capped: true });
@@ -71,19 +71,19 @@ const all = [
   [44.77, 44.81, 44.26, 44.29], [44.28, 44.75, 44.28, 44.38], [44.37, 45.05, 44.34, 44.93], [44.9, 45.85, 44.89, 45.34], [45.32, 45.49, 44.88, 45.26], [45.26, 45.33, 44.86, 45.23], [45.23, 45.62, 45.22, 45.54], [45.54, 45.99, 45.45, 45.71]];
 const at = (n: number, last: number, side: 'long' | 'short' = 'long') => smartStop({ side, last, atrD: 3, atrC: 0.7, kind: 'intraday', levels: [L(43.6, 'VWAP', 1.5), L(42.69, 'opening range low', 2)], range: tightRange(C(all.slice(0, n)), 0.7, side, last) });
 r = at(13, 44.6);   // 10:06, still inside it: the wick low 44.40 is close to the bodies, so it is the edge
-assert.ok(r.ok && r.stop === 44.34 && /3-candle range/.test(r.names[0]), JSON.stringify(r));
+assert.ok(r.ok && r.stop === 44.33 && /3-candle range/.test(r.names[0]), JSON.stringify(r));
 r = at(21, 45.71);   // 10:30, broken out upward: under the bodies (45.23), long wicks to 44.86 ignored
-assert.ok(r.ok && r.stop === 45.19 && /3-candle range/.test(r.names[0]), JSON.stringify(r));
+assert.ok(r.ok && r.stop === 45.18 && /3-candle range/.test(r.names[0]), JSON.stringify(r));
 // Back below the newer range: it no longer counts; the last two candles (low 44.86) are past the older one.
 r = at(21, 45.1);
-assert.ok(r.ok && r.stop === 44.79 && r.names[0] === 'the last 2 candles', JSON.stringify(r));
+assert.ok(r.ok && r.stop === 44.83 && r.names[0] === 'the last 2 candles', JSON.stringify(r));
 r = at(21, 45.1, 'short');   // a short: above the same bodies
-assert.ok(r.ok && r.stop > 45.5 && Math.round(r.stop * 100) % 5 === 1, JSON.stringify(r));
+assert.ok(r.ok && r.stop > 45.5 && Math.round(r.stop * 100) % 5 === 2, JSON.stringify(r));
 assert.equal(tightRange(C(all.slice(0, 9)), 0.3, 'long', 44.7), null, 'a trending chart has none → VWAP');
 // After the range: two finished candles past it → under those two; only one past it, or a pull-back under it → still the range.
 const run = [...all, [45.71, 46.2, 45.6, 46.15], [46.15, 46.5, 46.05, 46.4]];
 r = smartStop({ side: 'long', last: 46.4, atrD: 3, atrC: 0.7, kind: 'intraday', levels: [], range: tightRange(C(run), 0.7, 'long', 46.4) });
-assert.ok(r.ok && r.names[0] === 'the last 2 candles' && r.stop === 45.39, JSON.stringify(r));   // the two lows 45.45 and 45.60
+assert.ok(r.ok && r.names[0] === 'the last 2 candles' && r.stop === 45.38, JSON.stringify(r));   // the two lows 45.45 and 45.60
 assert.equal(tightRange(C(run.slice(0, 22)), 0.7, 'long', 46.1)!.two, null, 'one candle past it');
 const back = tightRange(C([...run.slice(0, 22), [46.15, 46.2, 45.1, 45.4], [45.4, 45.6, 45.3, 45.5]]), 0.7, 'long', 45.5);
 assert.ok(back && back.two == null, 'a pull-back under the range keeps the range');
@@ -103,9 +103,12 @@ r = smartStop({ side: 'short', last: 3.6, ...fast, range: null, recent: recentEd
 assert.ok(r.ok && r.stop > 3.93, JSON.stringify(r));
 // VWAP too far down → the last candles, not "all the way down".
 r = smartStop({ side: 'long', last: 45.16, atrD: 3, atrC: 0.7, kind: 'intraday', levels: [L(43.3, 'VWAP', 1.5)], range: null, recent: { edge: 44.8, n: 3 } });
-assert.ok(r.ok && r.stop === 44.74, JSON.stringify(r));
+assert.ok(r.ok && r.stop === 44.73, JSON.stringify(r));
 r = smartStop({ side: 'long', last: 43.37, atrD: 3, atrC: 0.7, kind: 'intraday', levels: [L(42.2, 'VWAP', 1.5)], range: null, recent: { edge: 42.69, n: 3 } });
 assert.ok(r.ok && r.names[0] === 'VWAP', 'the owner’s 10:00 SOXL: VWAP, over a nearer low');
+// A stop moved or placed by hand (3 Dec 2026, SNXX 2.50): only a nickel or dime is moved, two cents past it.
+assert.equal(offRound(2.5, 'long'), 2.48); assert.equal(offRound(2.5, 'short'), 2.52); assert.equal(offRound(44.65, 'long'), 44.63); assert.equal(offRound(45, 'long'), 44.98);
+assert.equal(offRound(44.61, 'long'), 44.61); assert.equal(offRound(2.49, 'long'), 2.49);
 // Never a round price, under a dollar too.
 for (let c = 5; c < 500; c++) for (const side of ['long', 'short'] as const) { const v = Math.round(dodgeRound(c / 100, side) * 100); assert.ok(v % 5 !== 0, `${side} ${c} ${v}`); }
 console.log('smart stop: ok');

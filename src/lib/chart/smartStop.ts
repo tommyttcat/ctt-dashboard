@@ -12,7 +12,7 @@
  *    VWAP is next (owner, 3 Dec 2026: "I would put the stop just below VWAP, not all the way down"): on an intraday chart, VWAP
  *    on the losing side and in range → VWAP_BUFFER past it, whatever else is near. Closer than normal noise → the zones as before.
  *    Untested, and by the study below a cushion this thin is shaken out more often.
- * 3. Never on a round price (dodgeRound): a sell stop ends in 4 or 9 (just under a nickel or dime), a buy stop in 1 or 6.
+ * 3. Never on a round price (dodgeRound): a sell stop ends in 3 or 8 (two cents under a nickel or dime), a buy stop in 2 or 7.
  *
  * Where 2 and 3 come from: scripts/backtest/stops.ts, 2 Dec 2026, our own bars, two halves that agree.
  *   Buffer — of the level tests that went on to hold, 74-78% first poked more than 0.04 ATR past (the old buffer), about 24% more
@@ -47,14 +47,21 @@ export const VWAP_BUFFER = 0.05;
 /** Further than this (daily ATRs) VWAP is too far down: SOXL 3 Dec 2026, bought 45.16, stop 43.14. */
 export const VWAP_FAR = 0.5;
 
-/** Off the round prices, always to the far side: a sell stop to the next price ending in 4 or 9, a buy stop in 1 or 6. Under
- *  $5 a few cents matter, so there it only leaves the nickels and dimes. */
+/** Off the round prices, always to the far side, two cents past them (owner, 3 Dec 2026: "go two cents below"): a sell stop to the
+ *  next price ending in 3 or 8, a buy stop in 2 or 7. Under $5 a few cents matter, so there it only leaves the nickels and dimes
+ *  and the cent next to them. */
 export function dodgeRound(p: number, side: StopSide): number {
   let c = Math.round(p * 100);
-  const d = side === 'long' ? -1 : 1;
-  const ok = p < 5 ? (x: number) => x % 5 !== 0 : side === 'long' ? (x: number) => x % 5 === 4 : (x: number) => x % 5 === 1;
+  const d = side === 'long' ? -1 : 1, want = side === 'long' ? 3 : 2, near = side === 'long' ? 4 : 1;
+  const ok = p < 5 ? (x: number) => x % 5 !== 0 && x % 5 !== near : (x: number) => x % 5 === want;
   for (let i = 0; i < 5 && !ok(c); i++) c += d;
   return c / 100;
+}
+
+/** A stop the owner drags or places by hand: left alone unless it sits on a nickel or dime, then two cents past it. */
+export function offRound(p: number, side: StopSide): number {
+  const c = Math.round(p * 100);
+  return c % 5 === 0 && c > 5 ? (c + (side === 'long' ? -2 : 2)) / 100 : p;
 }
 
 export interface TightRange { edge: number; lo: number; hi: number; n: number; two?: number | null }
