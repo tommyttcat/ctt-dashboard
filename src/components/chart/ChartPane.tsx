@@ -278,6 +278,8 @@ export interface PaneInfo {
   bdrdBase: { price: number; broken: boolean }[];
   /** where a smart stop would go now, for a long and for a short (lib/chart/smartStop); null off the active pane */
   smart: { long: SmartResult; short: SmartResult } | null;
+  /** VPCI's readings for the last bar */
+  vpci: VpciResult['cells'] | null;
   deleteDrawing: (id: string) => void; selectDrawing: (id: string | null) => void; clearDrawings: () => void;
 }
 
@@ -309,6 +311,8 @@ export interface PaneProps {
   brief: unknown;
   compares: string[]; setCompares: React.Dispatch<React.SetStateAction<string[]>>;
   bus: PaneBus; syncCross: boolean;
+  /** The phone app: VPCI's readings go under the chart (PaneInfo.vpci), not on it. */
+  phone?: boolean;
 }
 
 /* ---- the pane ------------------------------------------------------------------------------- */
@@ -317,7 +321,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const {
     id, sym, tf, active, multi, onActivate, onTfChange, onInfo, toggles, studies, setStudies, onEditStudy, onOpenIndicators,
     chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, placeStop, moveOrder, tradeAction, brief,
-    compares: comparesAll, setCompares, bus, syncCross,
+    compares: comparesAll, setCompares, bus, syncCross, phone = false,
   } = props;
   /* Compare lines only on the active chart: every pane fetching every compared ticker would be
      panes × tickers Webull calls a minute (6 × 4 = 24 of the shared 60). */
@@ -1757,8 +1761,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     return () => { try { candle.removePriceLine(l); } catch { /* series gone */ } };
   }, [smartAt, pal, chartGen, chartType]);
   const info = useMemo<PaneInfo>(() => ({
-    id, sym, tf, isDaily, last: lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdCluster: bdrdOut?.cluster ?? null, bdrdBase: bdrdBase, smart, ...actions,
-  }), [id, sym, tf, isDaily, lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdOut, bdrdBase, smart, actions]);
+    id, sym, tf, isDaily, last: lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdCluster: bdrdOut?.cluster ?? null, bdrdBase: bdrdBase, smart, vpci: vpciOut?.cells ?? null, ...actions,
+  }), [id, sym, tf, isDaily, lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdOut, bdrdBase, smart, vpciOut, actions]);
   const onInfoRef = useRef(onInfo);
   useEffect(() => { onInfoRef.current = onInfo; }, [onInfo]);
   useEffect(() => { if (active) onInfoRef.current(info); }, [active, info]);
@@ -1781,10 +1785,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       )}
       <div className="relative flex-1 min-h-0">
         {/* Legend */}
-        <div className="absolute left-3 top-2.5 z-10 pointer-events-none select-none text-[11px] leading-[1.6] tabular-nums">
-          <div className="flex items-center gap-3 text-[var(--muted)]">
-            <span className="font-semibold text-[var(--text)]">{sym}</span>
-            <span>{tf}</span>
+        <div className={`absolute top-2.5 z-10 pointer-events-none select-none leading-[1.6] tabular-nums ${phone ? 'left-2 text-[10px]' : 'left-3 text-[11px]'}`}>
+          <div className={`flex items-center text-[var(--muted)] ${phone ? 'gap-1.5' : 'gap-3'}`}>
+            {!phone && <><span className="font-semibold text-[var(--text)]">{sym}</span><span>{tf}</span></>}
             {hb && <>
               <span>O <b className="font-medium text-[var(--text)]">{fmt(hb.o)}</b></span>
               <span>H <b className="font-medium text-[var(--text)]">{fmt(hb.h)}</b></span>
@@ -1865,7 +1868,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         )}
 
         <div ref={boxRef} className={`absolute inset-0 ${tool !== 'none' ? 'cursor-crosshair' : ''}`} />
-        {vpciOut && vpciOut.cells.length > 0 && (() => {
+        {!phone && vpciOut && vpciOut.cells.length > 0 && (() => {
           /* The VPCI tables, bottom right as on TradingView. MST / TRD / VM / CNF follow the bar under
              the crosshair (perBar); the rest are the last bar's. */
           const hi = hover.bar ? view.findIndex(b => toChartTime(b.t, isDaily) === hover.bar!.t) : -1;

@@ -47,6 +47,7 @@ import dynamic from 'next/dynamic';
 import { subscribeBroker, type BusPos } from '@/lib/chart/brokerBus';
 import { getSmartPrefs } from '@/lib/chart/smartPrefs';
 import type { RmveBar } from '@/lib/chart/indicators';
+import { regimeColor, regimeWord } from '@/lib/chart/regime';
 import { stageHex } from '@/lib/indicators/stage';
 import { poll } from '@/lib/poll';
 import type { AlertStore } from '@/lib/chart/drawings';
@@ -1539,20 +1540,7 @@ function Meter({ label, value, min, max, zones, word, tip }: { label: string; va
 
 /* RMVE regime codes in words (owner, 1 Dec 2026: "CIL and others can be full word here"). */
 /* Short word + arrow (owner, 1 Dec 2026: "COIL ↑ — use arrows for up or down"). */
-const REGIME_WORD: Record<string, string> = {
-  CIL: 'COIL', SPR: 'SPRING', LDD: 'LOADED', BRK: 'BREAK', TRD: 'TREND', CLX: 'CLIMAX', STR: 'STRETCH', DFT: 'DRIFT',
-};
 /** ↑ green, ↓ red (owner, 1 Dec 2026: "color code accordingly"); no arrow → the regime's own tone. */
-function regimeColor(code: string | undefined | null, fallback: string): string {
-  return code?.includes('↑') ? 'var(--up)' : code?.includes('↓') ? 'var(--down)' : fallback;
-}
-export function regimeWord(code: string | undefined | null): string {
-  if (!code) return '—';
-  const m = code.match(/^([A-Z]{3})(.*)$/);
-  if (!m) return code;
-  const rest = m[2].trim();
-  return `${REGIME_WORD[m[1]] ?? m[1]}${rest ? ' ' + rest : ''}`;
-}
 
 /** The Help list. Keep it in step with the key handler above. */
 const HELP: [string, [string, string][]][] = [

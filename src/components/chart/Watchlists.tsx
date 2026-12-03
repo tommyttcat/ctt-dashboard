@@ -141,11 +141,12 @@ function CatalystBlurb({ s, fixture }: { s: string; fixture: boolean }) {
   );
 }
 
-export function CardsHarvester() {
+/** `scans` off (the phone app): the dashboard's cards only, without the twelve scan tables. */
+export function CardsHarvester({ scans = true }: { scans?: boolean }) {
   return (
     <div className="hidden" aria-hidden>
       <CardsHarvestCtx.Provider value={true}>
-        <WatchlistProvider><MarketDataProvider><ActiveChartProvider><Scorecard /><MarketSummary />{SCANS.map((Scan, i) => <Scan key={i} />)}</ActiveChartProvider></MarketDataProvider></WatchlistProvider>
+        <WatchlistProvider><MarketDataProvider><ActiveChartProvider><Scorecard /><MarketSummary />{scans && SCANS.map((Scan, i) => <Scan key={i} />)}</ActiveChartProvider></MarketDataProvider></WatchlistProvider>
       </CardsHarvestCtx.Provider>
     </div>
   );
@@ -332,7 +333,8 @@ const FIXTURE_CATS: CatalystItem[] = [
 /** Top Catalysts (owner, 1 Dec 2026): today's graded catalyst reads, best first, as a watchlist.
  *  Ticker charts it; the headline opens the filing / article it came from. Same /api/catalysts
  *  the dashboard reads (edge-cached, shared). */
-function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, showExt, tierOf }: {
+function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, showExt, tierOf, phone = false }: {
+  phone?: boolean;
   onPick: (s: string) => void; current: string; quotes: Record<string, Quote>; fixture: boolean; onTickers: (t: string[]) => void;
   metric: (t: string, k: SortKey) => number | null; showExt: boolean; tierOf: (t: string) => Tier | undefined;
 }) {
@@ -347,7 +349,7 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
   const [items, setItems] = useState<CatalystItem[] | null>(null);
   const [runAt, setRunAt] = useState<string | null>(null);
   const [open, setOpen] = useState(false);   // collapsed by default (owner, 1 Dec 2026)
-  useEffect(() => { setOpen(localStorage.getItem('ctt_chart_cats_open') === '1'); }, []);
+  useEffect(() => { const v = localStorage.getItem('ctt_chart_cats_open'); setOpen(phone ? v !== '0' : v === '1'); }, [phone]);
   useEffect(() => {
     if (fixture) { setItems(FIXTURE_CATS); setRunAt(new Date().toISOString()); return; }
     let on = true;
@@ -409,17 +411,17 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
                     style={{ background: on ? 'var(--accent-soft)' : tier && tier !== 'red' ? TINT[tier] : undefined }}>
                     {/* The grade badge opens the filing / article; the rest of the row charts the name. The read opens only over the
                         badge, the full height of the row (owner, 2 Dec 2026: "only when you hover to the left"). */}
-                    <InfoDot block place="above" className="-ml-3 flex h-[26px] w-[34px] items-center pl-3" content={
+                    <InfoDot block place="above" onClick={phone ? e => e.stopPropagation() : undefined} className={`-ml-3 flex w-[34px] items-center pl-3 ${phone ? 'h-full' : 'h-[26px]'}`} content={
                       <div className="max-w-[320px]">
                         <div className="font-semibold text-slate-100">{c.ticker}{c.name ? ` — ${c.name}` : ''}</div>
                         <div className="mt-1">{c.summary}</div>
                         {c.url && <ArticleBlurb s={c.ticker} url={c.url} fixture={fixture} />}
                         {c.tags.length > 0 && <div className="mt-1 text-slate-400">{c.tags.join(' · ')}{c.source === 'earnings' ? ' · earnings' : c.source === 'both' ? ' · gapper + earnings' : ''}</div>}
                         <div className="mt-1 text-slate-400">{GRADE_TIP[c.grade]}</div>
-                        <div className="mt-1 text-slate-500">{c.url ? 'Click the grade badge to open the filing or article.' : 'No source link on this read.'}</div>
+                        <div className="mt-1 text-slate-500">{phone ? '' : c.url ? 'Click the grade badge to open the filing or article.' : 'No source link on this read.'}</div>
                       </div>
                     }>
-                    {c.url
+                    {c.url && !phone
                       ? <a href={c.url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
                           className="block w-[22px] text-[9px] font-bold text-center rounded border leading-[14px] hover:brightness-150" style={{ color: GRADE_COLOR[c.grade], borderColor: `${GRADE_COLOR[c.grade]}55` }}>{c.grade}</a>
                       : <span className="block w-[22px] text-[9px] font-bold text-center rounded border leading-[14px]" style={{ color: GRADE_COLOR[c.grade], borderColor: `${GRADE_COLOR[c.grade]}55` }}>{c.grade}</span>}
@@ -442,7 +444,10 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
   );
 }
 
-export default function Watchlists({ current, onPick, fixture, favorites, onRemoveFav }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void }) {
+/* `phone` (the phone app, owner 2 Dec 2026): only Favorites, Top Movers and $Vol Summary, in two screens picked by `show`
+   ('market' = dots, Market, Sectors, Favorites; 'movers' = Top Catalysts, Top Movers, $Vol). Both stay mounted, so the swipe order
+   runs through all of them. Lists start open; pop-ups open on a tap of the star or grade. */
+export default function Watchlists({ current, onPick, fixture, favorites, onRemoveFav, phone = false, show = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; phone?: boolean; show?: 'market' | 'movers' | null }) {
   const [lists, setLists] = useState<CardList[]>(fixture ? FIXTURE_LISTS : []);
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const [live, setLive] = useState<boolean | null>(null);
@@ -521,19 +526,19 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   useEffect(() => { if (fixture) { setLists(FIXTURE_LISTS); return; } return subscribeCards(setLists); }, [fixture]);
   useEffect(() => { publishListingQuotes(quotes); }, [quotes]);   // the New listings pane shows each name's % from these
   useEffect(() => {
-    try { setOpened(new Set(JSON.parse(localStorage.getItem('ctt_chart_wl_open') || '[]'))); } catch { /* none */ }
-  }, []);
+    try { setOpened(new Set(JSON.parse(localStorage.getItem(phone ? 'ctt_phone_wl_open' : 'ctt_chart_wl_open') || (phone ? JSON.stringify([FAV, 'Top Movers', '$Vol Summary']) : '[]')))); } catch { /* none */ }
+  }, [phone]);
   const toggle = (label: string) => setOpened(prev => {
     const next = new Set(prev);
     if (next.has(label)) next.delete(label); else next.add(label);
-    localStorage.setItem('ctt_chart_wl_open', JSON.stringify([...next]));
+    localStorage.setItem(phone ? 'ctt_phone_wl_open' : 'ctt_chart_wl_open', JSON.stringify([...next]));
     return next;
   });
 
   // Fixed order: the dashboard's cards as the dashboard lists them, then the scans as the Scanners page does.
   const shown = useMemo(() => {
     const rank = (label: string) => { const i = ORDER.findIndex(k => label.startsWith(k)); return i < 0 ? ORDER.length : i; };
-    const all = lists.filter(l => l.tickers.length).sort((a, b) => rank(a.label) - rank(b.label) || a.label.localeCompare(b.label));
+    const all = lists.filter(l => l.tickers.length && (!phone || isMover(l.label) || l.label === '$Vol Summary')).sort((a, b) => rank(a.label) - rank(b.label) || a.label.localeCompare(b.label));
     const movers = all.filter(l => isMover(l.label));
     const pick = movers.find(l => l.label === moverTab) ?? movers.find(l => l.label === 'Top Movers') ?? movers[0];
     const cards = all.filter(l => !isMover(l.label) || l === pick);
@@ -543,7 +548,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     // Favorites renders above Top Catalysts; under Catalysts come Social Sentiment, then the rest (owner, 1 Dec 2026).
     const SS = 'Social Sentiment';
     return [...cards.filter(l => l.label === SS), { label: FAV, tickers: favorites, tiers, rvol: {}, cnf: {} }, ...cards.filter(l => l.label !== SS)];
-  }, [lists, favorites, moverTab]);
+  }, [lists, favorites, moverTab, phone]);
   const [catTickers, setCatTickers] = useState<string[]>([]);
   /* ★ = news behind the move (CTT's own: scan article / headline, catalyst read) — one batch lookup
      every 10 min for the shown tickers (api/admin/chart/news-flags). */
@@ -711,7 +716,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                       /* The news pop-up opens only over the ★, the full height of the row (owner, 2 Dec 2026: the whole-row
                          hover "is annoying"). No ★, no pop-up. */
                       const starHover = (cell: React.ReactNode) => (star ? (
-                        <InfoDot block place="above" className="-ml-3 flex h-[26px] w-[26px] items-center justify-center pl-[6px]" content={
+                        <InfoDot block place="above" onClick={phone ? e => e.stopPropagation() : undefined} className={phone ? '-ml-3 flex h-full w-[30px] items-center justify-center pl-[8px]' : '-ml-3 flex h-[26px] w-[26px] items-center justify-center pl-[6px]'} content={
                           <div className="max-w-[300px]">
                             <div className="font-semibold text-slate-100">{t}{tier ? <span className="ml-2 font-normal text-slate-400">{tier[0].toUpperCase()}{tier.slice(1)} on the {l.label} checklist</span> : null}</div>
                             <CatalystBlurb s={t} fixture={fixture} />
@@ -760,19 +765,19 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   return (
     <div ref={rootRef} className="text-[12px]"
       onClickCapture={e => { const r = (e.target as HTMLElement).closest<HTMLElement>('[data-wl-row]'); if (r) atRow.current = { list: r.dataset.wlList ?? '', t: r.dataset.wlRow! }; }}>
-      <div className="px-3 pt-3">
+      <div className={phone && show !== 'market' ? 'hidden' : 'px-3 pt-3'}>
         <BenchmarkDots fixture={fixture} onPick={onPick} />
         <MarketCard fixture={fixture} />
         <SectorsCard onPick={onPick} current={current} fixture={fixture} />
       </div>
       {/* The Watchlists heading and Favorites sit above Top Catalysts (owner, 1 Dec 2026). */}
-      <div className="px-3 pb-2.5">
+      <div className={phone && show !== 'market' ? 'hidden' : 'px-3 pb-2.5'}>
         {shown.map((l, li) => (l.label === FAV ? renderList(l, li) : null))}
       </div>
-      <div className="px-3">
-        <CatalystsCard onPick={onPick} current={current} quotes={quotes} fixture={fixture} onTickers={setCatTickers} metric={metric} showExt={showExt} tierOf={tierOf} />
+      <div className={phone && show !== 'movers' ? 'hidden' : phone ? 'px-3 pt-3' : 'px-3'}>
+        <CatalystsCard onPick={onPick} current={current} quotes={quotes} fixture={fixture} onTickers={setCatTickers} metric={metric} showExt={showExt} tierOf={tierOf} phone={phone} />
       </div>
-      <div className="px-3 pt-2 pb-3">
+      <div className={phone && show !== 'movers' ? 'hidden' : 'px-3 pt-2 pb-3'}>
         {shown.length === 0 && <p className="px-1 py-2 text-[var(--muted)]">Loading the summary cards…</p>}
         <div className="space-y-2.5">
           {shown.map((l, li) => (l.label === FAV ? null : renderList(l, li)))}

@@ -32,7 +32,10 @@ function rthNow(): boolean {
   return m >= 570 && m < 960;
 }
 
-export default function TradePanel({ sym, last, fixture, onPick, slid = false, smart = null }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void; slid?: boolean; smart?: { long: SmartResult; short: SmartResult } | null }) {
+export default function TradePanel({ sym, last, fixture, onPick, slid = false, smart = null, ask, wantSide = null }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void; slid?: boolean; smart?: { long: SmartResult; short: SmartResult } | null;
+  /** The phone app: every order, cancel and close is confirmed here first. Unset: fires at once, as on the big chart. */
+  ask?: (title: string, lines: [string, string][], yes: string, danger: boolean) => Promise<boolean>;
+  wantSide?: { side: 'buy' | 'sell'; at: number } | null }) {
   const [d, setD] = useState<Data | null>(null);
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const [qty, setQty] = useState('');
@@ -72,6 +75,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, s
   }, [load]);
 
 
+  useEffect(() => { if (wantSide) setSide(wantSide.side); }, [wantSide]);
   useEffect(() => { setSmartPrefs({ side: side === 'buy' ? 'long' : 'short' }); }, [side]);
   const useShares = (n: number) => { setQty(String(n)); setHotQty(String(n)); try { localStorage.setItem('ctt_trade_qty', String(n)); } catch { /* storage off */ } };
   const [closing, setClosing] = useState<Set<string>>(() => new Set());
@@ -151,6 +155,10 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, s
           <span>{blockedExt ? 'Outside regular hours: limit orders only' : ext ? 'Extended hours (day limit)' : ''}</span>
         </div>
         <button disabled={!ok} onClick={async () => {
+          if (ask && !(await ask(`${side === 'buy' ? 'Buy' : 'Sell'} ${n} ${sym}?`, [
+            ['Order', type === 'market' ? 'Market' : type === 'limit' ? `Limit ${lim.toFixed(2)}` : type === 'stop' ? `Stop ${stp.toFixed(2)}` : `Stop ${stp.toFixed(2)}, limit ${lim.toFixed(2)}`],
+            ['About', estPx ? money(estPx * n, 0) : '—'], ['Good for', ext ? 'Today, extended hours' : tif === 'day' ? 'Today' : 'Until canceled'], ['Account', where],
+          ], 'Send', side === 'sell'))) return;
           const sent = await send({ method: 'POST', body: JSON.stringify({ symbol: sym, side, qty: n, type, limit: needsLimit ? lim : undefined, stop: needsStop ? stp : undefined, tif: ext ? 'day' : tif, ext }) });
           if (sent) setQty('');
         }}
@@ -185,7 +193,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, s
                     like this all of 2 Dec). Another cancel does nothing, so no × — say so instead. */}
                 {o.status === 'pending_cancel'
                   ? <span className="ml-auto shrink-0 text-[10px] text-[var(--faint)]" title="Cancel already sent — Alpaca hasn't finished it and won't take another. It still holds the shares. A day order expires at the end of its day; resetting the paper account in Alpaca's dashboard clears it at once.">stuck at Alpaca</span>
-                  : <button disabled={busy} onClick={() => send({ method: 'DELETE' }, `/api/admin/broker?id=${o.id}`)} title="Cancel this order"
+                  : <button disabled={busy} onClick={async () => { if (ask && !(await ask(`Cancel this ${o.symbol} order?`, [['Order', `${o.side === 'buy' ? 'Buy' : 'Sell'} ${o.qty ?? ''} ${o.type.replace('_', ' ')}`], ['Account', where]], 'Cancel order', true))) return; send({ method: 'DELETE' }, `/api/admin/broker?id=${o.id}`); }} title="Cancel this order"
                   className="ml-auto w-5 h-5 grid place-items-center rounded text-[var(--faint)] hover:text-[var(--down)] hover:bg-[var(--raise)] disabled:opacity-40">×</button>}
               </div>
             ))}
@@ -244,6 +252,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, s
                   </span>
                   {/* Its own busy state (2 Dec 2026: closing BE greyed SOXL's Close too and read as "both tried to close"). */}
                   <button disabled={closing.has(p.symbol)} onClick={async () => {
+                    if (ask && !(await ask(`Close ${p.symbol}?`, [['Shares', `${Math.abs(p.qty ?? 0)} ${(p.qty ?? 0) < 0 ? 'short' : 'long'}`], ['Profit or loss', signed(p.pl)], ['Also', 'cancels its open orders'], ['Account', where]], 'Close it', true))) return;
                     setClosing(c => new Set(c).add(p.symbol));
                     try { await send({ method: 'POST', body: JSON.stringify({ symbol: p.symbol, intent: 'flatten', price: here ? last ?? p.last : p.last }) }, '/api/admin/broker/hotkey', false); }
                     finally { setClosing(c => { const n = new Set(c); n.delete(p.symbol); return n; }); }

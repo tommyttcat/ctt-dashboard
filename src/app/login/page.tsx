@@ -58,6 +58,25 @@ export default function LoginPage() {
     }
   }
 
+  /* A page opened from the phone's home screen keeps its own sign-in, and an emailed link opens in the browser instead. So the
+     link can be pasted here (2 Dec 2026). Only this site's own sign-in link is accepted; it is opened, never sent anywhere else. */
+  const [pasted, setPasted] = useState('');
+  async function handlePaste(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    let u: URL;
+    try { u = new URL(pasted.trim()); } catch { setError('Paste the whole sign-in link from the email.'); return; }
+    if (u.origin !== window.location.origin || u.pathname !== '/api/auth/verify' || !u.searchParams.get('token')) { setError('That is not a sign-in link from this site.'); return; }
+    setLoading(true);
+    try {
+      await fetch(u.pathname + u.search, { credentials: 'include', redirect: 'manual' });
+      const ok = await fetch('/api/auth/session', { cache: 'no-store' }).then(r => r.json()).then(j => !!(j?.user || j?.email || j?.session || j?.authenticated)).catch(() => false);
+      const app = window.matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
+      if (ok) window.location.href = app ? '/admin/phone' : '/dashboard';
+      else setError('That link has expired. Ask for a new one.');
+    } catch { setError('Network error. Please try again.'); } finally { setLoading(false); }
+  }
+
   async function handleWaitlist(e: React.FormEvent) {
     e.preventDefault();
     setWlLoading(true);
@@ -239,6 +258,14 @@ export default function LoginPage() {
                 <br />The link expires in 15 minutes.
               </p>
             </div>
+            <form onSubmit={handlePaste} className="mb-4 text-left">
+              <label className="block text-sm mb-1.5" style={{ color: 'var(--text-muted)' }}>Using the app on your home screen? Copy the link in the email and paste it here.</label>
+              <div className="flex gap-2">
+                <input value={pasted} onChange={e => setPasted(e.target.value)} placeholder="Sign-in link" autoComplete="off" autoCapitalize="none" spellCheck={false} className="min-w-0 flex-1 rounded-lg px-3 py-2 text-base" style={inputStyle} />
+                <button type="submit" disabled={loading || !pasted.trim()} className="rounded-lg px-4 py-2 text-sm font-semibold text-white bg-emerald-600 disabled:opacity-40">Sign in</button>
+              </div>
+              {error && <p className="mt-2 text-sm text-rose-400">{error}</p>}
+            </form>
             <button
               onClick={() => { setSent(false); setEmail(''); }}
               className="text-sm font-medium text-indigo-400 hover:text-indigo-300 cursor-pointer"
