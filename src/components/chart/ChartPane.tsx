@@ -1426,7 +1426,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const left = (o.qty ?? 0) - (o.filled ?? 0);
       const kind = o.type === 'limit' ? 'limit' : o.type === 'stop' ? 'stop' : o.type === 'stop_limit' ? 'stop limit' : o.type;
       const color = o.side === 'buy' ? BLUE : RED;
-      add(px, color, { qty: String(left), text: `${o.side === 'buy' ? 'Buy' : 'Sell'} ${kind}`, textColor: color, dash: [8, 3, 2, 3], pos: false },
+      add(px, color, { qty: String(left), text: `${o.side === 'buy' ? 'Buy' : 'Sell'} ${kind}`, textColor: color, dash: o.type === 'stop' || o.type === 'stop_limit' ? [] : [8, 3, 2, 3], pos: false },   // stops solid (owner, 3 Dec 2026)
         { id: o.id, type: o.type, limit: o.limit, stop: o.stop });
     }
     const p = broker.positions.find(x => x.symbol === sym);
