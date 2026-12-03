@@ -36,7 +36,8 @@ const EDGE = { sMaxAge: 15, swr: 30 };
 /** `vol` is the session's share volume so far (pre-market: the extended session's) — Early Movers' pace. */
 /** `ext`: the extended-hours print (owner, 1 Dec 2026 — the chart's watchlists show it): before the
  *  open, the pre-market price vs yesterday's close; after the close (and overnight), the after-hours
- *  price vs today's close. Null in regular hours or without an extended-hours trade. */
+ *  price vs today's close. Null in regular hours or without an extended-hours trade. From 8 pm to 4 am ET it is the
+ *  overnight price once one has traded (2 Dec 2026: it sat frozen on the 7:59 pm print while TradingView moved on). */
 export type LiveQuote = { price: number; pct: number; prevClose: number; vol: number | null; ext?: { price: number; pct: number } | null };
 export type LiveQuotesPayload = {
   live: boolean;
@@ -62,10 +63,12 @@ export async function GET(req: Request) {
 
   const preMarket = mkt === 'Pre-Market';
   try {
-    const snaps = await webullSnapshot(symbols, 'US_STOCK', { extendedHours: mkt !== 'Open' });   // same single call; adds the extended-hours fields
+    const etHour = Number(new Date().toLocaleString('en-US', { timeZone: 'America/New_York', hour: '2-digit', hour12: false })) % 24;
+    const overnight = mkt === 'Closed' && (etHour >= 20 || etHour < 4);
+    const snaps = await webullSnapshot(symbols, 'US_STOCK', { extendedHours: mkt !== 'Open', overnight });   // same single call; adds the extended-hours fields
     /* ?raw=1 (signed in): the snapshot fields behind each change, to check the pre-market base. */
     if (new URL(req.url).searchParams.get('raw') === '1') {
-      return NextResponse.json({ session: mkt, now: Date.now(), raw: snaps.map(q => ({ s: q.symbol, price: q.price, preClose: q.preClose, open: q.open, extPrice: q.extPrice, lastTradeTime: q.lastTradeTime, extLastTradeTime: q.extLastTradeTime, change: q.change, changeRatio: q.changeRatio, base: dayBase(q, preMarket) })) }, { headers: noCacheHeaders() });
+      return NextResponse.json({ session: mkt, now: Date.now(), raw: snaps.map(q => ({ s: q.symbol, price: q.price, preClose: q.preClose, open: q.open, extPrice: q.extPrice, lastTradeTime: q.lastTradeTime, extLastTradeTime: q.extLastTradeTime, ovnPrice: q.ovnPrice, ovnChangeRatio: q.ovnChangeRatio, ovnLastTradeTime: q.ovnLastTradeTime, change: q.change, changeRatio: q.changeRatio, base: dayBase(q, preMarket) })) }, { headers: noCacheHeaders() });
     }
     const quotes: Record<string, LiveQuote> = {};
     for (const q of snaps) {
@@ -80,7 +83,8 @@ export async function GET(req: Request) {
       if (!(price > 0) || !(prevClose > 0)) continue;
       const vol = preMarket ? q.extVolume : q.volume;
       const xp = q.extPrice;
-      const ext = mkt === 'Open' || xp == null || !(xp > 0) ? null
+      const ovn = overnight && q.ovnPrice && q.ovnChangeRatio != null && (q.ovnLastTradeTime ?? 0) > (q.extLastTradeTime ?? 0);
+      const ext = ovn ? { price: q.ovnPrice as number, pct: +((q.ovnChangeRatio as number) * 100).toFixed(2) } : mkt === 'Open' || xp == null || !(xp > 0) ? null
         : preMarket ? { price: xp, pct: +(((xp - prevClose) / prevClose) * 100).toFixed(2) }
         : regClose > 0 ? { price: xp, pct: +(((xp - regClose) / regClose) * 100).toFixed(2) } : null;
       quotes[q.symbol] = { price, prevClose, pct: +(((price - prevClose) / prevClose) * 100).toFixed(2), vol: vol != null && vol > 0 ? vol : null, ext };

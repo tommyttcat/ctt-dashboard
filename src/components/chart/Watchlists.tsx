@@ -14,7 +14,6 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import { CardsHarvestCtx, subscribeCards, subscribeData, type CardList, type Tier } from '@/lib/cardsBus';
 import { poll, pollMs } from '@/lib/poll';
@@ -334,10 +333,10 @@ const FIXTURE_CATS: CatalystItem[] = [
 /** Top Catalysts (owner, 1 Dec 2026): today's graded catalyst reads, best first, as a watchlist.
  *  Ticker charts it; the headline opens the filing / article it came from. Same /api/catalysts
  *  the dashboard reads (edge-cached, shared). */
-function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, showExt, tierOf, phone = false }: {
+function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, showExt, tierOf, dimCnf, phone = false }: {
   phone?: boolean;
   onPick: (s: string) => void; current: string; quotes: Record<string, Quote>; fixture: boolean; onTickers: (t: string[]) => void;
-  metric: (t: string, k: SortKey) => number | null; showExt: boolean; tierOf: (t: string) => Tier | undefined;
+  metric: (t: string, k: SortKey) => number | null; showExt: boolean; tierOf: (t: string) => Tier | undefined; dimCnf: (t: string) => boolean;
 }) {
   /* Colour-coded like Top Movers (owner, 1 Dec 2026): each row tinted by the name's scan checklist colour
      (whichever card scores it), with clickable colour counts in the header. */
@@ -428,10 +427,10 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
                       : <span className="block w-[22px] text-[9px] font-bold text-center rounded border leading-[14px]" style={{ color: GRADE_COLOR[c.grade], borderColor: `${GRADE_COLOR[c.grade]}55` }}>{c.grade}</span>}
                     </InfoDot>
                     <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{c.ticker}</span>
-                    <span className="text-right font-medium" style={{ color: cnfColor(metric(c.ticker, 'cnf')) }}>{metric(c.ticker, 'cnf') ?? '—'}</span>
+                    <span className="text-right font-medium" style={{ color: dimCnf(c.ticker) ? 'var(--faint)' : cnfColor(metric(c.ticker, 'cnf')) }}>{metric(c.ticker, 'cnf') ?? '—'}</span>
                     <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
                     <span className="text-right font-medium" style={{ color: chg == null ? 'var(--faint)' : chg >= 0 ? 'var(--up)' : 'var(--down)' }}>{chg == null ? '—' : `${chg >= 0 ? '+' : ''}${chg.toFixed(1)}%`}</span>
-                    {showExt && <span className="text-right" style={{ color: q?.ext ? (q.ext.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>{q?.ext ? `${q.ext.pct >= 0 ? '+' : ''}${q.ext.pct.toFixed(1)}%` : '—'}</span>}
+                    {showExt && <span className="text-right" style={{ color: q?.ext ? (q.ext.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>{q?.ext ? `${q.ext.pct >= 0 ? '+' : ''}${q.ext.pct.toFixed(Math.abs(q.ext.pct) < 10 ? 2 : 1)}%` : '—'}</span>}
                     {!showExt && <span className="text-right text-[var(--muted)]">{fmtBig(metric(c.ticker, 'vol'))}</span>}
                     <span className="text-right text-[var(--muted)]">{fmtBig(metric(c.ticker, 'dvol'))}</span>
                     <span className="text-right" style={{ color: rvolColor(metric(c.ticker, 'rvol')) }}>{metric(c.ticker, 'rvol') != null ? `${(metric(c.ticker, 'rvol') as number).toFixed(1)}x` : '—'}</span>
@@ -445,11 +444,10 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
   );
 }
 
-/* `phone` (the phone app, owner 2 Dec 2026): only Favorites, Top Movers and $Vol Summary, in two screens picked by `show`
-   ('market' = dots, Market, Sectors, Favorites; 'movers' = Top Catalysts, Top Movers, $Vol). Both stay mounted, so the swipe order
+/* `phone` (the phone app, owner 2 Dec 2026): only Favorites, Top Movers and $Vol Summary, in three screens picked by `show`
+   ('market' = dots, Market, Sectors; 'favs' = Favorites, always open; 'movers' = Top Catalysts, Top Movers, $Vol). Both stay mounted, so the swipe order
    runs through all of them. Lists start open; pop-ups open on a tap of the star or grade. */
-/* `favSlot` (the phone's Chart tab, owner 2 Dec 2026): a second Favorites list drawn in there, folded until tapped. */
-export default function Watchlists({ current, onPick, fixture, favorites, onRemoveFav, phone = false, show = null, favSlot = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; phone?: boolean; show?: 'market' | 'movers' | null; favSlot?: HTMLElement | null }) {
+export default function Watchlists({ current, onPick, fixture, favorites, onRemoveFav, phone = false, show = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; phone?: boolean; show?: 'market' | 'favs' | 'movers' | null }) {
   const [lists, setLists] = useState<CardList[]>(fixture ? FIXTURE_LISTS : []);
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const [live, setLive] = useState<boolean | null>(null);
@@ -486,6 +484,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   const tierAll = useMemo(() => { const m: Record<string, Tier> = {}; for (const l of lists) for (const [t, v] of Object.entries(l.tiers ?? {})) if (m[t] == null) m[t] = v; return m; }, [lists]);
   const tierOf = useCallback((t: string) => tierAll[t], [tierAll]);
   const cnfAll = useMemo(() => { const m: Record<string, number> = {}; for (const l of lists) for (const [t, v] of Object.entries(l.cnf ?? {})) if (m[t] == null) m[t] = v; return m; }, [lists]);
+  const dimCnf = (t: string) => cnfAll[t] == null;   // filled in, not from a scan: it reads low, so it never takes a scan's colour
   /* RVOL for rows no scan card carries (owner, 1 Dec 2026: blank on most Top Catalysts rows): live volume over
      the 20-session average (api/admin/chart/avgvol), paced to the time of day like the scans (paceOf). */
   const [avgVol, setAvgVol] = useState<Record<string, number>>({});
@@ -650,14 +649,14 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     if (i >= 0) rows[i].scrollIntoView({ block: 'nearest' });
   }, [current, rowFor]);
 
-  const renderList = (l: CardList, li: number, inChart = false) => {
+  const renderList = (l: CardList, li: number) => {
             const groupHead = isScan(l.label) && (li === 0 || !isScan(shown[li - 1].label));
-            const key = inChart ? `${FAV} (chart)` : openKey(l.label);   // each copy folds on its own
-            const open = opened.has(key);
+            const key = openKey(l.label);
+            const open = opened.has(key) || (phone && l.label === FAV);
             return (
               <React.Fragment key={l.label}>
               {/* The Watchlists heading sits over Favorites, which renders above Top Catalysts (owner, 1 Dec 2026). */}
-              {l.label === FAV && !inChart && (
+              {l.label === FAV && (
                 <div className="flex items-center px-1 pt-1">
                   <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Watchlists</h3>
                   <span className="ml-auto flex items-center gap-1.5 text-[10px] text-[var(--faint)]">
@@ -745,8 +744,8 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                           {l.label === FAV ? (
                             /* Favorites: the dot turns into a remove × while the row is hovered (owner, 1 Dec 2026). */
                             starHover(<span className="relative w-2 h-3 grid place-items-center">
-                              <span className={inChart ? '' : 'group-hover/row:opacity-0'}>{star}</span>
-                              {!inChart && <span role="button" aria-label={`Remove ${t} from Favorites`} title={`Remove ${t} from Favorites`}
+                              <span className={phone ? '' : 'group-hover/row:opacity-0'}>{star}</span>
+                              {/* not on the phone: a tap there removed the stock by accident; the ☆ on its Chart does it */}{!phone && <span role="button" aria-label={`Remove ${t} from Favorites`} title={`Remove ${t} from Favorites`}
                                 onClick={e => { e.stopPropagation(); onRemoveFav(t); }}
                                 className="absolute inset-0 -m-1 grid place-items-center text-[13px] leading-none opacity-0 group-hover/row:opacity-100 text-[var(--muted)] hover:text-[var(--down)]">×</span>}
                             </span>)
@@ -755,14 +754,14 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                             starHover(<span className="grid h-full place-items-center">{star}</span>)
                           )}
                           <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{t}</span>
-                          <span className="text-right font-medium" style={{ color: cnfColor(metric(t, 'cnf')) }}>{metric(t, 'cnf') ?? '—'}</span>
+                          <span className="text-right font-medium" style={{ color: dimCnf(t) ? 'var(--faint)' : cnfColor(metric(t, 'cnf')) }}>{metric(t, 'cnf') ?? '—'}</span>
                           <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
                           <span className="text-right font-medium" style={{ color: q ? (q.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
                             {q ? `${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(1)}%` : '—'}
                           </span>
                           {showExt && <span className="text-right" title={q?.ext ? `Extended hours ${fmt(q.ext.price)}` : 'No extended-hours trade'}
                             style={{ color: q?.ext ? (q.ext.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
-                            {q?.ext ? `${q.ext.pct >= 0 ? '+' : ''}${q.ext.pct.toFixed(1)}%` : '—'}
+                            {q?.ext ? `${q.ext.pct >= 0 ? '+' : ''}${q.ext.pct.toFixed(Math.abs(q.ext.pct) < 10 ? 2 : 1)}%` : '—'}
                           </span>}
                           {!showExt && <span className="text-right text-[var(--muted)]">{fmtBig(metric(t, 'vol'))}</span>}
                           <span className="text-right text-[var(--muted)]">{fmtBig(metric(t, 'dvol'))}</span>
@@ -786,12 +785,11 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
         <SectorsCard onPick={onPick} current={current} fixture={fixture} />
       </div>
       {/* The Watchlists heading and Favorites sit above Top Catalysts (owner, 1 Dec 2026). */}
-      <div className={phone && show !== 'market' ? 'hidden' : 'px-3 pb-2.5'}>
+      <div className={phone && show !== 'favs' ? 'hidden' : phone ? 'px-3 py-3' : 'px-3 pb-2.5'}>
         {shown.map((l, li) => (l.label === FAV ? renderList(l, li) : null))}
       </div>
-      {favSlot && createPortal(shown.map((l, li) => (l.label === FAV ? renderList(l, li, true) : null)), favSlot)}
       <div className={phone && show !== 'movers' ? 'hidden' : phone ? 'px-3 pt-3' : 'px-3'}>
-        <CatalystsCard onPick={onPick} current={current} quotes={quotes} fixture={fixture} onTickers={setCatTickers} metric={metric} showExt={showExt} tierOf={tierOf} phone={phone} />
+        <CatalystsCard onPick={onPick} current={current} quotes={quotes} fixture={fixture} onTickers={setCatTickers} metric={metric} showExt={showExt} tierOf={tierOf} dimCnf={dimCnf} phone={phone} />
       </div>
       <div className={phone && show !== 'movers' ? 'hidden' : 'px-3 pt-2 pb-3'}>
         {shown.length === 0 && <p className="px-1 py-2 text-[var(--muted)]">Loading the summary cards…</p>}

@@ -41,6 +41,8 @@ export type WebullSnapshot = {
   extLastTradeTime: number | null;
   /* Overnight session (8pm–4am ET). Present when overnight_required=true. */
   ovnPrice: number | null;
+  ovnChangeRatio: number | null;   // against the last regular close, a fraction
+  ovnLastTradeTime: number | null;
   delayMinutes: number | null;
 };
 
@@ -202,6 +204,8 @@ export async function webullSnapshot(
     extVolume: numOrNull(r.extend_hour_volume),
     extLastTradeTime: numOrNull(r.extend_hour_last_trade_time),
     ovnPrice: numOrNull(r.ovn_price),
+    ovnChangeRatio: numOrNull(r.ovn_change_ratio),
+    ovnLastTradeTime: numOrNull(r.ovn_last_trade_time),
     delayMinutes: numOrNull(r.delay_minutes),
   }));
 }

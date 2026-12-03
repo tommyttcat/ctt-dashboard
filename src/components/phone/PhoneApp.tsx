@@ -1,9 +1,9 @@
 'use client';
 
 /* components/phone/PhoneApp.tsx — TapeDeck on the phone, the app at /tapedeck/phone (owner, 2 Dec 2026: "something I can look at when I'm on my
- * phone… only need to see one chart at a time"). Five screens built from the big chart's own parts:
- *   Market  QQQ / SPY dots, Market, Sectors, Favorites       Movers  Top Catalysts, Top Movers, $Vol Summary
- *   Chart   one chart (VPCI Day Trader Mobile), Favorites (folded), scans, RS, stage, newest headline, Buy / Sell (no RMVE or Smart STP: owner)
+ * phone… only need to see one chart at a time"). Six screens built from the big chart's own parts:
+ *   Market  QQQ / SPY dots, Market, Sectors       Favorites       Movers  Top Catalysts, Top Movers, $Vol Summary
+ *   Chart   one chart (VPCI Day Trader Mobile), scans, RS, stage, newest headline, Buy / Sell (no RMVE or Smart STP: owner)
  *   Trades  account, positions, ticket, orders (everything asks first: ./confirm)
  *   Alerts  Sum Alerts, Econ Events, Earnings, Large Orders, price alerts
  * Every screen stays mounted, so going back keeps its place and the chart is ready. Order lines can't be dragged here.
@@ -25,9 +25,10 @@ import type { AlertStore } from '@/lib/chart/drawings';
 import type { StreetItem } from '@/lib/news/street';
 import { ConfirmHost, ask } from './confirm';
 
-type Tab = 'market' | 'movers' | 'chart' | 'trades' | 'alerts';
+type Tab = 'market' | 'favs' | 'movers' | 'chart' | 'trades' | 'alerts';
 const TABS: [Tab, string, React.ReactNode][] = [
   ['market', 'Market', <path key="a" d="M3 12h4l3-8 4 16 3-8h4" />],
+  ['favs', 'Favorites', <path key="f" d="M12 4l2.5 5.1 5.6.8-4 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4-4 5.6-.8z" />],
   ['movers', 'Movers', <path key="b" d="M4 17l6-6 4 4 6-8M15 7h5v5" />],
   ['chart', 'Chart', <path key="c" d="M7 4v3m0 8v5M5 7h4v8H5zM17 3v4m0 6v6M15 7h4v6h-4z" />],
   ['trades', 'Trades', <path key="d" d="M4 8h16v11H4zM9 8V5h6v3M4 13h16" />],
@@ -122,7 +123,7 @@ export default function PhoneApp() {
   const root = useRef<HTMLDivElement>(null);
   const at = useRef<{ list: string; t: string } | null>(null);
   const step = (dir: 1 | -1) => {
-    const rows = [...(root.current?.querySelectorAll<HTMLElement>('[data-wl-row]') ?? [])].filter(r => !favSlot?.contains(r));   // the Chart tab's Favorites repeats Market's
+    const rows = [...(root.current?.querySelectorAll<HTMLElement>('[data-wl-row]') ?? [])];
     if (!rows.length) return;
     const a = at.current;
     let i = a && a.t === sym ? rows.findIndex(r => r.dataset.wlRow === sym && r.dataset.wlList === a.list) : -1;
@@ -134,7 +135,6 @@ export default function PhoneApp() {
     at.current = { list: rows[n].dataset.wlList ?? '', t: rows[n].dataset.wlRow! };
     go(rows[n].dataset.wlRow!);
   };
-  const [favSlot, setFavSlot] = useState<HTMLDivElement | null>(null);   // where the Chart tab's Favorites is drawn
   const touch = useRef<{ x: number; y: number } | null>(null);
   const [find, setFind] = useState<string | null>(null);   // typing a ticker
 
@@ -173,9 +173,9 @@ export default function PhoneApp() {
       `}</style>
       {ready && (
         <div className="relative min-h-0 flex-1">
-          {/* Market and Movers are one list component, so the swipe order runs through both. */}
-          <div className={`absolute inset-0 ${scroll} ${tab === 'market' || tab === 'movers' ? '' : 'invisible pointer-events-none'}`}>
-            <Watchlists phone show={tab === 'movers' ? 'movers' : 'market'} current={sym} onPick={go} fixture={fixture} favorites={favs} onRemoveFav={toggleFav} favSlot={favSlot} />
+          {/* Market, Favorites and Movers are one list component, so the swipe order runs through both. */}
+          <div className={`absolute inset-0 ${scroll} ${tab === 'market' || tab === 'favs' || tab === 'movers' ? '' : 'invisible pointer-events-none'}`}>
+            <Watchlists phone show={tab === 'movers' || tab === 'favs' ? tab : 'market'} current={sym} onPick={go} fixture={fixture} favorites={favs} onRemoveFav={toggleFav} />
           </div>
 
           {/* ---- Chart ---- */}
@@ -214,7 +214,6 @@ export default function PhoneApp() {
             </div>
             {!full && (
               <div className={`shrink-0 max-h-[46%] ${scroll} border-t border-[var(--line)]`}>
-                <div ref={setFavSlot} className="px-2 py-1.5 text-[12px]" />
                 <div className="grid bg-[var(--raise)] px-1 pt-1.5 pb-1 text-center tabular-nums" style={{ gridTemplateColumns: `repeat(${VPCI_KEYS.length}, minmax(0, 1fr))` }}>
                   {VPCI_KEYS.map(k => { const c = cells.find(x => x.key === k); return (
                     <button key={k} onClick={() => setTipKey(t => (t === k ? null : k))} className={`min-w-0 rounded ${tipKey === k ? 'bg-[var(--panel)]' : ''}`}>
