@@ -655,11 +655,17 @@ export default function CttChart() {
   const posRef = useRef<BusPos[]>([]);
   useEffect(() => subscribeBroker(s => { posRef.current = s.positions; }), []);
   const protectRef = useRef<() => void>(() => {});
-  protectRef.current = () => {
+  protectRef.current = async () => {
     const p = piRef.current;
     if (isBreadthSym(sym)) { setFlash('ATHI is a breadth chart — nothing to protect'); return; }
     if (!p || p.sym !== sym || p.last == null || !p.smart) { setFlash(`${sym} chart still loading — not sent`); return; }
-    const held = posRef.current.find(x => x.symbol === sym), qty = held?.qty ?? 0;
+    let held = posRef.current.find(x => x.symbol === sym);
+    if (!held && !fixture) {   // just bought: the panel's copy is up to 15 s old, so ask the broker
+      const fresh = await fetch('/api/admin/broker', { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+      held = ((fresh?.positions ?? []) as BusPos[]).find(x => x.symbol === sym);
+      if (piRef.current?.sym !== sym) { setFlash('Ticker changed — not sent'); return; }
+    }
+    const qty = held?.qty ?? 0;
     const r = p.smart[qty < 0 || (!qty && getSmartPrefs().side === 'short') ? 'short' : 'long'];
     if (!r.ok) { setFlash(`No Smart STP for ${sym}: ${r.why}`); return; }
     const where = `${r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2)} (${r.side === 'long' ? 'below' : 'above'} ${r.names.join(' + ')})`;

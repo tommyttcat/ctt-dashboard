@@ -1,6 +1,6 @@
 // scripts/smartStop.test.mts — where a smart stop goes, and how many shares (lib/chart/smartStop).
 import assert from 'node:assert/strict';
-import { dodgeRound, sharesFor, smartStop, tightRange, todayVwap, type StopLevel } from '../src/lib/chart/smartStop';
+import { dodgeRound, recentEdge, sharesFor, smartStop, tightRange, todayVwap, type StopLevel } from '../src/lib/chart/smartStop';
 
 const L = (p: number, name: string, w = 1): StopLevel => ({ p, name, w });
 const base = { last: 100, atrD: 4, atrC: 0.3, kind: 'intraday' as const };
@@ -28,10 +28,10 @@ assert.ok(r.ok && r.zone[1] - r.zone[0] <= 1.0001);
 r = get('short', [L(102, 'swing high', 1.5), L(98, 'opening range low', 5)]);
 assert.ok(r.ok && r.stop === 102.81 && r.names[0] === 'swing high');
 // VWAP first, 0.05 ATR (0.2 here) past it, over nearer levels and zone-mates, both sides; too close or too far → the zones.
-r = get('long', [L(99, 'opening range low', 2), L(98, 'VWAP', 1.5), L(97.7, 'yesterday’s low', 2)], { early: true });
-assert.ok(r.ok && r.stop === 97.79 && r.names.join() === 'VWAP' && r.past === 0.05, JSON.stringify(r));
-r = get('short', [L(102, 'VWAP', 1.5), L(101, 'opening range high', 2)]);
-assert.ok(r.ok && r.stop === 102.21 && r.names.join() === 'VWAP');
+r = get('long', [L(99, 'opening range low', 2), L(98.5, 'VWAP', 1.5), L(98.2, 'yesterday’s low', 2)], { early: true });
+assert.ok(r.ok && r.stop === 98.29 && r.names.join() === 'VWAP' && r.past === 0.05, JSON.stringify(r));
+r = get('short', [L(101.5, 'VWAP', 1.5), L(101, 'opening range high', 2)]);
+assert.ok(r.ok && r.stop === 101.71 && r.names.join() === 'VWAP');
 r = get('long', [L(99.9, 'VWAP', 1.5), L(98, 'opening range low', 2)]);
 assert.ok(r.ok && r.names[0] !== 'VWAP' || r.ok && r.stop < 99.4);
 r = get('long', [L(95, 'VWAP', 1.5), L(98, 'opening range low', 2)]);
@@ -83,6 +83,22 @@ assert.equal(tightRange(C(all.slice(0, 9)), 0.3, 'long', 44.7), null, 'a trendin
 r = at(9, 44.7);
 assert.ok(r.ok, JSON.stringify(r));
 assert.equal(tightRange(C(all.slice(0, 3)), 0.7, 'long', 44), null); assert.equal(tightRange(C(all), null, 'long', 45), null);
+// LAES 3-minute, 3 Dec 2026 11:48 ET: a fast stock with no tight range and no level in reach → under the last 3 candles.
+const laes = C([[3.7, 3.82, 3.69, 3.74], [3.74, 3.74, 3.47, 3.48], [3.48, 3.62, 3.48, 3.58], [3.57, 3.69, 3.54, 3.69], [3.68, 3.7, 3.61, 3.65], [3.65, 3.67, 3.52, 3.55], [3.55, 3.55, 3.46, 3.49], [3.49, 3.64, 3.45, 3.62], [3.62, 3.78, 3.61, 3.68], [3.69, 3.86, 3.67, 3.74], [3.74, 3.84, 3.71, 3.8], [3.8, 3.88, 3.78, 3.83], [3.83, 3.89, 3.82, 3.85], [3.85, 3.86, 3.71, 3.77], [3.76, 3.88, 3.75, 3.88], [3.88, 3.93, 3.86, 3.87], [3.88, 3.9, 3.87, 3.89]]);
+const fast = { atrD: 0.3, atrC: 0.13, kind: 'intraday' as const, levels: [] };
+assert.equal(tightRange(laes, 0.13, 'long', 3.89), null);
+assert.deepEqual(recentEdge(laes, 0.13, 'long', 3.89), { edge: 3.71, n: 3 });
+r = smartStop({ side: 'long', last: 3.89, ...fast, range: null, recent: recentEdge(laes, 0.13, 'long', 3.89) });
+assert.ok(r.ok && r.stop < 3.71 && r.stop > 3.66, JSON.stringify(r));
+r = smartStop({ side: 'long', last: 3.89, ...fast, atrD: 0.1, range: null, recent: recentEdge(laes, 0.13, 'long', 3.89) });
+assert.ok(r.ok, 'a stock far past its usual day still gets one');
+r = smartStop({ side: 'short', last: 3.6, ...fast, range: null, recent: recentEdge(laes, 0.13, 'short', 3.6) });
+assert.ok(r.ok && r.stop > 3.93, JSON.stringify(r));
+// VWAP too far down → the last candles, not "all the way down".
+r = smartStop({ side: 'long', last: 45.16, atrD: 3, atrC: 0.7, kind: 'intraday', levels: [L(43.3, 'VWAP', 1.5)], range: null, recent: { edge: 44.8, n: 3 } });
+assert.ok(r.ok && r.stop === 44.74, JSON.stringify(r));
+r = smartStop({ side: 'long', last: 43.37, atrD: 3, atrC: 0.7, kind: 'intraday', levels: [L(42.2, 'VWAP', 1.5)], range: null, recent: { edge: 42.69, n: 3 } });
+assert.ok(r.ok && r.names[0] === 'VWAP', 'the owner’s 10:00 SOXL: VWAP, over a nearer low');
 // Never a round price, under a dollar too.
 for (let c = 5; c < 500; c++) for (const side of ['long', 'short'] as const) { const v = Math.round(dodgeRound(c / 100, side) * 100); assert.ok(v % 5 !== 0, `${side} ${c} ${v}`); }
 console.log('smart stop: ok');
