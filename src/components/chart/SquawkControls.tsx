@@ -61,6 +61,35 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
     return () => { alive = false; clearInterval(id); };
   }, [on, old, busy, live, ask]);
 
+  /* Starts by itself on every load (owner, 3 Dec 2026: "when I refresh I have to reset it"). Chrome may hold the sound back
+     until the page has had a click or a key: then the first one, anywhere, starts it. One chart tab only (the lock), so a second
+     tab never takes the sound from the first; stop lasts until the next load. A test tab sets ctt_squawk_skip. */
+  const [waiting4click, setWaiting4click] = useState(false);
+  const auto = useRef(false);
+  const noteRef = useRef(onNote);
+  useEffect(() => { noteRef.current = onNote; });
+  useEffect(() => {
+    if (!on || old || auto.current) return;
+    auto.current = true;
+    try { if (sessionStorage.getItem('ctt_squawk_skip')) return; } catch { /* storage off */ }
+    let tries = 0;
+    const start = async () => {
+      tries++;
+      setWaiting4click(false); setBusy(true);
+      const x = await ask('play', undefined, 60_000);
+      setSt(x); setBusy(false);
+      if (x.state === 'playing') return;
+      if (x.detail?.startsWith('Squawk connected') && tries < 4) {   // the sound was held back
+        setWaiting4click(true);
+        const go = () => { window.removeEventListener('pointerdown', go, true); window.removeEventListener('keydown', go, true); start(); };
+        window.addEventListener('pointerdown', go, true); window.addEventListener('keydown', go, true);
+      } else if (x.state === 'loading' && tries < 4) setTimeout(start, 4000);
+      else noteRef.current(x.detail || NOTE[x.state ?? ''] || 'Squawk did not start');
+    };
+    if (!navigator.locks) { start(); return; }
+    navigator.locks.request('ctt-squawk', { ifAvailable: true }, lock => { if (!lock) return; start(); return new Promise(() => {}); }).catch(() => {});
+  }, [on, old, ask]);
+
   if (!on) return null;
 
   /* From 2.0 the add-on can pick up its new files itself; older ones need the arrow at chrome://extensions. */
@@ -78,7 +107,7 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
   };
   const mute = () => ask(st.muted ? 'unmute' : 'mute').then(r => setSt(s => ({ ...s, ...r })));
   const volume = (v: number) => { setSt(s => ({ ...s, volume: v })); ask('volume', v); };
-  const label = busy ? 'Squawk: connecting…' : live ? 'Stop Equity Squawk' : 'Play Equity Squawk (Benzinga Pro)';
+  const label = waiting4click ? 'Squawk starts at your first click or key press' : busy ? 'Squawk: connecting…' : live ? 'Stop Equity Squawk' : 'Play Equity Squawk (Benzinga Pro)';
 
   return (
     <span className="hidden md:flex items-center gap-1 shrink-0">
@@ -87,6 +116,7 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
         <svg viewBox="0 0 24 24" className={`w-3 h-3 ${busy ? 'animate-pulse' : ''}`} fill="currentColor">{live ? <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /> : <path d="M8 5l11 7-11 7z" />}</svg>
         Squawk
       </button>
+      {waiting4click && <span className="whitespace-nowrap text-[11px] text-[var(--muted)]">Click anywhere to hear it</span>}
       {old && <button onClick={refresh} title="Updates the squawk add-on and reloads this page" className="whitespace-nowrap text-[11px] text-[var(--warn)] hover:underline">Update squawk</button>}
       {!busy && FIX[st.state ?? ''] && <button onClick={() => ask('show')} title={NOTE[st.state ?? '']} className="whitespace-nowrap text-[11px] text-[var(--warn)] hover:underline">{FIX[st.state ?? '']}</button>}
       {live && <>
