@@ -74,12 +74,19 @@ r = at(13, 44.6);   // 10:06, still inside it: the wick low 44.40 is close to th
 assert.ok(r.ok && r.stop === 44.34 && /3-candle range/.test(r.names[0]), JSON.stringify(r));
 r = at(21, 45.71);   // 10:30, broken out upward: under the bodies (45.23), long wicks to 44.86 ignored
 assert.ok(r.ok && r.stop === 45.19 && /3-candle range/.test(r.names[0]), JSON.stringify(r));
-// The newer range took over from the older one: the stop moved up. Below the newer one, the older one counts again.
+// Back below the newer range: it no longer counts; the last two candles (low 44.86) are past the older one.
 r = at(21, 45.1);
-assert.ok(r.ok && r.stop < 44.5, JSON.stringify(r));
+assert.ok(r.ok && r.stop === 44.79 && r.names[0] === 'the last 2 candles', JSON.stringify(r));
 r = at(21, 45.1, 'short');   // a short: above the same bodies
 assert.ok(r.ok && r.stop > 45.5 && Math.round(r.stop * 100) % 5 === 1, JSON.stringify(r));
 assert.equal(tightRange(C(all.slice(0, 9)), 0.3, 'long', 44.7), null, 'a trending chart has none → VWAP');
+// After the range: two finished candles past it → under those two; only one past it, or a pull-back under it → still the range.
+const run = [...all, [45.71, 46.2, 45.6, 46.15], [46.15, 46.5, 46.05, 46.4]];
+r = smartStop({ side: 'long', last: 46.4, atrD: 3, atrC: 0.7, kind: 'intraday', levels: [], range: tightRange(C(run), 0.7, 'long', 46.4) });
+assert.ok(r.ok && r.names[0] === 'the last 2 candles' && r.stop === 45.39, JSON.stringify(r));   // the two lows 45.45 and 45.60
+assert.equal(tightRange(C(run.slice(0, 22)), 0.7, 'long', 46.1)!.two, null, 'one candle past it');
+const back = tightRange(C([...run.slice(0, 22), [46.15, 46.2, 45.1, 45.4], [45.4, 45.6, 45.3, 45.5]]), 0.7, 'long', 45.5);
+assert.ok(back && back.two == null, 'a pull-back under the range keeps the range');
 r = at(9, 44.7);
 assert.ok(r.ok, JSON.stringify(r));
 assert.equal(tightRange(C(all.slice(0, 3)), 0.7, 'long', 44), null); assert.equal(tightRange(C(all), null, 'long', 45), null);

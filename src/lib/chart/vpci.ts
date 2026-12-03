@@ -88,7 +88,7 @@ import { dayKey, weekKey, intraKey, aggregate, lastBelow, lastAtOrBelow } from '
 export interface VpciOptions {
   /** "Day Trader" (the owner's chart, default) locks the eff_* settings the Pine derives for it;
    *  "Custom" uses the fields below as given. */
-  profile: 'Day Trader' | 'Custom';
+  profile: 'Day Trader' | 'Market' | 'Custom';
   /** HV rank timeframe (VLT). Day Trader forces "65". */
   vltTimeframe: '65' | '120' | '240' | 'D';
   /** VIX gate: a calm VIX takes a star off a signal, an elevated one adds one. Day Trader forces on. */
@@ -269,7 +269,14 @@ export function vpci(input: VpciInput): VpciResult {
   const n = bars.length;
   if (n === 0) return emptyResult();
   const o: VpciOptions = { ...VPCI_DEFAULTS, ...(input.opts ?? {}) };
-  if (o.profile !== 'Custom') {
+  if (o.profile === 'Market') {
+    // isMarket: no opening-range or level signals, no VIX gate, no volume / time / bar-close conditions (Pine 270-327)
+    Object.assign(o, {
+      showORB: false, showKL: false, useVIXGate: false,
+      useBarCloseConfirm: false, useVolConfirm: false, minDvol: 0, useTimeFilter: false,
+      vltTimeframe: '65', floLen: 5,
+    });
+  } else if (o.profile !== 'Custom') {
     // PROFILE ENGINE, isDay: the named profile locks these (Pine lines 270-327)
     Object.assign(o, {
       showORB: true, showKL: true, useVIXGate: true,

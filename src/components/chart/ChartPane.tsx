@@ -47,6 +47,7 @@ import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/
 import { RESAMPLED, resampleIntraday, bucketStart, clockText, secondsLeft } from '@/lib/chart/resample';
 import { getMarketDay } from '@/lib/marketCalendar';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
+import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
 import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
 import EarningsMarks from './EarningsMarks';
@@ -286,7 +287,7 @@ export interface PaneInfo {
   /** where a smart stop would go now, for a long and for a short (lib/chart/smartStop); null off the active pane */
   smart: { long: SmartResult; short: SmartResult } | null;
   /** VPCI's readings for the last bar */
-  vpci: VpciResult['cells'] | null;
+  vpci: (Omit<VpciResult['cells'][number], 'key'> & { key: string })[] | null;
   deleteDrawing: (id: string) => void; selectDrawing: (id: string | null) => void; clearDrawings: () => void;
 }
 
@@ -601,6 +602,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
 
   // CTT VPCI V12.3 (lib/chart/vpci): an overlay — coil bar colours and the two tables
   // (RVOL VOL $VOL CNF TRD VM MST RHY · CHG% VTR MF). V12.3 draws no GO / STP marks; neither do we.
+  const marketSym = isMarketSym(sym);
   const vpciOpts = useVpciOpts();   // the owner's VPCI inputs (double-click a table to edit)
   const [vpciEdit, setVpciEdit] = useState(false);
   const vpciOut = useMemo<VpciResult | null>(() => {
@@ -610,10 +612,26 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       return runVpci({
         bars: view, chartTf, daily: daily.length ? daily : undefined,
         m1: m1.length ? m1 : undefined, m5: tf === '5m' ? view : m5.length ? m5 : undefined,
-        qqq: qqqDaily.length ? { daily: qqqDaily } : undefined, opts: vpciOpts,
+        qqq: qqqDaily.length ? { daily: qqqDaily } : undefined, opts: marketSym ? { ...vpciOpts, profile: 'Market' } : vpciOpts,
       });
     } catch { return null; }
-  }, [toggles.vpci, view, tf, daily, m1, m5, qqqDaily, vpciOpts]);
+  }, [toggles.vpci, view, tf, daily, m1, m5, qqqDaily, vpciOpts, marketSym]);
+  /* QQQ shows VPCI's Market profile (owner, 3 Dec 2026), every other ticker the Day Trader one plus MKM. */
+  const [mktQuotes, setMktQuotes] = useState<Record<string, { price: number; pct: number }> | null>(null);
+  const [hl, setHl] = useState<{ nh: number | null; nl: number | null }>({ nh: null, nl: null });
+  useEffect(() => {
+    if (!marketSym) return;
+    if (fixture) { setMktQuotes({ BTC: { price: 52860, pct: -10.2 }, ETH: { price: 1567, pct: -4.7 }, VIX: { price: 18.3, pct: -0.27 } }); setHl({ nh: 126, nl: 201 }); return; }
+    const a = subscribeData<Record<string, { price: number; pct: number }>>('marketQuotes', setMktQuotes);
+    const b = subscribeData<string>('scoreTiles', x => { try { const j = x ? JSON.parse(x) : null; setHl({ nh: j?.nh ?? null, nl: j?.nl ?? null }); } catch { /* keep the last */ } });
+    return () => { a(); b(); };
+  }, [marketSym, fixture]);
+  const shownCells = useMemo(() => {
+    if (!vpciOut) return [];
+    if (marketSym) return marketCells(vpciOut.cells, { quotes: mktQuotes, mkm, nh: hl.nh, nl: hl.nl });
+    const m = mkmCell(mkm);
+    return m ? [...vpciOut.cells, m] : vpciOut.cells;
+  }, [vpciOut, marketSym, mktQuotes, mkm, hl]);
   /* The readings that follow the cursor keep one width each — room for the widest text they show on this chart — so the row
      never shifts while hovering (owner, 2 Dec 2026: "chart gets shaky"). */
   const tblRoom = useMemo((): Record<string, string[]> => {
@@ -1905,8 +1923,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   }, [active, sym, tf, barsKey, view, daily, today, bdrdOut, bdrdBase, smartPx]);
   // No Smart STP line on the chart (owner, 3 Dec 2026: "distracting"); ⇧P still uses `smart` and says where it goes.
   const info = useMemo<PaneInfo>(() => ({
-    id, sym, tf, isDaily, last: lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdCluster: bdrdOut?.cluster ?? null, bdrdBase: bdrdBase, smart, vpci: vpciOut?.cells ?? null, ...actions,
-  }), [id, sym, tf, isDaily, lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdOut, bdrdBase, smart, vpciOut, actions]);
+    id, sym, tf, isDaily, last: lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdCluster: bdrdOut?.cluster ?? null, bdrdBase: bdrdBase, smart, vpci: vpciOut ? shownCells : null, ...actions,
+  }), [id, sym, tf, isDaily, lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdOut, bdrdBase, smart, vpciOut, shownCells, actions]);
   const onInfoRef = useRef(onInfo);
   useEffect(() => { onInfoRef.current = onInfo; }, [onInfo]);
   useEffect(() => { if (active) onInfoRef.current(info); }, [active, info]);
@@ -2012,7 +2030,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         )}
 
         <div ref={boxRef} className={`absolute inset-0 ${phone ? 'touch-none' : ''} ${tool !== 'none' ? 'cursor-crosshair' : ''}`} />
-        {!phone && vpciOut && vpciOut.cells.length > 0 && (() => {
+        {!phone && vpciOut && shownCells.length > 0 && (() => {
           /* The VPCI tables, bottom right as on TradingView. MST / TRD / VM / CNF follow the bar under
              the crosshair (perBar); the rest are the last bar's. */
           const hi = hover.bar ? view.findIndex(b => toChartTime(b.t, isDaily) === hover.bar!.t) : -1;
@@ -2023,7 +2041,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           const narrowT = paneW != null && paneW < 760;
           /* The biggest size (9-12 px) at which both tables fit side by side, from their real widths (owner, 2 Dec 2026: three and
              four charts across read too small). Only the text grows with the size, not the cells' padding. */
-          const nCells = vpciOut.cells.length + (mkm?.mkm != null ? 1 : 0), pad = nCells * (narrowT ? 8 : 16);
+          const nCells = shownCells.length, pad = nCells * (narrowT ? 8 : 16);
           const perPx = tblW ? (tblW.m + tblW.v - tblW.pad) / tblW.px : null, room = paneW != null ? paneW - 52 : null;   // 52: the left edge, a gap, and the slack by the price axis
           const fits = (px: number) => perPx == null || room == null || pad + perPx * px <= room;
           const stack = perPx != null ? !fits(9) : paneW != null && paneW < 420;
@@ -2034,12 +2052,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           tblPx.current = cellPx; tblPad.current = pad;
           const table = (which: 'volume' | 'metrics') => (
             <div className="flex select-none">
-              {[...vpciOut.cells.filter(c => c.table === which), ...(which === 'metrics' && mkm?.mkm != null ? [{
-                key: 'MKM' as const, table: 'metrics' as const,
-                text: `${Math.round(mkm.mkm)} ${mkm.mkmRising ? '↑' : '↓'}`,
-                tone: (mkm.mkmTone === 'green' ? 'up' : mkm.mkmTone === 'red' ? 'down' : 'neutral') as keyof typeof VPCI_TONE_COLOR,
-                tip: `MKM — market momentum: the trend in new highs vs new lows (McClellan: EMA 10 − EMA 21 of the highs / lows spread), from the dashboard scorecard.\nNow ${Math.round(mkm.mkm)} vs signal ${mkm.mkmSignal.toFixed(0)}, ${mkm.mkmRising ? 'rising' : 'falling'}.\nGreen: above signal and rising · Red: below and falling.\nDaily reading on every timeframe (TradingView's VPCI recomputes it per chart timeframe).`,
-              }] : [])].map(c => {
+              {shownCells.filter(c => c.table === which).map(c => {
                 const c24 = c.key === 'CHG%' && base24 && last ? (last.c / base24 - 1) * 100 : null;
                 const cur = c24 != null
                   ? { ...c, text: `${c24 >= 0 ? '' : '−'}${Math.abs(c24).toFixed(2)}%`, tone: (c24 > 0 ? 'brightUp' : 'brightDown') as typeof c.tone }

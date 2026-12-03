@@ -57,10 +57,11 @@ export function dodgeRound(p: number, side: StopSide): number {
   return c / 100;
 }
 
+export interface TightRange { edge: number; lo: number; hi: number; n: number; two?: number | null }
 /** The nearest tight range behind the price, newest first: 3+ finished candles of today in a row whose BODIES together are at
  *  most RANGE_TALL of this chart's normal candle tall, ending within the last RANGE_BACK candles. It still counts after the price
  *  has run away from it. Long wicks are ignored; a wick that barely leaves the bodies (RANGE_WICK) counts as the edge. */
-export function tightRange(view: Bar[], atrC: number | null, side: StopSide, last: number): { edge: number; lo: number; hi: number; n: number } | null {
+export function tightRange(view: Bar[], atrC: number | null, side: StopSide, last: number): TightRange | null {
   if (!(atrC != null && atrC > 0) || view.length < 4) return null;
   const day = etClock(view[view.length - 1].t).date, end = view.length - 2;
   for (let j = end; j > end - RANGE_BACK && j >= 2 && etClock(view[j].t).date === day; j--) {
@@ -73,7 +74,12 @@ export function tightRange(view: Bar[], atrC: number | null, side: StopSide, las
     if (n < 3) continue;
     const run = view.slice(j - n + 1, j + 1), near = RANGE_WICK * atrC;
     const edge = side === 'long' ? Math.min(lo, ...run.map(b => b.l).filter(v => lo - v <= near)) : Math.max(hi, ...run.map(b => b.h).filter(v => v - hi <= near));
-    if (side === 'long' ? edge < last : edge > last) return { edge, lo, hi, n };
+    if (side === 'long' ? edge >= last : edge <= last) continue;
+    // Once two finished candles have left the range behind, the stop goes past those two instead, if that is closer
+    // (owner, 3 Dec 2026: "after range shift p should move two candles before").
+    const pair = view.slice(end - 1, end + 1), two = side === 'long' ? Math.min(...pair.map(b => b.l)) : Math.max(...pair.map(b => b.h));
+    const moved = end - j >= 2 && (side === 'long' ? two > edge && two < last : two < edge && two > last);
+    return { edge, lo, hi, n, two: moved ? two : null };
   }
   return null;
 }
@@ -94,7 +100,7 @@ export function recentEdge(view: Bar[], atrC: number | null, side: StopSide, las
 /** In this chart's own candles (14-bar ATR); RANGE_BACK in candles. */
 export const RANGE_TALL = 0.6, RANGE_WICK = 0.15, RANGE_PAD = 0.05, RANGE_BACK = 12;
 
-export function smartStop(input: { side: StopSide; last: number; atrD: number | null; atrC: number | null; kind: keyof typeof STOP_RANGE; levels: StopLevel[]; early?: boolean; range?: { edge: number; lo: number; hi: number; n: number } | null; recent?: { edge: number; n: number } | null }): SmartResult {
+export function smartStop(input: { side: StopSide; last: number; atrD: number | null; atrC: number | null; kind: keyof typeof STOP_RANGE; levels: StopLevel[]; early?: boolean; range?: TightRange | null; recent?: { edge: number; n: number } | null }): SmartResult {
   const { side, last, atrD, atrC, kind, levels, early = false, range: tight = null, recent = null } = input, s = side === 'long' ? 1 : -1;
   const no = (why: string): NoStop => ({ ok: false, side, why });
   if (!(last > 0)) return no('no price yet');
@@ -106,8 +112,8 @@ export function smartStop(input: { side: StopSide; last: number; atrD: number | 
 
   const below = levels.filter(l => Number.isFinite(l.p) && l.p > 0 && s * (last - l.p) > 0).sort((a, b) => s * (b.p - a.p));   // nearest first
   if (tight && kind === 'intraday' && atrC) {
-    const stop = dodgeRound(stopTick(tight.edge - s * Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01), s), side), dist = s * (last - stop);
-    if (stop > 0 && dist >= last * 0.001 && dist <= max) return { ok: true, side, stop, names: [`the ${tight.n}-candle range`], zone: [tick(tight.lo), tick(tight.hi)], dist, pct: (dist / last) * 100, atrs: dist / atrD, past: (RANGE_PAD * atrC) / atrD };
+    const stop = dodgeRound(stopTick((tight.two ?? tight.edge) - s * Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01), s), side), dist = s * (last - stop);
+    if (stop > 0 && dist >= last * 0.001 && dist <= max) return { ok: true, side, stop, names: [tight.two != null ? 'the last 2 candles' : `the ${tight.n}-candle range`], zone: [tick(tight.lo), tick(tight.hi)], dist, pct: (dist / last) * 100, atrs: dist / atrD, past: (RANGE_PAD * atrC) / atrD };
   }
   const vw = kind === 'intraday' ? below.find(l => l.name === 'VWAP') : undefined;
   if (vw) {
