@@ -1,6 +1,6 @@
 /* scripts/fills.test.mts — spotting a fill from the share counts (lib/chart/fills). */
 import assert from 'node:assert/strict';
-import { FillWatch } from '../src/lib/chart/fills';
+import { FillWatch, StopWatch } from '../src/lib/chart/fills';
 
 const p = (symbol: string, qty: number) => ({ symbol, qty });
 const w = new FillWatch();
@@ -19,4 +19,11 @@ assert.deepEqual(w.all([], 118_000), []);
 assert.deepEqual(w.all([], 133_000), [{ symbol: 'QQQ', dir: 'sell' }], 'two in a row is a sale');
 assert.deepEqual(w.all([p('LAES', -200)], 148_000), [{ symbol: 'LAES', dir: 'sell' }], 'a short opened');
 assert.deepEqual(w.all([p('LAES', -50)], 163_000), [{ symbol: 'LAES', dir: 'buy' }], 'partly covered');
+const s = new StopWatch(), st = (stop: number, o = {}) => ({ symbol: 'SOXL', side: 'sell', type: 'stop', stop, status: 'new', ...o });
+assert.deepEqual(s.all([p('SOXL', 100)], []), []); assert.deepEqual(s.all([p('SOXL', 100)], [st(46.23)]), [], 'the first stop is not a move');
+assert.deepEqual(s.all([p('SOXL', 100)], [st(46.23)]), []); assert.equal(s.all([p('SOXL', 100)], [st(46.43)])[0].symbol, 'SOXL', 'moved');
+assert.deepEqual(s.all([p('SOXL', 100)], []), [], 'cancelled for a moment'); assert.deepEqual(s.all([p('SOXL', 100)], [st(46.43, { status: 'pending_cancel' })]), []);
+assert.equal(s.all([p('SOXL', 100)], [st(46.53)]).length, 1, 'replaced at a new price'); assert.deepEqual(s.all([p('SOXL', 100)], [st(46.53), st(50, { type: 'limit' })]), [], 'a target is not a stop');
+assert.deepEqual(s.all([], []), []); assert.deepEqual(s.all([p('SOXL', 100)], [st(45)]), [], 'a new trade starts over');
+assert.equal((s.all([p('X', -5)], [{ ...st(10), symbol: 'X', side: 'buy' }]), s.all([p('X', -5)], [{ ...st(9.5), symbol: 'X', side: 'buy' }])).length, 1, 'a short');
 console.log('fills: ok');

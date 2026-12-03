@@ -41,3 +41,22 @@ export class FillWatch {
     return out;
   }
 }
+
+/** Spots a moved stop: the working stop of a held position is at a new price (owner, 3 Dec 2026: "noise should happen when moving stop
+ *  too"), however it was moved — ⇧P, a drag, ⇧T's trailing, another device. A stop being replaced is gone for a moment: the last price
+ *  is kept until a new one shows. A position's first stop is not a move. Pure. */
+export class StopWatch {
+  private at = new Map<string, string>();
+  all(positions: { symbol: string; qty: number | null }[], orders: { symbol: string; side: string; type: string; stop: number | null; status: string }[]): { symbol: string; key: string }[] {
+    const out: { symbol: string; key: string }[] = [], held = new Map(positions.filter(p => p.qty).map(p => [p.symbol, p.qty as number]));
+    for (const s of [...this.at.keys()]) if (!held.has(s)) this.at.delete(s);
+    for (const [s, q] of held) {
+      const stops = orders.filter(o => o.symbol === s && o.side === (q > 0 ? 'sell' : 'buy') && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel' && o.stop != null).map(o => (o.stop as number).toFixed(4)).sort().join(',');
+      if (!stops) continue;
+      const was = this.at.get(s);
+      this.at.set(s, stops);
+      if (was && was !== stops) out.push({ symbol: s, key: `${s}|${stops}` });
+    }
+    return out;
+  }
+}

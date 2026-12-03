@@ -26,9 +26,23 @@ export function playFill(dir: 'buy' | 'sell'): boolean {
   return true;
 }
 
-/** A wood block (the owner's pick of six, 3 Dec 2026): two knocks, rising for a buy, falling for a sell. Each is a short low note, a
+/** One knock: a stop moved. `key` is the ticker and its new price, so two open tabs (they read the broker at different times) knock once. */
+export function playStopMove(key: string): void {
+  try { if (sessionStorage.getItem('ctt_squawk_skip')) return; } catch { /* storage off */ }
+  try { ctx ??= new AudioContext(); } catch { return; }
+  void ctx.resume().catch(() => {});
+  if (ctx.state !== 'running') return;
+  try {
+    const last = JSON.parse(localStorage.getItem('ctt_stop_sound') ?? 'null') as { key: string; at: number } | null;
+    if (last && last.key === key && Date.now() - last.at < 60_000) return;
+    localStorage.setItem('ctt_stop_sound', JSON.stringify({ key, at: Date.now() }));
+  } catch { /* storage off */ }
+  ring(ctx, ctx.destination, 'move');
+}
+
+/** A wood block (the owner's pick of six, 3 Dec 2026): two knocks, rising for a buy, falling for a sell; one for a moved stop. Each is a short low note, a
  *  quick overtone and a tap of noise. */
-export function ring(c: AudioContext, to: AudioNode, dir: 'buy' | 'sell'): void {
+export function ring(c: AudioContext, to: AudioNode, dir: 'buy' | 'sell' | 'move'): void {
   const tone = (hz: number, t: number, vol: number, fade: number) => {
     const o = c.createOscillator(), g = c.createGain();
     o.frequency.value = hz;
@@ -49,7 +63,7 @@ export function ring(c: AudioContext, to: AudioNode, dir: 'buy' | 'sell'): void 
     n.connect(f).connect(g).connect(to);
     n.start(t);
   };
-  (dir === 'buy' ? [523, 784] : [784, 523]).forEach((hz, i) => {
+  (dir === 'buy' ? [523, 784] : dir === 'sell' ? [784, 523] : [659]).forEach((hz, i) => {
     const t = c.currentTime + 0.02 + i * 0.11;
     tone(hz, t, 0.4, 0.35); tone(hz * 3.9, t, 0.12, 0.09); tap(t);
   });

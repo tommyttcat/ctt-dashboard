@@ -15,8 +15,8 @@ import type { LivePos } from '@/lib/broker/streamParse';
 import { setSmartPrefs } from '@/lib/chart/smartPrefs';
 import { subscribeTick } from '@/lib/chart/liveTicks';
 import { getQty, setQty as keepQty } from '@/lib/chart/hotQty';
-import { FillWatch } from '@/lib/chart/fills';
-import { armFillSound, playFill } from '@/lib/chart/fillSound';
+import { FillWatch, StopWatch } from '@/lib/chart/fills';
+import { armFillSound, playFill, playStopMove } from '@/lib/chart/fillSound';
 
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
 type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null };
@@ -59,7 +59,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   const rth = rthNow();
 
   /* A sound when an order fills (lib/chart/fills, fillSound). */
-  const fills = useRef<FillWatch | null>(null);
+  const fills = useRef<FillWatch | null>(null), stops = useRef<StopWatch | null>(null);
   useEffect(() => (fixture ? undefined : armFillSound()), [fixture]);
 
   const load = useCallback(() => {
@@ -69,6 +69,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       setD(j);
       // The chart panes draw these as price lines (lib/chart/brokerBus).
       if (j.account) (fills.current ??= new FillWatch()).all(j.positions ?? [], began).forEach(f => playFill(f.dir));
+      if (j.account) (stops.current ??= new StopWatch()).all(j.positions ?? [], j.orders ?? []).forEach(m => playStopMove(m.key));
       if (j.account) publishBroker({ orders: j.orders ?? [], positions: j.positions ?? [] });
     }).catch(() => setD(prev => prev ?? { configured: true, error: 'no answer' }));
   }, [fixture]);
