@@ -1,7 +1,7 @@
 // scripts/look.test.mts — indicator colours, transparency and width (lib/chart/look).
 import assert from 'node:assert/strict';
 import { cleanLooks, parseColor, restyle, LAYER_PARTS } from '../src/lib/chart/look';
-assert.deepEqual(parseColor('#fff'), { hex: '#ffffff', a: 100 }); assert.deepEqual(parseColor('#03610326'), { hex: '#036103', a: 15 });
+assert.deepEqual(parseColor('#fff'), { hex: '#ffffff', a: 100 }); assert.deepEqual(parseColor('#03610333'), { hex: '#036103', a: 20 });
 assert.deepEqual(parseColor('rgba(255, 255, 255, 0.5)'), { hex: '#ffffff', a: 50 }); assert.deepEqual(parseColor('rgb(1,2,3)'), { hex: '#010203', a: 100 }); assert.equal(parseColor('var(--up)'), null);
 assert.equal(restyle('#d4a72c'), '#d4a72c', 'no look: untouched'); assert.equal(restyle('#d4a72c', { w: 3 }), '#d4a72c', 'a width alone leaves the colour');
 assert.equal(restyle('#d4a72c', { a: 40 }), 'rgba(212,167,44,0.4)'); assert.equal(restyle('rgba(255,255,255,0.5)', { c: '#ff0000' }), 'rgba(255,0,0,0.5)', 'a new colour keeps the transparency');

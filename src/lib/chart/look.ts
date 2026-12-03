@@ -48,9 +48,9 @@ export function cleanLooks(raw: unknown): Looks | undefined {
 export interface Part { key: string; label: string; def: string; width?: boolean }
 export const LAYER_PARTS: Record<string, Part[]> = {
   clouds: [
-    { key: 'c0u', label: '8/9 up', def: '#03610326' }, { key: 'c0d', label: '8/9 down', def: '#880e4f26' },
-    { key: 'c1u', label: '5/12 up', def: '#4caf5026' }, { key: 'c1d', label: '5/12 down', def: '#f4433626' },
-    { key: 'c2u', label: '34/50 up', def: '#2196f326' }, { key: 'c2d', label: '34/50 down', def: '#ffb74d26' },
+    { key: 'c0u', label: '8/9 up', def: '#03610333' }, { key: 'c0d', label: '8/9 down', def: '#880e4f33' },
+    { key: 'c1u', label: '5/12 up', def: '#4caf5033' }, { key: 'c1d', label: '5/12 down', def: '#f4433633' },
+    { key: 'c2u', label: '34/50 up', def: '#2196f333' }, { key: 'c2d', label: '34/50 down', def: '#ffb74d33' },
   ],
   vol: [{ key: 'volU', label: 'Up volume', def: '#2962ff' }, { key: 'volD', label: 'Down volume', def: '#787b86' }, { key: 'volA', label: '20-bar average', def: 'rgba(34,197,94,0.85)', width: true }],
   or: [

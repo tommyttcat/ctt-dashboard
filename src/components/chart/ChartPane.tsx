@@ -1015,7 +1015,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (calc) {
       // EMA Clouds: invisible lines keep the clouds inside the auto-scale (as Pine's plots do).
       for (const [ci, cl] of calc.clouds.entries()) {
-        const up = lk(`c${ci}u`, `${cl.spec.bull}26`), dn = lk(`c${ci}d`, `${cl.spec.bear}26`);   // 85% transparent
+        const up = lk(`c${ci}u`, `${cl.spec.bull}33`), dn = lk(`c${ci}d`, `${cl.spec.bear}33`);   // 80% transparent (owner, 3 Dec 2026)
         const pts: { t: number; a: number; b: number; color: string }[] = [];
         for (let i = 0; i < shown.length; i++) {
           const a = cl.short[i], b = cl.long[i];
