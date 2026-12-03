@@ -276,7 +276,7 @@ export default function CttChart() {
   const [info, setInfo] = useState<PaneInfo | null>(null);
   const [readOpen, setReadOpen] = useState(false);   // the CTT read's reasons, collapsed by default
   /* Shares / market cap for the MCAP tile (api/admin/chart/name — browser-cached a week, so no extra calls). */
-  const [coInfo, setCoInfo] = useState<{ s: string; shares: number | null; mcap: number | null } | null>(null);
+  const [coInfo, setCoInfo] = useState<{ s: string; shares: number | null; mcap: number | null; sector?: string | null; industry?: string | null } | null>(null);
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
@@ -409,12 +409,12 @@ export default function CttChart() {
   const setPaneStudies = (id: string, v: React.SetStateAction<StudyInst[]>) => setOwn(id, p => { const cur = p.studies ?? studies; return { studies: typeof v === 'function' ? v(cur) : v }; });
   const pi = info && info.id === activePane.id ? info : null;   // the active pane's report
   useEffect(() => {
-    if (fixture) { setCoInfo({ s: sym, shares: 2.44e10, mcap: null }); return; }
+    if (fixture) { setCoInfo({ s: sym, shares: 2.44e10, mcap: null, sector: 'Technology', industry: 'Software - Infrastructure' }); return; }
     if (isBreadthSym(sym)) { setCoInfo(null); return; }
     let stale = false;
-    // v=2: the week-long browser cache held answers from before `shares` existed (MCAP read blank, 1 Dec 2026).
-    fetch(`/api/admin/chart/name?s=${encodeURIComponent(sym)}&v=2`).then(r => (r.ok ? r.json() : null))
-      .then(j => { if (!stale) setCoInfo(j ? { s: sym, shares: typeof j.shares === 'number' ? j.shares : null, mcap: typeof j.mcap === 'number' ? j.mcap : null } : null); }).catch(() => {});
+    // v=3: the week-long browser cache holds answers from before sector existed (3 Dec 2026; v=2 was for `shares`).
+    fetch(`/api/admin/chart/name?s=${encodeURIComponent(sym)}&v=3`).then(r => (r.ok ? r.json() : null))
+      .then(j => { if (!stale) setCoInfo(j ? { s: sym, shares: typeof j.shares === 'number' ? j.shares : null, mcap: typeof j.mcap === 'number' ? j.mcap : null, sector: j.sector ?? null, industry: j.industry ?? null } : null); }).catch(() => {});
     return () => { stale = true; };
   }, [sym, fixture]);
   const mcapNow = coInfo && coInfo.s === sym ? (coInfo.shares && pi?.last ? coInfo.shares * pi.last : coInfo.mcap) : null;
@@ -1287,6 +1287,13 @@ export default function CttChart() {
                   <span className="text-[var(--text)]">{mcapNow != null ? fmtCap(mcapNow) : '—'}</span>
                 </Stat>
               </div>
+              {/* Sector and industry (owner, 3 Dec 2026), with the tiles' own labels. */}
+              {coInfo?.s === sym && coInfo.sector && (
+                <div className="mb-3 flex items-baseline gap-2 rounded-lg bg-[var(--raise)] px-3 py-2" title={[coInfo.sector, coInfo.industry].filter(Boolean).join(' · ')}>
+                  <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Sector</span>
+                  <span className="min-w-0 truncate text-[13px] text-[var(--text)]">{coInfo.sector}{coInfo.industry && <span className="text-[var(--muted)]"> · {coInfo.industry.replace(/ - /g, ', ')}</span>}</span>
+                </div>
+              )}
               {ctx && (() => {
                 /* The CTT read (owner, 1 Dec 2026): a rating from the scans' checklists and the tiles above —
                    a transparent sum, weaknesses first (lib/chart/rating). */
