@@ -234,10 +234,10 @@ function MarketCard({ fixture }: { fixture: boolean }) {
               <div key={label} title={`${label}: ${a!.toLocaleString()} / ${b!.toLocaleString()} · ratio ${b! > 0 ? (a! / b!).toFixed(2) : '∞'}`}>
                 <div className="flex items-baseline gap-2 text-[11px] tabular-nums">
                   <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[86px] whitespace-nowrap">{label}</span>
-                  <span className="text-[var(--up)] font-medium">{a!.toLocaleString()}</span>
+                  <span className="text-[var(--up)] font-normal">{a!.toLocaleString()}</span>
                   <span className="text-[var(--faint)]">/</span>
-                  <span className="text-[var(--down)] font-medium">{b!.toLocaleString()}</span>
-                  <span className="ml-auto font-medium" style={{ color: pct >= 60 ? 'var(--up)' : pct <= 40 ? 'var(--down)' : 'var(--warn)' }}>{pct.toFixed(0)}%</span>
+                  <span className="text-[var(--down)] font-normal">{b!.toLocaleString()}</span>
+                  <span className="ml-auto font-normal" style={{ color: pct >= 60 ? 'var(--up)' : pct <= 40 ? 'var(--down)' : 'var(--warn)' }}>{pct.toFixed(0)}%</span>
                 </div>
                 <div className="mt-1 h-1 rounded-full overflow-hidden flex bg-[var(--line2)]">
                   <span style={{ width: `${pct}%`, background: 'color-mix(in srgb, var(--up) 70%, transparent)' }} />
@@ -254,7 +254,7 @@ function MarketCard({ fixture }: { fixture: boolean }) {
           <InfoDot block content={<div className="whitespace-pre-line">{m.tip || 'Choppiness composite'}</div>}>
             <div className="flex items-baseline gap-2">
               <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[86px]">Chop</span>
-              <span className="text-[14px] font-medium tabular-nums" style={{ color: m.chopTone ? TONE_COLOR[m.chopTone] : 'var(--faint)' }}>{m.chop == null ? '—' : m.chop.toFixed(0)}</span>
+              <span className="text-[13px] font-normal tabular-nums" style={{ color: m.chopTone ? TONE_COLOR[m.chopTone] : 'var(--faint)' }}>{m.chop == null ? '—' : m.chop.toFixed(0)}</span>
               <span className="text-[11px] truncate" style={{ color: m.chopTone ? TONE_COLOR[m.chopTone] : 'var(--muted)' }}>{m.chopZone ?? ''}{m.chopTrend !== 'flat' && <span title={m.chopTrend === 'up' ? 'Getting choppier' : 'Getting less choppy'} style={{ color: m.chopTrend === 'up' ? 'var(--down)' : 'var(--up)' }}> {m.chopTrend === 'up' ? '↑' : '↓'}</span>}</span>
               <span className="ml-auto text-[10px] text-[var(--faint)]">{m.bandsLabel}</span>
             </div>
