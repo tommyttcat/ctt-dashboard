@@ -2042,7 +2042,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
               ))}
             </div>
           )}
-          {/* The indicator rows fold away under one toggle (owner, 1 Dec 2026), remembered per browser. */}
+          {/* The indicator rows fold away under one toggle (owner, 1 Dec 2026), closed on every load. */}
           {(toggles.clouds || studyOut.length > 0) && (
             <button onClick={() => setLegendOpen(o => !o)}
               className="pointer-events-auto flex items-center gap-1 h-[18px] text-[var(--faint)] hover:text-[var(--muted)]">
