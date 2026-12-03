@@ -17,8 +17,7 @@ export type Shape =
   | { kind: 'seg'; t1: number; p1: number; t2: number; p2: number; color: string; width?: number; dash?: number[]; ends?: boolean }
   | { kind: 'cols'; pts: { t: number; color: string }[] }
   /* Level names as quiet text right of the last bar (like TradingView's Pine labels), not as tags on
-     the price axis. col 0 sits nearer the bars than col 1; a name that would overlap another is
-     pushed right. */
+     the price axis. col 0 (the day's levels) sits nearer the bars than col 1 (BDRD). */
   | { kind: 'tags'; t: number; items: { p: number; text: string; color: string; col: 0 | 1; bg?: string; above?: boolean }[] }   // above: sit just over the price (a trade line would strike through it)
   | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number }
   /* A paper position / order, drawn like TradingView's (owner, 2 Dec 2026): a solid qty box joined to a dark box
@@ -171,25 +170,23 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
           if (x0 == null || x0 > mediaSize.width) continue;
           ctx.font = '8px ui-sans-serif, system-ui, -apple-system, sans-serif';
           ctx.textBaseline = 'middle';
-          const placed: { x1: number; x2: number; y: number }[] = [];
-          for (const it of [...s.items].sort((a, b) => a.col - b.col)) {
-            const y0 = Y(it.p);
-            if (y0 == null || y0 < 0 || y0 > mediaSize.height) continue;
-            const y = it.above ? y0 - 8 : y0;
-            const w = ctx.measureText(it.text).width;
-            let x = x0 + 14 + it.col * 52, ok = false;
-            // At most two nudges right; a name that still collides is left out rather than piled on
-            // (a zoomed-out chart squeezes the day's levels into a few pixels — owner, 1 Dec 2026).
-            for (let guard = 0; guard < 3; guard++) {
-              const hit = placed.find(q => Math.abs(q.y - y) < 9 && x < q.x2 + 6 && x + w > q.x1 - 6);
-              if (!hit) { ok = true; break; }
-              x = hit.x2 + 10;
+          /* Two straight columns (owner, 2 Dec 2026): col 0 the day's levels, col 1 BDRD, starting past the widest name in
+             col 0. Names too close together in a column spread down a little; one that would end up 14+ px from its own
+             level is left out (a zoomed-out chart squeezes the day's levels into a few pixels). */
+          const vis = s.items.map(it => ({ it, y0: Y(it.p) })).filter((v): v is { it: typeof v.it; y0: NonNullable<typeof v.y0> } => v.y0 != null && v.y0 >= 0 && v.y0 <= mediaSize.height);
+          const wide = Math.max(38, ...vis.filter(v => v.it.col === 0).map(v => ctx.measureText(v.it.text).width));
+          for (const col of [0, 1] as const) {
+            const x = x0 + 14 + (col ? wide + 14 : 0);
+            let last = -Infinity;
+            for (const { it, y0 } of vis.filter(v => v.it.col === col).sort((m, n) => m.y0 - n.y0)) {
+              const at = it.above ? y0 - 8 : y0, y = Math.max(at, last + 9.5);
+              const w = ctx.measureText(it.text).width;
+              if (y - at > 14 || x + w > mediaSize.width - 2) continue;
+              if (it.bg) { ctx.fillStyle = it.bg; ctx.fillRect(x - 3, y - 6, w + 6, 12); }
+              ctx.fillStyle = it.color;
+              ctx.fillText(it.text, x, y);
+              last = y;
             }
-            if (!ok || x + w > mediaSize.width - 2) continue;
-            if (it.bg) { ctx.fillStyle = it.bg; ctx.fillRect(x - 3, y - 6, w + 6, 12); }
-            ctx.fillStyle = it.color;
-            ctx.fillText(it.text, x, y);
-            placed.push({ x1: x, x2: x + w, y });
           }
         } else if (s.kind === 'cols') {
           const spacing = Math.max(1, ts.options().barSpacing);

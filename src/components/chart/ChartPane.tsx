@@ -605,6 +605,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       });
     } catch { return null; }
   }, [toggles.vpci, view, tf, daily, m1, m5, qqqDaily, vpciOpts]);
+  /* The readings that follow the cursor keep one width each — room for the widest text they show on this chart — so the row
+     never shifts while hovering (owner, 2 Dec 2026: "chart gets shaky"). */
+  const tblRoom = useMemo((): Record<string, string[]> => {
+    const pb = vpciOut?.perBar;
+    if (!pb) return {};
+    const uniq = (a: ({ text: string } | undefined)[]) => [...new Set(a.slice(-600).flatMap(x => (x?.text ? [x.text] : [])))].sort((x, y) => y.length - x.length).slice(0, 12);
+    return { MST: uniq(pb.mst), TRD: uniq(pb.trd), VM: uniq(pb.vm), CNF: ['100 ↑', '100 ↓'] };
+  }, [vpciOut]);
 
   // CTT BDRD Full V1.4 (lib/chart/bdrd): base + MTF Buy / Red dots and levels.
   const bdrdOut = useMemo<BdrdResult | null>(() => {
@@ -1118,7 +1126,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         const hi = z.hi + pad, lo = z.lo - pad;
         shapes.push({ kind: 'rect', t1: firstT, t2: lastT, p1: hi, p2: lo, color: `rgba(${rgb},0.045)` });   // halved (owner, 1 Dec 2026)
         for (const p of [hi, lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: `rgba(${rgb},0.22)`, width: 1 });
-        axisLabels.push({ price: (hi + lo) / 2, color: `rgba(${rgb},0.95)`, title: `● ${name}`, col: 0, zone: true });   // RES / SUP (owner, 1 Dec 2026); the right panel has the detail
+        axisLabels.push({ price: (hi + lo) / 2, color: `rgba(${rgb},0.95)`, title: `● ${name}`, col: 1, zone: true });   // RES / SUP (owner, 1 Dec 2026); the right panel has the detail
       }
     }
 
@@ -1143,9 +1151,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
        Pine scripts show them on TradingView — the price axis keeps only price, last value and alerts
        (owner, 30 Nov 2026: a tag per level made a wall down the axis). Same price → one name. */
     if (axisLabels.length && shown.length) {
+      // Two columns (owner, 2 Dec 2026): the day's levels on the left, BDRD on the right. One name per price in each.
       const merged = new Map<string, { p: number; text: string; color: string; col: 0 | 1 }>();
       for (const a of axisLabels) {
-        const k = a.price.toFixed(2), m = merged.get(k);
+        const k = `${a.col ?? 0}|${a.price.toFixed(2)}`, m = merged.get(k);
         // A Support / Resistance zone leads its tag and sets the colour: red resistance, blue support.
         if (m) { if (a.zone) { m.text = `${a.title} · ${m.text}`; m.color = a.color; } else m.text = `${m.text} · ${a.title}`; }
         else merged.set(k, { p: a.price, text: a.title, color: a.color, col: a.col ?? 0 });
@@ -1153,10 +1162,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       /* Every level NAME is quiet text right of the last bar. The two nearest levels each way (30 Nov 2026: "two
          levels up and down") keep their PRICE on the axis, in their tint, with no name box there (owner, 1 Dec 2026:
          "ORH should be around the cross with only the price highlighted"). */
-      const lastPx = shown[shown.length - 1].c, all = [...merged.values()];
+      const lastPx = shown[shown.length - 1].c, all = [...merged.values()], onAxis = [...new Map(all.map(a => [a.p.toFixed(2), a])).values()];
       const near = [
-        ...all.filter(a => a.p >= lastPx).sort((x, y) => x.p - y.p).slice(0, 2),
-        ...all.filter(a => a.p < lastPx).sort((x, y) => y.p - x.p).slice(0, 2),
+        ...onAxis.filter(a => a.p >= lastPx).sort((x, y) => x.p - y.p).slice(0, 2),
+        ...onAxis.filter(a => a.p < lastPx).sort((x, y) => y.p - x.p).slice(0, 2),
       ];
       for (const a of near) linesRef.current.push(candle.createPriceLine({ price: a.p, color: a.color, lineVisible: false, axisLabelVisible: true, title: '', lineWidth: 1, ...quietLabel(a.color, c.bg) }));
       topShapes.push({ kind: 'tags', t: shown[shown.length - 1].t, items: all });
@@ -1877,6 +1886,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           /* As on TradingView (owner's screenshot): no boxes — muted labels over larger values with a
              dotted rule between; CHG% VTR MF bottom left, RVOL … RHY bottom right of the price pane. */
           const narrowT = paneW != null && paneW < 760;
+          /* As big as the two tables fit side by side (owner, 2 Dec 2026: four charts across read too small at 9 px):
+             four charts on a wide screen are about 640 px each. */
+          const cellPx = paneW == null || paneW >= 640 ? 12 : paneW >= 590 ? 11 : paneW >= 550 ? 10 : 9;
           const table = (which: 'volume' | 'metrics') => (
             <div className="flex select-none">
               {[...vpciOut.cells.filter(c => c.table === which), ...(which === 'metrics' && mkm?.mkm != null ? [{
@@ -1892,8 +1904,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
                 return (
                   <InfoDot key={c.key} content={<div className="whitespace-pre-line">{c.tip}</div>}>
                     <div className={`${narrowT ? 'px-1' : 'px-2'} text-center`}>
-                      <div className={`${narrowT ? 'text-[9px]' : 'text-[11px]'} uppercase tracking-[0.04em] text-[var(--muted)] pb-1 border-b border-dotted border-[var(--line2)]`}>{c.key}</div>
-                      <div className={`pt-1 ${narrowT ? 'text-[9px]' : 'text-[11px]'} font-normal tracking-[0.04em] tabular-nums whitespace-nowrap`} style={{ color: VPCI_TONE_COLOR[cur.tone] }}>{cur.text}</div>
+                      <div className="uppercase tracking-[0.04em] text-[var(--muted)] pb-1 border-b border-dotted border-[var(--line2)]" style={{ fontSize: cellPx }}>{c.key}</div>
+                      <div className="pt-1 grid justify-items-center font-normal tracking-[0.04em] tabular-nums whitespace-nowrap" style={{ color: VPCI_TONE_COLOR[cur.tone], fontSize: cellPx }}>
+                        <span className="[grid-area:1/1]">{cur.text}</span>
+                        {tblRoom[c.key]?.map(x => <span key={x} aria-hidden="true" className="invisible [grid-area:1/1]">{x}</span>)}
+                      </div>
                     </div>
                   </InfoDot>
                 );
@@ -1906,7 +1921,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           // Owner, 1 Dec 2026: "always like the top" — side by side whenever the two measured tables
           // fit between the left edge and the price axis; stacked at the left only when they can't.
           const stack = tblW && paneW ? tblW.m + tblW.v + 12 + 72 + 16 > paneW : paneW != null && paneW < 520;
-          const top = pane0H != null ? pane0H - (stack ? 76 : narrowT ? 44 : 50) - 18 : undefined;   // 18: room for the E badges under them
+          const top = pane0H != null ? pane0H - (stack ? 76 : cellPx === 9 ? 44 : cellPx === 10 ? 47 : cellPx === 11 ? 50 : 53) - 18 : undefined;   // 18: room for the E badges under them
           return stack ? (
             <div onDoubleClick={() => setVpciEdit(true)} title="Double-click for VPCI settings" className="absolute left-2 z-20 flex flex-col items-start gap-1" style={top != null ? { top } : { bottom: 40 }}>
               <div ref={tblMRef}>{table('metrics')}</div><div ref={tblVRef}>{table('volume')}</div>
