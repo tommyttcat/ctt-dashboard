@@ -1732,23 +1732,15 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', footer, chil
     /* Hide from the pointer's position too (owner, 1 Dec 2026: "sidebars get stuck"): a column opened by a flick
        past the edge, or by leaving the window, never saw a mouseleave when the pointer came back elsewhere. Now any
        move that lands clear of the open column (8 px slack) hides it after 0.25 s, however the pointer got there. */
-    /* iPad (any touch screen): Safari sends stray mouse events at x = 0, e.g. when the trackpad cursor fades,
-       which popped the LEFT column out by itself, or both at once (owner, 1 Dec 2026). There a column opens only
-       when the pointer travelled to the edge (last real move within 300 px of it) and is still there 0.15 s later;
-       the "left the page" path is off (an iPad cursor can't leave sideways). A desktop keeps the instant open. */
+    /* iPad (any touch screen): Safari sends stray mouse events at x = 0, e.g. when the trackpad cursor fades, which popped the LEFT
+       column out by itself (owner, 1 Dec 2026, and again 3 Dec after a 0.15 s rest at the edge was asked for first). So there only a
+       tap on the edge tab opens a column; the pointer can still close it. A desktop keeps the instant open. */
     const touchy = window.matchMedia('(any-pointer: coarse)').matches;
-    let lastX = -1;
-    let dwell: ReturnType<typeof setTimeout> | null = null;
     const onMove = (e: MouseEvent) => {
       if (window.innerWidth < 768 || !mouse) return;
       if (e.clientX === 0 && e.clientY === 0) return;              // synthetic, carries no position
-      const prevX = lastX;
-      lastX = e.clientX;
       if (!e.buttons && nearEdge(e.clientX, 6)) {
-        if (!touchy) { open(); return; }
-        if (!dwell && prevX >= 0 && nearEdge(prevX, 300)) {
-          dwell = setTimeout(() => { dwell = null; if (mouse && nearEdge(lastX, 6)) open(); }, 150);
-        }
+        if (!touchy) open();
         return;
       }
       if (!shownRef.current) return;
@@ -1774,7 +1766,6 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', footer, chil
     window.addEventListener('pointermove', onPtr, true);
     window.addEventListener('pointerdown', onDown);
     return () => {
-      if (dwell) clearTimeout(dwell);
       window.removeEventListener('mousemove', onMove); document.removeEventListener('mouseout', onOut);
       window.removeEventListener('pointerdown', onPtr, true); window.removeEventListener('pointermove', onPtr, true);
       window.removeEventListener('pointerdown', onDown);
@@ -1794,7 +1785,7 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', footer, chil
   const off = side === 'left' ? 'md:-translate-x-full' : 'md:translate-x-full';
   return (
     <>
-      <aside ref={asideRef} onMouseEnter={() => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } setShown(true); }} onMouseLeave={() => later(false, 300)}
+      <aside ref={asideRef} onMouseEnter={() => { if (!shownRef.current && window.matchMedia('(any-pointer: coarse)').matches) return; if (timer.current) { clearTimeout(timer.current); timer.current = null; } setShown(true); }} onMouseLeave={() => later(false, 300)}
         className={`relative md:absolute md:inset-y-0 ${mdEdge} md:z-50 shrink-0 ${widthCls} bg-[var(--panel)] ${scroll} md:shadow-[0_0_40px_-8px_rgba(0,0,0,0.6)] md:transition-transform md:duration-200 md:ease-out ${shown ? 'md:translate-x-0' : off} ${className}`}>
         {pin}{body}
       </aside>
