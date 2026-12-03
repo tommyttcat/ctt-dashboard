@@ -75,7 +75,13 @@ const FAV = 'Favorites';
 /* Ext% (extended hours) only outside regular hours (owner, 1 Dec 2026: "make it dynamic"). */
 const ROW_COLS_EXT = 'grid-cols-[8px_minmax(38px,1fr)_22px_46px_44px_42px_42px_34px]';   // no plain Vol outside regular hours ($Vol stays): with CNF it overflowed   // CNF after the ticker (owner, 1 Dec 2026)
 const ROW_COLS_RTH = 'grid-cols-[8px_minmax(38px,1fr)_22px_46px_44px_40px_42px_34px]';
-const fmtBig = (v: number | null) => (v == null ? '—' : v >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}K` : String(Math.round(v)));
+/* Phone: one set of columns for every list, Top Catalysts included, so they line up from card to card; the spare width is
+   shared evenly between them (owner, 2 Dec 2026). 100+ drops its decimal there (+209%, 342M, 160x). */
+const PHONE_COLS_EXT = 'grid-cols-[22px_46px_22px_44px_48px_47px_39px_36px] justify-between !gap-x-0 [&>*]:whitespace-nowrap';
+const PHONE_COLS_RTH = 'grid-cols-[22px_46px_22px_44px_48px_39px_39px_36px] justify-between !gap-x-0 [&>*]:whitespace-nowrap';
+const fmtPct1 = (v: number, phone: boolean) => `${v >= 0 ? '+' : ''}${v.toFixed(phone && Math.abs(v) >= 99.95 ? 0 : 1)}%`;
+const fmtX = (v: number, phone: boolean) => `${v.toFixed(phone && v >= 99.95 ? 0 : 1)}x`;
+const fmtBig = (v: number | null, phone = false) => (v == null ? '—' : phone && v >= 99.95e6 && v < 999.5e6 ? `${(v / 1e6).toFixed(0)}M` : v >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}K` : String(Math.round(v)));
 /* CNF the dashboard's way: 70+ green, 50-69 amber, under 50 grey. */
 /* Green and yellow only (owner, 1 Dec 2026: "ditch red — yellow and green tell me what's what"): a red row
    shows untinted and is not counted; its hover still says why. */
@@ -347,7 +353,7 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
   const [sort, setSort] = useState<Sort>(null);
   const cycleSort = (key: SortKey) => setSort(cur => { const first: 1 | -1 = key === 'ticker' ? 1 : -1; return !cur || cur.key !== key ? { key, dir: first } : cur.dir === first ? { key, dir: (first * -1) as 1 | -1 } : null; });
   // Outside regular hours Ext% shows and plain Vol drops ($Vol stays), so the row still fits the column.
-  const COLS = showExt ? 'grid-cols-[22px_minmax(34px,1fr)_22px_46px_44px_42px_42px_34px]' : 'grid-cols-[22px_minmax(34px,1fr)_22px_46px_44px_40px_42px_34px]';
+  const COLS = phone ? (showExt ? PHONE_COLS_EXT : PHONE_COLS_RTH) : showExt ? 'grid-cols-[22px_minmax(34px,1fr)_22px_46px_44px_42px_42px_34px]' : 'grid-cols-[22px_minmax(34px,1fr)_22px_46px_44px_40px_42px_34px]';
   const [items, setItems] = useState<CatalystItem[] | null>(null);
   const [runAt, setRunAt] = useState<string | null>(null);
   const [open, setOpen] = useState(false);   // collapsed by default (owner, 1 Dec 2026)
@@ -431,11 +437,11 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
                     <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{c.ticker}</span>
                     <span className="text-right font-medium" style={{ color: dimCnf(c.ticker) ? 'var(--faint)' : cnfColor(metric(c.ticker, 'cnf')) }}>{metric(c.ticker, 'cnf') ?? '—'}</span>
                     <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
-                    <span className="text-right font-medium" style={{ color: chg == null ? 'var(--faint)' : chg >= 0 ? 'var(--up)' : 'var(--down)' }}>{chg == null ? '—' : `${chg >= 0 ? '+' : ''}${chg.toFixed(1)}%`}</span>
+                    <span className="text-right font-medium" style={{ color: chg == null ? 'var(--faint)' : chg >= 0 ? 'var(--up)' : 'var(--down)' }}>{chg == null ? '—' : fmtPct1(chg, phone)}</span>
                     {showExt && <span className="text-right" style={{ color: q?.ext ? (q.ext.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>{q?.ext ? `${q.ext.pct >= 0 ? '+' : ''}${q.ext.pct.toFixed(Math.abs(q.ext.pct) < 10 ? 2 : 1)}%` : '—'}</span>}
-                    {!showExt && <span className="text-right text-[var(--muted)]">{fmtBig(metric(c.ticker, 'vol'))}</span>}
-                    <span className="text-right text-[var(--muted)]">{fmtBig(metric(c.ticker, 'dvol'))}</span>
-                    <span className="text-right" style={{ color: rvolColor(metric(c.ticker, 'rvol')) }}>{metric(c.ticker, 'rvol') != null ? `${(metric(c.ticker, 'rvol') as number).toFixed(1)}x` : '—'}</span>
+                    {!showExt && <span className="text-right text-[var(--muted)]">{fmtBig(metric(c.ticker, 'vol'), phone)}</span>}
+                    <span className="text-right text-[var(--muted)]">{fmtBig(metric(c.ticker, 'dvol'), phone)}</span>
+                    <span className="text-right" style={{ color: rvolColor(metric(c.ticker, 'rvol')) }}>{metric(c.ticker, 'rvol') != null ? fmtX(metric(c.ticker, 'rvol') as number, phone) : '—'}</span>
                   </div>
               );
             })}
@@ -455,7 +461,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
   const [live, setLive] = useState<boolean | null>(null);
   const [session, setSession] = useState<string | null>(null);   // live-quotes' market session
   const showExt = session !== 'Open';
-  const ROW_COLS = showExt ? ROW_COLS_EXT : ROW_COLS_RTH;
+  const ROW_COLS = phone ? (showExt ? PHONE_COLS_EXT : PHONE_COLS_RTH) : showExt ? ROW_COLS_EXT : ROW_COLS_RTH;
   const [opened, setOpened] = useState<Set<string>>(new Set());   // every list starts collapsed (owner, 1 Dec 2026)
   /* Default order (owner, 1 Dec 2026): highest dollar volume first — except Top Movers, which opens
      like the dashboard card: biggest % gainers on top; its Losers list opens with the heaviest red first. */
@@ -743,7 +749,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                       /* The news pop-up opens only over the ★, the full height of the row (owner, 2 Dec 2026: the whole-row
                          hover "is annoying"). No ★, no pop-up. */
                       const starHover = (cell: React.ReactNode) => (star ? (
-                        <InfoDot block place="above" onClick={phone ? e => e.stopPropagation() : undefined} className={phone ? '-ml-3 flex h-full w-[30px] items-center justify-center pl-[8px]' : '-ml-3 flex h-[26px] w-[26px] items-center justify-center pl-[6px]'} content={
+                        <InfoDot block place="above" onClick={phone ? e => e.stopPropagation() : undefined} className={phone ? '-ml-3 flex h-full w-[34px] items-center justify-center pl-3' : '-ml-3 flex h-[26px] w-[26px] items-center justify-center pl-[6px]'} content={
                           <div className="max-w-[300px]">
                             <div className="font-semibold text-slate-100">{t}{tier ? <span className="ml-2 font-normal text-slate-400">{tier[0].toUpperCase()}{tier.slice(1)} on the {l.label} checklist</span> : null}</div>
                             <CatalystBlurb s={t} fixture={fixture} />
@@ -771,15 +777,15 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                           <span className="text-right font-medium" style={{ color: dimCnf(t) ? 'var(--faint)' : cnfColor(metric(t, 'cnf')) }}>{metric(t, 'cnf') ?? '—'}</span>
                           <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
                           <span className="text-right font-medium" style={{ color: q ? (q.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
-                            {q ? `${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(1)}%` : '—'}
+                            {q ? fmtPct1(q.pct, phone) : '—'}
                           </span>
                           {showExt && <span className="text-right" title={q?.ext ? `Extended hours ${fmt(q.ext.price)}` : 'No extended-hours trade'}
                             style={{ color: q?.ext ? (q.ext.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
                             {q?.ext ? `${q.ext.pct >= 0 ? '+' : ''}${q.ext.pct.toFixed(Math.abs(q.ext.pct) < 10 ? 2 : 1)}%` : '—'}
                           </span>}
-                          {!showExt && <span className="text-right text-[var(--muted)]">{fmtBig(metric(t, 'vol'))}</span>}
-                          <span className="text-right text-[var(--muted)]">{fmtBig(metric(t, 'dvol'))}</span>
-                          <span className="text-right" style={{ color: rvolColor(metric(t, 'rvol')) }}>{metric(t, 'rvol') != null ? `${(metric(t, 'rvol') as number).toFixed(1)}x` : '—'}</span>
+                          {!showExt && <span className="text-right text-[var(--muted)]">{fmtBig(metric(t, 'vol'), phone)}</span>}
+                          <span className="text-right text-[var(--muted)]">{fmtBig(metric(t, 'dvol'), phone)}</span>
+                          <span className="text-right" style={{ color: rvolColor(metric(t, 'rvol')) }}>{metric(t, 'rvol') != null ? fmtX(metric(t, 'rvol') as number, phone) : '—'}</span>
                         </button>
                       );
                     })}
@@ -792,24 +798,24 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
 
   // After Movers on the phone, so a swipe runs in the tabs' order.
   const favList = (
-      <div className={phone && show !== 'favs' ? 'hidden' : phone ? 'px-3 py-3' : 'px-3 pb-2.5'}>
+      <div className={phone && show !== 'favs' ? 'hidden' : phone ? 'px-2 py-3' : 'px-3 pb-2.5'}>
         {shown.map((l, li) => (l.label === FAV ? renderList(l, li) : null))}
       </div>
   );
   return (
     <div ref={rootRef} className="text-[12px]"
       onClickCapture={e => { const r = (e.target as HTMLElement).closest<HTMLElement>('[data-wl-row]'); if (r) atRow.current = { list: r.dataset.wlList ?? '', t: r.dataset.wlRow! }; }}>
-      <div className={phone && show !== 'market' ? 'hidden' : 'px-3 pt-3'}>
+      <div className={phone && show !== 'market' ? 'hidden' : phone ? 'px-2 pt-3' : 'px-3 pt-3'}>
         <BenchmarkDots fixture={fixture} onPick={onPick} />
         <MarketCard fixture={fixture} />
         <SectorsCard onPick={onPick} current={current} fixture={fixture} />
       </div>
       {/* The Watchlists heading and Favorites sit above Top Catalysts (owner, 1 Dec 2026). */}
       {!phone && favList}
-      <div className={phone && show !== 'movers' ? 'hidden' : phone ? 'px-3 pt-3' : 'px-3'}>
+      <div className={phone && show !== 'movers' ? 'hidden' : phone ? 'px-2 pt-3' : 'px-3'}>
         <CatalystsCard onPick={onPick} current={current} quotes={quotes} fixture={fixture} onTickers={setCatTickers} metric={metric} showExt={showExt} tierOf={tierOf} dimCnf={dimCnf} phone={phone} />
       </div>
-      <div className={phone && show !== 'movers' ? 'hidden' : 'px-3 pt-2 pb-3'}>
+      <div className={phone && show !== 'movers' ? 'hidden' : phone ? 'px-2 pt-2 pb-3' : 'px-3 pt-2 pb-3'}>
         {shown.length === 0 && <p className="px-1 py-2 text-[var(--muted)]">Loading the summary cards…</p>}
         <div className="space-y-2.5">
           {shown.map((l, li) => (l.label === FAV ? null : renderList(l, li)))}
