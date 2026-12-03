@@ -239,7 +239,7 @@ function MarketCard({ fixture }: { fixture: boolean }) {
                   <span className="text-[var(--down)] font-light">{b!.toLocaleString()}</span>
                   <span className="ml-auto font-light" style={{ color: pct >= 60 ? 'var(--up)' : pct <= 40 ? 'var(--down)' : 'var(--warn)' }}>{pct.toFixed(0)}%</span>
                 </div>
-                <div className="mt-1 h-[2px] rounded-full overflow-hidden flex bg-[var(--line2)]">
+                <div className="mt-2 h-[2px] rounded-full overflow-hidden flex bg-[var(--line2)]">
                   <span style={{ width: `${pct}%`, background: 'color-mix(in srgb, var(--up) 70%, transparent)' }} />
                   <span style={{ width: `${100 - pct}%`, background: 'color-mix(in srgb, var(--down) 70%, transparent)' }} />
                 </div>
