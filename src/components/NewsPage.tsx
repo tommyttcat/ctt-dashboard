@@ -42,6 +42,7 @@ import HelpModal from './HelpModal';
 import InfoDot from './InfoDot';
 import CatalystList from './CatalystList';
 import type { StreetItem } from '@/lib/news/street';
+import type { CryptoItem } from '@/lib/news/crypto';
 import { type EdgeTier } from '@/lib/scans/edge';
 import { catalystTooltip, headlineOf, decodeEntities, type CatalystRow } from '@/lib/catalyst';
 import { rvolColor } from '@/lib/indicators/columnColors';
@@ -379,6 +380,8 @@ export default function NewsPage({ embedded = false }: { embedded?: boolean } = 
   const [wireScope, setWireScope] = React.useState<'pool' | 'all'>('pool');
   /* Analyst moves + press releases (FMP, /api/news/street — owner, 1 Dec 2026). */
   const [street, setStreet] = React.useState<StreetItem[]>([]);
+  /* Crypto headlines (owner, 3 Dec 2026) — TapeDeck's News tab only. Null until they answer. */
+  const [crypto, setCrypto] = React.useState<CryptoItem[] | null>(null);
   const [streetScope, setStreetScope] = React.useState<'pool' | 'all'>('pool');
   const [tagKey, setTagKey] = React.useState<NewsTag | null>(null);
   const [helpOpen, setHelpOpen] = React.useState(false);
@@ -388,6 +391,8 @@ export default function NewsPage({ embedded = false }: { embedded?: boolean } = 
 
   const load = React.useCallback(async () => {
     setStatus('loading');
+    // On its own, so a slow crypto feed never holds up the rest.
+    if (embedded) fetch('/api/news/crypto').then(r => r.json()).then(j => setCrypto(Array.isArray(j?.items) ? j.items : [])).catch(() => setCrypto(c => c ?? []));
     try {
       const [p, w, st] = await Promise.all([
         fetch('/api/news/pool').then(r => r.json()).catch(() => null),
@@ -405,7 +410,7 @@ export default function NewsPage({ embedded = false }: { embedded?: boolean } = 
     } catch {
       setStatus('error');
     }
-  }, []);
+  }, [embedded]);
 
   React.useEffect(() => { load(); }, [load]);
 
@@ -548,6 +553,24 @@ export default function NewsPage({ embedded = false }: { embedded?: boolean } = 
                     <Grid>{shown.map(it => <PoolCard key={`${it.ticker}-${it.scan}`} it={it} hideStars={causalOnly} />)}</Grid>
                   )}
                 </Section>
+
+                {embedded && (
+                  <Section
+                    title="Crypto"
+                    count={crypto == null ? '' : `${crypto.length}`}
+                    info={"Bitcoin, Ethereum, Solana and XRP headlines from the FMP crypto feed, newest first. One copy of each story, at most two per site, no price predictions. The Type buttons above don't apply here."}
+                    controls={null}
+                  >
+                    {crypto == null ? <Note>Loading…</Note>
+                      : crypto.length === 0 ? <Note>No crypto headlines came back. Try Refresh in a minute.</Note>
+                      : <Grid>{crypto.map(it => (
+                          <NewsCard key={it.id} tag="general" headline={decodeEntities(it.title)} summary={decodeEntities(it.summary) || null} url={it.url}
+                            tickers={it.coins.map(c => ({ t: `${c}USD` }))}
+                            meta={[it.publisher, relTime(minutesSince(it.publishedUtc, loadedAt || Date.now()))].filter(Boolean).join(' · ')}
+                            stale={(minutesSince(it.publishedUtc, loadedAt || Date.now()) ?? 0) > STALE_MIN} />
+                        ))}</Grid>}
+                  </Section>
+                )}
 
                 <Section
                   title="Market wire"
