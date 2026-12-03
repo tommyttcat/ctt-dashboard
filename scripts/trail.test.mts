@@ -1,7 +1,7 @@
 // scripts/trail.test.mts — ⇧T's trailing stop and ⇧P's walk by candles (lib/chart/trail, smartStop candleStops).
 import assert from 'node:assert/strict';
 import { candleKey, decide, finishedBars, type Trail } from '../src/lib/chart/trail';
-import { candleStops, nextCandleStop } from '../src/lib/chart/smartStop';
+import { candleStops, nextCandleStop, withForming } from '../src/lib/chart/smartStop';
 
 const t0 = Date.parse('2026-12-03T14:30:00Z'), M = 60_000;
 // 24 rising 3-minute candles, 0.10 a candle, 0.40 tall: lows 44.00, 44.10 … 46.30
@@ -36,6 +36,17 @@ assert.ok(steps.every((v, i) => i === 0 || v.stop > steps[i - 1].stop)); assert.
 let n = nextCandleStop(steps, 45, 'long')!; assert.equal(n.n, 2);
 n = nextCandleStop(steps, n.stop, 'long')!; assert.equal(n.n, 1);
 assert.equal(nextCandleStop(steps, n.stop, 'long'), null);
+// … then the candle it is on, and only then no further
+const full = withForming(steps, bars[23], 0.4, 'long', 46.6);
+assert.equal(full[full.length - 1].n, 0); assert.ok(full[full.length - 1].stop < 46.3 && full[full.length - 1].stop > steps[steps.length - 1].stop);
+let at = 45; const walk: number[] = [];
+for (let k = 0; k < 6; k++) { const v = nextCandleStop(full, at, 'long'); if (!v) break; assert.ok(v.stop > at); walk.push(v.n); at = v.stop; }
+assert.deepEqual(walk, [2, 1, 0]);
+assert.deepEqual(withForming(steps, { ...bars[23], l: 45 }, 0.4, 'long', 46.6), steps, 'a forming candle that has dipped below the last one adds nothing');
+assert.equal(withForming([], { ...bars[23], l: 46.59 }, 0.4, 'long', 46.6)[0].stop, 46.53, 'just under the current candle’s low, off the round price');
+assert.deepEqual(withForming([], { ...bars[23], l: 469.99 }, 0.04, 'long', 470), [], 'within 0.1% of the price: too close');
+const dn = withForming(candleStops(fall.slice(0, 23), 0.4, 'short', 43.8), fall[23], 0.4, 'short', 43.8);
+assert.ok(dn[dn.length - 1].n === 0 && dn[dn.length - 1].stop > 43.8);
 assert.deepEqual(candleStops([], 0.4, 'long', 46), []); assert.deepEqual(candleStops(bars, null, 'long', 46), []);
 assert.ok(candleStops(bars.slice(0, 23), 0.4, 'long', 45).every(v => v.stop < 45), 'never at or above the price');
 console.log('trail: ok');

@@ -1922,7 +1922,15 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const orDone = today?.orStart != null && view[view.length - 1].t >= today.orStart + 15 * 60_000;
     const t = !today ? null : orDone ? today : { ...today, orh: null, orl: null };
     const bdrd = bdrdOut ? bdrdLevels(bdrdOut.cluster ?? [], bdrdBase, tf) : [];
-    return smartStops({ view, daily, kind: tf === 'D' || tf === 'W' ? tf : 'intraday', today: t, bdrd, last: smartPx });
+    // The forming candle as the live ticks have it: the bars themselves are up to 15 s old, and its low decides ⇧P's last step.
+    const lt = liveBarRef.current, vb = view[view.length - 1];
+    let v = view;
+    if (lt && lt.s === sym && lt.tf === tf && Date.now() - lt.at < 20_000 && !isDaily) {
+      const at = toChartTime(vb.t, false) as number;
+      if (lt.b.t === at) v = [...view.slice(0, -1), { ...vb, h: Math.max(vb.h, lt.b.h), l: Math.min(vb.l, lt.b.l), c: lt.b.c }];
+      else if (lt.b.t > at) v = [...view, { t: vb.t + (lt.b.t - at) * 1000, o: lt.b.o, h: lt.b.h, l: lt.b.l, c: lt.b.c, v: 0 }];
+    }
+    return smartStops({ view: v, daily, kind: tf === 'D' || tf === 'W' ? tf : 'intraday', today: t, bdrd, last: smartPx });
   }, [active, sym, tf, barsKey, view, daily, today, bdrdOut, bdrdBase, smartPx]);
   // No Smart STP line on the chart (owner, 3 Dec 2026: "distracting"); ⇧P still uses `smart` and says where it goes.
   const info = useMemo<PaneInfo>(() => ({

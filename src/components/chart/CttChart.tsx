@@ -672,13 +672,13 @@ export default function CttChart() {
     const qty = held?.qty ?? 0;
     const side = qty < 0 || (!qty && getSmartPrefs().side === 'short') ? 'short' as const : 'long' as const;
     let r = p.smart[side];
-    /* A stop is already working: ⇧P moves it by candles — under the last 2, then the last 1 — and never back (owner, 3 Dec 2026). */
+    /* A stop is already working: ⇧P moves it by candles — under the last 2, then the last 1, then the one forming — and never back (owner, 3 Dec 2026). */
     const had = qty ? ordRef.current.find(o => o.symbol === sym && o.side === (side === 'long' ? 'sell' : 'buy') && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel')?.stop ?? null : null;
     const closer = (v: number) => had != null && (side === 'long' ? v > had + 0.004 : v < had - 0.004);
     if (had != null && p.smart.steps[side].length) {
       const next = nextCandleStop(p.smart.steps[side], had, side);
-      if (!next && !(r.ok && closer(r.stop))) { setFlash(`${sym} stop ${had.toFixed(2)} is already as close as the last candle allows`); return; }
-      if (next) r = { ok: true, side, stop: next.stop, names: [next.n === 1 ? 'the last candle' : `the last ${next.n} candles`], zone: [next.stop, next.stop], dist: Math.abs(p.last - next.stop), pct: (Math.abs(p.last - next.stop) / p.last) * 100, atrs: 0, past: 0 };
+      if (!next && !(r.ok && closer(r.stop))) { setFlash(`${sym} stop ${had.toFixed(2)} is already as close as this candle allows`); return; }
+      if (next) r = { ok: true, side, stop: next.stop, names: [next.n === 0 ? 'this candle' : next.n === 1 ? 'the last candle' : `the last ${next.n} candles`], zone: [next.stop, next.stop], dist: Math.abs(p.last - next.stop), pct: (Math.abs(p.last - next.stop) / p.last) * 100, atrs: 0, past: 0 };
     }
     if (!r.ok) { setFlash(`No Smart STP for ${sym}: ${r.why}`); return; }
     const where = `${r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2)} (${r.side === 'long' ? 'below' : 'above'} ${r.names.join(' + ')})`;

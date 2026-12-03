@@ -122,7 +122,15 @@ export function candleStops(finished: Bar[], atrC: number | null, side: StopSide
   for (const x of all.reverse()) if (!out.length || s * (x.stop - out[out.length - 1].stop) > 0.004) out.push(x); else out[out.length - 1] = x;
   return out;
 }
-/** The next stop up from the one working: under 2 candles first, then 1; null when it is already there. */
+/** The walk's last step, n 0: past the candle now forming (owner, 3 Dec 2026: "keep going up to the candle its on"). */
+export function withForming(steps: { n: number; stop: number }[], forming: Bar | undefined, atrC: number | null, side: StopSide, last: number): { n: number; stop: number }[] {
+  if (!forming || !(atrC != null && atrC > 0) || !(last > 0)) return steps;
+  const s = side === 'long' ? 1 : -1, edge = side === 'long' ? Math.min(forming.l, last) : Math.max(forming.h, last);
+  const stop = dodgeRound(stopTick(edge - s * Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01), s), side);
+  const top = steps[steps.length - 1];
+  return stop > 0 && s * (last - stop) >= last * 0.001 && (!top || s * (stop - top.stop) > 0.004) ? [...steps, { n: 0, stop }] : steps;
+}
+/** The next stop up from the one working: under 2 candles first, then 1, then the one forming; null when it is already there. */
 export function nextCandleStop(steps: { n: number; stop: number }[], had: number, side: StopSide): { n: number; stop: number } | null {
   const s = side === 'long' ? 1 : -1, up = steps.filter(x => s * (x.stop - had) > 0.004);
   return up.find(x => x.n <= 2) ?? up[up.length - 1] ?? null;
@@ -225,6 +233,6 @@ export function smartStops(x: { view: Bar[]; daily: Bar[]; kind: keyof typeof ST
   const atrD = done.length >= 20 ? end(atrOf(done, 14)) : null, atrC = x.view.length >= 20 ? end(atrOf(x.view, 14)) : null;
   const m = x.view.length && x.kind === 'intraday' ? etClock(x.view[x.view.length - 1].t).mins : 720, early = m < 600 || m >= 960;
   const of = (side: StopSide) => smartStop({ side, range: x.kind === 'intraday' ? tightRange(x.view, atrC, side, x.last ?? 0) : null, recent: x.kind === 'intraday' ? recentEdge(x.view, atrC, side, x.last ?? 0) : null, last: x.last ?? 0, atrD, atrC, kind: x.kind, early, levels: collectLevels(side, { view: x.view, daily: done, intraday: x.kind === 'intraday', today: x.today, bdrd: x.bdrd }) });
-  const steps = (side: StopSide) => (x.kind === 'intraday' ? candleStops(x.view.slice(0, -1), atrC, side, x.last ?? 0) : []);
+  const steps = (side: StopSide) => (x.kind === 'intraday' ? withForming(candleStops(x.view.slice(0, -1), atrC, side, x.last ?? 0), x.view[x.view.length - 1], atrC, side, x.last ?? 0) : []);
   return { long: of('long'), short: of('short'), steps: { long: steps('long'), short: steps('short') } };
 }
