@@ -328,7 +328,7 @@ export default function CttChart() {
   const activePane = ws.panes.find(p => p.id === ws.active) ?? ws.panes[0];
 
   // ---- chart tabs ----
-  /* "Dash" — the Macro Scorecard — sits before the chart tabs (owner, 1 Dec 2026). */
+  /* "News" (was "Dash", news only since 3 Dec 2026) sits before the chart tabs. */
   const [dash, setDash] = useState(false);
   const [tabs, setTabs] = useState<ChartTab[]>([]);
   const [tabId, setTabId] = useState('');
@@ -357,7 +357,7 @@ export default function CttChart() {
   // ⇧↑ next chart tab (1 → 2 → 3), ⇧↓ previous (owner, 1 Dec 2026); refs so the key handler sees the latest.
   const tabNav = useRef<(dir: 1 | -1) => void>(() => {});
   tabNav.current = (dir: 1 | -1) => {
-    // Dash, then Chart 1, 2, 3 … in order.
+    // News, then Chart 1, 2, 3 … in order.
     const seq = ['dash', ...tabs.map(t => t.id)];
     const i = dash ? 0 : seq.indexOf(tabId);
     const next = seq[(i + dir + seq.length) % seq.length];
@@ -1014,9 +1014,9 @@ export default function CttChart() {
 
         {/* Chart tabs */}
         <div className="flex-1 basis-[230px] flex items-center gap-1 min-w-0 overflow-hidden ml-1 pl-2 border-l border-[var(--line)]">
-          <button onClick={() => setDash(true)} title="The Macro Scorecard"
+          <button onClick={() => setDash(true)} title="Today’s news"
             className={`w-[84px] shrink-0 outline-none flex items-center gap-1.5 pl-3 h-8 rounded-lg text-[12px] font-medium transition-colors ${dash ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
-            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dash ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />Dash
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dash ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />News
           </button>
           {tabs.map(t => (
             <div key={t.id} onDoubleClick={() => renameTab(t.id)} title="Double-click to rename"
