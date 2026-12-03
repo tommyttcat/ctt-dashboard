@@ -21,7 +21,7 @@ import { armFillSound, playFill, playStopMove } from '@/lib/chart/fillSound';
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
 type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null };
 type Ord = { id: string; symbol: string; side: string; qty: number | null; filled: number | null; type: string; limit: number | null; stop: number | null; tif: string; ext: boolean; status: string };
-type Data = { configured: boolean; broker?: string; env?: string; connected?: boolean; maxOrderUsd?: number | null; acctTail?: string; error?: string; account?: Acct; positions?: Pos[]; orders?: Ord[] };
+type Data = { build?: string; configured: boolean; broker?: string; env?: string; connected?: boolean; maxOrderUsd?: number | null; acctTail?: string; error?: string; account?: Acct; positions?: Pos[]; orders?: Ord[] };
 
 const money = (v: number | null | undefined, dp = 2) => (v == null ? '—' : `${v < 0 ? '−' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })}`);
 const signed = (v: number | null | undefined) => (v == null ? '—' : `${v >= 0 ? '+' : '−'}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
@@ -67,6 +67,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     const began = Date.now();
     fetch('/api/admin/broker', { cache: 'no-store' }).then(r => r.json()).then((j: Data) => {
       setD(j);
+      if (j.build) window.dispatchEvent(new CustomEvent('ctt-build', { detail: j.build }));   // NewVersion
       // The chart panes draw these as price lines (lib/chart/brokerBus).
       if (j.account) (fills.current ??= new FillWatch()).all(j.positions ?? [], began).forEach(f => playFill(f.dir));
       if (j.account) (stops.current ??= new StopWatch()).all(j.positions ?? [], j.orders ?? []).forEach(m => playStopMove(m.symbol));

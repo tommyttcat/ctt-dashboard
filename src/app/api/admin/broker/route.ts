@@ -12,6 +12,7 @@ import { verifySession, SESSION_COOKIE } from '@/lib/auth';
 import { alpaca, alpacaConfig, toAlpacaOrder, alpacaSettled } from '@/lib/alpaca';
 import { getMarketSession } from '@/lib/indicators/marketScorecard';
 import { NotConnected, tsConfigured, tsEnv } from '@/lib/broker/tradestation';
+import { buildId } from '@/lib/chart/build';
 import { tsCancel, tsHotkey, tsPlace, tsReplace, tsSnapshot } from '@/lib/broker/tsBroker';
 
 export const dynamic = 'force-dynamic';
@@ -39,7 +40,7 @@ const tsError = (e: unknown) => (e instanceof NotConnected
 export async function GET(req: NextRequest) {
   if (!(await admin())) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
   if (tsConfigured()) {
-    try { return NextResponse.json(await tsSnapshot(), { headers: NO_STORE }); } catch (e) { return tsError(e); }
+    try { return NextResponse.json({ ...(await tsSnapshot()), build: buildId() }, { headers: NO_STORE }); } catch (e) { return tsError(e); }
   }
   if (!alpacaConfig()) return NextResponse.json({ configured: false }, { headers: NO_STORE });
   // ?debug=SYM — read-only: Alpaca's raw position + every order on the ticker (any status, legs nested), to see what
