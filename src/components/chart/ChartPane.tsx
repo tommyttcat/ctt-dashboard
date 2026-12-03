@@ -2153,7 +2153,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
                   <InfoDot key={c.key} content={<div className="whitespace-pre-line">{c.tip}</div>}>
                     <div className={`${narrowT ? 'px-1' : 'px-2'} text-center`}>
                       <div className="uppercase tracking-[0.04em] text-[var(--muted)] pb-1 border-b border-dotted border-[var(--line2)]" style={{ fontSize: cellPx }}>{c.key}</div>
-                      <div className="pt-1 grid justify-items-center font-normal tracking-[0.04em] tabular-nums whitespace-nowrap" style={{ color: VPCI_TONE_COLOR[cur.tone], fontSize: cellPx }}>
+                      <div className="pt-1 grid justify-items-center font-light tracking-[0.04em] tabular-nums whitespace-nowrap" style={{ color: VPCI_TONE_COLOR[cur.tone], fontSize: cellPx }}>
                         <span className="[grid-area:1/1]">{cur.text}</span>
                         {tblRoom[c.key]?.map(x => <span key={x} aria-hidden="true" className="invisible [grid-area:1/1]">{x}</span>)}
                       </div>
