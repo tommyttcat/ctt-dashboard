@@ -5,6 +5,7 @@
  * signed in to and plays the sound in THIS tab, so the Benzinga tab never needs a visit. Shows nothing unless the add-on answers. Messages stay inside the browser: no server calls, no login. */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { hearSquawk, serveSquawk, type PadState } from './squawkRelay';
 
 type Reply = { id?: number; hello?: boolean; version?: string; state?: string; muted?: boolean; volume?: number; detail?: string; talking?: boolean; heardAt?: number | null; panel?: string };
 const NEED = [2, 1];   // the add-on version this page expects
@@ -90,7 +91,14 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
     navigator.locks.request('ctt-squawk', { ifAvailable: true }, lock => { if (!lock) return; start(); return new Promise(() => {}); }).catch(() => {});
   }, [on, old, ask]);
 
-  if (!on) return null;
+  /* While it plays here, an iPad with TapeDeck open can ask for the sound (squawkRelay). */
+  const [pads, setPads] = useState(0);
+  useEffect(() => {
+    if (!live) return;
+    return serveSquawk(() => ((document.getElementById('ctt-squawk-audio') as HTMLAudioElement | null)?.srcObject as MediaStream | null) ?? null, setPads);
+  }, [live]);
+
+  if (!on) return <PadSquawk onNote={onNote} />;
 
   /* From 2.0 the add-on can pick up its new files itself; older ones need the arrow at chrome://extensions. */
   const refresh = () => {
@@ -129,7 +137,36 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
           <span className={`h-1.5 w-1.5 rounded-full ${st.talking ? 'animate-pulse' : ''}`} style={{ background: st.talking ? 'var(--up)' : 'var(--faint)' }} />
           {st.talking ? 'Talking' : st.heardAt ? `Quiet · last heard ${TIME.format(new Date(st.heardAt))}` : /receiving/i.test(st.panel ?? '') ? 'Benzinga on air · nothing heard yet' : 'Connected · nobody talking yet'}
         </span>
+        {pads > 0 && <span className="whitespace-nowrap text-[11px] text-[var(--accent)]" title="Squawk is also playing on an iPad">iPad{pads > 1 ? ` ×${pads}` : ''}</span>}
       </>}
     </span>
+  );
+}
+
+const PAD_NOTE: Partial<Record<PadState, string>> = {
+  'no-answer': 'No answer from your Mac. Open TapeDeck there with squawk playing, then tap Squawk again',
+  lost: 'The sound from your Mac stopped. Both need to be on the same Wi-Fi — tap Squawk to try again',
+  error: 'Squawk could not start — tap again',
+};
+/** A touch screen without the add-on (the iPad): plays the Mac's squawk, sent over the same Wi-Fi. */
+function PadSquawk({ onNote }: { onNote: (s: string) => void }) {
+  const [touch, setTouch] = useState(false);
+  const [state, setState] = useState<PadState>('off');
+  const stop = useRef<(() => void) | null>(null);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => { setTouch(window.matchMedia('(any-pointer: coarse)').matches && 'RTCPeerConnection' in window); return () => stop.current?.(); }, []);
+  if (!touch) return null;
+  const playing = state === 'on', asking = state === 'asking';
+  const tap = () => {
+    if (stop.current) { stop.current(); stop.current = null; if (playing || asking) return; }
+    if (!audio.current) { audio.current = document.createElement('audio'); audio.current.setAttribute('playsinline', ''); document.body.append(audio.current); }
+    stop.current = hearSquawk(audio.current, s => { setState(s); const n = PAD_NOTE[s]; if (n) onNote(n); });
+  };
+  return (
+    <button onClick={tap} aria-pressed={playing} title="Plays the squawk from your Mac’s TapeDeck (same Wi-Fi)"
+      className={`flex h-7 shrink-0 items-center gap-1 rounded px-2 text-[12px] ${playing ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)]'}`}>
+      <svg viewBox="0 0 24 24" className={`h-3 w-3 ${asking ? 'animate-pulse' : ''}`} fill="currentColor">{playing ? <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /> : <path d="M8 5l11 7-11 7z" />}</svg>
+      {asking ? 'Squawk: connecting…' : playing ? 'Squawk from your Mac' : 'Squawk'}
+    </button>
   );
 }

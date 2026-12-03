@@ -7,7 +7,7 @@
  */
 
 import { eq, near, ok, done } from './testkit.mts';
-import { STUDIES, studyById, defaultInputs, source, type StudyDef } from '../src/lib/chart/studies.ts';
+import { STUDIES, studyById, defaultInputs, savedInputs, maLines, source, type StudyDef } from '../src/lib/chart/studies.ts';
 import type { Bar } from '../src/lib/chart/indicators.ts';
 
 const bar = (t: number, o: number, h: number, l: number, c: number, v = 1000): Bar => ({ t, o, h, l, c, v });
@@ -45,6 +45,18 @@ eq('EMA warm-up null', e1[1], null);
 near('EMA(3) seed = SMA(1,2,3) = 2', e1[2], 2);
 near('EMA(3) next = 0.5*4 + 0.5*2 = 3', e1[3], 3);
 near('EMA(3) next = 0.5*5 + 0.5*3 = 4', e1[4], 4);
+// four lines in one SMA / EMA; one saved before that keeps its single line
+{
+  const up = closes(Array.from({ length: 60 }, (_, i) => i + 1)), def = studyById('ema')!;
+  const four = def.compute(up, { len: 3, len2: 5, len3: 8, len4: 10 }).series;
+  near('line 2 is its own EMA', four.ma2[59], run('ema', up, { len: 5 }).series.ma[59]!);
+  near('line 4 is its own EMA', four.ma4[59], run('ema', up, { len: 10 }).series.ma[59]!);
+  ok('a line switched off draws nothing', def.compute(up, { on3: false }).series.ma3.every(v => v == null));
+  const old = savedInputs(def, { len: 20, src: 'close' });
+  eq('an old EMA 20 stays one line', JSON.stringify(maLines(def, old)), '[[0,20]]');
+  eq('a new one has four', maLines(def, defaultInputs(def))!.length, 4);
+  eq('other studies are not multi-line', maLines(studyById('rsi')!, {}), null);
+}
 near('WMA(3) of 1,2,3 = (1+4+9)/6', run('wma', closes([1, 2, 3]), { len: 3 }).series.ma[2], 14 / 6);
 // VWMA: prices 10 (vol 1) and 20 (vol 3) -> (10 + 60) / 4 = 17.5
 near('VWMA(2)', run('vwma', [bar(0, 10, 10, 10, 10, 1), bar(1, 20, 20, 20, 20, 3)], { len: 2 }).series.ma[1], 17.5);

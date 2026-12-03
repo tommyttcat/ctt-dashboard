@@ -5,7 +5,7 @@
    Polls every 15 s while the tab is visible (lib/poll); refreshes at once after each order or cancel.
    Outside regular hours a limit order goes in as a DAY extended-hours order, the only kind Alpaca takes then. */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { poll } from '@/lib/poll';
 import { limitFromLast, type OrderType } from '@/lib/alpaca';
 import EquityLine from './EquityLine';
@@ -14,6 +14,8 @@ import { publishBroker, publishPl } from '@/lib/chart/brokerBus';
 import type { LivePos } from '@/lib/broker/streamParse';
 import { setSmartPrefs } from '@/lib/chart/smartPrefs';
 import { subscribeTick } from '@/lib/chart/liveTicks';
+import { FillWatch } from '@/lib/chart/fills';
+import { armFillSound, playFill } from '@/lib/chart/fillSound';
 
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
 type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null };
@@ -53,11 +55,17 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const rth = rthNow();
 
+  /* A sound when an order fills (lib/chart/fills, fillSound). */
+  const fills = useRef<FillWatch | null>(null);
+  useEffect(() => (fixture ? undefined : armFillSound()), [fixture]);
+
   const load = useCallback(() => {
     if (fixture) return;
+    const began = Date.now();
     fetch('/api/admin/broker', { cache: 'no-store' }).then(r => r.json()).then((j: Data) => {
       setD(j);
       // The chart panes draw these as price lines (lib/chart/brokerBus).
+      if (j.account) (fills.current ??= new FillWatch()).all(j.positions ?? [], began).forEach(f => playFill(f.dir));
       if (j.account) publishBroker({ orders: j.orders ?? [], positions: j.positions ?? [] });
     }).catch(() => setD(prev => prev ?? { configured: true, error: 'no answer' }));
   }, [fixture]);
@@ -73,29 +81,37 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     return () => offs.forEach(f => f());
   }, [heldKey, fixture]);
   /* The broker's own position stream (api/admin/broker/stream): its last price runs 1-2 s ahead of FMP's. Open only while something
-     is held and the tab is visible; the ticks above carry on if it drops. */
+     is held or an order is waiting (its fill rings at once); the ticks above carry on if it drops. Out of sight it stays open in
+     one tab only (a browser lock), so a stop filling behind another tab still rings. */
+  const waiting = (d?.orders?.length ?? 0) > 0;
   useEffect(() => {
-    if (fixture || !heldKey || d?.broker !== 'tradestation') return;
-    let es: EventSource | null = null, fails = 0;
+    if (fixture || (!heldKey && !waiting) || d?.broker !== 'tradestation') return;
+    let es: EventSource | null = null, fails = 0, lead = false, test = false;
+    try { test = !!sessionStorage.getItem('ctt_squawk_skip'); } catch { /* storage off */ }
+    const lock = new AbortController();
+    if (!test && navigator.locks) void navigator.locks.request('ctt-fills', { signal: lock.signal }, () => new Promise<void>(res => { lead = true; open(); lock.signal.addEventListener('abort', () => res()); })).catch(() => { /* this tab closed first */ });
     const open = () => {
-      if (es || document.hidden || fails > 5) return;
+      if (es || (document.hidden && !lead) || fails > 5 || lock.signal.aborted) return;
       es = new EventSource('/api/admin/broker/stream');
       es.onmessage = e => {
         let p: LivePos;
         try { p = JSON.parse(e.data as string); } catch { return; }
         fails = 0;
-        if (p.gone) { load(); return; }
+        const f = fills.current?.stream(p.symbol, p.qty, Date.now());
+        if (f) playFill(f.dir);
+        if (f || p.gone) load();   // the panel and the chart's lines catch up now, not in 15 s
+        if (p.gone) return;
         if (p.pl != null) publishPl(p.symbol, p.pl);
         if (p.last != null) setTicks(prev => ({ ...prev, [p.symbol]: { p: p.last as number, at: Date.now(), tsAt: Date.now() } }));
       };
       es.onerror = () => { fails++; if (es?.readyState === EventSource.CLOSED || fails > 5) { es?.close(); es = null; } };
     };
     const close = () => { es?.close(); es = null; };
-    const vis = () => { if (document.hidden) close(); else { fails = 0; open(); } };
+    const vis = () => { if (document.hidden) { if (!lead) close(); } else { fails = 0; open(); } };
     open();
     document.addEventListener('visibilitychange', vis);
-    return () => { document.removeEventListener('visibilitychange', vis); close(); };
-  }, [heldKey, fixture, d?.broker, load]);
+    return () => { document.removeEventListener('visibilitychange', vis); lock.abort(); close(); };
+  }, [heldKey, waiting, fixture, d?.broker, load]);
   /* Shares per ⇧B / ⇧S press, remembered in this browser (ctt_trade_qty, read by CttChart's hotkeys). */
   const [hotQty, setHotQty] = useState(() => (typeof window === 'undefined' ? '' : localStorage.getItem('ctt_trade_qty') || ''));
   // The chart's hotkeys refresh this at once (CttChart dispatches ctt-broker-refresh after each press).

@@ -12,7 +12,7 @@ import {
   HistogramSeries, LineSeries, LineStyle, createSeriesMarkers,
   type IChartApi, type ISeriesApi, type UTCTimestamp,
 } from 'lightweight-charts';
-import { STUDIES, studyById, defaultInputs, type StudyDef, type StudyOutput } from '@/lib/chart/studies';
+import { STUDIES, studyById, defaultInputs, maLenKey, maLines, savedInputs, type StudyDef, type StudyOutput } from '@/lib/chart/studies';
 import type { Bar } from '@/lib/chart/indicators';
 import { fixtureIntraday } from '@/lib/chart/fixture';
 import { parseColor, restyle, type Look, type Looks, type Part } from '@/lib/chart/look';
@@ -20,13 +20,14 @@ import { ShapesPrimitive } from './primitives';
 
 export interface StudyInst { uid: string; id: string; inputs: Record<string, number | string | boolean>; hidden?: boolean; look?: Looks }
 
-/** A second, third … moving average of the same kind comes with the next usual length and its own colour. */
+/** A second, third … moving average of the same kind comes with the next usual length and its own colour (one line of it on). */
 const MA_LENS = [20, 50, 200, 9, 100, 10, 21], MA_COLORS = ['#5b8def', '#c9667a', '#2f9e8f', '#8e7cc3', '#d98a3d', '#d4a72c', '#7d8ba1'];
 export function newInst(def: StudyDef, have: StudyInst[] = []): StudyInst {
   const inst: StudyInst = { uid: Math.random().toString(36).slice(2, 10), id: def.id, inputs: defaultInputs(def) };
   const same = have.filter(x => x.id === def.id);
   if (def.category === 'Moving averages' && same.length && def.plots[0]) {
-    const used = new Set(same.map(x => Number(x.inputs.len ?? 20))), colors = new Set(same.flatMap(x => x.look?.[def.plots[0].key]?.c ?? []));
+    if (maLines(def, inst.inputs)) Object.assign(inst.inputs, { on2: false, on3: false, on4: false });
+    const used = new Set(same.flatMap(x => maLines(def, savedInputs(def, x.inputs))?.map(([, n]) => n) ?? [Number(x.inputs.len ?? 20)])), colors = new Set(same.flatMap(x => x.look?.[def.plots[0].key]?.c ?? []));
     inst.inputs.len = MA_LENS.find(n => !used.has(n)) ?? inst.inputs.len;
     inst.look = { [def.plots[0].key]: { c: MA_COLORS.find(c => !colors.has(c) && c !== def.plots[0].color) ?? MA_COLORS[same.length % MA_COLORS.length] } };
   }
@@ -37,6 +38,8 @@ export function newInst(def: StudyDef, have: StudyInst[] = []): StudyInst {
 export function instLabel(inst: StudyInst): string {
   const def = studyById(inst.id);
   if (!def) return inst.id;
+  const ma = maLines(def, savedInputs(def, inst.inputs));
+  if (ma) return [def.short, ...ma.map(([, n]) => n), ...(inst.inputs.src && inst.inputs.src !== 'close' ? [inst.inputs.src] : [])].join(' ');
   const args = def.inputs.filter(i => i.type !== 'bool' && i.type !== 'select').map(i => String(inst.inputs[i.key] ?? i.default));
   return `${def.short}${args.length ? ' ' + args.join(' ') : ''}`;
 }
@@ -44,7 +47,7 @@ export function instLabel(inst: StudyInst): string {
 export function computeInst(inst: StudyInst, bars: Bar[]): StudyOutput | null {
   const def = studyById(inst.id);
   if (!def || inst.hidden) return null;
-  try { return def.compute(bars, { ...defaultInputs(def), ...inst.inputs }); } catch { return null; }
+  try { return def.compute(bars, savedInputs(def, inst.inputs)); } catch { return null; }
 }
 
 /** Draws one study instance. Returns the series it added (so the page can remove them) and the
@@ -202,7 +205,7 @@ export function IndicatorDialog({ onClose, onAdd, ctt, onToggleCtt, onLook, char
 function partsOf(inst: StudyInst): Part[] {
   const def = studyById(inst.id)!;
   let out: StudyOutput | null = null;
-  try { out = def.compute(fixtureIntraday('SPY', 5), { ...defaultInputs(def), ...inst.inputs }); } catch { /* lines only */ }
+  try { out = def.compute(fixtureIntraday('SPY', 5), savedInputs(def, inst.inputs)); } catch { /* lines only */ }
   const parts: Part[] = [];
   for (const pl of def.plots) {
     const colors = [...new Set((out?.colors?.[pl.key] ?? []).filter((c): c is string => !!c))].slice(0, 8);
@@ -214,16 +217,16 @@ function partsOf(inst: StudyInst): Part[] {
 }
 
 /** Colour, transparency and (for lines) width of each part. */
-export function LookRows({ parts, looks, onChange, defaultWidth = 2 }: { parts: Part[]; looks: Looks; onChange: (l: Looks) => void; defaultWidth?: number }) {
+export function LookRows({ parts, looks, onChange, defaultWidth = 2, lead }: { parts: Part[]; looks: Looks; onChange: (l: Looks) => void; defaultWidth?: number; /** Shown in place of the name. */ lead?: (i: number) => React.ReactNode }) {
   const set = (k: string, v: Look) => onChange({ ...looks, [k]: { ...looks[k], ...v } });
   return (
     <div className="space-y-1">
       <div className="flex items-center gap-2 pb-0.5 text-[11px] text-[var(--faint)]"><span className="flex-1" /><span className="w-9 text-center">Color</span><span className="w-[132px] text-center">Transparency</span><span className="w-12 text-center">Width</span></div>
-      {parts.map(p => {
+      {parts.map((p, i) => {
         const d = parseColor(p.def) ?? { hex: '#94a3b8', a: 100 }, l = looks[p.key] ?? {}, a = l.a ?? d.a;
         return (
           <div key={p.key} className="flex items-center gap-2 py-0.5 text-[13px]">
-            <span className="flex-1 min-w-0 truncate text-[var(--muted)]" title={p.label}>{p.label}</span>
+            {lead ? lead(i) : <span className="flex-1 min-w-0 truncate text-[var(--muted)]" title={p.label}>{p.label}</span>}
             <input type="color" value={l.c ?? d.hex} onChange={e => set(p.key, { c: e.target.value })} aria-label={`${p.label} color`} className="h-7 w-9 cursor-pointer rounded border border-[var(--line)] bg-transparent p-0.5" />
             <span className="flex w-[132px] items-center gap-1.5">
               <input type="range" min={0} max={100} step={5} value={100 - a} onChange={e => set(p.key, { a: 100 - Number(e.target.value) })} aria-label={`${p.label} transparency`} className="h-1 w-[92px] accent-[var(--accent)]" />
@@ -267,7 +270,8 @@ function DialogButtons({ onDefaults, onClose, onApply }: { onDefaults: () => voi
 
 export function SettingsDialog({ inst, onClose, onSave }: { inst: StudyInst; onClose: () => void; onSave: (inputs: StudyInst['inputs'], look: Looks) => void }) {
   const def = studyById(inst.id)!;
-  const [vals, setVals] = useState<StudyInst['inputs']>({ ...defaultInputs(def), ...inst.inputs });
+  const [vals, setVals] = useState<StudyInst['inputs']>(savedInputs(def, inst.inputs));
+  const ma = !!maLines(def, vals);   // SMA / EMA: each line's switch, length and colour on one row
   const [looks, setLooks] = useState<Looks>(inst.look ?? {});
   const parts = useMemo(() => partsOf(inst), [inst]);
   const field = 'h-8 w-28 rounded-lg bg-[var(--raise)] px-2.5 text-[13px] tabular-nums outline-none';
@@ -278,7 +282,7 @@ export function SettingsDialog({ inst, onClose, onSave }: { inst: StudyInst; onC
           <span className="text-[15px] font-semibold">{def.name}</span>
         </div>
         <form className="flex-1 overflow-y-auto px-5 py-3 space-y-2" onSubmit={e => { e.preventDefault(); onSave(vals, looks); }}>
-          {def.inputs.map(i => (
+          {def.inputs.filter(i => !ma || i.key === 'src').map(i => (
             <label key={i.key} className="flex items-center gap-3 py-1 text-[13px]">
               <span className="flex-1 text-[var(--muted)]">{i.label}</span>
               {i.type === 'bool' ? (
@@ -293,7 +297,13 @@ export function SettingsDialog({ inst, onClose, onSave }: { inst: StudyInst; onC
               )}
             </label>
           ))}
-          {parts.length > 0 && <div className="border-t border-[var(--line)] pt-2"><LookRows parts={parts} looks={looks} onChange={setLooks} /></div>}
+          {parts.length > 0 && <div className="border-t border-[var(--line)] pt-2"><LookRows parts={parts} looks={looks} onChange={setLooks} lead={ma ? i => (
+            <span className="flex flex-1 min-w-0 items-center gap-2">
+              <input type="checkbox" checked={vals[`on${i + 1}`] !== false} onChange={e => setVals(v => ({ ...v, [`on${i + 1}`]: e.target.checked }))} aria-label={`Show line ${i + 1}`} className="h-4 w-4 accent-[var(--accent)]" />
+              <input type="number" min={1} max={1000} step={1} value={String(vals[maLenKey(i)])} onChange={e => setVals(v => ({ ...v, [maLenKey(i)]: Math.round(Number(e.target.value)) }))} aria-label={`Line ${i + 1} length`}
+                className={`h-7 w-[68px] rounded-lg bg-[var(--raise)] px-2 text-[13px] tabular-nums outline-none ${vals[`on${i + 1}`] === false ? 'opacity-40' : ''}`} />
+            </span>
+          ) : undefined} /></div>}
           <DialogButtons onDefaults={() => { setVals(defaultInputs(def)); setLooks({}); }} onClose={onClose} onApply={() => onSave(vals, looks)} />
           <button type="submit" hidden />
         </form>

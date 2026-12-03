@@ -215,10 +215,34 @@ const maStudy = (id: string, name: string, short: string, color: string, fn: (sr
   compute: (bars, p) => ({ series: { ma: fn(source(bars, srcIn(p)), int(p, 'len', 20), vols(bars)) } }),
 });
 
+/** SMA and EMA: up to four lines in one indicator (owner, 3 Dec 2026), each with its own switch and length. The first keeps the
+ *  keys it always had (`len`, plot `ma`), so ones already on a chart stay as they are (savedInputs turns the new lines off there). */
+const ma4Study = (id: string, name: string, short: string, lines: [number, string][], fn: (src: Num[], len: number) => Num[]): RawDef => ({
+  id, name, short, category: 'Moving averages', overlay: true,
+  inputs: [...lines.flatMap(([len], i) => [iBool(`on${i + 1}`, `Line ${i + 1}`, true), iInt(maLenKey(i), `Length ${i + 1}`, len)]), iSrc('close')],
+  plots: lines.map(([, color], i) => ({ key: i ? `ma${i + 1}` : 'ma', label: `Line ${i + 1}`, kind: 'line' as const, color, width: 2 as const })),
+  compute: (bars, p) => {
+    const src = source(bars, srcIn(p));
+    return { series: Object.fromEntries(lines.map(([len], i) => [i ? `ma${i + 1}` : 'ma', bool(p, `on${i + 1}`, true) ? fn(src, int(p, maLenKey(i), len)) : nulls(bars.length)])) };
+  },
+});
+/** The length input of line i (0-3) of an SMA / EMA. */
+export const maLenKey = (i: number) => (i ? `len${i + 1}` : 'len');
+/** A multi-line average's lines that are on, as [line index, length]; null for any other study. */
+export function maLines(def: StudyDef, inputs: P): [number, number][] | null {
+  if (!def.inputs.some(x => x.key === 'on1')) return null;
+  return def.plots.flatMap((_, i) => (inputs[`on${i + 1}`] === false ? [] : [[i, Number(inputs[maLenKey(i)])] as [number, number]]));
+}
+/** A saved study's inputs on top of the defaults. An SMA / EMA saved before it had four lines keeps its one. */
+export function savedInputs(def: StudyDef, saved: P): P {
+  const old = def.inputs.some(x => x.key === 'on1') && saved.on1 === undefined;
+  return { ...defaultInputs(def), ...(old ? { on2: false, on3: false, on4: false } : {}), ...saved };
+}
+
 const RAW: RawDef[] = [
   // -- Moving averages --
-  maStudy('sma', 'Simple Moving Average', 'SMA', C.blue, (s, n) => sma(s, n)),
-  maStudy('ema', 'Exponential Moving Average', 'EMA', C.amber, (s, n) => ema(s, n)),
+  ma4Study('sma', 'Simple Moving Average', 'SMA', [[10, C.blue], [20, C.orange], [50, C.violet], [200, C.slate]], (s, n) => sma(s, n)),
+  ma4Study('ema', 'Exponential Moving Average', 'EMA', [[9, C.amber], [21, C.teal], [50, C.rose], [200, C.violet]], (s, n) => ema(s, n)),
   maStudy('wma', 'Weighted Moving Average', 'WMA', C.teal, (s, n) => wma(s, n)),
   maStudy('vwma', 'Volume Weighted Moving Average', 'VWMA', C.violet, (s, n, v) => vwma(s, v, n)),
   maStudy('hma', 'Hull Moving Average', 'HMA', C.orange, (s, n) => hma(s, n)),
