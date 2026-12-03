@@ -36,7 +36,7 @@ const TABS: [Tab, string, React.ReactNode][] = [
   ['trades', 'Trades', <path key="d" d="M4 8h16v11H4zM9 8V5h6v3M4 13h16" />],
   ['alerts', 'Alerts', <path key="e" d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20h4" />],
 ];
-const TFS: Tf[] = ['3m', '5m', '15m', '45m', '65m', 'D'];
+const TFS: Tf[] = ['3m', '5m', '15m', '45m', '65m', 'D', 'W'];
 /* VPCI's Day Trader Mobile profile (CTT_VPCI_V12.3.pine): the same signals as Day Trader, these readings only. */
 const VPCI_KEYS = ['CHG%', 'VTR', 'RVOL', '$VOL', 'CNF', 'MST', 'RHY'];
 const TOGGLES: Toggles = { clouds: true, or: true, rmve: false, rmv: false, brief: false, vol: true, bdrd: true, vpci: true };

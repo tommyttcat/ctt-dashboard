@@ -13,13 +13,15 @@ export const MARKET_RIGHT = ['CNF', 'TRD', 'MST', 'RHY'] as const;
 export const MARKET_MOBILE = ['CHG%', 'VTR', 'RHY', 'BTC', 'ETH', 'VIX', 'MKM', 'MKT'];
 
 type Q = { price: number; pct: number };
-export interface MarketInputs { quotes: Record<string, Q> | null; mkm: { mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null } | null; nh: number | null; nl: number | null }
+export interface MarketInputs { quotes: Record<string, Q> | null; mkm: { mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null; bar?: number } | null; nh: number | null; nl: number | null }
 type Cell = Omit<VpciCell, 'key'> & { key: string };
 
 const price = (v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(2)}K` : v.toFixed(2));
 export const mkmCell = (m: MarketInputs['mkm']): Cell | null => (m?.mkm == null ? null : {
   key: 'MKM', table: 'metrics', text: `${Math.round(m.mkm)} ${m.mkmRising ? '↑' : '↓'}`, tone: m.mkmTone === 'green' ? 'up' : m.mkmTone === 'red' ? 'down' : 'neutral',
-  tip: `MKM — market momentum: the trend in new highs vs new lows (McClellan: EMA 10 − EMA 21 of the highs / lows spread), from the dashboard scorecard.\nNow ${Math.round(m.mkm)} vs signal ${m.mkmSignal.toFixed(0)}, ${m.mkmRising ? 'rising' : 'falling'}.\nGreen: above signal and rising · Red: below and falling.\nDaily reading on every timeframe (TradingView's VPCI recomputes it per chart timeframe).`,
+  tip: m.bar
+    ? `MKM — market momentum: the trend in stocks at today's high vs today's low (EMA 10 − EMA 21, scaled 0-100), from our own count on ${m.bar}-minute bars.\nNow ${Math.round(m.mkm)} vs signal ${m.mkmSignal.toFixed(0)}, ${m.mkmRising ? 'rising' : 'falling'}.\nGreen: above signal and rising · Red: below and falling.`
+    : `MKM — market momentum: the trend in new highs vs new lows (McClellan: EMA 10 − EMA 21 of the highs / lows spread), from the dashboard scorecard.\nNow ${Math.round(m.mkm)} vs signal ${m.mkmSignal.toFixed(0)}, ${m.mkmRising ? 'rising' : 'falling'}.\nGreen: above signal and rising · Red: below and falling.\nDaily reading on every timeframe (TradingView's VPCI recomputes it per chart timeframe).`,
 });
 
 export function marketCells(cells: VpciCell[], x: MarketInputs): Cell[] {

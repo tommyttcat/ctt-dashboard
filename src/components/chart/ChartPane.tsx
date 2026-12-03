@@ -48,6 +48,7 @@ import { RESAMPLED, resampleIntraday, bucketStart, clockText, secondsLeft } from
 import { getMarketDay } from '@/lib/marketCalendar';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
+import { useMkm } from './useMkm';
 import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
 import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
 import EarningsMarks from './EarningsMarks';
@@ -628,12 +629,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const b = subscribeData<string>('scoreTiles', x => { try { const j = x ? JSON.parse(x) : null; setHl({ nh: j?.nh ?? null, nl: j?.nl ?? null }); } catch { /* keep the last */ } });
     return () => { a(); b(); };
   }, [marketSym, fixture]);
+  const mkmTf = useMkm(marketSym && toggles.vpci && !fixture, TF_MIN[tf]);
   const shownCells = useMemo(() => {
     if (!vpciOut) return [];
-    if (marketSym) return marketCells(vpciOut.cells, { quotes: mktQuotes, mkm, nh: hl.nh, nl: hl.nl });
+    if (marketSym) return marketCells(vpciOut.cells, { quotes: mktQuotes, mkm: mkmTf ?? mkm, nh: hl.nh, nl: hl.nl });
     const m = mkmCell(mkm);
     return m ? [...vpciOut.cells, m] : vpciOut.cells;
-  }, [vpciOut, marketSym, mktQuotes, mkm, hl]);
+  }, [vpciOut, marketSym, mktQuotes, mkm, mkmTf, hl]);
   /* The readings that follow the cursor keep one width each — room for the widest text they show on this chart — so the row
      never shifts while hovering (owner, 2 Dec 2026: "chart gets shaky"). */
   const tblRoom = useMemo((): Record<string, string[]> => {
@@ -1496,12 +1498,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   // An inactive pane keeps no selection (Delete and the toolbar act on the active pane).
   useEffect(() => { if (!active) setSelected(null); }, [active]);
 
-  const panState = useRef<{ v: { x: number; y: number; at: number; touch: boolean; on?: boolean; lx?: number; ly?: number } | null; easing: number; frozen: boolean; axis: boolean; wheelEnd?: ReturnType<typeof setTimeout> }>({ v: null, easing: 0, frozen: false, axis: false });
+  const panState = useRef<{ v: { x: number; y: number; at: number; touch: boolean; on?: boolean; lx?: number; ly?: number } | null; easing: number; frozen: boolean; axis: boolean; lock: { from: number; to: number } | null; wheelEnd?: ReturnType<typeof setTimeout> }>({ v: null, easing: 0, frozen: false, axis: false, lock: null });
   useEffect(() => {   // another ticker / timeframe: a fit still easing belongs to the old one
     const P = panState.current;
     if (P.easing) cancelAnimationFrame(P.easing);
     clearTimeout(P.wheelEnd);
-    P.easing = 0; P.frozen = false; P.v = null;
+    P.easing = 0; P.frozen = false; P.v = null; P.lock = null;
   }, [sym, tf, chartGen]);
   // Pointer interaction on the price pane: placing tools, selecting, dragging. Runs in the capture
   // phase so a drag on a drawing never also pans the chart.
@@ -1548,6 +1550,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       }
       return hi > lo ? { from: lo, to: hi } : null;
     };
+    const thawNow = () => {
+      if (!P.frozen) return;
+      if (P.easing) { cancelAnimationFrame(P.easing); P.easing = 0; }
+      P.frozen = false; manualYRef.current = false;
+      if (autoScaleRef.current) chartRef.current?.priceScale('right').applyOptions({ autoScale: true });
+    };
+    /** After the library has moved the chart with the finger: put the prices back where they were. */
+    const onTouchMove = () => { if (P.lock && P.v?.on) chartRef.current?.priceScale('right').setVisibleRange(P.lock); };
     const thawY = (waitStill: boolean) => {
       if (!P.frozen) return;
       const ps = chartRef.current?.priceScale('right');
@@ -1667,7 +1677,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       }
       const hit = phone ? null : layerRef.current?.find(at.x, at.y);   // phone: drawings are looked at, never dragged; the finger slides the chart
       if (!hit) { if (selected) setSelected(null);
-        if (!e.isPrimary && P.v?.on) thawY(true);
+        if (!e.isPrimary && P.v?.on) { P.lock = null; thawNow(); }   // a pinch: auto straight back
         P.v = e.isPrimary ? { x: at.x, y: at.y, at: Date.now(), touch: e.pointerType !== 'mouse' } : null; return; }   // a second finger is a pinch
       e.stopPropagation(); e.preventDefault();
       setSelected(hit.id);
@@ -1729,8 +1739,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         const ps = chartRef.current?.priceScale('right'), moved = Math.abs(at.x - P.v.x) + Math.abs(at.y - P.v.y);
         if (P.v.touch && !P.v.on && Date.now() - P.v.at > 230 && moved < 5) P.v = null;   // a held finger is the crosshair's
         else if (ps && !P.v.on && moved >= 4) {
-          if (!ps.options().autoScale && !P.frozen) P.v = null;   // auto already off: the library moves both ways and nothing re-fits
-          else { freezeY(); P.v.on = true; }         // before the library's own start, so it follows the mouse both ways, 1:1
+          const sideways = P.v.touch && Math.abs(at.x - P.v.x) >= Math.abs(at.y - P.v.y);
+          if (!ps.options().autoScale && !P.frozen && sideways) { P.lock = ps.getVisibleRange(); P.v.on = true; }
+          else if (!ps.options().autoScale && !P.frozen) P.v = null;   // auto already off: the library moves both ways and nothing re-fits
+          else {
+            // Phone: a mostly sideways finger only slides the chart; its wobble must not move the prices (3 Dec 2026, "quirky on cell").
+            if (sideways) P.lock = ps.getVisibleRange();
+            freezeY(); P.v.on = true;
+          }   // before the library's own start, so it follows the mouse both ways, 1:1
         }
         if (P.v) { P.v.lx = at.x; P.v.ly = at.y; }
       }
@@ -1774,8 +1790,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
 
     const onUp = () => {
       if (P.axis) { P.axis = false; keepScale(); }
+      const locked = !!P.lock;
+      P.lock = null;
       // Mostly sideways → fit the price scale again, once, eased. Clearly up or down → it stays where it was put.
-      if (P.v?.on) { const dx = Math.abs((P.v.lx ?? P.v.x) - P.v.x), dy = Math.abs((P.v.ly ?? P.v.y) - P.v.y); if (dy <= 40 || dy <= 0.5 * dx) thawY(P.v.touch); else P.frozen = false; }
+      if (P.v?.on) { const dx = Math.abs((P.v.lx ?? P.v.x) - P.v.x), dy = Math.abs((P.v.ly ?? P.v.y) - P.v.y); if (locked || dy <= 40 || dy <= 0.5 * dx) thawY(P.v.touch); else P.frozen = false; }
       P.v = null;
       if (bdrag) {
         const bd = bdrag, bt = brokerTags.current;
@@ -1832,11 +1850,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     };
     el.addEventListener('wheel', onWheel, { capture: true, passive: false });
     el.addEventListener('dblclick', onDblAxis);
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
     el.addEventListener('pointerdown', onDown, true);
     el.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);   // the system took the touch: a drag left open kept the chart locked
-    return () => { el.removeEventListener('dblclick', onDblAxis); el.removeEventListener('wheel', onWheel, { capture: true }); window.removeEventListener('pointercancel', onUp); el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
+    return () => { window.removeEventListener('touchmove', onTouchMove); el.removeEventListener('dblclick', onDblAxis); el.removeEventListener('wheel', onWheel, { capture: true }); window.removeEventListener('pointercancel', onUp); el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
   }, [magnet, sym, selected, commit, addAlert, placeStop, moveOrder, tradeAction, setTool, drawBrokerTags, phone]);
 
   const screenshot = useCallback(() => {
