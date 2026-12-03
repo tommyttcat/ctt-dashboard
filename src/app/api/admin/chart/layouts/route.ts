@@ -4,7 +4,7 @@
 // POST { name, layout } → saves the layout under that name (replaces one with the same name)
 // DELETE ?name=… → removes one
 //
-// A layout is { name, grid, panes: {sym, tf}[], linkSymbol, linkTf, toggles, studies, chartType };
+// A layout is { name, grid, panes: {sym, tf, studies?, toggles?, look?}[] (each chart's own indicators and colours, 3 Dec 2026), linkSymbol, linkTf, toggles, studies, chartType };
 // at most 30, names up to 40 characters. Everything is validated before it is stored.
 //
 // Stored in one KV key (chart_layouts_v1). Cost: 1 KV read per GET (the chart reads it only when the
@@ -15,6 +15,7 @@ import { cookies } from 'next/headers';
 import { kv } from '@vercel/kv';
 import { verifySession, SESSION_COOKIE } from '@/lib/auth';
 import { studyById } from '@/lib/chart/studies';
+import { cleanLooks, type Looks } from '@/lib/chart/look';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,12 +30,12 @@ const GRID_N: Record<string, number> = { '1': 1, '2h': 2, '2v': 2, '3': 3, '3c':
 const TFS = ['3m', '5m', '15m', '45m', '65m', 'D', 'W'];
 const OLD_TF: Record<string, string> = { '1m': '3m', '1h': '65m' };   // timeframes the chart no longer offers (30 Nov 2026)
 const CHART_TYPES = ['candles', 'hollow', 'ha', 'bars', 'line', 'area', 'baseline'];
-const TOGGLE_DEFAULTS: Record<string, boolean> = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true };
+const TOGGLE_DEFAULTS: Record<string, boolean> = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true };
 
 type Input = number | string | boolean;
-interface Study { uid: string; id: string; inputs: Record<string, Input>; hidden?: boolean }
+interface Study { uid: string; id: string; inputs: Record<string, Input>; hidden?: boolean; look?: Looks }
 interface Layout {
-  name: string; grid: string; panes: { sym: string; tf: string }[]; linkSymbol: boolean; linkTf: boolean;
+  name: string; grid: string; panes: { sym: string; tf: string; studies?: Study[]; toggles?: Record<string, boolean>; look?: Looks }[]; linkSymbol: boolean; linkTf: boolean;
   toggles: Record<string, boolean>; studies: Study[]; chartType: string;
 }
 interface Store { layouts: Layout[] }
@@ -64,8 +65,17 @@ function cleanStudy(raw: unknown): Study | null {
     else if (typeof v === 'string' && v.length <= 60) inputs[k] = v;
     else return null;
   }
-  return { uid, id, inputs, ...(raw.hidden === true ? { hidden: true } : {}) };
+  const look = cleanLooks(raw.look);
+  return { uid, id, inputs, ...(raw.hidden === true ? { hidden: true } : {}), ...(look ? { look } : {}) };
 }
+function cleanStudies(raw: unknown): Study[] | null {
+  const list = Array.isArray(raw) ? raw : [];
+  if (list.length > MAX_STUDIES) return null;
+  const out: Study[] = [];
+  for (const s of list) { const c = cleanStudy(s); if (!c) return null; out.push(c); }
+  return out;
+}
+const cleanToggles = (raw: unknown) => { const t = isObj(raw) ? raw : {}; return Object.fromEntries(Object.entries(TOGGLE_DEFAULTS).map(([k, d]) => [k, typeof t[k] === 'boolean' ? (t[k] as boolean) : d])); };
 
 /** The layout, checked and normalised; null when anything is wrong. */
 function cleanLayout(name: string, raw: unknown): Layout | null {
@@ -78,20 +88,14 @@ function cleanLayout(name: string, raw: unknown): Layout | null {
     if (!isObj(p)) return null;
     const sym = String(p.sym ?? '').trim().toUpperCase(), tf0 = String(p.tf ?? ''), tf = OLD_TF[tf0] ?? tf0;
     if (!TICKER.test(sym) || !TFS.includes(tf)) return null;
-    panes.push({ sym, tf });
+    const studies = p.studies === undefined ? undefined : cleanStudies(p.studies), look = cleanLooks(p.look);
+    if (studies === null) return null;
+    panes.push({ sym, tf, ...(studies ? { studies } : {}), ...(isObj(p.toggles) ? { toggles: cleanToggles(p.toggles) } : {}), ...(look ? { look } : {}) });
   }
   const chartType = String(raw.chartType ?? '');
   if (!CHART_TYPES.includes(chartType)) return null;
-  const t = isObj(raw.toggles) ? raw.toggles : {};
-  const toggles = Object.fromEntries(Object.entries(TOGGLE_DEFAULTS).map(([k, d]) => [k, typeof t[k] === 'boolean' ? (t[k] as boolean) : d]));
-  const rawStudies = Array.isArray(raw.studies) ? raw.studies : [];
-  if (rawStudies.length > MAX_STUDIES) return null;
-  const studies: Study[] = [];
-  for (const s of rawStudies) {
-    const c = cleanStudy(s);
-    if (!c) return null;
-    studies.push(c);
-  }
+  const toggles = cleanToggles(raw.toggles), studies = cleanStudies(raw.studies);
+  if (!studies) return null;
   return { name, grid, panes, linkSymbol: raw.linkSymbol === true, linkTf: raw.linkTf === true, toggles, studies, chartType };
 }
 

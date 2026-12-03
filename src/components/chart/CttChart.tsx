@@ -53,7 +53,8 @@ import { regimeColor, regimeWord } from '@/lib/chart/regime';
 import { stageHex } from '@/lib/indicators/stage';
 import { poll } from '@/lib/poll';
 import type { AlertStore } from '@/lib/chart/drawings';
-import { IndicatorDialog, SettingsDialog, newInst, type StudyInst } from './studiesUi';
+import { IndicatorDialog, LayerDialog, SettingsDialog, newInst, type StudyInst } from './studiesUi';
+import { cleanLooks, LAYER_PARTS, type Looks } from '@/lib/chart/look';
 import { studyById } from '@/lib/chart/studies';
 import { ChartPickCtx, ActiveChartProvider } from '@/components/TickerChartHover';
 import { WatchlistProvider } from '@/components/WatchlistContext';
@@ -169,12 +170,27 @@ const GRID_ICON: Record<Grid, [number, number, number, number][]> = {
 /** Timeframes new panes take, in order, skipping ones already on screen. */
 const GROW_TFS: Tf[] = ['D', '65m', '15m', '5m', '3m', '45m', 'W'];
 
-interface PaneSpec { id: string; sym: string; tf: Tf }
+/* Each chart keeps its own indicators and their colours (owner, 3 Dec 2026: "indicators load by individual charts, not globally").
+   A chart saved before that has none of its own and shows the old shared set until it is changed. */
+interface Own { studies?: StudyInst[]; toggles?: Toggles; look?: Looks }
+interface PaneSpec extends Own { id: string; sym: string; tf: Tf }
+/** A chart's indicators for a new chart made from it. */
+const ownOf = (p: Own): Own => ({ ...(p.studies ? { studies: p.studies.map(x => ({ ...x })) } : {}), ...(p.toggles ? { toggles: { ...p.toggles } } : {}), ...(p.look ? { look: { ...p.look } } : {}) });
+/** The same, checked, from storage or a saved layout. */
+function cleanOwn(raw: Own): Own {
+  const out: Own = {};
+  if (Array.isArray(raw.studies)) out.studies = raw.studies.filter(x => studyById(x?.id) && typeof x.uid === 'string' && x.inputs && typeof x.inputs === 'object').map(x => ({ ...x, look: cleanLooks(x.look) }));
+  if (raw.toggles && typeof raw.toggles === 'object') out.toggles = { ...DEFAULT_TOGGLES, ...raw.toggles };
+  const look = cleanLooks(raw.look);
+  if (look) out.look = look;
+  return out;
+}
+const NO_LOOK: Looks = {};
 interface Workspace { grid: Grid; panes: PaneSpec[]; active: string; linkSym: boolean; linkTf: boolean; syncCross: boolean }
 const WS_KEY = 'ctt_chart_workspace_v1';
 
 interface SavedLayout {
-  name: string; grid: Grid; panes: { sym: string; tf: Tf }[]; linkSymbol: boolean; linkTf: boolean;
+  name: string; grid: Grid; panes: ({ sym: string; tf: Tf } & Own)[]; linkSymbol: boolean; linkTf: boolean;
   toggles: Toggles; studies: StudyInst[]; chartType: ChartType;
 }
 
@@ -194,7 +210,7 @@ function checkWorkspace(raw: unknown): Workspace | null {
     const w = raw as Partial<Workspace> | null;
     const grid = gridOf(w?.grid);
     if (!w || !grid || !Array.isArray(w.panes)) return null;
-    const panes = w.panes.filter(p => p && typeof p.id === 'string' && TICKER.test(String(p.sym)) && tfOf(p.tf)).map(p => ({ ...p, tf: tfOf(p.tf)! })).slice(0, GRID_N[grid]);
+    const panes = w.panes.filter(p => p && typeof p.id === 'string' && TICKER.test(String(p.sym)) && tfOf(p.tf)).map(p => ({ id: p.id, sym: p.sym, tf: tfOf(p.tf)!, ...cleanOwn(p) })).slice(0, GRID_N[grid]);
     if (panes.length !== GRID_N[grid]) return null;
     const active = panes.some(p => p.id === w.active) ? String(w.active) : panes[0].id;
     return { grid, panes, active, linkSym: w.linkSym === true, linkTf: w.linkTf === true, syncCross: w.syncCross === true };
@@ -208,7 +224,7 @@ function fitPanes(panes: PaneSpec[], active: string, grid: Grid): { panes: PaneS
   const out = panes.slice(0, n);
   while (out.length < n) {
     const used = new Set(out.map(p => p.tf));
-    out.push({ id: rid(), sym: act.sym, tf: GROW_TFS.find(t => !used.has(t)) ?? act.tf });
+    out.push({ id: rid(), sym: act.sym, tf: GROW_TFS.find(t => !used.has(t)) ?? act.tf, ...ownOf(act) });
   }
   return { panes: out, active: out.some(p => p.id === active) ? active : out[0].id };
 }
@@ -226,7 +242,7 @@ function toGrid(w: Workspace, g: Grid): Workspace {
   const top = syms.map(x => oldTop.find(p => p.sym === x) ?? { id: rid(), sym: x, tf: topTf(x) });
   const n = TOP_BOTTOM[g]!, act = oldBelow.find(p => p.id === w.active) ?? oldBelow[0] ?? w.panes[0];
   const below = oldBelow.slice(0, n);
-  while (below.length < n) { const used = new Set(below.map(p => p.tf)); below.push({ id: rid(), sym: act.sym, tf: GROW_TFS.find(t => !used.has(t)) ?? act.tf }); }
+  while (below.length < n) { const used = new Set(below.map(p => p.tf)); below.push({ id: rid(), sym: act.sym, tf: GROW_TFS.find(t => !used.has(t)) ?? act.tf, ...ownOf(act) }); }
   return { ...w, grid: g, panes: [...top, ...below], active: below.some(p => p.id === w.active) ? w.active : below[0].id, linkSym: topN(w.grid) ? w.linkSym : false };
 }
 /* The tabs + ATHI row is always there (owner, 2 Dec 2026: "locked and never go away"): every layout is ATHI on top with 1-4
@@ -267,7 +283,8 @@ export default function CttChart() {
   const [toggles, setToggles] = useState<Toggles>(DEFAULT_TOGGLES);
   const [layersOpen, setLayersOpen] = useState(false);
   const [studies, setStudies] = useState<StudyInst[]>([]);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ pane: string; uid: string } | null>(null);
+  const [editLayer, setEditLayer] = useState<keyof Toggles | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   /* The side columns auto-hide like the macOS Dock (owner, 1 Dec 2026) unless pinned; remembered in this browser. */
   /* Auto-hide is a per-device switch (owner, 1 Dec 2026: hide on the iPad, "desktop not so much"): with nothing
@@ -367,7 +384,7 @@ export default function CttChart() {
   };
   const addTab = () => {
     const id = rid(), pid = rid();
-    const fresh: Workspace = { grid: '1', panes: [{ id: pid, sym: activePane.sym, tf: activePane.tf }], active: pid, linkSym: false, linkTf: false, syncCross: false };
+    const fresh: Workspace = { grid: '1', panes: [{ id: pid, sym: activePane.sym, tf: activePane.tf, ...ownOf(activePane) }], active: pid, linkSym: false, linkTf: false, syncCross: false };
     const n = tabs.reduce((m, t) => Math.max(m, Number(/^Chart (\d+)$/.exec(t.name)?.[1] ?? 0)), 0) + 1;
     setTabs(ts => [...ts.map(t => (t.id === tabId ? { ...t, ws } : t)), { id, name: `Chart ${n}`, ws: fresh }]);
     setTabId(id); setWs(fresh);
@@ -385,6 +402,11 @@ export default function CttChart() {
     if (name && name.trim()) setTabs(ts => ts.map(x => (x.id === id ? { ...x, name: name.trim().slice(0, 24) } : x)));
   };
   const sym = activePane.sym, tf = activePane.tf;
+  /* The chart the Indicators window works on: the active one, or the first real chart while ATHI is active. */
+  const indPane = isBreadthSym(activePane.sym) ? ws.panes.find(p => !isBreadthSym(p.sym)) ?? activePane : activePane;
+  const indStudies = indPane.studies ?? studies, indToggles = indPane.toggles ?? toggles, indLook = indPane.look ?? NO_LOOK;
+  const setOwn = (id: string, f: (p: PaneSpec) => Own) => setWs(w => ({ ...w, panes: w.panes.map(p => (p.id === id ? { ...p, ...f(p) } : p)) }));
+  const setPaneStudies = (id: string, v: React.SetStateAction<StudyInst[]>) => setOwn(id, p => { const cur = p.studies ?? studies; return { studies: typeof v === 'function' ? v(cur) : v }; });
   const pi = info && info.id === activePane.id ? info : null;   // the active pane's report
   useEffect(() => {
     if (fixture) { setCoInfo({ s: sym, shares: 2.44e10, mcap: null }); return; }
@@ -568,7 +590,6 @@ export default function CttChart() {
   // ---- panes ----
   const onActivate = useCallback((id: string) => setWs(w => (w.active === id ? w : { ...w, active: id })), []);
   const onInfo = useCallback((i: PaneInfo) => setInfo(i), []);
-  const onEditStudy = useCallback((uid: string) => setEditing(uid), []);
   const onOpenIndicators = useCallback(() => setLayersOpen(true), []);
   const setTimeframe = useCallback((t: Tf, paneId?: string) => {
     setWs(w => {
@@ -624,7 +645,7 @@ export default function CttChart() {
   const saveLayout = () => {
     const name = window.prompt('Save this layout as', '')?.trim().slice(0, 40);
     if (!name) return;
-    const layout: SavedLayout = { name, grid: ws.grid, panes: ws.panes.map(({ sym: s, tf: t }) => ({ sym: s, tf: t })), linkSymbol: ws.linkSym, linkTf: ws.linkTf, toggles, studies, chartType };
+    const layout: SavedLayout = { name, grid: ws.grid, panes: ws.panes.map(p => ({ sym: p.sym, tf: p.tf, studies: p.studies ?? studies, toggles: p.toggles ?? toggles, ...(p.look ? { look: p.look } : {}) })), linkSymbol: ws.linkSym, linkTf: ws.linkTf, toggles, studies, chartType };
     if (fixture) { setSaved(l => [...(l ?? []).filter(x => x.name !== name), layout].slice(-30)); return; }
     fetch('/api/admin/chart/layouts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, layout }) })
       .then(r => r.json()).then(j => { if (Array.isArray(j?.layouts)) setSaved(j.layouts); else window.alert(j?.error ?? 'Could not save the layout'); })
@@ -638,12 +659,10 @@ export default function CttChart() {
   };
   const loadLayout = (l: SavedLayout) => {
     const grid = gridOf(l.grid) ?? '1';
-    const specs = (l.panes ?? []).filter(p => TICKER.test(p.sym) && tfOf(p.tf)).map(p => ({ id: rid(), sym: p.sym, tf: tfOf(p.tf)! }));
+    const specs = (l.panes ?? []).filter(p => TICKER.test(p.sym) && tfOf(p.tf)).map(p => ({ id: rid(), sym: p.sym, tf: tfOf(p.tf)!, ...cleanOwn({ studies: p.studies ?? l.studies, toggles: p.toggles ?? l.toggles, look: p.look }) }));
     if (!specs.length) return;
     const fit = fitPanes(specs, specs[0].id, grid);
     setWs(w => ({ ...w, grid, panes: fit.panes, active: fit.panes[0].id, linkSym: !!l.linkSymbol, linkTf: !!l.linkTf }));
-    setToggles({ ...DEFAULT_TOGGLES, ...l.toggles });
-    setStudies((l.studies ?? []).filter(x => studyById(x?.id)));
     if (CHART_TYPES.some(x => x[0] === l.chartType)) setChartType(l.chartType);
     setTool('none'); setMenu(null);
   };
@@ -1224,7 +1243,8 @@ export default function CttChart() {
                     ref={h => { if (h) handles.current.set(p.id, h); else handles.current.delete(p.id); }}
                     id={p.id} sym={p.sym} tf={p.tf} active={p.id === activePane.id} multi={multi}
                     onActivate={onActivate} onTfChange={onTfChange} onInfo={onInfo}
-                    toggles={toggles} studies={studies} setStudies={setStudies} onEditStudy={onEditStudy} onOpenIndicators={onOpenIndicators}
+                    toggles={p.toggles ?? toggles} studies={p.studies ?? studies} look={p.look ?? NO_LOOK}
+                    setStudies={v => setPaneStudies(p.id, v)} onEditStudy={uid => setEditing({ pane: p.id, uid })} onOpenIndicators={onOpenIndicators}
                     chartType={chartType} scaleMode={scaleMode} autoScale={autoScale} ext={ext}
                     magnet={magnet} drawHidden={drawHidden} tool={p.id === activePane.id ? tool : 'none'} setTool={setTool}
                     pal={pal} light={theme === 'light'} fixture={fixture}
@@ -1468,15 +1488,34 @@ export default function CttChart() {
       {layersOpen && (
         <IndicatorDialog
           onClose={() => setLayersOpen(false)}
-          onAdd={def => { setStudies(st => [...st, newInst(def)]); setLayersOpen(false); }}
-          ctt={LAYERS.map(([k, name, desc]) => ({ key: k, name, desc, on: toggles[k] }))}
-          onToggleCtt={k => setToggles(t => ({ ...t, [k]: !t[k as keyof Toggles] }))}
+          onAdd={def => {
+            const inst = newInst(def, indStudies);
+            setPaneStudies(indPane.id, st => [...st, inst]);
+            setLayersOpen(false);
+            if (def.category === 'Moving averages') setEditing({ pane: indPane.id, uid: inst.uid });   // its length and colour, straight away
+          }}
+          chart={`${indPane.sym} ${indPane.tf}`} have={indStudies}
+          onEveryChart={ws.panes.filter(p => !isBreadthSym(p.sym)).length > 1 ? () => {
+            const own = ownOf({ studies: indStudies, toggles: indToggles, look: indPane.look });
+            setWs(w => ({ ...w, panes: w.panes.map(p => (isBreadthSym(p.sym) ? p : { ...p, look: undefined, ...ownOf(own) })) }));
+            setFlash('These indicators are now on every chart in this tab'); setLayersOpen(false);
+          } : undefined}
+          ctt={LAYERS.map(([k, name, desc]) => ({ key: k, name, desc, on: indToggles[k] }))}
+          onToggleCtt={k => setOwn(indPane.id, () => ({ toggles: { ...indToggles, [k]: !indToggles[k as keyof Toggles] } }))}
+          onLook={k => (LAYER_PARTS[k] ? () => { setLayersOpen(false); setEditLayer(k as keyof Toggles); } : undefined)}
         />
       )}
-      {editing && studies.find(x => x.uid === editing) && (
-        <SettingsDialog inst={studies.find(x => x.uid === editing)!} onClose={() => setEditing(null)}
-          onSave={inputs => { setStudies(st => st.map(x => (x.uid === editing ? { ...x, inputs } : x))); setEditing(null); }} />
+      {editLayer && (
+        <LayerDialog name={`${LAYERS.find(l => l[0] === editLayer)?.[1]} colors · ${indPane.sym} ${indPane.tf}`} parts={LAYER_PARTS[editLayer]} looks={indLook}
+          onClose={() => setEditLayer(null)} onSave={l => { setOwn(indPane.id, () => ({ look: l })); setEditLayer(null); }} />
       )}
+      {(() => {
+        const ep = editing && ws.panes.find(p => p.id === editing.pane), inst = ep && (ep.studies ?? studies).find(x => x.uid === editing!.uid);
+        return ep && inst ? (
+          <SettingsDialog key={`${ep.id}|${inst.uid}`} inst={inst} onClose={() => setEditing(null)}
+            onSave={(inputs, look) => { setPaneStudies(ep.id, st => st.map(x => (x.uid === inst.uid ? { ...x, inputs, look: cleanLooks(look) } : x))); setEditing(null); }} />
+        ) : null;
+      })()}
 
       {/* ---------------- summary cards ---------------- */}
       {drawer && (

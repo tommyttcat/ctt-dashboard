@@ -14,11 +14,24 @@ import {
 } from 'lightweight-charts';
 import { STUDIES, studyById, defaultInputs, type StudyDef, type StudyOutput } from '@/lib/chart/studies';
 import type { Bar } from '@/lib/chart/indicators';
+import { fixtureIntraday } from '@/lib/chart/fixture';
+import { parseColor, restyle, type Look, type Looks, type Part } from '@/lib/chart/look';
 import { ShapesPrimitive } from './primitives';
 
-export interface StudyInst { uid: string; id: string; inputs: Record<string, number | string | boolean>; hidden?: boolean }
+export interface StudyInst { uid: string; id: string; inputs: Record<string, number | string | boolean>; hidden?: boolean; look?: Looks }
 
-export const newInst = (def: StudyDef): StudyInst => ({ uid: Math.random().toString(36).slice(2, 10), id: def.id, inputs: defaultInputs(def) });
+/** A second, third … moving average of the same kind comes with the next usual length and its own colour. */
+const MA_LENS = [20, 50, 200, 9, 100, 10, 21], MA_COLORS = ['#5b8def', '#c9667a', '#2f9e8f', '#8e7cc3', '#d98a3d', '#d4a72c', '#7d8ba1'];
+export function newInst(def: StudyDef, have: StudyInst[] = []): StudyInst {
+  const inst: StudyInst = { uid: Math.random().toString(36).slice(2, 10), id: def.id, inputs: defaultInputs(def) };
+  const same = have.filter(x => x.id === def.id);
+  if (def.category === 'Moving averages' && same.length && def.plots[0]) {
+    const used = new Set(same.map(x => Number(x.inputs.len ?? 20))), colors = new Set(same.flatMap(x => x.look?.[def.plots[0].key]?.c ?? []));
+    inst.inputs.len = MA_LENS.find(n => !used.has(n)) ?? inst.inputs.len;
+    inst.look = { [def.plots[0].key]: { c: MA_COLORS.find(c => !colors.has(c) && c !== def.plots[0].color) ?? MA_COLORS[same.length % MA_COLORS.length] } };
+  }
+  return inst;
+}
 
 /** "RSI 14", "EMA 20 close": the legend label, from the numeric / source inputs. */
 export function instLabel(inst: StudyInst): string {
@@ -44,24 +57,26 @@ export function drawStudy(
   const p = def.overlay ? 0 : pane;
   const series: ISeriesApi<'Line' | 'Histogram'>[] = [];
   const fmtPrice = def.overlay ? undefined : { type: 'price' as const, precision: 2, minMove: 0.01 };
+  const look = inst.look ?? {};
   for (const plot of def.plots) {
-    const vals = out.series[plot.key];
+    const vals = out.series[plot.key], lk = look[plot.key];
     if (!vals) continue;
+    const barColor = (c: string) => restyle(c, look[`${plot.key}|${c}`] ?? (lk?.a != null ? { a: lk.a } : undefined));
     const cols = out.colors?.[plot.key];
     const data = times.flatMap((t, i) => {
       const v = vals[i];
       if (v == null || !Number.isFinite(v)) return [];
       const c = cols?.[i];
-      return [c ? { time: t as UTCTimestamp, value: v, color: c } : { time: t as UTCTimestamp, value: v }];
+      return [c ? { time: t as UTCTimestamp, value: v, color: barColor(c) } : { time: t as UTCTimestamp, value: v }];
     });
     if (plot.kind === 'histogram') {
-      const h = chart.addSeries(HistogramSeries, { color: plot.color, priceLineVisible: false, lastValueVisible: false, ...(fmtPrice ? { priceFormat: fmtPrice } : {}) }, p);
+      const h = chart.addSeries(HistogramSeries, { color: restyle(plot.color, lk), priceLineVisible: false, lastValueVisible: false, ...(fmtPrice ? { priceFormat: fmtPrice } : {}) }, p);
       h.setData(data);
       series.push(h);
     } else {
       const dots = plot.kind === 'dots';
       const l = chart.addSeries(LineSeries, {
-        color: light && plot.color === '#ffffff' ? '#0f172a' : light && plot.color.startsWith('rgba(255,255,255,') ? plot.color.replace('rgba(255,255,255,', 'rgba(15,23,42,') : plot.color, lineWidth: plot.width ?? (def.overlay ? 1 : 2), priceLineVisible: false, lastValueVisible: !def.overlay,
+        color: restyle(lk?.c == null && light && plot.color === '#ffffff' ? '#0f172a' : lk?.c == null && light && plot.color.startsWith('rgba(255,255,255,') ? plot.color.replace('rgba(255,255,255,', 'rgba(15,23,42,') : plot.color, lk), lineWidth: lk?.w ?? plot.width ?? (def.overlay ? 1 : 2), priceLineVisible: false, lastValueVisible: !def.overlay,
         crosshairMarkerVisible: !dots, lineVisible: !dots, pointMarkersVisible: dots, pointMarkersRadius: dots ? 1.6 : undefined,
         ...(fmtPrice ? { priceFormat: fmtPrice } : {}),
       }, p);
@@ -79,7 +94,7 @@ export function drawStudy(
       host.attachPrimitive(prim);
       prim.set(def.fills.map(f => {
         const a = out.series[f.a], b = out.series[f.b];
-        return { kind: 'band' as const, pts: times.flatMap((t, i) => (a?.[i] == null || b?.[i] == null ? [] : [{ t, a: a[i] as number, b: b[i] as number, color: f.color }])) };
+        return { kind: 'band' as const, pts: times.flatMap((t, i) => (a?.[i] == null || b?.[i] == null ? [] : [{ t, a: a[i] as number, b: b[i] as number, color: restyle(f.color, look[`fill:${f.a}:${f.b}`]) }])) };
       }));
     }
   }
@@ -103,7 +118,7 @@ export function lastValues(inst: StudyInst, out: StudyOutput | null, idx: number
   if (!def || !out) return [];
   return def.plots.flatMap(p => {
     const v = out.series[p.key]?.[idx];
-    return v == null || !Number.isFinite(v) ? [] : [{ color: out.colors?.[p.key]?.[idx] ?? p.color, v }];
+    return v == null || !Number.isFinite(v) ? [] : [{ color: ((c?: string | null) => (c ? restyle(c, inst.look?.[`${p.key}|${c}`]) : restyle(p.color, inst.look?.[p.key])))(out.colors?.[p.key]?.[idx]), v }];
   });
 }
 
@@ -114,9 +129,13 @@ const card = 'w-[min(560px,94vw)] max-h-[80vh] flex flex-col rounded-2xl border 
 
 export interface CttLayer { key: string; name: string; desc: string; on: boolean }
 
-export function IndicatorDialog({ onClose, onAdd, ctt, onToggleCtt }: {
+export function IndicatorDialog({ onClose, onAdd, ctt, onToggleCtt, onLook, chart, have, onEveryChart }: {
   onClose: () => void; onAdd: (def: StudyDef) => void; ctt: CttLayer[]; onToggleCtt: (key: string) => void;
+  /** A CTT indicator's colours; undefined for one without any. */ onLook: (key: string) => (() => void) | undefined;
+  /** "SOXL 3m": the chart these belong to. */ chart: string;
+  have: StudyInst[]; onEveryChart?: () => void;
 }) {
+  const n = (id: string) => have.filter(x => x.id === id).length;
   const [q, setQ] = useState('');
   const [cat, setCat] = useState<string>('CTT');
   const cats = useMemo(() => ['CTT', ...Array.from(new Set(STUDIES.map(s => s.category))).filter(c => c !== 'CTT')], []);
@@ -125,7 +144,8 @@ export function IndicatorDialog({ onClose, onAdd, ctt, onToggleCtt }: {
     <div className={shell} onClick={onClose}>
       <div className={card} onClick={e => e.stopPropagation()}>
         <div className="flex items-center gap-3 px-5 h-14 border-b border-[var(--line)]">
-          <span className="text-[15px] font-semibold">Indicators</span>
+          <span className="text-[15px] font-semibold">Indicators <span className="font-normal text-[var(--muted)]">· {chart} only</span></span>
+          {onEveryChart && <button onClick={onEveryChart} title="Copies this chart’s indicators, settings and colors to every chart in this tab" className="h-8 px-2.5 rounded-lg text-[12px] text-[var(--accent)] hover:bg-[var(--raise)]">Use on every chart</button>}
           <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search"
             className="ml-auto w-48 h-8 rounded-lg bg-[var(--raise)] px-3 text-[13px] outline-none placeholder:text-[var(--faint)]" />
           <button onClick={onClose} className="h-8 px-3 rounded-lg text-[12px] text-[var(--muted)] hover:bg-[var(--raise)]">Close</button>
@@ -149,7 +169,9 @@ export function IndicatorDialog({ onClose, onAdd, ctt, onToggleCtt }: {
               </button>
             ))}
             {!q && cat === 'CTT' ? ctt.map(l => (
-              <button key={l.key} onClick={() => onToggleCtt(l.key)} className="w-full flex items-center gap-3 px-5 py-2.5 text-left hover:bg-[var(--raise)]">
+              <div key={l.key} className="flex items-center hover:bg-[var(--raise)]">
+              {onLook(l.key) && <button onClick={onLook(l.key)} className="order-last mr-4 h-7 px-2 rounded-lg text-[11px] text-[var(--muted)] hover:bg-[var(--panel)] hover:text-[var(--text)]">Colors</button>}
+              <button onClick={() => onToggleCtt(l.key)} className="flex min-w-0 flex-1 items-center gap-3 pl-5 pr-2 py-2.5 text-left">
                 <span className="flex-1 min-w-0">
                   <span className="block text-[13px] font-medium">{l.name}</span>
                   <span className="block text-[11px] text-[var(--muted)] truncate">{l.desc}</span>
@@ -158,11 +180,12 @@ export function IndicatorDialog({ onClose, onAdd, ctt, onToggleCtt }: {
                   <span className={`absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white shadow transition-[left] ${l.on ? 'left-[16px]' : 'left-[2px]'}`} />
                 </span>
               </button>
+              </div>
             )) : list.map(s => (
               <button key={s.id} onClick={() => onAdd(s)} className="w-full flex items-center gap-3 px-5 py-2.5 text-left hover:bg-[var(--raise)] group">
                 <span className="flex-1 min-w-0">
                   <span className="block text-[13px] font-medium">{s.name}</span>
-                  <span className="block text-[11px] text-[var(--muted)]">{s.short} · {s.overlay ? 'on price' : 'own pane'}</span>
+                  <span className="block text-[11px] text-[var(--muted)]">{s.short} · {s.overlay ? 'on price' : 'own pane'}{n(s.id) ? ` · ${n(s.id)} on this chart` : ''}</span>
                 </span>
                 <span className="text-[12px] text-[var(--accent)] opacity-0 group-hover:opacity-100">Add</span>
               </button>
@@ -175,9 +198,78 @@ export function IndicatorDialog({ onClose, onAdd, ctt, onToggleCtt }: {
   );
 }
 
-export function SettingsDialog({ inst, onClose, onSave }: { inst: StudyInst; onClose: () => void; onSave: (inputs: StudyInst['inputs']) => void }) {
+/** What a study paints, with the colour each part starts with: its lines, every colour of a line that changes colour, its fills. */
+function partsOf(inst: StudyInst): Part[] {
+  const def = studyById(inst.id)!;
+  let out: StudyOutput | null = null;
+  try { out = def.compute(fixtureIntraday('SPY', 5), { ...defaultInputs(def), ...inst.inputs }); } catch { /* lines only */ }
+  const parts: Part[] = [];
+  for (const pl of def.plots) {
+    const colors = [...new Set((out?.colors?.[pl.key] ?? []).filter((c): c is string => !!c))].slice(0, 8);
+    if (colors.length > 1) colors.forEach((c, k) => parts.push({ key: `${pl.key}|${c}`, label: `${pl.label} ${k + 1}`, def: c, width: k === 0 && pl.kind !== 'histogram' }));
+    else parts.push({ key: pl.key, label: pl.label, def: colors[0] ?? pl.color, width: pl.kind !== 'histogram' });
+  }
+  for (const f of def.fills ?? []) parts.push({ key: `fill:${f.a}:${f.b}`, label: 'Fill', def: f.color });
+  return parts;
+}
+
+/** Colour, transparency and (for lines) width of each part. */
+export function LookRows({ parts, looks, onChange, defaultWidth = 2 }: { parts: Part[]; looks: Looks; onChange: (l: Looks) => void; defaultWidth?: number }) {
+  const set = (k: string, v: Look) => onChange({ ...looks, [k]: { ...looks[k], ...v } });
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-2 pb-0.5 text-[11px] text-[var(--faint)]"><span className="flex-1" /><span className="w-9 text-center">Color</span><span className="w-[132px] text-center">Transparency</span><span className="w-12 text-center">Width</span></div>
+      {parts.map(p => {
+        const d = parseColor(p.def) ?? { hex: '#94a3b8', a: 100 }, l = looks[p.key] ?? {}, a = l.a ?? d.a;
+        return (
+          <div key={p.key} className="flex items-center gap-2 py-0.5 text-[13px]">
+            <span className="flex-1 min-w-0 truncate text-[var(--muted)]" title={p.label}>{p.label}</span>
+            <input type="color" value={l.c ?? d.hex} onChange={e => set(p.key, { c: e.target.value })} aria-label={`${p.label} color`} className="h-7 w-9 cursor-pointer rounded border border-[var(--line)] bg-transparent p-0.5" />
+            <span className="flex w-[132px] items-center gap-1.5">
+              <input type="range" min={0} max={100} step={5} value={100 - a} onChange={e => set(p.key, { a: 100 - Number(e.target.value) })} aria-label={`${p.label} transparency`} className="h-1 w-[92px] accent-[var(--accent)]" />
+              <span className="w-9 text-right text-[11px] tabular-nums text-[var(--muted)]">{100 - a}%</span>
+            </span>
+            {p.width
+              ? <select value={l.w ?? defaultWidth} onChange={e => set(p.key, { w: Number(e.target.value) as Look['w'] })} aria-label={`${p.label} width`} className="h-7 w-12 rounded-lg bg-[var(--raise)] px-1.5 text-[12px] outline-none">{[1, 2, 3, 4].map(n => <option key={n} value={n}>{n}</option>)}</select>
+              : <span className="w-12" />}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A CTT indicator's colours (EMA Clouds, OR levels, BDRD …) on one chart. */
+export function LayerDialog({ name, parts, looks, onClose, onSave }: { name: string; parts: Part[]; looks: Looks; onClose: () => void; onSave: (l: Looks) => void }) {
+  const [cur, setCur] = useState<Looks>(looks);
+  return (
+    <div className={shell} onClick={onClose}>
+      <div className={card} onClick={e => e.stopPropagation()}>
+        <div className="flex items-center px-5 h-14 border-b border-[var(--line)]"><span className="text-[15px] font-semibold">{name}</span></div>
+        <div className="flex-1 overflow-y-auto px-5 py-3">
+          <LookRows parts={parts} looks={cur} onChange={setCur} defaultWidth={1} />
+          <DialogButtons onDefaults={() => setCur(Object.fromEntries(Object.entries(cur).filter(([k]) => !parts.some(p => p.key === k))))} onClose={onClose} onApply={() => onSave(cur)} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DialogButtons({ onDefaults, onClose, onApply }: { onDefaults: () => void; onClose: () => void; onApply: () => void }) {
+  return (
+    <div className="flex items-center gap-2 pt-3">
+      <button type="button" onClick={onDefaults} className="h-8 px-3 rounded-lg text-[12px] text-[var(--muted)] hover:bg-[var(--raise)]">Defaults</button>
+      <button type="button" onClick={onClose} className="ml-auto h-8 px-3 rounded-lg text-[12px] text-[var(--muted)] hover:bg-[var(--raise)]">Cancel</button>
+      <button type="button" onClick={onApply} className="h-8 px-4 rounded-lg text-[12px] font-semibold bg-[var(--accent)] text-white">Apply</button>
+    </div>
+  );
+}
+
+export function SettingsDialog({ inst, onClose, onSave }: { inst: StudyInst; onClose: () => void; onSave: (inputs: StudyInst['inputs'], look: Looks) => void }) {
   const def = studyById(inst.id)!;
   const [vals, setVals] = useState<StudyInst['inputs']>({ ...defaultInputs(def), ...inst.inputs });
+  const [looks, setLooks] = useState<Looks>(inst.look ?? {});
+  const parts = useMemo(() => partsOf(inst), [inst]);
   const field = 'h-8 w-28 rounded-lg bg-[var(--raise)] px-2.5 text-[13px] tabular-nums outline-none';
   return (
     <div className={shell} onClick={onClose}>
@@ -185,7 +277,7 @@ export function SettingsDialog({ inst, onClose, onSave }: { inst: StudyInst; onC
         <div className="flex items-center px-5 h-14 border-b border-[var(--line)]">
           <span className="text-[15px] font-semibold">{def.name}</span>
         </div>
-        <form className="flex-1 overflow-y-auto px-5 py-3 space-y-2" onSubmit={e => { e.preventDefault(); onSave(vals); }}>
+        <form className="flex-1 overflow-y-auto px-5 py-3 space-y-2" onSubmit={e => { e.preventDefault(); onSave(vals, looks); }}>
           {def.inputs.map(i => (
             <label key={i.key} className="flex items-center gap-3 py-1 text-[13px]">
               <span className="flex-1 text-[var(--muted)]">{i.label}</span>
@@ -201,11 +293,9 @@ export function SettingsDialog({ inst, onClose, onSave }: { inst: StudyInst; onC
               )}
             </label>
           ))}
-          <div className="flex items-center gap-2 pt-3">
-            <button type="button" onClick={() => setVals(defaultInputs(def))} className="h-8 px-3 rounded-lg text-[12px] text-[var(--muted)] hover:bg-[var(--raise)]">Defaults</button>
-            <button type="button" onClick={onClose} className="ml-auto h-8 px-3 rounded-lg text-[12px] text-[var(--muted)] hover:bg-[var(--raise)]">Cancel</button>
-            <button type="submit" className="h-8 px-4 rounded-lg text-[12px] font-semibold bg-[var(--accent)] text-white">Apply</button>
-          </div>
+          {parts.length > 0 && <div className="border-t border-[var(--line)] pt-2"><LookRows parts={parts} looks={looks} onChange={setLooks} /></div>}
+          <DialogButtons onDefaults={() => { setVals(defaultInputs(def)); setLooks({}); }} onClose={onClose} onApply={() => onSave(vals, looks)} />
+          <button type="submit" hidden />
         </form>
       </div>
     </div>

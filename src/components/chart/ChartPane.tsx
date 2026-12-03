@@ -43,6 +43,7 @@ import { computeStageDetail } from '@/lib/indicators/stage';
 import { cleanDrawings, TOOL_POINTS, defaultTarget, type Drawing, type DrawKind, type DrawPoint, type AlertStore } from '@/lib/chart/drawings';
 import { DrawLayer } from './drawLayer';
 import { drawStudy, computeInst, instLabel, lastValues, type StudyInst } from './studiesUi';
+import { restyle, type Looks } from '@/lib/chart/look';
 import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/lib/chart/fixture';
 import { RESAMPLED, resampleIntraday, bucketStart, clockText, secondsLeft } from '@/lib/chart/resample';
 import { getMarketDay } from '@/lib/marketCalendar';
@@ -308,6 +309,7 @@ export interface PaneProps {
   onTfChange: (id: string, tf: Tf) => void;
   onInfo: (info: PaneInfo) => void;
   toggles: Toggles; studies: StudyInst[]; setStudies: React.Dispatch<React.SetStateAction<StudyInst[]>>;
+  /** The CTT indicators' own colours on this chart (lib/chart/look). */ look?: Looks;
   onEditStudy: (uid: string) => void; onOpenIndicators: () => void;
   chartType: ChartType; scaleMode: ScaleMode; autoScale: boolean; ext: boolean;
   magnet: boolean; drawHidden: boolean; tool: Tool; setTool: (t: Tool) => void;
@@ -329,7 +331,7 @@ export interface PaneProps {
 
 const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, ref) {
   const {
-    id, sym, tf, active, multi, onActivate, onTfChange, onInfo, toggles, studies, setStudies, onEditStudy, onOpenIndicators,
+    id, sym, tf, active, multi, onActivate, onTfChange, onInfo, toggles, studies, setStudies, onEditStudy, onOpenIndicators, look = NO_LOOK,
     chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, placeStop, moveOrder, tradeAction, brief,
     compares: comparesAll, setCompares, bus, syncCross, phone = false,
   } = props;
@@ -933,6 +935,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const chart = chartRef.current, candle = candleRef.current;
     if (!chart || !candle) return;
     const c = pal.chart;
+    const lk = (key: string, color: string) => restyle(color, look[key]);
+    // A level's line is fainter than its name, unless its colour was chosen.
+    const lineOf = (key: string, color: string) => (look[key] ? lk(key, color) : fade(color, LINE_FADE));
     // Series from a chart that has since been torn down (dev double-mount, pane remount) are gone already.
     for (const s of extraRef.current) { try { chart.removeSeries(s); } catch { /* not on this chart */ } }
     extraRef.current = [];
@@ -988,8 +993,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     // Volume in its own pane under the price (owner, 1 Dec 2026), candle colours, with its 20-bar average.
     if (toggles.vol) {
       const vol = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, lastValueVisible: true, priceLineVisible: false }, 1);
-      vol.setData(shown.map(b => ({ time: b.t as UTCTimestamp, value: b.v, color: b.c >= b.o ? c.candleUp : c.candleDown })));
-      const va = chart.addSeries(LineSeries, { color: 'rgba(34,197,94,0.85)', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: { type: 'volume' } }, 1);
+      vol.setData(shown.map(b => ({ time: b.t as UTCTimestamp, value: b.v, color: b.c >= b.o ? lk('volU', c.candleUp) : lk('volD', c.candleDown) })));
+      const va = chart.addSeries(LineSeries, { color: lk('volA', 'rgba(34,197,94,0.85)'), lineWidth: look.volA?.w ?? 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: { type: 'volume' } }, 1);
       const vs: number[] = [];
       va.setData(shown.flatMap((b, i) => { vs.push(b.v); if (vs.length > 20) vs.shift(); return i < 19 ? [] : [{ time: b.t as UTCTimestamp, value: vs.reduce((x, y) => x + y, 0) / 20 }]; }));
       extraRef.current.push(vol, va);
@@ -1008,12 +1013,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
 
     if (calc) {
       // EMA Clouds: invisible lines keep the clouds inside the auto-scale (as Pine's plots do).
-      for (const cl of calc.clouds) {
+      for (const [ci, cl] of calc.clouds.entries()) {
+        const up = lk(`c${ci}u`, `${cl.spec.bull}26`), dn = lk(`c${ci}d`, `${cl.spec.bear}26`);   // 85% transparent
         const pts: { t: number; a: number; b: number; color: string }[] = [];
         for (let i = 0; i < shown.length; i++) {
           const a = cl.short[i], b = cl.long[i];
           if (a == null || b == null) continue;
-          pts.push({ t: shown[i].t, a, b, color: (a >= b ? cl.spec.bull : cl.spec.bear) + '26' });   // 85% transparent
+          pts.push({ t: shown[i].t, a, b, color: a >= b ? up : dn });
         }
         shapes.push({ kind: 'band', pts });
         for (const arr of [cl.short, cl.long]) {
@@ -1036,12 +1042,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           if (timeSet.has(T(d.orStart))) shapes.push({ kind: 'rect', t1: T(d.orStart), t2: lastT, p1: d.orh, p2: d.orl, color: col });
         }
         for (const l of levelLines(d)) {
-          const color = l.kind === 'pm' ? (l.name.startsWith('PMH') ? 'rgba(8,153,129,0.75)' : 'rgba(242,54,69,0.75)') : l.kind === 'atr' ? 'rgba(179,157,219,0.75)' : c.level;
-          topShapes.push({ kind: 'seg', t1: dayStart, p1: l.price, t2: lastT, p2: l.price, color: fade(color, LINE_FADE), width: 1, dash: SMALL_DASH });
+          const part = l.kind === 'pm' ? (l.name.startsWith('PMH') ? 'orPH' : 'orPL') : l.kind === 'atr' ? 'orA' : 'orL';
+          const base = l.kind === 'pm' ? (l.name.startsWith('PMH') ? 'rgba(8,153,129,0.75)' : 'rgba(242,54,69,0.75)') : l.kind === 'atr' ? 'rgba(179,157,219,0.75)' : c.level, color = lk(part, base);
+          topShapes.push({ kind: 'seg', t1: dayStart, p1: l.price, t2: lastT, p2: l.price, color: lineOf(part, base), width: look[part]?.w ?? 1, dash: SMALL_DASH });
           axisLabels.push({ price: l.price, color, title: l.name });
         }
         const MARK: Record<OrMark['kind'], { pos: 'aboveBar' | 'belowBar'; shape: 'arrowUp' | 'arrowDown' | 'circle'; color: string; text: string }> = {
-          ORB_UP: { pos: 'belowBar', shape: 'circle', color: '#22d3ee', text: 'ORB' }, ORB_DN: { pos: 'aboveBar', shape: 'circle', color: '#fb923c', text: 'ORB' },
+          ORB_UP: { pos: 'belowBar', shape: 'circle', color: lk('orbU', '#22d3ee'), text: 'ORB' }, ORB_DN: { pos: 'aboveBar', shape: 'circle', color: lk('orbD', '#fb923c'), text: 'ORB' },
           BREAK_UP: { pos: 'belowBar', shape: 'arrowUp', color: c.up, text: 'Break' }, FAIL_DN: { pos: 'aboveBar', shape: 'arrowDown', color: c.down, text: 'Fail' },
           BREAK_DN: { pos: 'aboveBar', shape: 'arrowDown', color: c.down, text: 'Break' }, FAIL_UP: { pos: 'belowBar', shape: 'arrowUp', color: c.up, text: 'Fail' },
           SPRING: { pos: 'belowBar', shape: 'arrowUp', color: 'rgba(132,204,22,0.7)', text: '' }, REJECT: { pos: 'aboveBar', shape: 'arrowDown', color: 'rgba(217,70,239,0.7)', text: '' },
@@ -1057,13 +1064,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       // RMVE pane.
       let pane = toggles.vol ? 2 : 1;
       if (toggles.rmve) {
-        const rme = chart.addSeries(LineSeries, { lineWidth: 2, priceLineVisible: false, lastValueVisible: true, priceFormat: { type: 'price', precision: 1, minMove: 0.1 } }, pane);
+        const rme = chart.addSeries(LineSeries, { lineWidth: look.rm1?.w ?? 2, priceLineVisible: false, lastValueVisible: true, priceFormat: { type: 'price', precision: 1, minMove: 0.1 } }, pane);
         rme.setData(shown.flatMap((b, i) => {
           const v = calc.rme[i];
           if (v == null) return [];
           const prev = i > 0 ? calc.rme[i - 1] : null;
           const rising = prev != null && v > prev;
-          return [{ time: b.t as UTCTimestamp, value: v, color: v >= 0 ? (rising ? c.up : '#5b7cfa') : (rising ? '#e8b931' : c.down) }];
+          return [{ time: b.t as UTCTimestamp, value: v, color: v >= 0 ? (rising ? lk('rm1', c.up) : lk('rm2', '#5b7cfa')) : (rising ? lk('rm3', '#e8b931') : lk('rm4', c.down)) }];
         }));
         for (const [p, col, st] of [[0, c.border, LineStyle.Solid], [70, 'rgba(240,86,106,0.4)', LineStyle.Dashed], [-70, 'rgba(61,220,151,0.4)', LineStyle.Dashed]] as const) {
           rme.createPriceLine({ price: p, color: col, lineStyle: st, lineWidth: 1, axisLabelVisible: false });
@@ -1084,10 +1091,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         pane++;
       }
       if (toggles.rmv) {
-        const rmv = chart.addSeries(LineSeries, { lineWidth: 2, priceLineVisible: false, priceFormat: { type: 'price', precision: 1, minMove: 0.1 } }, pane);
+        const rmv = chart.addSeries(LineSeries, { lineWidth: look.rv1?.w ?? 2, priceLineVisible: false, priceFormat: { type: 'price', precision: 1, minMove: 0.1 } }, pane);
         rmv.setData(shown.flatMap((b, i) => {
           const v = calc.rmv[i];
-          return v == null ? [] : [{ time: b.t as UTCTimestamp, value: v, color: v <= 20 ? '#d16bf7' : v >= 70 ? '#f08a4b' : '#5b9cf6' }];
+          return v == null ? [] : [{ time: b.t as UTCTimestamp, value: v, color: v <= 20 ? lk('rv1', '#d16bf7') : v >= 70 ? lk('rv3', '#f08a4b') : lk('rv2', '#5b9cf6') }];
         }));
         for (const [p, col] of [[20, 'rgba(209,107,247,0.45)'], [10, 'rgba(209,107,247,0.22)'], [5, 'rgba(209,107,247,0.22)'], [70, 'rgba(240,138,75,0.45)']] as const) {
           rmv.createPriceLine({ price: p, color: col, lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: false });
@@ -1119,7 +1126,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     // BDRD: dots as markers, levels as lines (active ones with an axis label), the weekly green line.
     if (bdrdOut && shown.length) {
       const lastT = shown[shown.length - 1].t, firstT = shown[0].t;
-      const BD = '#2b5bf9', RD = '#ef4444';
+      const BD = lk('bd', '#2b5bf9'), RD = lk('rd', '#ef4444');
       for (const d of bdrdOut.baseDots) {
         if (!d.visible) continue;
         const t = T(d.t);
@@ -1131,21 +1138,21 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (!d.visible) continue;
         const t = T(d.t);
         if (!timeSet.has(t)) continue;
-        marks.push({ time: t as UTCTimestamp, position: d.kind === 'BD' ? 'belowBar' : 'aboveBar', shape: 'circle', color: d.kind === 'BD' ? 'rgba(96,165,250,0.75)' : 'rgba(248,113,113,0.75)', size: 0.4 });
+        marks.push({ time: t as UTCTimestamp, position: d.kind === 'BD' ? 'belowBar' : 'aboveBar', shape: 'circle', color: d.kind === 'BD' ? (look.bd ? BD : 'rgba(96,165,250,0.75)') : look.rd ? RD : 'rgba(248,113,113,0.75)', size: 0.4 });
         addMarkTip(t, d.tip);
       }
       for (const l of bdrdOut.levels) {
         if (!l.visible) continue;
         const t1 = Math.max(firstT, T(l.fromT)), t2 = l.toT != null ? Math.min(lastT, T(l.toT)) : lastT;
         if (t2 < t1) continue;
-        const col = l.kind === 'BD' ? (l.broken ? 'rgba(43,91,249,0.45)' : 'rgba(43,91,249,0.9)') : (l.broken ? 'rgba(239,68,68,0.45)' : 'rgba(239,68,68,0.9)');
-        topShapes.push({ kind: 'seg', t1, p1: l.price, t2, p2: l.price, color: fade(col, LINE_FADE), width: l.active ? 1.5 : 1, dash: SMALL_DASH });
+        const part = l.kind === 'BD' ? 'bd' : 'rd', base = l.kind === 'BD' ? (l.broken ? 'rgba(43,91,249,0.45)' : 'rgba(43,91,249,0.9)') : (l.broken ? 'rgba(239,68,68,0.45)' : 'rgba(239,68,68,0.9)'), col = lk(part, base);
+        topShapes.push({ kind: 'seg', t1, p1: l.price, t2, p2: l.price, color: lineOf(part, base), width: l.active ? 1.5 : 1, dash: SMALL_DASH });
         if (l.active) axisLabels.push({ price: l.price, color: col, title: l.label ?? `${l.tf} ${l.kind}`, col: 1 });
       }
       const g = bdrdOut.glb;
       if (g?.visible) {
-        topShapes.push({ kind: 'seg', t1: Math.max(firstT, T(g.fromT)), p1: g.price, t2: lastT, p2: g.price, color: 'rgba(34,197,94,0.85)', width: 1.5, dash: SMALL_DASH });
-        axisLabels.push({ price: g.price, color: 'rgba(34,197,94,0.85)', title: g.label || 'GLB', col: 1 });
+        topShapes.push({ kind: 'seg', t1: Math.max(firstT, T(g.fromT)), p1: g.price, t2: lastT, p2: g.price, color: lk('glb', 'rgba(34,197,94,0.85)'), width: 1.5, dash: SMALL_DASH });
+        axisLabels.push({ price: g.price, color: lk('glb', 'rgba(34,197,94,0.85)'), title: g.label || 'GLB', col: 1 });
       }
       /* The strongest support and resistance (the right panel's BDRD summary), marked on the chart
          as a shaded band with edge lines across the whole view (owner, 30 Nov 2026). A one-level
@@ -1173,15 +1180,15 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (!z) continue;
         const pad = Math.max(0, lastPx * 0.0006 - (z.hi - z.lo) / 2);
         const hi = z.hi + pad, lo = z.lo - pad;
-        shapes.push({ kind: 'rect', t1: firstT, t2: lastT, p1: hi, p2: lo, color: `rgba(${rgb},0.045)` });   // halved (owner, 1 Dec 2026)
-        for (const p of [hi, lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: `rgba(${rgb},0.22)`, width: 1 });
+        shapes.push({ kind: 'rect', t1: firstT, t2: lastT, p1: hi, p2: lo, color: lk(name === 'RES' ? 'zR' : 'zS', `rgba(${rgb},0.045)`) });   // halved (owner, 1 Dec 2026)
+        for (const p of [hi, lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: restyle(`rgba(${rgb},0.22)`, look[name === 'RES' ? 'zR' : 'zS']?.c ? { c: look[name === 'RES' ? 'zR' : 'zS'].c } : undefined), width: 1 });
         axisLabels.push({ price: (hi + lo) / 2, color: `rgba(${rgb},0.95)`, title: `● ${name}`, col: 1, zone: true });   // RES / SUP (owner, 1 Dec 2026); the right panel has the detail
       }
     }
 
     if (toggles.brief) {
       for (const l of bLevels) {
-        const bc = light ? 'rgba(109,92,232,0.7)' : 'rgba(180,167,255,0.7)';
+        const bc = lk('brf', light ? 'rgba(109,92,232,0.7)' : 'rgba(180,167,255,0.7)');
         linesRef.current.push(candle.createPriceLine({ price: l.price, color: bc, lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: false, title: '' }));
         axisLabels.push({ price: l.price, color: bc, title: `Brief · ${l.label}` });
       }
@@ -1266,7 +1273,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       chart.timeScale().setVisibleLogicalRange({ from, to: n + pad });
       fitFromRef.current = from; touchedRef.current = false;
     }
-  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut]);
+  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look]);
 
   /* Crypto ticks in real time (owner, 1 Dec 2026: "it should be real time"): Coinbase's public
      WebSocket ticker, straight from the browser (no key, no server, no KV). Each trade updates the
@@ -2167,6 +2174,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
 });
 
 const NO_COMPARES: string[] = [];
+const NO_LOOK: Looks = {};
 
 export default ChartPane;
 
