@@ -104,6 +104,30 @@ export function recentEdge(view: Bar[], atrC: number | null, side: StopSide, las
   }
   return null;
 }
+/** Where a stop goes under the last 12, 11 … 1 finished candles of today (over them for a short): each one closer to the price than
+ *  the one before. ⇧P walks along these once a stop is working (owner, 3 Dec 2026: "shift P should move by candles"). */
+export function candleStops(finished: Bar[], atrC: number | null, side: StopSide, last: number): { n: number; stop: number }[] {
+  if (!(atrC != null && atrC > 0) || !finished.length || !(last > 0)) return [];
+  const day = etClock(finished[finished.length - 1].t).date, long = side === 'long', s = long ? 1 : -1;
+  const all: { n: number; stop: number }[] = [];
+  let edge = long ? Infinity : -Infinity;
+  for (let n = 1; n <= 12; n++) {
+    const b = finished[finished.length - n];
+    if (!b || etClock(b.t).date !== day) break;
+    edge = long ? Math.min(edge, b.l) : Math.max(edge, b.h);
+    const stop = dodgeRound(stopTick(edge - s * Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01), s), side);
+    if (stop > 0 && s * (last - stop) >= last * 0.001) all.push({ n, stop });
+  }
+  const out: { n: number; stop: number }[] = [];
+  for (const x of all.reverse()) if (!out.length || s * (x.stop - out[out.length - 1].stop) > 0.004) out.push(x); else out[out.length - 1] = x;
+  return out;
+}
+/** The next stop up from the one working: under 2 candles first, then 1; null when it is already there. */
+export function nextCandleStop(steps: { n: number; stop: number }[], had: number, side: StopSide): { n: number; stop: number } | null {
+  const s = side === 'long' ? 1 : -1, up = steps.filter(x => s * (x.stop - had) > 0.004);
+  return up.find(x => x.n <= 2) ?? up[up.length - 1] ?? null;
+}
+
 /** In this chart's own candles (14-bar ATR); RANGE_BACK in candles. */
 export const RANGE_TALL = 0.6, RANGE_WICK = 0.15, RANGE_PAD = 0.05, RANGE_BACK = 12;
 
@@ -195,11 +219,12 @@ export function collectLevels(side: StopSide, x: {
 }
 
 /** Both sides for a chart. The daily ATR uses finished days only. */
-export function smartStops(x: { view: Bar[]; daily: Bar[]; kind: keyof typeof STOP_RANGE; today: DayLevels | null | undefined; bdrd: { p: number; tf: string; w: number }[]; last: number | null }): { long: SmartResult; short: SmartResult } {
+export function smartStops(x: { view: Bar[]; daily: Bar[]; kind: keyof typeof STOP_RANGE; today: DayLevels | null | undefined; bdrd: { p: number; tf: string; w: number }[]; last: number | null }): { long: SmartResult; short: SmartResult; steps: Record<StopSide, { n: number; stop: number }[]> } {
   const done = x.daily.slice(0, -1);
   const end = (a: (number | null)[]) => (a.length ? a[a.length - 1] : null);
   const atrD = done.length >= 20 ? end(atrOf(done, 14)) : null, atrC = x.view.length >= 20 ? end(atrOf(x.view, 14)) : null;
   const m = x.view.length && x.kind === 'intraday' ? etClock(x.view[x.view.length - 1].t).mins : 720, early = m < 600 || m >= 960;
   const of = (side: StopSide) => smartStop({ side, range: x.kind === 'intraday' ? tightRange(x.view, atrC, side, x.last ?? 0) : null, recent: x.kind === 'intraday' ? recentEdge(x.view, atrC, side, x.last ?? 0) : null, last: x.last ?? 0, atrD, atrC, kind: x.kind, early, levels: collectLevels(side, { view: x.view, daily: done, intraday: x.kind === 'intraday', today: x.today, bdrd: x.bdrd }) });
-  return { long: of('long'), short: of('short') };
+  const steps = (side: StopSide) => (x.kind === 'intraday' ? candleStops(x.view.slice(0, -1), atrC, side, x.last ?? 0) : []);
+  return { long: of('long'), short: of('short'), steps: { long: steps('long'), short: steps('short') } };
 }

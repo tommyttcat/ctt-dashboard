@@ -27,7 +27,7 @@ import { vpci as runVpci, VPCI_TONE_COLOR, type VpciResult } from '@/lib/chart/v
 import VpciSettings, { useVpciOpts } from './VpciSettings';
 import InfoDot from '@/components/InfoDot';
 import { bdrd as runBdrd, type BdrdResult, type BdrdClusterRow } from '@/lib/chart/bdrd';
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   createChart, createSeriesMarkers, createTextWatermark, CandlestickSeries, BarSeries, AreaSeries, BaselineSeries, HistogramSeries, LineSeries, CrosshairMode, LineStyle, PriceScaleMode, TrackingModeExitMode,
   type IChartApi, type ISeriesApi, type IPriceLine, type ISeriesMarkersPluginApi, type SeriesMarker, type Time, type UTCTimestamp,
@@ -51,7 +51,8 @@ import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
 import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
 import EarningsMarks from './EarningsMarks';
-import { offRound, smartStops, type SmartResult } from '@/lib/chart/smartStop';
+import { offRound, smartStops } from '@/lib/chart/smartStop';
+import { getTrails, serverTrails, subscribeTrails } from '@/lib/chart/trailer';
 
 /* ---- shared definitions (the workspace imports these) ---------------------------------------- */
 
@@ -285,7 +286,7 @@ export interface PaneInfo {
   /** the chart timeframe's own active BD / RD levels (the cluster row for it says only 'base') */
   bdrdBase: { price: number; broken: boolean }[];
   /** where a smart stop would go now, for a long and for a short (lib/chart/smartStop); null off the active pane */
-  smart: { long: SmartResult; short: SmartResult } | null;
+  smart: ReturnType<typeof smartStops> | null;
   /** VPCI's readings for the last bar */
   vpci: (Omit<VpciResult['cells'][number], 'key'> & { key: string })[] | null;
   deleteDrawing: (id: string) => void; selectDrawing: (id: string | null) => void; clearDrawings: () => void;
@@ -352,6 +353,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
      a dashed line per order at its limit / stop, pending included, and a solid line at the position's average. */
   const [broker, setBroker] = useState<BrokerState>({ orders: [], positions: [] });
   useEffect(() => subscribeBroker(setBroker), []);
+  const trailing = !!useSyncExternalStore(subscribeTrails, getTrails, serverTrails)[sym];
   // `o`: the working order a line stands for, so a drag can move it (owner, 1 Dec 2026: "slidable in the chart").
   const brokerLines = useRef<{ s: ISeriesApi<SeriesType>; l: ReturnType<ISeriesApi<SeriesType>['createPriceLine']>; price: number; o?: { id: string; side: string; type: string; limit: number | null; stop: number | null } }[]>([]);
   const [rangeTick, setRangeTick] = useState(0);
@@ -1459,7 +1461,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const left = (o.qty ?? 0) - (o.filled ?? 0);
       const kind = o.type === 'limit' ? 'limit' : o.type === 'stop' ? 'stop' : o.type === 'stop_limit' ? 'stop limit' : o.type;
       const color = o.side === 'buy' ? BLUE : RED;
-      add(px, color, { qty: String(left), text: `${o.side === 'buy' ? 'Buy' : 'Sell'} ${kind}`, textColor: color, dash: o.type === 'stop' || o.type === 'stop_limit' ? [] : [8, 3, 2, 3], pos: false },   // stops solid (owner, 3 Dec 2026)
+      add(px, color, { qty: String(left), text: trailing && o.type === 'stop' ? 'Trailing stop' : `${o.side === 'buy' ? 'Buy' : 'Sell'} ${kind}`, textColor: color, dash: o.type === 'stop' || o.type === 'stop_limit' ? [] : [8, 3, 2, 3], pos: false },   // stops solid (owner, 3 Dec 2026)
         { id: o.id, side: o.side, type: o.type, limit: o.limit, stop: o.stop });
     }
     const p = broker.positions.find(x => x.symbol === sym);
@@ -1469,7 +1471,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     }
     brokerTags.current.items = items;
     drawBrokerTags();
-  }, [broker, sym, light, pal, chartType, chartGen, barsKey, drawBrokerTags, livePl]);
+  }, [broker, sym, light, pal, chartType, chartGen, barsKey, drawBrokerTags, livePl, trailing]);
   // The amount moves with every tick (owner, 3 Dec 2026: "slow at updating"): the broker's own only comes every 15 s.
   useEffect(() => {
     const bt = brokerTags.current, tag = bt?.items.find(x => x.id === 'pos'), p = broker.positions.find(x => x.symbol === sym);

@@ -44,8 +44,10 @@ import TopTabs from './TopTabs';
 import { sampleListings, watchListings } from '@/lib/chart/newListings';
 import DashPanel from './DashPanel';
 import dynamic from 'next/dynamic';
-import { subscribeBroker, type BusPos } from '@/lib/chart/brokerBus';
+import { subscribeBroker, type BusOrder, type BusPos } from '@/lib/chart/brokerBus';
 import { getSmartPrefs } from '@/lib/chart/smartPrefs';
+import { nextCandleStop } from '@/lib/chart/smartStop';
+import { getTrails, inHours, runTrailer, startTrail, stopTrail, trailerLeads } from '@/lib/chart/trailer';
 import type { RmveBar } from '@/lib/chart/indicators';
 import { regimeColor, regimeWord } from '@/lib/chart/regime';
 import { stageHex } from '@/lib/indicators/stage';
@@ -62,7 +64,7 @@ import Watchlists, { CardsHarvester } from './Watchlists';
 import TodayEvents from './TodayEvents';
 import TradePanel from './TradePanel';
 import ChartPane, {
-  TFS, tfOf, CHART_TYPES, RANGES, COMPARE_COLORS, DEFAULT_TOGGLES, PALETTE, TOOLS, createPaneBus, fmt, rid, intraday,
+  TFS, TF_MIN, tfOf, CHART_TYPES, RANGES, COMPARE_COLORS, DEFAULT_TOGGLES, PALETTE, TOOLS, createPaneBus, fmt, rid, intraday,
   IconGrid, IconSearch, IconPanel, IconSun, IconMoon, IconMagnet, IconUndo, IconRedo, IconEye, IconTrash, IconCandles,
   IconCompare, IconCamera, IconX, IconLayers, IconLayout,
   type Tf, type ChartType, type ScaleMode, type Toggles, type Tool, type PaneInfo, type PaneHandle, type TradeAction,
@@ -653,7 +655,8 @@ export default function CttChart() {
   /* ⇧P / Protect: a stop on the whole position at the smart stop (owner, 2 Dec 2026). The server never
      swaps a tighter stop for it; nothing held → it only says where it would go. */
   const posRef = useRef<BusPos[]>([]);
-  useEffect(() => subscribeBroker(s => { posRef.current = s.positions; }), []);
+  const ordRef = useRef<BusOrder[]>([]);
+  useEffect(() => subscribeBroker(s => { posRef.current = s.positions; ordRef.current = s.orders; }), []);
   const protectRef = useRef<() => void>(() => {});
   protectRef.current = async () => {
     const p = piRef.current;
@@ -663,10 +666,20 @@ export default function CttChart() {
     if (!held && !fixture) {   // just bought: the panel's copy is up to 15 s old, so ask the broker
       const fresh = await fetch('/api/admin/broker', { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
       held = ((fresh?.positions ?? []) as BusPos[]).find(x => x.symbol === sym);
+      if (Array.isArray(fresh?.orders)) ordRef.current = fresh.orders as BusOrder[];
       if (piRef.current?.sym !== sym) { setFlash('Ticker changed — not sent'); return; }
     }
     const qty = held?.qty ?? 0;
-    const r = p.smart[qty < 0 || (!qty && getSmartPrefs().side === 'short') ? 'short' : 'long'];
+    const side = qty < 0 || (!qty && getSmartPrefs().side === 'short') ? 'short' as const : 'long' as const;
+    let r = p.smart[side];
+    /* A stop is already working: ⇧P moves it by candles — under the last 2, then the last 1 — and never back (owner, 3 Dec 2026). */
+    const had = qty ? ordRef.current.find(o => o.symbol === sym && o.side === (side === 'long' ? 'sell' : 'buy') && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel')?.stop ?? null : null;
+    const closer = (v: number) => had != null && (side === 'long' ? v > had + 0.004 : v < had - 0.004);
+    if (had != null && p.smart.steps[side].length) {
+      const next = nextCandleStop(p.smart.steps[side], had, side);
+      if (!next && !(r.ok && closer(r.stop))) { setFlash(`${sym} stop ${had.toFixed(2)} is already as close as the last candle allows`); return; }
+      if (next) r = { ok: true, side, stop: next.stop, names: [next.n === 1 ? 'the last candle' : `the last ${next.n} candles`], zone: [next.stop, next.stop], dist: Math.abs(p.last - next.stop), pct: (Math.abs(p.last - next.stop) / p.last) * 100, atrs: 0, past: 0 };
+    }
     if (!r.ok) { setFlash(`No Smart STP for ${sym}: ${r.why}`); return; }
     const where = `${r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2)} (${r.side === 'long' ? 'below' : 'above'} ${r.names.join(' + ')})`;
     if (!qty) { setFlash(`No ${sym} position. A Smart STP would go at ${where}`); return; }
@@ -678,13 +691,29 @@ export default function CttChart() {
       .then(x => x.json()).then(j => setFlash(j.message || 'Not sent')).catch(() => setFlash('Not sent — network error'))
       .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
   };
+  /* ⇧T: the stop trails under the last two candles of this chart, candle by candle (lib/chart/trail, trailer); ⇧T again is off. */
+  useEffect(() => { if (!fixture) runTrailer(setFlash); }, [fixture]);
+  const trailRef = useRef<() => void>(() => {});
+  trailRef.current = async () => {
+    const min = TF_MIN[tf];
+    if (getTrails()[sym]) { stopTrail(sym); setFlash(`Trailing ${sym} is off — the stop stays where it is`); return; }
+    if (isBreadthSym(sym) || !min) { setFlash(min ? 'Nothing to trail here' : 'Trailing needs a minute chart (3m to 65m)'); return; }
+    if (fixture) { setFlash(`Sample mode · trailing ${sym} (not sent)`); return; }
+    if (!trailerLeads()) { setFlash('Another TapeDeck tab runs the trailing stops — press ⇧T there'); return; }
+    const fresh = await fetch('/api/admin/broker', { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+    const held = ((fresh?.positions ?? []) as BusPos[]).find(x => x.symbol === sym);
+    if (!fresh?.account) { setFlash('Could not read the broker — trailing is not on'); return; }
+    if (!held?.qty) { setFlash(`No ${sym} position to trail`); return; }
+    setFlash(`Trailing ${sym}: under the last 2 candles of the ${tf} chart${inHours() ? '' : ' · starts at 9:30'}`);
+    startTrail({ s: sym, tf, min, side: held.qty < 0 ? 'short' : 'long', env: fresh.env ?? '', since: Date.now() });
+  };
   useEffect(() => { const f = () => protectRef.current(); window.addEventListener('ctt-smart-stop', f); return () => window.removeEventListener('ctt-smart-stop', f); }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       /* The Trade panel's number boxes and dropdowns (data-hotkeys="pass") let the trading hotkeys through — focus
          stayed in "Hotkey shares" after typing, so ⇧L / ⇧B did nothing (owner, 1 Dec 2026). Those boxes take digits only. */
-      const pass = (e.target as HTMLElement)?.dataset?.hotkeys === 'pass' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[bsflxqpBSFLXQP]$/.test(e.key);
+      const pass = (e.target as HTMLElement)?.dataset?.hotkeys === 'pass' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[bsflxqptBSFLXQPT]$/.test(e.key);
       if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && !pass) return;
       // ⇧Q share entry: while it is open only digits, ⌫, ⏎ and Esc count, so a stray ⇧B can't fire mid-typing.
       if (qtyTypeRef.current != null) {
@@ -760,6 +789,7 @@ export default function CttChart() {
         return;
       }
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[pP]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) protectRef.current(); return; }
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[tT]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) trailRef.current(); return; }
       if (e.shiftKey && /^[bsfBSF]$/.test(e.key) && !tfTypeRef.current) {
         e.preventDefault();
         const c = e.key.toUpperCase();
@@ -1549,7 +1579,7 @@ function Meter({ label, value, min, max, zones, word, tip }: { label: string; va
 /** The Help list. Keep it in step with the key handler above. */
 const HELP: [string, [string, string][]][] = [
   ['Chart', [['Type letters', 'Find a ticker'], ['65 then ⏎', 'Change timeframe'], ['↑ ↓', 'Next ticker, from list to list'], ['⌘ ↑ ↓', 'Zoom in / out'], ['⌘ ← →', 'Scroll the chart'], ['⇧ ↑ ↓', 'Switch chart tabs'], ['/', 'Indicators'], ['Esc', 'Cancel or close']]],
-  ['Trade', [['⇧ B', 'Buy'], ['⇧ S', 'Sell'], ['⇧ F', 'Flatten (close the position)'], ['⇧ L', 'Limit mode on / off'], ['⇧ X then click', 'Stop order at that price'], ['⇧ P', 'Protect: Smart STP on the position'], ['⇧ Q', 'Set hotkey shares']]],
+  ['Trade', [['⇧ B', 'Buy'], ['⇧ S', 'Sell'], ['⇧ F', 'Flatten (close the position)'], ['⇧ L', 'Limit mode on / off'], ['⇧ X then click', 'Stop order at that price'], ['⇧ P', 'Protect: Smart STP, then up by candles'], ['⇧ T', 'Trailing stop on / off (last 2 candles)'], ['⇧ Q', 'Set hotkey shares']]],
   ['Draw', [['⌥ T', 'Trend line'], ['⌥ H', 'Horizontal line'], ['⌥ V', 'Vertical line'], ['⌥ F', 'Fib retracement'], ['Delete', 'Remove the selected drawing'], ['⌘ Z / ⇧⌘ Z', 'Undo / redo']]],
   ['More', [['⌥ A', 'Alert at a price'], ['⌥ W', 'Add or remove favorite'], ['⌥ R', 'Reset all charts'], ['⌥ L', 'Log scale'], ['⌥ P', 'Percent scale'], ['⌥ I', 'Flip the scale'], ['⌥ S', 'Save a picture']]],
 ];
