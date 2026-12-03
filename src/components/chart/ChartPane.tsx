@@ -1476,7 +1476,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   // An inactive pane keeps no selection (Delete and the toolbar act on the active pane).
   useEffect(() => { if (!active) setSelected(null); }, [active]);
 
-  const panState = useRef<{ v: { x: number; y: number; at: number; touch: boolean; on?: boolean; lx?: number; ly?: number } | null; easing: number; frozen: boolean; wheelEnd?: ReturnType<typeof setTimeout> }>({ v: null, easing: 0, frozen: false });
+  const panState = useRef<{ v: { x: number; y: number; at: number; touch: boolean; on?: boolean; lx?: number; ly?: number } | null; easing: number; frozen: boolean; axis: boolean; wheelEnd?: ReturnType<typeof setTimeout> }>({ v: null, easing: 0, frozen: false, axis: false });
   useEffect(() => {   // another ticker / timeframe: a fit still easing belongs to the old one
     const P = panState.current;
     if (P.easing) cancelAnimationFrame(P.easing);
@@ -1597,6 +1597,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
       const at = local(e);
+      // A press on the price axis itself: see keepScale.
+      P.axis = !!at && at.x > (chartRef.current?.timeScale().width() ?? Infinity) && at.y >= 0 && at.y <= (chartRef.current?.panes()[0]?.getHeight() ?? 0);
       if (!at || !at.inPane) return;
       const t = toolRef.current;
       const th = t === 'none' && tradeAction ? brokerTags.current?.prim.hitTrade(at.x, at.y) : null;
@@ -1657,7 +1659,18 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       el.setPointerCapture?.(e.pointerId);
     };
 
+    /* A price scale stretched by its axis stays as it was set (owner, 3 Dec 2026: "then click in to move the chart, it stalls and
+       resets"): moving or zooming the chart no longer fits it again. Double-click on the axis, Auto, ⌥R or a new ticker does. */
+    const keepScale = () => {
+      const ps = chartRef.current?.priceScale('right');
+      if (!ps || ps.options().autoScale) return;
+      if (P.easing) { cancelAnimationFrame(P.easing); P.easing = 0; }
+      clearTimeout(P.wheelEnd);
+      P.frozen = false; manualYRef.current = true;
+    };
+    const onDblAxis = () => setTimeout(() => { if (chartRef.current?.priceScale('right').options().autoScale) { P.frozen = false; manualYRef.current = false; } }, 0);
     const onMove = (e: PointerEvent) => {
+      if (P.axis && (e.buttons & 1)) keepScale();
       const at = local(e);
       const layer = layerRef.current;
       if (!at || !layer) return;
@@ -1739,6 +1752,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     };
 
     const onUp = () => {
+      if (P.axis) { P.axis = false; keepScale(); }
       // Mostly sideways → fit the price scale again, once, eased. Clearly up or down → it stays where it was put.
       if (P.v?.on) { const dx = Math.abs((P.v.lx ?? P.v.x) - P.v.x), dy = Math.abs((P.v.ly ?? P.v.y) - P.v.y); if (dy <= 40 || dy <= 0.5 * dx) thawY(P.v.touch); else P.frozen = false; }
       P.v = null;
@@ -1796,11 +1810,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       e.target?.dispatchEvent(one);
     };
     el.addEventListener('wheel', onWheel, { capture: true, passive: false });
+    el.addEventListener('dblclick', onDblAxis);
     el.addEventListener('pointerdown', onDown, true);
     el.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);   // the system took the touch: a drag left open kept the chart locked
-    return () => { el.removeEventListener('wheel', onWheel, { capture: true }); window.removeEventListener('pointercancel', onUp); el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
+    return () => { el.removeEventListener('dblclick', onDblAxis); el.removeEventListener('wheel', onWheel, { capture: true }); window.removeEventListener('pointercancel', onUp); el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
   }, [magnet, sym, selected, commit, addAlert, placeStop, moveOrder, tradeAction, setTool, drawBrokerTags, phone]);
 
   const screenshot = useCallback(() => {
