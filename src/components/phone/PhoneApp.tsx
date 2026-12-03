@@ -3,7 +3,7 @@
 /* components/phone/PhoneApp.tsx — TapeDeck on the phone, the app at /tapedeck/phone (owner, 2 Dec 2026: "something I can look at when I'm on my
  * phone… only need to see one chart at a time"). Five screens built from the big chart's own parts:
  *   Market  QQQ / SPY dots, Market, Sectors, Favorites       Movers  Top Catalysts, Top Movers, $Vol Summary
- *   Chart   one chart (VPCI Day Trader Mobile), scans, RS, stage, RMVE, Smart STP, newest headline, Buy / Sell
+ *   Chart   one chart (VPCI Day Trader Mobile), Favorites (folded), scans, RS, stage, newest headline, Buy / Sell (no RMVE or Smart STP: owner)
  *   Trades  account, positions, ticket, orders (everything asks first: ./confirm)
  *   Alerts  Sum Alerts, Econ Events, Earnings, Large Orders, price alerts
  * Every screen stays mounted, so going back keeps its place and the chart is ready. Order lines can't be dragged here.
@@ -20,8 +20,6 @@ import EarningsBody from '@/components/chart/EarningsPane';
 import LargeOrdersBody from '@/components/chart/LargeOrdersPane';
 import { sampleListings, watchListings } from '@/lib/chart/newListings';
 import { subscribeBroker, type BusPos } from '@/lib/chart/brokerBus';
-import { getSmartPrefs, serverSmartPrefs, subscribeSmartPrefs } from '@/lib/chart/smartPrefs';
-import { regimeColor, regimeWord } from '@/lib/chart/regime';
 import { stageHex } from '@/lib/indicators/stage';
 import { VPCI_TONE_COLOR } from '@/lib/chart/vpci';
 import type { AlertStore } from '@/lib/chart/drawings';
@@ -125,7 +123,7 @@ export default function PhoneApp() {
   const root = useRef<HTMLDivElement>(null);
   const at = useRef<{ list: string; t: string } | null>(null);
   const step = (dir: 1 | -1) => {
-    const rows = [...(root.current?.querySelectorAll<HTMLElement>('[data-wl-row]') ?? [])];
+    const rows = [...(root.current?.querySelectorAll<HTMLElement>('[data-wl-row]') ?? [])].filter(r => !favSlot?.contains(r));   // the Chart tab's Favorites repeats Market's
     if (!rows.length) return;
     const a = at.current;
     let i = a && a.t === sym ? rows.findIndex(r => r.dataset.wlRow === sym && r.dataset.wlList === a.list) : -1;
@@ -137,6 +135,7 @@ export default function PhoneApp() {
     at.current = { list: rows[n].dataset.wlList ?? '', t: rows[n].dataset.wlRow! };
     go(rows[n].dataset.wlRow!);
   };
+  const [favSlot, setFavSlot] = useState<HTMLDivElement | null>(null);   // where the Chart tab's Favorites is drawn
   const touch = useRef<{ x: number; y: number } | null>(null);
   const [find, setFind] = useState<string | null>(null);   // typing a ticker
 
@@ -158,8 +157,6 @@ export default function PhoneApp() {
   const [pos, setPos] = useState<BusPos[]>([]);
   useEffect(() => subscribeBroker(s => setPos(s.positions)), []);
   const held = pos.find(x => x.symbol === sym), qty = held?.qty ?? 0;
-  const prefs = useSyncExternalStore(subscribeSmartPrefs, getSmartPrefs, serverSmartPrefs);
-  const stp = pi?.smart ? pi.smart[qty > 0 ? 'long' : qty < 0 ? 'short' : prefs.side] : null;
   const protect = useRef<() => void>(noop);
   protect.current = async () => {
     const r = pi?.smart?.[qty < 0 ? 'short' : 'long'], last = pi?.last;
@@ -198,7 +195,7 @@ export default function PhoneApp() {
         <div className="relative min-h-0 flex-1">
           {/* Market and Movers are one list component, so the swipe order runs through both. */}
           <div className={`absolute inset-0 ${scroll} ${tab === 'market' || tab === 'movers' ? '' : 'invisible pointer-events-none'}`}>
-            <Watchlists phone show={tab === 'movers' ? 'movers' : 'market'} current={sym} onPick={go} fixture={fixture} favorites={favs} onRemoveFav={toggleFav} />
+            <Watchlists phone show={tab === 'movers' ? 'movers' : 'market'} current={sym} onPick={go} fixture={fixture} favorites={favs} onRemoveFav={toggleFav} favSlot={favSlot} />
           </div>
 
           {/* ---- Chart ---- */}
@@ -237,6 +234,7 @@ export default function PhoneApp() {
             </div>
             {!full && (
               <div className={`shrink-0 max-h-[46%] ${scroll} border-t border-[var(--line)]`}>
+                <div ref={setFavSlot} className="px-2 py-1.5 text-[12px]" />
                 <div className="grid bg-[var(--raise)] px-1 pt-1.5 pb-1 text-center tabular-nums" style={{ gridTemplateColumns: `repeat(${VPCI_KEYS.length}, minmax(0, 1fr))` }}>
                   {VPCI_KEYS.map(k => { const c = cells.find(x => x.key === k); return (
                     <button key={k} onClick={() => setTipKey(t => (t === k ? null : k))} className={`min-w-0 rounded ${tipKey === k ? 'bg-[var(--panel)]' : ''}`}>
@@ -250,15 +248,13 @@ export default function PhoneApp() {
                   <Line k="Scans" v={!pi?.ctx ? 'Loading…' : pi.ctx.hits.length === 0 ? 'Not on any list today' : pi.ctx.hits.map(h => `${h.label}${h.tier ? ` ${h.tier}` : ''} ${h.checks.filter(c => c[1]).length}/${h.checks.length}`).join(' · ')}
                     color={pi?.ctx?.hits[0]?.tier === 'green' ? 'var(--up)' : pi?.ctx?.hits[0]?.tier === 'yellow' ? 'var(--warn)' : undefined} />
                   <Line k="RS · Stage" v={<>{pi?.ctx?.rs ?? '—'} · <span style={{ color: pi?.stage ? stageHex(pi.stage.label) : undefined }}>{pi?.stage?.short || '—'}</span></>} />
-                  <Line k="RMVE" v={regimeWord(pi?.lastReg?.regime)} color={regimeColor(pi?.lastReg?.regime, 'var(--text)')} />
-                  <Line k="Smart STP" v={!stp ? '—' : stp.ok ? `${stp.stop < 1 ? stp.stop.toFixed(4) : stp.stop.toFixed(2)}  ${stp.side === 'long' ? '−' : '+'}${stp.pct.toFixed(1)}%` : 'No level fits'} color={stp?.ok ? 'var(--warn)' : undefined} />
                   {head && (head.url
                     ? <a href={head.url} target="_blank" rel="noopener noreferrer" className="block border-t border-[var(--line)] pt-1.5 text-[12px] leading-[1.4] line-clamp-2"><span className="text-[var(--muted)]">{ago(head.publishedUtc)} · </span>{head.title}</a>
                     : <p className="border-t border-[var(--line)] pt-1.5 text-[12px] leading-[1.4] line-clamp-2"><span className="text-[var(--muted)]">{ago(head.publishedUtc)} · </span>{head.title}</p>)}
                 </div>
                 <div className="sticky bottom-0 flex gap-2 bg-[var(--bg)] px-3 pb-2 pt-1">
-                  <button onClick={() => trade('buy')} className="h-11 flex-1 rounded-xl bg-[var(--up)] text-[15px] font-semibold text-white">Buy</button>
-                  <button onClick={() => trade('sell')} className="h-11 flex-1 rounded-xl bg-[var(--down)] text-[15px] font-semibold text-white">Sell</button>
+                  <button onClick={() => trade('buy')} className="h-9 flex-1 rounded-lg bg-[var(--up)] text-[13px] font-semibold text-white">Buy</button>
+                  <button onClick={() => trade('sell')} className="h-9 flex-1 rounded-lg bg-[var(--down)] text-[13px] font-semibold text-white">Sell</button>
                 </div>
               </div>
             )}

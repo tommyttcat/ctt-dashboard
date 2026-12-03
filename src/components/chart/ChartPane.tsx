@@ -1763,7 +1763,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   }, [active, sym, tf, barsKey, view, daily, today, bdrdOut, bdrdBase, smartPx]);
   const smartPrefs = useSyncExternalStore(subscribeSmartPrefs, getSmartPrefs, serverSmartPrefs);
   const heldQty = broker.positions.find(x => x.symbol === sym)?.qty ?? 0;
-  const smartNow = smartPrefs.on && smart ? smart[heldQty > 0 ? 'long' : heldQty < 0 ? 'short' : smartPrefs.side] : null;
+  const smartNow = !phone && smartPrefs.on && smart ? smart[heldQty > 0 ? 'long' : heldQty < 0 ? 'short' : smartPrefs.side] : null;
   const smartAt = smartNow?.ok ? smartNow.stop : null;
   useEffect(() => {
     const candle = candleRef.current;

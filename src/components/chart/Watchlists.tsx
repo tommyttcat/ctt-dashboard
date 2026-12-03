@@ -14,6 +14,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import { CardsHarvestCtx, subscribeCards, subscribeData, type CardList, type Tier } from '@/lib/cardsBus';
 import { poll, pollMs } from '@/lib/poll';
@@ -447,7 +448,8 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
 /* `phone` (the phone app, owner 2 Dec 2026): only Favorites, Top Movers and $Vol Summary, in two screens picked by `show`
    ('market' = dots, Market, Sectors, Favorites; 'movers' = Top Catalysts, Top Movers, $Vol). Both stay mounted, so the swipe order
    runs through all of them. Lists start open; pop-ups open on a tap of the star or grade. */
-export default function Watchlists({ current, onPick, fixture, favorites, onRemoveFav, phone = false, show = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; phone?: boolean; show?: 'market' | 'movers' | null }) {
+/* `favSlot` (the phone's Chart tab, owner 2 Dec 2026): a second Favorites list drawn in there, folded until tapped. */
+export default function Watchlists({ current, onPick, fixture, favorites, onRemoveFav, phone = false, show = null, favSlot = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; phone?: boolean; show?: 'market' | 'movers' | null; favSlot?: HTMLElement | null }) {
   const [lists, setLists] = useState<CardList[]>(fixture ? FIXTURE_LISTS : []);
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const [live, setLive] = useState<boolean | null>(null);
@@ -636,13 +638,14 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     if (i >= 0) rows[i].scrollIntoView({ block: 'nearest' });
   }, [current, rowFor]);
 
-  const renderList = (l: CardList, li: number) => {
+  const renderList = (l: CardList, li: number, inChart = false) => {
             const groupHead = isScan(l.label) && (li === 0 || !isScan(shown[li - 1].label));
-            const open = opened.has(openKey(l.label));
+            const key = inChart ? `${FAV} (chart)` : openKey(l.label);   // each copy folds on its own
+            const open = opened.has(key);
             return (
               <React.Fragment key={l.label}>
               {/* The Watchlists heading sits over Favorites, which renders above Top Catalysts (owner, 1 Dec 2026). */}
-              {l.label === FAV && (
+              {l.label === FAV && !inChart && (
                 <div className="flex items-center px-1 pt-1">
                   <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Watchlists</h3>
                   <span className="ml-auto flex items-center gap-1.5 text-[10px] text-[var(--faint)]">
@@ -663,7 +666,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                   const lead: Tier | null = !total ? null : n.green >= n.yellow ? 'green' : 'yellow';
                   const C: Record<Tier, string> = { green: 'var(--up)', yellow: 'var(--warn)', red: 'var(--down)' };
                   return (
-                    <button onClick={() => toggle(openKey(l.label))} style={{ background: lead ? HEAD_TINT[lead] : undefined }}
+                    <button onClick={() => toggle(key)} aria-expanded={open} style={{ background: lead ? HEAD_TINT[lead] : undefined }}
                       className="relative w-full flex items-center gap-2 px-3.5 h-10 text-left">
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ background: lead ? C[lead] : cardColor(l.label) }} />
                       <span className="font-medium text-[13px] truncate">{openKey(l.label)}</span>
@@ -678,7 +681,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                       <span className="ml-auto flex items-center gap-1.5 text-[11px] tabular-nums whitespace-nowrap shrink-0 opacity-75">
                         {SHOWN_TIERS.map(k => n[k] > 0 && (
                           <span key={k} role="button" title={tierOnly[l.label] === k ? 'Show every row' : `Show only ${k}`}
-                            onClick={e => { e.stopPropagation(); pickTier(l.label, k); if (!open) toggle(openKey(l.label)); }}
+                            onClick={e => { e.stopPropagation(); pickTier(l.label, k); if (!open) toggle(key); }}
                             style={{ color: C[k], opacity: tierOnly[l.label] && tierOnly[l.label] !== k ? 0.35 : 1 }}
                             className={`px-1 -mx-0.5 rounded hover:bg-white/10 cursor-pointer ${tierOnly[l.label] === k ? 'underline underline-offset-2 font-semibold' : ''}`}>{n[k]}</span>
                         ))}
@@ -730,10 +733,10 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
                           {l.label === FAV ? (
                             /* Favorites: the dot turns into a remove × while the row is hovered (owner, 1 Dec 2026). */
                             starHover(<span className="relative w-2 h-3 grid place-items-center">
-                              <span className="group-hover/row:opacity-0">{star}</span>
-                              <span role="button" aria-label={`Remove ${t} from Favorites`} title={`Remove ${t} from Favorites`}
+                              <span className={inChart ? '' : 'group-hover/row:opacity-0'}>{star}</span>
+                              {!inChart && <span role="button" aria-label={`Remove ${t} from Favorites`} title={`Remove ${t} from Favorites`}
                                 onClick={e => { e.stopPropagation(); onRemoveFav(t); }}
-                                className="absolute inset-0 -m-1 grid place-items-center text-[13px] leading-none opacity-0 group-hover/row:opacity-100 text-[var(--muted)] hover:text-[var(--down)]">×</span>
+                                className="absolute inset-0 -m-1 grid place-items-center text-[13px] leading-none opacity-0 group-hover/row:opacity-100 text-[var(--muted)] hover:text-[var(--down)]">×</span>}
                             </span>)
                           ) : (
                             /* No checklist dot (owner, 1 Dec 2026 — the row tint carries the colour); the news ★ lives here. */
@@ -774,6 +777,7 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
       <div className={phone && show !== 'market' ? 'hidden' : 'px-3 pb-2.5'}>
         {shown.map((l, li) => (l.label === FAV ? renderList(l, li) : null))}
       </div>
+      {favSlot && createPortal(shown.map((l, li) => (l.label === FAV ? renderList(l, li, true) : null)), favSlot)}
       <div className={phone && show !== 'movers' ? 'hidden' : phone ? 'px-3 pt-3' : 'px-3'}>
         <CatalystsCard onPick={onPick} current={current} quotes={quotes} fixture={fixture} onTickers={setCatTickers} metric={metric} showExt={showExt} tierOf={tierOf} phone={phone} />
       </div>
