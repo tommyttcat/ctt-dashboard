@@ -19,7 +19,6 @@ import EconBody from '@/components/chart/EconPane';
 import EarningsBody from '@/components/chart/EarningsPane';
 import LargeOrdersBody from '@/components/chart/LargeOrdersPane';
 import { sampleListings, watchListings } from '@/lib/chart/newListings';
-import { subscribeBroker, type BusPos } from '@/lib/chart/brokerBus';
 import { stageHex } from '@/lib/indicators/stage';
 import { VPCI_TONE_COLOR } from '@/lib/chart/vpci';
 import type { AlertStore } from '@/lib/chart/drawings';
@@ -153,27 +152,6 @@ export default function PhoneApp() {
   }, [ready, fixture, tab, sym, news?.s]);
   const head = news?.s === sym ? news.item : null;
 
-  // ---- Protect (the Smart STP on the position held)
-  const [pos, setPos] = useState<BusPos[]>([]);
-  useEffect(() => subscribeBroker(s => setPos(s.positions)), []);
-  const held = pos.find(x => x.symbol === sym), qty = held?.qty ?? 0;
-  const protect = useRef<() => void>(noop);
-  protect.current = async () => {
-    const r = pi?.smart?.[qty < 0 ? 'short' : 'long'], last = pi?.last;
-    if (!pi || !r || last == null) { setFlash(`${sym} chart still loading`); return; }
-    if (!r.ok) { setFlash(`No Smart STP for ${sym}: ${r.why}`); return; }
-    if (!qty) { setFlash(`No ${sym} position to protect`); return; }
-    const px = r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2);
-    const yes = await ask(`Protect ${sym} at ${px}?`, [['Shares', String(Math.abs(qty))], ['From here', `${r.pct.toFixed(1)}%, about $${Math.round(Math.abs(qty) * r.dist).toLocaleString('en-US')}`], ['Why there', `${r.side === 'long' ? 'below' : 'above'} ${r.names.join(' + ')}`]], 'Place stop', false);
-    if (!yes) return;
-    if (fixture) { setFlash(`Sample mode · stop ${sym} at ${px} (not sent)`); return; }
-    setFlash(`Smart STP ${sym} at ${px}…`);
-    fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent: 'sl', at: r.stop, price: last, smart: { side: r.side, names: r.names, atrs: r.atrs, pct: r.pct, tf: pi.tf, avg: held?.avg ?? null, qty } }) })
-      .then(x => x.json()).then(j => setFlash(j.message || 'Not sent')).catch(() => setFlash('Not sent — network error'))
-      .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
-  };
-  useEffect(() => { const f = () => { void protect.current(); }; window.addEventListener('ctt-smart-stop', f); return () => window.removeEventListener('ctt-smart-stop', f); }, []);
-
   const [want, setWant] = useState<{ side: 'buy' | 'sell'; at: number } | null>(null);
   const trade = (side: 'buy' | 'sell') => { setWant({ side, at: Date.now() }); setTab('trades'); };
   const [alertTab, setAlertTab] = useState<(typeof ALERT_TABS)[number][0]>('sum');
@@ -265,7 +243,7 @@ export default function PhoneApp() {
           {/* ---- Trades ---- */}
           <div className={`${screen('trades')} ${scroll}`}>
             <div className="pos-rows flex min-h-full flex-col px-4 pt-3 pb-4 text-[12px] leading-[1.55]">
-              <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} smart={pi?.smart ?? null} ask={ask} wantSide={want} />
+              <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} ask={ask} wantSide={want} />
             </div>
           </div>
 

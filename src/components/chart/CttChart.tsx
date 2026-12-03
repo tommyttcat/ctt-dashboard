@@ -1396,7 +1396,7 @@ export default function CttChart() {
                   <span className="h-[3px] w-10 rounded-full bg-[var(--line2)] group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
                 </div>
                 <div className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-1">
-                  <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} slid={tradeH != null} smart={pi?.smart ?? null} />
+                  <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} slid={tradeH != null} />
                 </div>
               </>, ticketHost)}
           </DockAside>
