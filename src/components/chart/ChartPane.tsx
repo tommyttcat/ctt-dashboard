@@ -27,7 +27,7 @@ import { vpci as runVpci, VPCI_TONE_COLOR, type VpciResult } from '@/lib/chart/v
 import VpciSettings, { useVpciOpts } from './VpciSettings';
 import InfoDot from '@/components/InfoDot';
 import { bdrd as runBdrd, type BdrdResult, type BdrdClusterRow } from '@/lib/chart/bdrd';
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   createChart, createSeriesMarkers, createTextWatermark, CandlestickSeries, BarSeries, AreaSeries, BaselineSeries, HistogramSeries, LineSeries, CrosshairMode, LineStyle, PriceScaleMode, TrackingModeExitMode,
   type IChartApi, type ISeriesApi, type IPriceLine, type ISeriesMarkersPluginApi, type SeriesMarker, type Time, type UTCTimestamp,
@@ -50,7 +50,6 @@ import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
 import { ShapesPrimitive, type Shape } from './primitives';
 import EarningsMarks from './EarningsMarks';
 import { smartStops, type SmartResult } from '@/lib/chart/smartStop';
-import { getSmartPrefs, serverSmartPrefs, subscribeSmartPrefs } from '@/lib/chart/smartPrefs';
 
 /* ---- shared definitions (the workspace imports these) ---------------------------------------- */
 
@@ -1821,19 +1820,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const bdrd = bdrdOut ? bdrdLevels(bdrdOut.cluster ?? [], bdrdBase, tf) : [];
     return smartStops({ view, daily, kind: tf === 'D' || tf === 'W' ? tf : 'intraday', today: t, bdrd, last: smartPx });
   }, [active, sym, tf, barsKey, view, daily, today, bdrdOut, bdrdBase, smartPx]);
-  const smartPrefs = useSyncExternalStore(subscribeSmartPrefs, getSmartPrefs, serverSmartPrefs);
-  const heldQty = broker.positions.find(x => x.symbol === sym)?.qty ?? 0;
-  /* A stop already working on this side → no Smart STP line (owner, 3 Dec 2026). */
-  const exitSide = heldQty < 0 || (!heldQty && smartPrefs.side === 'short') ? 'buy' : 'sell';
-  const stopSet = broker.orders.some(o => o.symbol === sym && o.side === exitSide && /stop|trail/.test(o.type) && o.status !== 'pending_cancel');
-  const smartNow = !phone && !stopSet && smartPrefs.on && smart ? smart[heldQty > 0 ? 'long' : heldQty < 0 ? 'short' : smartPrefs.side] : null;
-  const smartAt = smartNow?.ok ? smartNow.stop : null;
-  useEffect(() => {
-    const candle = candleRef.current;
-    if (!candle || smartAt == null) return;
-    const l = candle.createPriceLine({ price: smartAt, color: pal.vars['--warn'], lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: true, title: 'Smart STP', axisLabelColor: pal.vars['--warn'], axisLabelTextColor: '#111827' });
-    return () => { try { candle.removePriceLine(l); } catch { /* series gone */ } };
-  }, [smartAt, pal, chartGen, chartType]);
+  // No Smart STP line on the chart (owner, 3 Dec 2026: "distracting"); ⇧P still uses `smart` and says where it goes.
   const info = useMemo<PaneInfo>(() => ({
     id, sym, tf, isDaily, last: lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdCluster: bdrdOut?.cluster ?? null, bdrdBase: bdrdBase, smart, vpci: vpciOut?.cells ?? null, ...actions,
   }), [id, sym, tf, isDaily, lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdOut, bdrdBase, smart, vpciOut, actions]);
