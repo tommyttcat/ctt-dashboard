@@ -5,6 +5,9 @@
  *    lows, today's low / high, VWAP, the last swing on this chart, and the daily 10 / 21 / 50 averages. Close ones are one zone.
  * 2. The stop goes BUFFER past the far edge of the nearest zone that fits: 0.20 of a normal day's range (daily ATR), 0.25 before
  *    10:00 and outside regular hours. It must be past normal noise (`min`) and within `max`; no zone fits → no stop, and it says so.
+ *    VWAP comes first (owner, 3 Dec 2026: "I would put the stop just below VWAP, not all the way down"): on an intraday chart, VWAP
+ *    on the losing side and in range → VWAP_BUFFER past it, whatever else is near. Closer than normal noise → the zones as before.
+ *    Untested, and by the study below a cushion this thin is shaken out more often.
  * 3. Never on a round price (dodgeRound): a sell stop ends in 4 or 9 (just under a nickel or dime), a buy stop in 1 or 6.
  *
  * Where 2 and 3 come from: scripts/backtest/stops.ts, 2 Dec 2026, our own bars, two halves that agree.
@@ -33,6 +36,9 @@ export const STOP_RANGE = { intraday: { min: 0.15, max: 1 }, D: { min: 0.75, max
 /** How far past the level, in daily ATRs (early: before 10:00 ET and outside regular hours). */
 export const BUFFER = { early: 0.25, late: 0.2 } as const;
 
+/** Past VWAP, in daily ATRs: the owner's own rule, "just below". */
+export const VWAP_BUFFER = 0.05;
+
 /** Off the round prices, always to the far side: a sell stop to the next price ending in 4 or 9, a buy stop in 1 or 6. Under
  *  $5 a few cents matter, so there it only leaves the nickels and dimes; under $1 (four decimals) it is left alone. */
 export function dodgeRound(p: number, side: StopSide): number {
@@ -56,6 +62,11 @@ export function smartStop(input: { side: StopSide; last: number; atrD: number | 
   const pad = Math.max(BUFFER[early ? 'early' : 'late'] * atrD, last < 1 ? 0.0005 : 0.01);
 
   const below = levels.filter(l => Number.isFinite(l.p) && l.p > 0 && s * (last - l.p) > 0).sort((a, b) => s * (b.p - a.p));   // nearest first
+  const vw = kind === 'intraday' ? below.find(l => l.name === 'VWAP') : undefined;
+  if (vw) {
+    const stop = dodgeRound(tick(vw.p - s * Math.max(VWAP_BUFFER * atrD, last < 1 ? 0.0005 : 0.01)), side), dist = s * (last - stop);
+    if (stop > 0 && dist >= min && dist <= max) return { ok: true, side, stop, names: ['VWAP'], zone: [tick(vw.p), tick(vw.p)], dist, pct: (dist / last) * 100, atrs: dist / atrD, past: VWAP_BUFFER };
+  }
   const zones: { lo: number; hi: number; names: string[]; w: number }[] = [];
   for (const l of below) {
     const z = zones[zones.length - 1];

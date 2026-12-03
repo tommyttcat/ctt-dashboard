@@ -12,6 +12,7 @@ import EquityLine from './EquityLine';
 import ConnectTradeStation from './ConnectTradeStation';
 import { publishBroker } from '@/lib/chart/brokerBus';
 import { setSmartPrefs } from '@/lib/chart/smartPrefs';
+import { subscribeTick } from '@/lib/chart/liveTicks';
 
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
 type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null };
@@ -61,6 +62,15 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   }, [fixture]);
   useEffect(() => () => publishBroker({ orders: [], positions: [] }), []);   // panel closed: no stale lines
   useEffect(() => { load(); return poll(load, 15_000); }, [load]);
+  /* Each held stock's last price, once a second, in the charts' one shared request: the positions' value and profit move with
+     it (owner, 3 Dec 2026: "slow at updating"); the broker's own figures come every 15 s. */
+  const [ticks, setTicks] = useState<Record<string, { p: number; at: number }>>({});
+  const heldKey = (d?.positions ?? []).map(p => p.symbol).filter(s => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s)).sort().join(',');
+  useEffect(() => {
+    if (fixture || !heldKey) return;
+    const offs = heldKey.split(',').map(s => subscribeTick(s, t => setTicks(prev => (prev[s]?.p === t.p && Date.now() - prev[s].at < 5_000 ? prev : { ...prev, [s]: { p: t.p, at: Date.now() } }))));
+    return () => offs.forEach(f => f());
+  }, [heldKey, fixture]);
   /* Shares per ⇧B / ⇧S press, remembered in this browser (ctt_trade_qty, read by CttChart's hotkeys). */
   const [hotQty, setHotQty] = useState(() => (typeof window === 'undefined' ? '' : localStorage.getItem('ctt_trade_qty') || ''));
   // The chart's hotkeys refresh this at once (CttChart dispatches ctt-broker-refresh after each press).
@@ -229,7 +239,10 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
           <div className="mb-0.5 text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Positions · {(d.positions ?? []).length}</div>
           <div className={`overflow-y-auto overscroll-contain ${slid ? 'h-[100px]' : 'max-h-[138px]'}`}>
           {(d.positions ?? []).length === 0 && <p className="text-[11px] text-[var(--muted)]">No open positions.</p>}
-          {(d.positions ?? []).map(p => {
+          {(d.positions ?? []).map(raw => {
+            const tk = ticks[raw.symbol];
+            const p = tk && Date.now() - tk.at < 20_000 && raw.avg != null && raw.qty
+              ? { ...raw, last: tk.p, value: tk.p * raw.qty, pl: (tk.p - raw.avg) * raw.qty, plPct: raw.avg ? ((tk.p - raw.avg) * raw.qty) / (raw.avg * Math.abs(raw.qty)) * 100 : raw.plPct } : raw;
             const working = orders.filter(o => o.symbol === p.symbol);
             const here = p.symbol === sym;
             return (

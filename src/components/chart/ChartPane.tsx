@@ -1372,6 +1372,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     bt.prim.set(bt.items.map(t => ({ kind: 'trade' as const, ...t, hover: t.id === tradeHover.current })));
   }, []);
 
+  /* Open profit at the last tick (under 20 s old), else the broker's figure. */
+  const livePl = useCallback((p: { symbol: string; qty: number | null; avg: number | null; pl: number | null }): number | null => {
+    const lt = liveBarRef.current;
+    return lt && lt.s === p.symbol && Date.now() - lt.at < 20_000 && p.avg != null && p.qty ? (lt.b.c - p.avg) * p.qty : p.pl;
+  }, []);
+
   // Paper orders + position on this ticker (lib/chart/brokerBus), redrawn when they change or the series is rebuilt.
   useEffect(() => {
     for (const x of brokerLines.current) { try { x.s.removePriceLine(x.l); } catch { /* series gone */ } }
@@ -1408,12 +1414,22 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     }
     const p = broker.positions.find(x => x.symbol === sym);
     if (p?.avg != null && p.qty) {
-      const pl = p.pl ?? 0;
+      const pl = livePl(p) ?? 0;
       add(p.avg, BLUE, { qty: `${p.qty < 0 ? '−' : ''}${Math.abs(p.qty)}`, text: `${pl >= 0 ? '+' : '−'}${Math.abs(pl).toFixed(2)} USD`, textColor: pl >= 0 ? pal.chart.up : RED, dash: [], pos: true });
     }
     brokerTags.current.items = items;
     drawBrokerTags();
-  }, [broker, sym, light, pal, chartType, chartGen, barsKey, drawBrokerTags]);
+  }, [broker, sym, light, pal, chartType, chartGen, barsKey, drawBrokerTags, livePl]);
+  // The amount moves with every tick (owner, 3 Dec 2026: "slow at updating"): the broker's own only comes every 15 s.
+  useEffect(() => {
+    const bt = brokerTags.current, tag = bt?.items.find(x => x.id === 'pos'), p = broker.positions.find(x => x.symbol === sym);
+    const pl = p ? livePl(p) : null;
+    if (!tag || pl == null) return;
+    const text = `${pl >= 0 ? '+' : '−'}${Math.abs(pl).toFixed(2)} USD`;
+    if (tag.text === text) return;
+    tag.text = text; tag.textColor = pl >= 0 ? pal.chart.up : pal.chart.down;
+    drawBrokerTags();
+  }, [live, broker, sym, pal, livePl, drawBrokerTags]);
 
   // Drawings → layer.
   useEffect(() => {
@@ -1448,7 +1464,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
        scale on auto the library ignores vertical drags, so a mostly-vertical drag turns auto off and
        moves the price range with the pointer. Later drags pan natively (auto is off). A new ticker /
        timeframe, ⌥R, Auto or a double-click on the price axis fits it again. */
-    let vpan: { x: number; y: number; active: boolean; from?: number; to?: number } | null = null;
+    let vpan: { x: number; y: number; at: number; touch: boolean; mode?: 'side' | 'free'; from?: number; to?: number; ppp?: number } | null = null;
     /* Order lines slide like TradingView (owner, 1 Dec 2026): press within 5 px of a working order's line, drag,
        release — the order is replaced at the new price (stop-limit: both prices move together). */
     let odrag: { line: (typeof brokerLines.current)[number]; startPrice: number; cur: number; moved: boolean } | null = null;
@@ -1541,7 +1557,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         return;
       }
       const hit = phone ? null : layerRef.current?.find(at.x, at.y);   // phone: drawings are looked at, never dragged; the finger slides the chart
-      if (!hit) { if (selected) setSelected(null); vpan = { x: at.x, y: at.y, active: false }; return; }
+      if (!hit) { if (selected) setSelected(null); vpan = e.isPrimary ? { x: at.x, y: at.y, at: Date.now(), touch: e.pointerType !== 'mouse' } : null; return; }   // a second finger is a pinch
       e.stopPropagation(); e.preventDefault();
       setSelected(hit.id);
       const d = drawingsRef.current.find(x => x.id === hit.id);
@@ -1588,15 +1604,23 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       }
       if (vpan && !drag && (e.buttons & 1)) {
         const chart = chartRef.current, ps = chart?.priceScale('right');
-        if (chart && ps) {
+        if (vpan.touch && !vpan.mode && Date.now() - vpan.at > 230 && Math.abs(at.x - vpan.x) + Math.abs(at.y - vpan.y) < 5) vpan = null;   // a held finger is the crosshair's
+        else if (chart && ps) {
           const dx = at.x - vpan.x, dy = at.y - vpan.y;
-          if (!vpan.active && Math.abs(dy) > 4 && Math.abs(dy) > Math.abs(dx)) {
-            const r = ps.getVisibleRange();
-            if (ps.options().autoScale && r) { ps.applyOptions({ autoScale: false }); manualYRef.current = true; vpan = { ...vpan, active: true, from: r.from, to: r.to }; }
-            else vpan = null;   // auto already off: the library pans it
+          if (!vpan.mode && Math.abs(dx) + Math.abs(dy) >= 4) {
+            if (!ps.options().autoScale) vpan = null;   // auto already off: the library moves both ways
+            else if (Math.abs(dy) > Math.abs(dx)) { ps.applyOptions({ autoScale: false }); manualYRef.current = true; vpan = null; }   // before the library's own start, so it follows the mouse 1:1
+            else vpan.mode = 'side';
+          } else if (vpan.mode === 'side' && Math.abs(dy) > 40) {
+            // Sideways first, then clearly up or down: free the price scale from HERE (no jump).
+            const top = candleRef.current?.coordinateToPrice(0), low = candleRef.current?.coordinateToPrice(100), rg = ps.getVisibleRange();
+            if (ps.options().mode === PriceScaleMode.Normal && top != null && low != null && rg) {
+              ps.applyOptions({ autoScale: false }); manualYRef.current = true;
+              vpan = { ...vpan, mode: 'free', y: at.y, from: rg.from, to: rg.to, ppp: (top - low) / 100 };
+            }
           }
-          if (vpan?.active && vpan.from != null && vpan.to != null) {
-            const h = chart.panes()[0]?.getHeight() || 1, shift = ((at.y - vpan.y) * (vpan.to - vpan.from)) / h;
+          if (vpan?.mode === 'free' && vpan.from != null && vpan.to != null && vpan.ppp) {
+            const shift = (at.y - vpan.y) * vpan.ppp;
             ps.setVisibleRange({ from: vpan.from + shift, to: vpan.to + shift });
           }
         }
@@ -1673,11 +1697,26 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (d) commit(drawingsRef.current.map(x => (x.id === did ? d : x)));
     };
 
+    /* A trackpad swipe is never perfectly straight, and the library scrolled AND zoomed on every event (owner, 3 Dec 2026:
+       "moving the chart around is still a little weird"): keep only the swipe's main direction. Pinch (ctrlKey) is left alone. */
+    let axis: 'x' | 'y' | null = null, wheelAt = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || !e.isTrusted && (e as WheelEvent & { cttAxis?: boolean }).cttAxis) return;
+      const ax = Math.abs(e.deltaX), ay = Math.abs(e.deltaY), now = performance.now();
+      if (!axis || now - wheelAt > 180 || (axis === 'x' ? ay > 2 * ax + 2 : ax > 2 * ay + 2)) axis = ax > ay ? 'x' : 'y';
+      wheelAt = now;
+      if (!ax || !ay) { if ((axis === 'x' ? ax : ay) > 0) return; e.preventDefault(); e.stopPropagation(); return; }
+      e.preventDefault(); e.stopPropagation();
+      const one = new WheelEvent('wheel', { bubbles: true, cancelable: true, composed: true, clientX: e.clientX, clientY: e.clientY, deltaMode: e.deltaMode, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey, deltaX: axis === 'x' ? e.deltaX : 0, deltaY: axis === 'y' ? e.deltaY : 0 });
+      (one as WheelEvent & { cttAxis?: boolean }).cttAxis = true;
+      e.target?.dispatchEvent(one);
+    };
+    el.addEventListener('wheel', onWheel, { capture: true, passive: false });
     el.addEventListener('pointerdown', onDown, true);
     el.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);   // the system took the touch: a drag left open kept the chart locked
-    return () => { window.removeEventListener('pointercancel', onUp); el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
+    return () => { el.removeEventListener('wheel', onWheel, { capture: true }); window.removeEventListener('pointercancel', onUp); el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
   }, [magnet, sym, selected, commit, addAlert, placeStop, moveOrder, tradeAction, setTool, drawBrokerTags, phone]);
 
   const screenshot = useCallback(() => {
