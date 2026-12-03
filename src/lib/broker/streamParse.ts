@@ -32,3 +32,13 @@ export function slimPosition(o: Record<string, unknown>): LivePos | null {
   const q = num(o.Quantity);
   return { symbol, qty: q == null ? null : /short/i.test(String(o.LongShort)) ? -Math.abs(q) : q, last: num(o.Last), pl: num(o.UnrealizedProfitLoss) };
 }
+
+export interface LiveQuote { symbol: string; last: number | null; t: number | null; delayed: boolean | null }
+/** A quote message, slimmed. After the first, TradeStation sends only what changed, so `last` is null when no trade came. */
+export function slimQuote(o: Record<string, unknown>): LiveQuote | null {
+  const symbol = String(o.Symbol ?? '').toUpperCase();
+  if (!symbol || 'Error' in o) return null;
+  const last = num(o.Last), tt = o.TradeTime ? Date.parse(String(o.TradeTime)) : NaN;
+  const f = o.MarketFlags as { IsDelayed?: unknown } | undefined;
+  return { symbol, last: last != null && last > 0 ? last : null, t: Number.isFinite(tt) ? tt : null, delayed: f && 'IsDelayed' in f ? f.IsDelayed === true || f.IsDelayed === 'true' : null };
+}
