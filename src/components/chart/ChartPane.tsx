@@ -417,14 +417,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const px = tblPx.current, pad = tblPad.current;
     if (m && v && (tblW?.m !== m || tblW?.v !== v || tblW?.px !== px || tblW?.pad !== pad)) setTblW({ m, v, px, pad });
   });
-  const [legendOpen, setLegendOpen] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(false);   // collapsed on every load; opening one chart's list is not remembered (owner, 3 Dec 2026)
   /* MKM for VPCI's metrics table: the dashboard scorecard's Market Momentum (lib/cardsBus 'market'). */
   const [mkm, setMkm] = useState<{ mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null } | null>(null);
   useEffect(() => {
     if (fixture) { setMkm({ mkm: 57, mkmSignal: 61, mkmRising: false, mkmTone: 'red' }); return; }
     return subscribeData<{ mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null }>('market', setMkm);
   }, [fixture]);
-  useEffect(() => { setLegendOpen(localStorage.getItem('ctt_chart_legend_open_v2') === '1'); }, []);   // collapsed unless opened (owner, 1 Dec 2026)
   const paneKeyRef = useRef('');
   /** The RES / SUP zones last drawn, and any that price has since broken through (they flip colour). */
   const zoneMem = useRef<{ key: string; res: { lo: number; hi: number } | null; sup: { lo: number; hi: number } | null; flipRes: { lo: number; hi: number } | null; flipSup: { lo: number; hi: number } | null }>({ key: '', res: null, sup: null, flipRes: null, flipSup: null });
@@ -2045,7 +2044,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           )}
           {/* The indicator rows fold away under one toggle (owner, 1 Dec 2026), remembered per browser. */}
           {(toggles.clouds || studyOut.length > 0) && (
-            <button onClick={() => setLegendOpen(o => { localStorage.setItem('ctt_chart_legend_open_v2', o ? '0' : '1'); return !o; })}
+            <button onClick={() => setLegendOpen(o => !o)}
               className="pointer-events-auto flex items-center gap-1 h-[18px] text-[var(--faint)] hover:text-[var(--muted)]">
               <span className={`inline-block transition-transform ${legendOpen ? 'rotate-90' : ''}`}>›</span>
               <span>{(toggles.clouds ? 1 : 0) + studyOut.length} indicator{(toggles.clouds ? 1 : 0) + studyOut.length === 1 ? '' : 's'}</span>
