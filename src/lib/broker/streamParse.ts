@@ -33,12 +33,11 @@ export function slimPosition(o: Record<string, unknown>): LivePos | null {
   return { symbol, qty: q == null ? null : /short/i.test(String(o.LongShort)) ? -Math.abs(q) : q, last: num(o.Last), pl: num(o.UnrealizedProfitLoss) };
 }
 
-export interface LiveQuote { symbol: string; last: number | null; t: number | null; delayed: boolean | null }
-/** A quote message, slimmed. After the first, TradeStation sends only what changed, so `last` is null when no trade came. */
-export function slimQuote(o: Record<string, unknown>): LiveQuote | null {
-  const symbol = String(o.Symbol ?? '').toUpperCase();
-  if (!symbol || 'Error' in o) return null;
-  const last = num(o.Last), tt = o.TradeTime ? Date.parse(String(o.TradeTime)) : NaN;
-  const f = o.MarketFlags as { IsDelayed?: unknown } | undefined;
-  return { symbol, last: last != null && last > 0 ? last : null, t: Number.isFinite(tt) ? tt : null, delayed: f && 'IsDelayed' in f ? f.IsDelayed === true || f.IsDelayed === 'true' : null };
+/** The forming 1-minute bar → its last price, stamped inside that minute (so a trade at :59.9 never lands in the next candle). Null
+ *  for history, heartbeats, errors, and a bar that is not the current minute's (halted, quiet or delayed data). */
+export function slimBar(o: Record<string, unknown>, now: number): { p: number; t: number } | null {
+  if (String(o.BarStatus ?? '') !== 'Open') return null;
+  const p = num(o.Close), end = num(o.Epoch);   // Epoch: the minute's end
+  if (p == null || p <= 0 || end == null || now - end > 90_000 || end - now > 120_000) return null;
+  return { p, t: Math.max(end - 60_000, Math.min(end - 1, now)) };
 }

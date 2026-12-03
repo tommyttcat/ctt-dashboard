@@ -1333,6 +1333,16 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (CRYPTO.test(sym) || fixture || tf === 'W' || chartType === 'ha') return;
     const n = TF_MIN[tf];
     let raf = 0, pending: Tick | null = null;
+    // The candle takes every price; the header, legend and panel (a full redraw of the page's text) at most four times a second.
+    let shownAt = 0, later: ReturnType<typeof setTimeout> | null = null;
+    const show = (p: number) => {
+      if (later) clearTimeout(later);
+      later = null;
+      const wait = shownAt + 250 - Date.now();
+      if (wait > 0) { later = setTimeout(() => show(p), wait); return; }
+      shownAt = Date.now();
+      setLive(prev => (prev && prev.s === sym && prev.p === p ? prev : { s: sym, p }));
+    };
     const flush = () => {
       raf = 0;
       const tk = pending, candle = candleRef.current, bars = barsRef.current;
@@ -1353,10 +1363,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (chartType === 'line' || chartType === 'area' || chartType === 'baseline') candle.update({ time: time as UTCTimestamp, value: b.c } as never);
         else candle.update({ time: time as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c } as never);
       } catch { /* series rebuilt meanwhile — the next reload catches up */ }
-      setLive(prev => (prev && prev.s === sym && prev.p === tk.p ? prev : { s: sym, p: tk.p }));
+      show(tk.p);
     };
     const unsub = subscribeTick(sym, tk => { pending = tk; if (!raf) raf = requestAnimationFrame(flush); });
-    return () => { unsub(); if (raf) cancelAnimationFrame(raf); };
+    return () => { unsub(); if (raf) cancelAnimationFrame(raf); if (later) clearTimeout(later); };
   }, [sym, tf, chartType, fixture, isDaily, ext]);
 
   // Scroll-back: one older page at a time, until the feed has no more.
