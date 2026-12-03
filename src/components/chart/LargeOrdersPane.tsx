@@ -2,7 +2,8 @@
 
 /* components/chart/LargeOrdersPane.tsx — the Large orders tab in the chart's top row (owner, 2 Dec 2026: "put it in here"):
  * the Institutional Buys card's two sides (lib/largeOrders), smaller. Asked every 2 minutes while the tab is open, from the
- * CDN copy. % change comes from the watchlists' live quotes, so it costs nothing more. */
+ * CDN copy. % change: the watchlists' live quotes, else its own (3 Dec 2026, when these names left the left column): one
+ * /api/live-quotes call every 30 s while the tab is open, at most 20 stocks, no KV. */
 
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { poll, pollMs } from '@/lib/poll';
@@ -38,12 +39,23 @@ export default function LargeOrdersBody({ current, onPick, fixture }: { current:
     const stop = poll(load, pollMs.marketHours(120_000, 900_000));
     return () => { on = false; stop(); };
   }, [fixture]);
+  const [own, setOwn] = useState<Record<string, { pct: number }>>({});
+  const symKey = data ? [...new Set([...data.buy, ...data.sell].map(x => x.t))].sort().join(',') : '';
+  useEffect(() => {
+    if (fixture || !symKey) return;
+    let on = true;
+    const load = () => fetch(`/api/live-quotes?s=${symKey}`).then(x => (x.ok ? x.json() : null))
+      .then(j => { if (on && j?.quotes) setOwn(j.quotes); }).catch(() => {});
+    load();
+    const stop = poll(load, pollMs.marketHours(30_000, 300_000));
+    return () => { on = false; stop(); };
+  }, [symKey, fixture]);
   const d = fixture ? SAMPLE : data;
   if (!d) return <p className="px-2.5 py-2 text-[var(--muted)]">{failed ? 'Large orders could not load. Trying again shortly.' : 'Loading…'}</p>;
   if (!d.session) return <p className="px-2.5 py-2 text-[var(--muted)]">Starts with the first update after 9:33 AM ET.</p>;
 
   const row = (r: LoRow) => {
-    const q = quotes[r.t], c = r.dir === 'buy' ? 'var(--up)' : 'var(--down)', strong = r.tier !== 'yellow';
+    const q = quotes[r.t] ?? own[r.t], c = r.dir === 'buy' ? 'var(--up)' : 'var(--down)', strong = r.tier !== 'yellow';
     return (
       <button key={r.t} onClick={() => onPick(r.t)} title={`${r.n ?? r.t}: large orders bought ${size(r.bought)}, sold ${size(r.sold)}. Click to chart.`}
         style={strong ? { background: `color-mix(in srgb, ${c} 10%, transparent)`, boxShadow: `inset 2px 0 0 ${c}` } : undefined}
