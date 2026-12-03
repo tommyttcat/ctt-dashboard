@@ -769,7 +769,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   useEffect(() => {
     const chart = chartRef.current, pane = chart?.panes()[0];
     if (!chart || !pane) return;
-    const color = light ? 'rgba(15,23,42,0.07)' : 'rgba(148,163,184,0.06)';
+    const color = light ? 'rgba(15,23,42,0.11)' : 'rgba(148,163,184,0.11)';   // brighter (owner, 3 Dec 2026)
     const lines = [
       { text: `${sym}, ${tf.replace(/m$/, '')}`, color, fontSize: multi ? 40 : 64 },
       ...(coName ? [{ text: coName, color, fontSize: multi ? 15 : 26 }] : []),
