@@ -109,7 +109,7 @@ export const PALETTE = {
       '--text': '#e7eaf3', '--muted': '#8a94a8', '--faint': '#566074', '--accent': '#8b7cf6', '--accent-soft': 'rgba(139,124,246,0.14)',
       '--up': '#3ddc97', '--down': '#f0566a', '--warn': '#f5b94a', '--brief': '#b4a7ff',
     },
-    chart: { bg: '#0d131f', text: '#7f8aa0', grid: 'rgba(148,163,184,0.022)', border: 'rgba(255,255,255,0.06)', up: '#3ddc97', down: '#f0566a', cross: 'rgba(160,150,255,0.45)', crossLabel: '#1b2236', ext: 'rgba(148,163,184,0.035)', level: 'rgba(226,232,240,0.55)', volUp: 'rgba(77,141,255,0.30)', volDn: 'rgba(138,148,168,0.26)', candleUp: '#2f66c8', candleDown: '#7c879b' },
+    chart: { bg: '#0d131f', text: '#7f8aa0', grid: 'rgba(148,163,184,0.022)', border: 'rgba(255,255,255,0.06)', up: '#3ddc97', down: '#f0566a', cross: 'rgba(160,150,255,0.45)', crossLabel: '#1b2236', ext: 'rgba(148,163,184,0.02)', level: 'rgba(226,232,240,0.55)', volUp: 'rgba(77,141,255,0.30)', volDn: 'rgba(138,148,168,0.26)', candleUp: '#2f66c8', candleDown: '#7c879b' },
   },
   light: {
     vars: {
@@ -117,7 +117,7 @@ export const PALETTE = {
       '--text': '#111827', '--muted': '#5b6577', '--faint': '#98a1b1', '--accent': '#6355f5', '--accent-soft': 'rgba(99,85,245,0.10)',
       '--up': '#0e9f6e', '--down': '#e0455a', '--warn': '#c98a12', '--brief': '#6d5ce8',
     },
-    chart: { bg: '#ffffff', text: '#5b6577', grid: 'rgba(15,23,42,0.05)', border: 'rgba(15,23,42,0.08)', up: '#0e9f6e', down: '#e0455a', cross: 'rgba(99,85,245,0.4)', crossLabel: '#4f46e5', ext: 'rgba(15,23,42,0.035)', level: 'rgba(30,41,59,0.5)', volUp: 'rgba(37,99,235,0.24)', volDn: 'rgba(100,116,139,0.22)', candleUp: '#2563eb', candleDown: '#94a3b8' },
+    chart: { bg: '#ffffff', text: '#5b6577', grid: 'rgba(15,23,42,0.05)', border: 'rgba(15,23,42,0.08)', up: '#0e9f6e', down: '#e0455a', cross: 'rgba(99,85,245,0.4)', crossLabel: '#4f46e5', ext: 'rgba(15,23,42,0.02)', level: 'rgba(30,41,59,0.5)', volUp: 'rgba(37,99,235,0.24)', volDn: 'rgba(100,116,139,0.22)', candleUp: '#2563eb', candleDown: '#94a3b8' },
   },
 } as const;
 export type Pal = (typeof PALETTE)[keyof typeof PALETTE];
@@ -1022,7 +1022,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     /* Price gaps, lightly shaded (lib/chart/gaps; owner, 4 Dec 2026): intraday charts show the DAILY gaps ("from higher time
        frames but show on lower timeframes"); daily and weekly charts show their own. A CTT layer ("make it a layer"): on unless
        switched off (charts saved before it existed have no setting), colours in LAYER_PARTS.gaps. */
-    const gapCol = (up: boolean) => (up ? lk('gapU', 'rgba(61,220,151,0.04)') : lk('gapD', 'rgba(240,86,106,0.04)'));
+    const gapCol = (up: boolean) => (up ? lk('gapU', 'rgba(61,220,151,0.02)') : lk('gapD', 'rgba(240,86,106,0.02)'));
     if (toggles.gaps === false) { /* switched off */ }
     else if (isDaily) for (const g of findGaps(shown)) shapes.push({ kind: 'rect', t1: g.from, t2: g.to, p1: g.hi, p2: g.lo, color: gapCol(g.up) });
     else if (!CRYPTO.test(sym)) for (const g of dailyGapsOn(view, daily, etClock)) shapes.push({ kind: 'rect', t1: shown[g.from].t, t2: shown[g.to].t, p1: g.hi, p2: g.lo, color: gapCol(g.up) });
@@ -1057,7 +1057,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         const dayStart = di >= 0 ? shown[di].t : lastT;
         if (d.orh != null && d.orl != null && d.orStart != null && d.orh > d.orl) {
           const px = shown[shown.length - 1].c;
-          const col = px > d.orh ? 'rgba(61,220,151,0.03)' : px < d.orl ? 'rgba(240,86,106,0.03)' : 'rgba(148,163,184,0.05)';
+          const col = px > d.orh ? 'rgba(61,220,151,0.018)' : px < d.orl ? 'rgba(240,86,106,0.018)' : 'rgba(148,163,184,0.03)';   // lighter (owner, 4 Dec 2026: "lighten all shades")
           if (timeSet.has(T(d.orStart))) shapes.push({ kind: 'rect', t1: T(d.orStart), t2: lastT, p1: d.orh, p2: d.orl, color: col });
         }
         for (const l of levelLines(d)) {
@@ -1199,7 +1199,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (!z) continue;
         const pad = Math.max(0, lastPx * 0.0006 - (z.hi - z.lo) / 2);
         const hi = z.hi + pad, lo = z.lo - pad;
-        shapes.push({ kind: 'rect', t1: firstT, t2: lastT, p1: hi, p2: lo, color: lk(name === 'RES' ? 'zR' : 'zS', `rgba(${rgb},0.045)`) });   // halved (owner, 1 Dec 2026)
+        shapes.push({ kind: 'rect', t1: firstT, t2: lastT, p1: hi, p2: lo, color: lk(name === 'RES' ? 'zR' : 'zS', `rgba(${rgb},0.025)`) });   // halved (owner, 1 Dec 2026), lighter again 4 Dec
         for (const p of [hi, lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: restyle(`rgba(${rgb},0.22)`, look[name === 'RES' ? 'zR' : 'zS']?.c ? { c: look[name === 'RES' ? 'zR' : 'zS'].c } : undefined), width: 1 });
         axisLabels.push({ price: (hi + lo) / 2, color: `rgba(${rgb},0.95)`, title: `● ${name}`, col: 1, zone: true });   // RES / SUP (owner, 1 Dec 2026); the right panel has the detail
       }
