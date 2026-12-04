@@ -12,6 +12,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTheme } from '@/components/ThemeProvider';
 import ChartPane, { IconSearch, PALETTE, createPaneBus, fmt, tfOf, type PaneInfo, type Tf, type Toggles } from '@/components/chart/ChartPane';
+import type { StudyInst } from '@/components/chart/studiesUi';
+import type { Looks } from '@/lib/chart/look';
 import { FlagIcon, FlagMenu, useFavorites } from '@/components/chart/favorites';
 import Watchlists, { CardsHarvester } from '@/components/chart/Watchlists';
 import TradePanel from '@/components/chart/TradePanel';
@@ -40,6 +42,17 @@ const TFS: Tf[] = ['3m', '5m', '15m', '45m', '65m', 'D', 'W'];
 /* VPCI's Day Trader Mobile profile (CTT_VPCI_V12.3.pine): the same signals as Day Trader, these readings only. */
 const VPCI_KEYS = ['CHG%', 'VTR', 'RVOL', '$VOL', 'CNF', 'MST', 'RHY'];
 const TOGGLES: Toggles = { clouds: true, or: true, rmve: false, rmv: false, brief: false, vol: true, bdrd: true, vpci: true };
+/* The indicators on the owner's desktop SOXL 3m chart, copied for every phone chart (owner, 4 Dec 2026: "the indicators on
+   soxl I want on the cell"). A one-time copy: later desktop changes don't follow. */
+const PHONE_STUDIES: StudyInst[] = [
+  { uid: 'p-ema', id: 'ema', inputs: { on1: true, len: 10, on2: true, len2: 21, on3: false, len3: 50, on4: false, len4: 200, src: 'close' },
+    look: { ma: { c: '#8cff00', a: 55, w: 1 }, ma2: { c: '#e9f81b', a: 55, w: 1 } } },
+  { uid: 'p-310', id: 'ctt-310', inputs: { src: 'close', fast: 3, slow: 10, sig: 16, pull: 2 } },
+  { uid: 'p-vwap', id: 'vwap', inputs: { src: 'hlc3', bands: false, mult1: 1, mult2: 2 } },
+  { uid: 'p-bb', id: 'bb', inputs: { len: 20, maType: 'SMA', src: 'close', mult: 2 } },
+  { uid: 'p-macdx', id: 'ctt-macdx', inputs: { fast: 3, slow: 10, signal: 16 } },
+];
+const PHONE_LOOK: Looks = { c0u: { a: 10 }, c0d: { a: 10 }, c1u: { a: 10 }, c1d: { a: 10 }, c2u: { a: 10 }, c2d: { a: 10 } };   // the clouds' shade
 const NONE: string[] = [];
 const noop = () => {};
 const SYM = /^[A-Z][A-Z0-9.\-]{0,9}$/;
@@ -232,7 +245,7 @@ export default function PhoneApp() {
             <div className="flex min-h-[200px] flex-1 flex-col">
               <ChartPane id="phone" sym={sym} tf={tf} active multi={false} phone
                 onActivate={noop} onTfChange={(_, t) => setTf(t)} onInfo={setInfo}
-                toggles={TOGGLES} studies={[]} setStudies={noop} onEditStudy={noop} onOpenIndicators={noop}
+                toggles={TOGGLES} studies={PHONE_STUDIES} look={PHONE_LOOK} setStudies={noop} onEditStudy={noop} onOpenIndicators={noop}
                 chartType="candles" scaleMode="normal" autoScale ext magnet={false} drawHidden={false} tool="none" setTool={noop}
                 pal={pal} light={theme === 'light'} fixture={fixture} alerts={alerts} addAlert={noop} brief={null}
                 compares={NONE} setCompares={noop} bus={bus} syncCross={false} />
