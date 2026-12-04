@@ -306,6 +306,8 @@ export default function CttChart() {
   }, []);
   useEffect(() => { if (!dockLoaded.current) return; try { localStorage.setItem('ctt_chart_dock_v2', JSON.stringify(dockPin)); } catch { /* storage off */ } }, [dockPin]);
   const autoHide = !dockPin.left && !dockPin.right;
+  const toggleSidesRef = useRef<() => void>(() => {});
+  toggleSidesRef.current = () => setDockPin(autoHide ? { left: true, right: true } : { left: false, right: false });   // ⇧[ — same as the header button
   const [watchOpen, setWatchOpen] = useState(true);
   const [brief, setBrief] = useState<unknown>(null);
   const [alerts, setAlerts] = useState<AlertStore>({ alerts: [], fired: [] });
@@ -773,7 +775,7 @@ export default function CttChart() {
       const tag = (e.target as HTMLElement)?.tagName;
       /* The Trade panel's number boxes and dropdowns (data-hotkeys="pass") let the trading hotkeys through — focus
          stayed in "Hotkey shares" after typing, so ⇧L / ⇧B did nothing (owner, 1 Dec 2026). Those boxes take digits only. */
-      const pass = (e.target as HTMLElement)?.dataset?.hotkeys === 'pass' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[bsflxqptuBSFLXQPTU]$/.test(e.key);
+      const pass = (e.target as HTMLElement)?.dataset?.hotkeys === 'pass' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (/^[bsflxqptBSFLXQPT]$/.test(e.key) || e.code === 'BracketLeft' || e.code === 'BracketRight');
       // ⌘ + arrows reach the chart from the Trade panel's boxes too.
       const chartKey = (e.metaKey || e.ctrlKey) && e.key.startsWith('Arrow') && (e.target as HTMLElement)?.dataset?.hotkeys === 'pass';
       if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && !pass && !chartKey) return;
@@ -853,7 +855,9 @@ export default function CttChart() {
       }
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[pP]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) protectRef.current(); return; }
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[tT]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) trailRef.current(); return; }
-      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[uU]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) toggleTopRef.current(); return; }   // fold / unfold the top row
+      // ⇧] folds the top row, ⇧[ both side columns (owner, 4 Dec 2026).
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'BracketRight' && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) toggleTopRef.current(); return; }
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'BracketLeft' && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) toggleSidesRef.current(); return; }
       if (e.shiftKey && /^[bsfBSF]$/.test(e.key) && !tfTypeRef.current) {
         e.preventDefault();
         const c = e.key.toUpperCase();
@@ -955,8 +959,7 @@ export default function CttChart() {
      (owner, 2 Dec 2026). On phones it stays in the header. */
   const barUp = narrow;
   const barBetween = !barUp && topN(grid) > 0;
-  /* The top row (alerts + ATHI) folds away (owner, 4 Dec 2026: "make this collapsable with a hot key"): ▴ on the toolbar or ⇧U
-     (the owner's pick; U had no other shortcut). Folded, its charts stay loaded but hidden, so unfolding is instant. Remembered in this browser. */
+  /* The top row (alerts + ATHI) folds away (owner, 4 Dec 2026: "make this collapsable with a hot key"): ▴ on the toolbar or ⇧] (⇧[ does the side columns). Folded, its charts stay loaded but hidden, so unfolding is instant. Remembered in this browser. */
   const [topHidden, setTopHidden] = useState(false);
   useEffect(() => { try { setTopHidden(localStorage.getItem('ctt_chart_top_hidden') === '1'); } catch { /* storage off */ } }, []);
   const toggleTop = useCallback(() => setTopHidden(h => { try { localStorage.setItem('ctt_chart_top_hidden', h ? '0' : '1'); } catch { /* storage off */ } return !h; }), []);
@@ -1142,7 +1145,7 @@ export default function CttChart() {
           <button onClick={addTab} title="New chart tab" aria-label="New chart tab" className="w-8 h-8 shrink-0 grid place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)] text-[16px] leading-none">+</button>
         </div>
         {barBetween && (
-          <button onClick={toggleTop} title={topHidden ? 'Show the top row  ·  ⇧U' : 'Hide the top row  ·  ⇧U'} aria-label={topHidden ? 'Show the top row' : 'Hide the top row'}
+          <button onClick={toggleTop} title={topHidden ? 'Show the top row  ·  ⇧]' : 'Hide the top row  ·  ⇧]'} aria-label={topHidden ? 'Show the top row' : 'Hide the top row'}
             className="w-8 h-8 shrink-0 grid place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)] text-[12px]">
             {topHidden ? '▾' : '▴'}
           </button>
@@ -1196,7 +1199,7 @@ export default function CttChart() {
           </span>
           <HeadBtn active={panelOpen} onClick={() => setPanelOpen(o => !o)} label="CTT panel"><IconPanel /></HeadBtn>
           <span className="hidden md:block"><HeadBtn active={autoHide} onClick={() => setDockPin(autoHide ? { left: true, right: true } : { left: false, right: false })}
-            label={autoHide ? 'Auto-hide side columns: ON — click to keep them docked' : 'Auto-hide side columns: OFF — click to hide them until the pointer reaches the edge'}><IconAutoHide /></HeadBtn></span>
+            label={autoHide ? 'Auto-hide side columns: ON — click to keep them docked  ·  ⇧[' : 'Auto-hide side columns: OFF — click to hide them until the pointer reaches the edge  ·  ⇧['}><IconAutoHide /></HeadBtn></span>
           <HeadBtn onClick={toggleTheme} label={theme === 'light' ? 'Dark mode' : 'Light mode'}>{theme === 'light' ? <IconMoon /> : <IconSun />}</HeadBtn>
           {/* Keyboard shortcuts (owner, 2 Dec 2026: moved here from the bottom bar). */}
           <span className="relative">
