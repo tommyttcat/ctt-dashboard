@@ -42,8 +42,8 @@ const TFS: Tf[] = ['3m', '5m', '15m', '45m', '65m', 'D', 'W'];
 /* VPCI's Day Trader Mobile profile (CTT_VPCI_V12.3.pine): the same signals as Day Trader, these readings only. */
 const VPCI_KEYS = ['CHG%', 'VTR', 'RVOL', '$VOL', 'CNF', 'MST', 'RHY'];
 const TOGGLES: Toggles = { clouds: true, or: true, rmve: false, rmv: false, brief: false, vol: true, bdrd: true, vpci: true };
-/* The indicators on the owner's desktop SOXL 3m chart, copied for every phone chart (owner, 4 Dec 2026: "the indicators on
-   soxl I want on the cell"). A one-time copy: later desktop changes don't follow. */
+/* The indicators on the owner's desktop SOXL 3m chart (owner, 4 Dec 2026: "the indicators on soxl I want on the cell"): the
+   phone's set until the desktop saves one (api/admin/chart/phone-setup). */
 const PHONE_STUDIES: StudyInst[] = [
   { uid: 'p-ema', id: 'ema', inputs: { on1: true, len: 10, on2: true, len2: 21, on3: false, len3: 50, on4: false, len4: 200, src: 'close' },
     look: { ma: { c: '#8cff00', a: 55, w: 1 }, ma2: { c: '#e9f81b', a: 55, w: 1 } } },
@@ -71,6 +71,19 @@ export default function PhoneApp() {
   const [tab, setTabRaw] = useState<Tab>('market');
   const [sym, setSymRaw] = useState('SPY');
   const [tf, setTfRaw] = useState<Tf>('5m');
+  /* The chart's indicators, synced from the desktop (api/admin/chart/phone-setup; owner, 4 Dec 2026). Read when the app opens
+     and each time it comes back to the front; until something is saved, the built-in SOXL set. */
+  const [setup, setSetup] = useState<{ studies: StudyInst[]; look: Looks; toggles: Toggles }>({ studies: PHONE_STUDIES, look: PHONE_LOOK, toggles: TOGGLES });
+  useEffect(() => {
+    if (!ready || fixture) return;
+    const load = () => fetch('/api/admin/chart/phone-setup', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
+      if (j && Array.isArray(j.studies) && j.toggles && typeof j.toggles === 'object') setSetup({ studies: j.studies, look: j.look ?? {}, toggles: { ...TOGGLES, ...j.toggles } });
+    }).catch(() => {});
+    load();
+    const vis = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => document.removeEventListener('visibilitychange', vis);
+  }, [ready, fixture]);
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     setFixture(process.env.NODE_ENV === 'development' && q.get('fixture') === '1');
@@ -245,7 +258,7 @@ export default function PhoneApp() {
             <div className="flex min-h-[200px] flex-1 flex-col">
               <ChartPane id="phone" sym={sym} tf={tf} active multi={false} phone
                 onActivate={noop} onTfChange={(_, t) => setTf(t)} onInfo={setInfo}
-                toggles={TOGGLES} studies={PHONE_STUDIES} look={PHONE_LOOK} setStudies={noop} onEditStudy={noop} onOpenIndicators={noop}
+                toggles={setup.toggles} studies={setup.studies} look={setup.look} setStudies={noop} onEditStudy={noop} onOpenIndicators={noop}
                 chartType="candles" scaleMode="normal" autoScale ext magnet={false} drawHidden={false} tool="none" setTool={noop}
                 pal={pal} light={theme === 'light'} fixture={fixture} alerts={alerts} addAlert={noop} brief={null}
                 compares={NONE} setCompares={noop} bus={bus} syncCross={false} />
