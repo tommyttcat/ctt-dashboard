@@ -1329,15 +1329,16 @@ export default function CttChart() {
             {/* In the ATHI-on-top layouts these are tabs in the top row instead (owner, 2 Dec 2026). */}
             {topN(grid) !== 1 && <TodayEvents current={rSym} onPick={go} fixture={fixture} />}
             <Section title={<><span className={`text-[15px] tracking-normal ${theme === 'light' ? 'text-[var(--text)]' : 'text-white'}`}>{rSym}</span> today</>} clear>
-              <div className="grid grid-cols-[0.8fr_0.8fr_1.2fr_1.2fr] gap-1.5 mb-3">   {/* RS / Stage are short; RMVE and MCAP get the room */}
+              <div className="grid grid-cols-[0.8fr_0.8fr_1.2fr_1.2fr] gap-1.5 mb-3">   {/* RS / Stage are short. ADR took RMVE's place (owner, 4 Dec 2026: RMVE is shown further down) */}
                 <Stat label="RS" tip={`12-month relative strength percentile${ctx?.rsAsOf ? `, as of ${ctx.rsAsOf}` : ''}.${ctx?.rsReason ? ' ' + ctx.rsReason : ''}`}>
                   <span style={{ color: rsColor(ctx?.rs ?? null) }}>{ctx?.rs ?? '—'}</span>
                 </Stat>
                 <Stat label="Stage" tip={stage ? `${stage.label}: ${stage.description}` : 'Needs 170 daily bars.'}>
                   <span style={{ color: stage ? stageHex(stage.label) : 'var(--faint)' }}>{stage?.short || '—'}</span>
                 </Stat>
-                <Stat label="RMVE" tip={lastReg?.live || ''}>
-                  <span className={regimeWord(lastReg?.regime).length > 8 ? 'text-[12px]' : ''} style={{ color: regimeColor(lastReg?.regime, lastReg ? TONE[lastReg.tone] : 'var(--faint)') }}>{regimeWord(lastReg?.regime)}</span>
+                {/* ADR (owner, 4 Dec 2026): the average daily range, last 20 completed days. */}
+                <Stat label="ADR" tip={rpi?.adr != null ? `Average daily range ${rpi.adr.toFixed(1)}%: the mean of high ÷ low over the last 20 completed days (today's bar left out until it's done).` : 'Needs 20 daily bars.'}>
+                  <span className="text-[var(--text)]">{rpi?.adr != null ? `${rpi.adr.toFixed(1)}%` : '—'}</span>
                 </Stat>
                 {/* MCAP (owner, 1 Dec 2026): shares outstanding × the live price, else Polygon's market cap. */}
                 <Stat label="MCAP" tip={mcapNow != null ? `Market cap ${fmtCap(mcapNow)}${coInfo?.shares && rpi?.last ? ` — ${(coInfo.shares / 1e6).toFixed(1)}M shares × ${rpi.last.toFixed(2)}` : ' (Polygon reference)'}` : 'No market cap for this symbol.'}>

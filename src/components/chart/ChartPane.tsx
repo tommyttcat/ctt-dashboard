@@ -24,6 +24,7 @@
 import { subscribeData } from '@/lib/cardsBus';
 import { getPl, subscribeBroker, subscribePl, type BrokerState } from '@/lib/chart/brokerBus';
 import { dailyGapsOn, findGaps } from '@/lib/chart/gaps';
+import { adrPct } from '@/lib/chart/adr';
 import { vpci as runVpci, VPCI_TONE_COLOR, type VpciResult } from '@/lib/chart/vpci';
 import VpciSettings, { useVpciOpts } from './VpciSettings';
 import InfoDot from '@/components/InfoDot';
@@ -284,6 +285,8 @@ export interface PaneInfo {
   meta: { source: string; delayed: boolean; at: number } | null;
   ctx: CtxResp | null;
   stage: ReturnType<typeof computeStageDetail> | null;
+  /** ADR%: the average daily range over the last 20 completed days (lib/chart/adr) */
+  adr: number | null;
   lastReg: RmveBar | undefined; lastRmv: number | null | undefined; lastRme: number | null | undefined;
   today: OrResult['today'] | undefined; exact: ExactLevels | null; bLevels: BriefLevel[];
   drawings: Drawing[]; selected: string | null;
@@ -671,6 +674,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const effBrief = useMemo(() => (fixture && refPrice ? fixtureBrief(sym, refPrice) : brief), [fixture, refPrice, sym, brief]);
   const bLevels: BriefLevel[] = useMemo(() => (effBrief ? briefLevels(effBrief, sym, refPrice) : []), [effBrief, sym, refPrice]);
   const stage = useMemo(() => (daily.length >= 170 ? computeStageDetail(daily.map(b => b.c)) : null), [daily]);
+  // Today's date only decides whether the last daily bar is still forming; recomputed whenever the daily bars refresh.
+  // eslint-disable-next-line react-hooks/purity
+  const adr = useMemo(() => adrPct(daily, etClock(Date.now()).date, t => etClock(t).date), [daily]);
   const prevClose = useMemo(() => {
     if (daily.length < 2) return null;
     const last = daily[daily.length - 1];
@@ -2026,8 +2032,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   }, [active, sym, tf, barsKey, view, daily, today, bdrdOut, bdrdBase, smartPx]);
   // No Smart STP line on the chart (owner, 3 Dec 2026: "distracting"); ⇧P still uses `smart` and says where it goes.
   const info = useMemo<PaneInfo>(() => ({
-    id, sym, tf, isDaily, last: lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdCluster: bdrdOut?.cluster ?? null, bdrdBase: bdrdBase, smart, vpci: vpciOut ? shownCells : null, ...actions,
-  }), [id, sym, tf, isDaily, lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdOut, bdrdBase, smart, vpciOut, shownCells, actions]);
+    id, sym, tf, isDaily, last: lastC, chg, meta, ctx, stage, adr, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdCluster: bdrdOut?.cluster ?? null, bdrdBase: bdrdBase, smart, vpci: vpciOut ? shownCells : null, ...actions,
+  }), [id, sym, tf, isDaily, lastC, chg, meta, ctx, stage, adr, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdOut, bdrdBase, smart, vpciOut, shownCells, actions]);
   const onInfoRef = useRef(onInfo);
   useEffect(() => { onInfoRef.current = onInfo; }, [onInfo]);
   useEffect(() => { if (report ?? active) onInfoRef.current(info); }, [report, active, info]);
