@@ -965,6 +965,12 @@ export default function CttChart() {
   const toggleTop = useCallback(() => setTopHidden(h => { try { localStorage.setItem('ctt_chart_top_hidden', h ? '0' : '1'); } catch { /* storage off */ } return !h; }), []);
   const folded = topHidden && barBetween;
   const toggleTopRef = useRef<() => void>(() => {});
+  /* Favorite drawing tools (owner, 4 Dec 2026: "make a favorites bar here", like TradingView's): ☆ on a rail tool stars it, and the
+     starred ones sit on the toolbar by ▴ as one-click buttons. Remembered in this browser; Trend, Horizontal and Rectangle to start. */
+  const [favTools, setFavTools] = useState<Tool[]>(['trend', 'h', 'rect']);
+  useEffect(() => { try { const v = JSON.parse(localStorage.getItem('ctt_chart_fav_tools') || 'null'); if (Array.isArray(v)) setFavTools(v.filter((x: Tool) => TOOLS.flat().some(t => t.id === x))); } catch { /* none */ } }, []);
+  const toggleFavTool = (id: Tool) => setFavTools(f => { const next = f.includes(id) ? f.filter(x => x !== id) : [...f, id]; try { localStorage.setItem('ctt_chart_fav_tools', JSON.stringify(next)); } catch { /* storage off */ } return next; });
+  const favToolList = TOOLS.flat().filter(t => favTools.includes(t.id));
   toggleTopRef.current = () => { if (barBetween) toggleTop(); else setFlash('This layout has no top row'); };
   const toolbar = (
     <>
@@ -1144,6 +1150,11 @@ export default function CttChart() {
           ))}
           <button onClick={addTab} title="New chart tab" aria-label="New chart tab" className="w-8 h-8 shrink-0 grid place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)] text-[16px] leading-none">+</button>
         </div>
+        {favToolList.length > 0 && (
+          <div className="flex items-center gap-0.5 shrink-0 pl-2 border-l border-[var(--line)]" aria-label="Favorite drawing tools">
+            {favToolList.map(t => <RailBtn key={t.id} active={tool === t.id} label={`${t.label}  ·  favorite (☆ in the left rail to change)`} onClick={() => setTool(tool === t.id ? 'none' : t.id)}>{t.icon}</RailBtn>)}
+          </div>
+        )}
         {barBetween && (
           <button onClick={toggleTop} title={topHidden ? 'Show the top row  ·  ⇧]' : 'Hide the top row  ·  ⇧]'} aria-label={topHidden ? 'Show the top row' : 'Hide the top row'}
             className="w-8 h-8 shrink-0 grid place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)] text-[12px]">
@@ -1245,9 +1256,18 @@ export default function CttChart() {
             {TOOLS.map((group, gi) => (
               <React.Fragment key={gi}>
                 {gi > 0 && <span className="w-5 h-px bg-[var(--line)] my-1.5" />}
-                {group.map(t => (
-                  <RailBtn key={t.id} active={tool === t.id} label={t.label} onClick={() => setTool(tool === t.id && t.id !== 'none' ? 'none' : t.id)}>{t.icon}</RailBtn>
-                ))}
+                {group.map(t => (t.id === 'none'
+                  ? <RailBtn key={t.id} active={tool === t.id} label={t.label} onClick={() => setTool('none')}>{t.icon}</RailBtn>
+                  : (
+                  <div key={t.id} className="group relative">
+                    <RailBtn active={tool === t.id} label={t.label} onClick={() => setTool(tool === t.id ? 'none' : t.id)}>{t.icon}</RailBtn>
+                    <button onClick={() => toggleFavTool(t.id)} title={favTools.includes(t.id) ? `Remove ${t.label} from the favorites bar` : `Add ${t.label} to the favorites bar`}
+                      aria-label={favTools.includes(t.id) ? `Unstar ${t.label}` : `Star ${t.label}`}
+                      className={`absolute -right-1 -top-1 w-3.5 h-3.5 grid place-items-center text-[10px] leading-none opacity-0 group-hover:opacity-100 ${favTools.includes(t.id) ? 'text-[var(--warn)]' : 'text-[var(--faint)] hover:text-[var(--warn)]'}`}>
+                      {favTools.includes(t.id) ? '★' : '☆'}
+                    </button>
+                  </div>
+                )))}
               </React.Fragment>
             ))}
             <span className="w-5 h-px bg-[var(--line)] my-1.5" />
