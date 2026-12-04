@@ -41,7 +41,7 @@ const TABS: [Tab, string, React.ReactNode][] = [
 const TFS: Tf[] = ['3m', '5m', '15m', '45m', '65m', 'D', 'W'];
 /* VPCI's Day Trader Mobile profile (CTT_VPCI_V12.3.pine): the same signals as Day Trader, these readings only. */
 const VPCI_KEYS = ['CHG%', 'VTR', 'RVOL', '$VOL', 'CNF', 'MST', 'RHY'];
-const TOGGLES: Toggles = { clouds: true, or: true, rmve: false, rmv: false, brief: false, vol: true, bdrd: true, vpci: true };
+const TOGGLES: Toggles = { clouds: true, or: true, rmve: false, rmv: false, brief: false, vol: true, bdrd: true, vpci: true, gaps: true };
 /* The indicators on the owner's desktop SOXL 3m chart (owner, 4 Dec 2026: "the indicators on soxl I want on the cell"): the
    phone's set until the desktop saves one (api/admin/chart/phone-setup). */
 const PHONE_STUDIES: StudyInst[] = [

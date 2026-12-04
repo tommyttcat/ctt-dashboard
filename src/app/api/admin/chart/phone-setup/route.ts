@@ -21,6 +21,7 @@ const KEY = 'chart_phone_setup_v1';
 const MAX_STUDIES = 30;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const TOGGLE_KEYS = ['clouds', 'or', 'rmve', 'rmv', 'brief', 'vol', 'bdrd', 'vpci'];
+const OPTIONAL_TOGGLES: Record<string, boolean> = { gaps: true };   // layers added later: a chart saved before them has no setting
 
 type Input = number | string | boolean;
 interface Study { uid: string; id: string; inputs: Record<string, Input>; hidden?: boolean; look?: Looks }
@@ -64,7 +65,7 @@ export async function PUT(req: NextRequest) {
   for (const s of body.studies) { const c = cleanStudy(s); if (!c) return bad('a study looks wrong'); studies.push(c); }
   const t = isObj(body.toggles) ? body.toggles : null;
   if (!t || !TOGGLE_KEYS.every(k => typeof t[k] === 'boolean')) return bad('toggles look wrong');
-  const toggles = Object.fromEntries(TOGGLE_KEYS.map(k => [k, t[k] as boolean]));
+  const toggles = { ...Object.fromEntries(TOGGLE_KEYS.map(k => [k, t[k] as boolean])), ...Object.fromEntries(Object.entries(OPTIONAL_TOGGLES).map(([k, d]) => [k, typeof t[k] === 'boolean' ? t[k] as boolean : d])) };
   const next = { studies, look: cleanLooks(body.look) ?? {}, toggles, at: Date.now() };
   await kv.set(KEY, next);
   console.log(`[chart/phone-setup] saved ${studies.length} studies`);

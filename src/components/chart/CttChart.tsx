@@ -85,6 +85,7 @@ const LAYERS: [keyof Toggles, string, string][] = [
   ['vol', 'Volume', ''],
   ['bdrd', 'BDRD', 'Full V1.4 · Buy / Red dots and levels, 2-3-5-15-45-65-D-W cluster, weekly green line'],
   ['vpci', 'VPCI', 'V12.3 · coil bar colours and the RVOL · VOL · $VOL · CNF · TRD · VM · MST · RHY / CHG% · VTR · MF tables'],
+  ['gaps', 'Gaps', 'Daily gaps on intraday charts, each chart’s own on daily and weekly · shaded until price fills them'],
 ];
 
 const TIER: Record<string, { dot: string; word: string }> = {
@@ -419,7 +420,8 @@ export default function CttChart() {
     : activePane;
   const rSym = rPane.sym;
   const indPane = rPane;
-  const indStudies = indPane.studies ?? studies, indToggles = indPane.toggles ?? toggles, indLook = indPane.look ?? NO_LOOK;
+  const indStudies = indPane.studies ?? studies, indToggles = { ...DEFAULT_TOGGLES, ...(indPane.toggles ?? toggles) },   // charts saved before a layer existed (gaps, 4 Dec 2026) have no setting for it
+    indLook = indPane.look ?? NO_LOOK;
   const setOwn = (id: string, f: (p: PaneSpec) => Own) => setWs(w => ({ ...w, panes: w.panes.map(p => (p.id === id ? { ...p, ...f(p) } : p)) }));
   /* Phone sync (owner, 4 Dec 2026: "Yes, sync them"): when a chart's indicators, their colours or the CTT layers change,
      that chart's set goes to api/admin/chart/phone-setup for the phone. Only real edits count: switching tabs, loading a

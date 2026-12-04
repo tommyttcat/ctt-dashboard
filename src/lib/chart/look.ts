@@ -61,6 +61,7 @@ export const LAYER_PARTS: Record<string, Part[]> = {
   rmve: [{ key: 'rm1', label: 'Above zero, rising', def: '#3ddc97', width: true }, { key: 'rm2', label: 'Above zero, falling', def: '#5b7cfa' }, { key: 'rm3', label: 'Below zero, rising', def: '#e8b931' }, { key: 'rm4', label: 'Below zero, falling', def: '#f0566a' }],
   rmv: [{ key: 'rv1', label: 'Tight (20 or less)', def: '#d16bf7', width: true }, { key: 'rv2', label: 'Normal', def: '#5b9cf6' }, { key: 'rv3', label: 'Wide (70 or more)', def: '#f08a4b' }],
   brief: [{ key: 'brf', label: 'Levels', def: 'rgba(180,167,255,0.7)' }],
+  gaps: [{ key: 'gapU', label: 'Gap up', def: 'rgba(61,220,151,0.04)' }, { key: 'gapD', label: 'Gap down', def: 'rgba(240,86,106,0.04)' }],
   bdrd: [
     { key: 'bd', label: 'Buy dots and levels', def: '#2b5bf9' }, { key: 'rd', label: 'Red dots and levels', def: '#ef4444' }, { key: 'glb', label: 'Weekly green line', def: 'rgba(34,197,94,0.85)' },
     { key: 'zR', label: 'Resistance zone', def: 'rgba(240,86,106,0.045)' }, { key: 'zS', label: 'Support zone', def: 'rgba(59,130,246,0.045)' },
