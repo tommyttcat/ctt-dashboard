@@ -1019,8 +1019,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const ext = view.flatMap((b, i) => { const m = etClock(b.t).mins; return m < 570 || m >= 960 ? [{ t: shown[i].t, color: c.ext }] : []; });
       if (ext.length) shapes.push({ kind: 'cols', pts: ext });
     }
-    // Daily and weekly: open and filled price gaps, lightly shaded (lib/chart/gaps; owner, 4 Dec 2026).
-    if (isDaily) for (const g of findGaps(shown)) shapes.push({ kind: 'rect', t1: g.from, t2: g.to, p1: g.hi, p2: g.lo, color: g.up ? 'rgba(61,220,151,0.07)' : 'rgba(240,86,106,0.07)' });
+    // 45m, 65m, daily and weekly: price gaps, lightly shaded (lib/chart/gaps; owner, 4 Dec 2026).
+    if (isDaily || tf === '45m' || tf === '65m') for (const g of findGaps(shown)) shapes.push({ kind: 'rect', t1: g.from, t2: g.to, p1: g.hi, p2: g.lo, color: g.up ? 'rgba(61,220,151,0.07)' : 'rgba(240,86,106,0.07)' });
     const marks: SeriesMarker<Time>[] = [];
     const mbt = new Map<number, string[]>();
     const addMarkTip = (t: number, tip: string) => mbt.set(t, [...(mbt.get(t) ?? []), tip]);
@@ -2053,8 +2053,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
               <span>H <b className="font-medium text-[var(--text)]">{fmt(hb.h)}</b></span>
               <span>L <b className="font-medium text-[var(--text)]">{fmt(hb.l)}</b></span>
               <span>C <b className="font-medium" style={{ color: hb.c >= hb.o ? 'var(--up)' : 'var(--down)' }}>{fmt(hb.c)}</b></span>
-              {hbChg != null && <span style={{ color: hbChg >= 0 ? 'var(--up)' : 'var(--down)' }}>{hbChg >= 0 ? '+' : ''}{hbChg.toFixed(2)}%</span>}
-              <span>Vol <b className="font-medium text-[var(--text)]">{fmtVol(hb.v)}</b></span>
+              {/* Fixed widths so moving the cursor doesn't shuffle the readout sideways (owner, 4 Dec 2026: "chittery"). */}
+              {hbChg != null && <span className="inline-block min-w-[7ch]" style={{ color: hbChg >= 0 ? 'var(--up)' : 'var(--down)' }}>{hbChg >= 0 ? '+' : ''}{hbChg.toFixed(2)}%</span>}
+              <span>Vol <b className="inline-block min-w-[6ch] font-medium text-[var(--text)]">{fmtVol(hb.v)}</b></span>
             </>}
           </div>
           {compares.length > 0 && (
