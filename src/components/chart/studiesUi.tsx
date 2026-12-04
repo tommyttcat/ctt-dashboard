@@ -113,6 +113,17 @@ export function drawStudy(
     })));
     for (const m of out.marks) if (times[m.i] != null) tips.push({ t: times[m.i], tip: m.tip });
   }
+  // Text marks on the price chart (the MACD Crossover's +), on a hidden line on the candles' price scale.
+  if (out.glyphs?.length) {
+    const gl = out.glyphs.filter(g => times[g.i] != null);
+    const carrier = chart.addSeries(LineSeries, { color: 'rgba(0,0,0,0)', lineVisible: false, pointMarkersVisible: false, crosshairMarkerVisible: false, lastValueVisible: false, priceLineVisible: false }, 0);
+    carrier.setData([...new Map(gl.map(g => [times[g.i], { time: times[g.i] as UTCTimestamp, value: g.p }])).values()].sort((x, y) => (x.time as number) - (y.time as number)));
+    const prim = new ShapesPrimitive('top');
+    carrier.attachPrimitive(prim);
+    prim.set(gl.map(g => ({ kind: 'glyph' as const, t: times[g.i], p: g.p, text: g.text, color: restyle(g.color, look[g.below ? 'up' : 'down']), below: g.below })));
+    for (const g of gl) tips.push({ t: times[g.i], tip: g.tip });
+    series.push(carrier);
+  }
   return { series, usedPane: !def.overlay, tips };
 }
 

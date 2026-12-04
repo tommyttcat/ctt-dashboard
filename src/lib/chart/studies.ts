@@ -48,6 +48,8 @@ export interface StudyOutput {
   poc?: number | null;
   /** Signal marks on the study's own pane (bar index, up / down, hover text). */
   marks?: { i: number; dir: 'up' | 'down'; tip: string }[];
+  /** Text marks on the price chart (overlay studies): under bar i's low when `below`, else over its high. */
+  glyphs?: { i: number; p: number; text: string; color: string; below: boolean; tip: string }[];
 }
 
 type P = Record<string, number | string | boolean>;
@@ -438,6 +440,30 @@ const RAW: RawDef[] = [
         return h >= 0 ? (rising ? C.up : C.upSoft) : (rising ? C.downSoft : C.down);
       });
       return { series: { macd, signal, hist }, colors: { hist: col } };
+    },
+  },
+  /* CTT - MACD Crossover Lite V1.0 (pinescripts/CTT_MACD_Crossover_Lite.pine; owner, 4 Dec 2026: "with current settings in TV").
+     Only the latest cross each way: a green + under the bar where MACD last crossed over its signal, a red + over the bar
+     where it last crossed under. Defaults are the owner's TradingView inputs, 3 / 10 / 16 (the script's own are 12 / 26 / 9). */
+  {
+    id: 'ctt-macdx', name: 'CTT MACD Crossover Lite V1.0', short: 'MACD X', category: 'CTT', overlay: true,
+    inputs: [iInt('fast', 'Fast length', 3), iInt('slow', 'Slow length', 10), iInt('signal', 'Signal smoothing', 16, 1, 50)],
+    plots: [],
+    compute: (bars, p) => {
+      const close = bars.map(b => b.c);
+      const macd = add(ema(close, int(p, 'fast', 3)), ema(close, int(p, 'slow', 10)), -1);
+      const signal = ema(macd, int(p, 'signal', 16));
+      let up = -1, down = -1;
+      for (let i = 1; i < bars.length; i++) {
+        const m = macd[i], s = signal[i], mp = macd[i - 1], sp = signal[i - 1];
+        if (m == null || s == null || mp == null || sp == null) continue;
+        if (m > s && mp <= sp) up = i;   // ta.crossover
+        if (m < s && mp >= sp) down = i;   // ta.crossunder
+      }
+      const glyphs: NonNullable<StudyOutput['glyphs']> = [];
+      if (up >= 0) glyphs.push({ i: up, p: bars[up].l, text: '+', color: '#4caf50', below: true, tip: 'MACD crossed above its signal line (last time)' });
+      if (down >= 0) glyphs.push({ i: down, p: bars[down].h, text: '+', color: '#ff5252', below: false, tip: 'MACD crossed below its signal line (last time)' });
+      return { series: {}, glyphs };
     },
   },
   {
