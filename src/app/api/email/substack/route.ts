@@ -196,10 +196,9 @@ function formatForSubstack(brief: any, dashScreenshotUrl?: string, phase?: strin
 
   const nodes: any[] = [];
 
-  /* ── Dashboard screenshot with link to site ── */
+  /* ── Dashboard screenshot ── */
   if (dashScreenshotUrl) {
     nodes.push(captionedImage(dashScreenshotUrl, 'normal'));
-    nodes.push(para([link('View Full Dashboard →', 'https://www.confluencetradingtools.com')]));
   }
 
   /* ── Regime: the lead ── */
@@ -679,7 +678,6 @@ export async function GET(req: Request) {
       content.push(...analysisToNodes(narrative.weekAhead));
     }
     content.push(hr());
-    content.push(para([link('View the Dashboard →', 'https://www.confluencetradingtools.com')]));
     content.push(paraText('*Confluence Trading Tools. Analysis only. Not financial advice.*'));
 
     const weeklyBody = { type: 'doc', content };

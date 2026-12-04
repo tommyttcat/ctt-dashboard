@@ -136,11 +136,6 @@ export function emailShell({ title, pill, updatedTime, sections, footerNote }: S
 
 ${sections.map(s => `  ${s}`).join('\n')}
 
-  <tr><td align="center" style="padding:14px 0 8px 0;">
-    <a href="https://app.confluencetradingtools.com/dashboard" style="display:inline-block;background:${C.teal};color:#ffffff;font-size:15px;font-weight:800;text-decoration:none;border-radius:12px;padding:14px 26px;">Open the live dashboard →</a>
-    <div style="margin-top:12px;"><a href="https://app.confluencetradingtools.com/pricing" style="font-size:13px;font-weight:700;color:${C.amber};text-decoration:none;">Upgrade your plan →</a></div>
-  </td></tr>
-
   <tr><td align="center" style="padding:18px 20px 0 20px;font-size:11px;line-height:1.6;color:${C.faint};">
     Confluence Trading Tools LLC © ${new Date().getFullYear()} · Not investment advice.${footerNote ? ` ${footerNote}` : ''}<br>
     <a href="https://confluencetradingtools.com" style="color:${C.faint};">confluencetradingtools.com</a>
