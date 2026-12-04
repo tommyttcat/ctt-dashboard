@@ -1464,8 +1464,10 @@ export default function CttChart() {
 
             {/* Account, positions, ticket and orders (Alpaca paper), pinned to the bottom of the column as one block, with a clear
                 break above it (owner, 2 Dec 2026: "always in the same spot", "this should stay with it"). */}
-            {!isBreadthSym(sym) && ticketHost && createPortal(
-              <>
+            {/* Hidden, not closed, on a breadth chart: closing it wiped the position and order lines off every chart (owner,
+                4 Dec 2026: "should always stay") and stopped the fill sounds. */}
+            {ticketHost && createPortal(
+              <div className={isBreadthSym(sym) ? 'hidden' : 'contents'}>
                 <div role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset" onPointerDown={dragTrade} onDoubleClick={() => keepTradeH(null)}
                   className="group grid h-4 shrink-0 cursor-row-resize touch-none place-items-center border-y border-[var(--line)] bg-[var(--bg)]">
                   <span className="h-[3px] w-10 rounded-full bg-[var(--line2)] group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
@@ -1473,7 +1475,7 @@ export default function CttChart() {
                 <div className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-1">
                   <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} slid={tradeH != null} win={activePane.id} />
                 </div>
-              </>, ticketHost)}
+              </div>, ticketHost)}
           </DockAside>
         )}
       </div>
