@@ -1067,7 +1067,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           axisLabels.push({ price: l.price, color, title: l.name });
         }
         const MARK: Record<OrMark['kind'], { pos: 'aboveBar' | 'belowBar'; shape: 'arrowUp' | 'arrowDown' | 'circle'; color: string; text: string }> = {
-          ORB_UP: { pos: 'belowBar', shape: 'circle', color: lk('orbU', '#22d3ee'), text: 'ORB' }, ORB_DN: { pos: 'aboveBar', shape: 'circle', color: lk('orbD', '#fb923c'), text: 'ORB' },
+          ORB_UP: { pos: 'belowBar', shape: 'circle', color: lk('orbU', '#22d3ee'), text: '' }, ORB_DN: { pos: 'aboveBar', shape: 'circle', color: lk('orbD', '#fb923c'), text: '' },   // no label, small dot (owner, 4 Dec 2026: "distracting"); the hover says ORB
           BREAK_UP: { pos: 'belowBar', shape: 'arrowUp', color: c.up, text: 'Break' }, FAIL_DN: { pos: 'aboveBar', shape: 'arrowDown', color: c.down, text: 'Fail' },
           BREAK_DN: { pos: 'aboveBar', shape: 'arrowDown', color: c.down, text: 'Break' }, FAIL_UP: { pos: 'belowBar', shape: 'arrowUp', color: c.up, text: 'Fail' },
           SPRING: { pos: 'belowBar', shape: 'arrowUp', color: 'rgba(132,204,22,0.7)', text: '' }, REJECT: { pos: 'aboveBar', shape: 'arrowDown', color: 'rgba(217,70,239,0.7)', text: '' },
@@ -1075,7 +1075,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         for (const m of calc.or.marks) {
           const s = MARK[m.kind], t = T(m.t);
           if (!timeSet.has(t)) continue;
-          marks.push({ time: t, position: s.pos, shape: s.shape, color: s.color, text: s.text, size: s.shape === 'circle' ? 0.4 : 0.8 });
+          marks.push({ time: t, position: s.pos, shape: s.shape, color: s.color, text: s.text, size: s.shape === 'circle' ? 0.2 : 0.8 });
           addMarkTip(t, m.tip);
         }
       }
