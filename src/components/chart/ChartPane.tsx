@@ -23,7 +23,7 @@
 
 import { subscribeData } from '@/lib/cardsBus';
 import { getPl, subscribeBroker, subscribePl, type BrokerState } from '@/lib/chart/brokerBus';
-import { findGaps } from '@/lib/chart/gaps';
+import { dailyGapsOn, findGaps } from '@/lib/chart/gaps';
 import { vpci as runVpci, VPCI_TONE_COLOR, type VpciResult } from '@/lib/chart/vpci';
 import VpciSettings, { useVpciOpts } from './VpciSettings';
 import InfoDot from '@/components/InfoDot';
@@ -1019,8 +1019,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const ext = view.flatMap((b, i) => { const m = etClock(b.t).mins; return m < 570 || m >= 960 ? [{ t: shown[i].t, color: c.ext }] : []; });
       if (ext.length) shapes.push({ kind: 'cols', pts: ext });
     }
-    // 45m, 65m, daily and weekly: price gaps, lightly shaded (lib/chart/gaps; owner, 4 Dec 2026).
-    if (isDaily || tf === '45m' || tf === '65m') for (const g of findGaps(shown)) shapes.push({ kind: 'rect', t1: g.from, t2: g.to, p1: g.hi, p2: g.lo, color: g.up ? 'rgba(61,220,151,0.07)' : 'rgba(240,86,106,0.07)' });
+    /* Price gaps, lightly shaded (lib/chart/gaps; owner, 4 Dec 2026): intraday charts show the DAILY gaps ("from higher time
+       frames but show on lower timeframes"); daily and weekly charts show their own. */
+    const gapCol = (up: boolean) => (up ? 'rgba(61,220,151,0.04)' : 'rgba(240,86,106,0.04)');
+    if (isDaily) for (const g of findGaps(shown)) shapes.push({ kind: 'rect', t1: g.from, t2: g.to, p1: g.hi, p2: g.lo, color: gapCol(g.up) });
+    else if (!CRYPTO.test(sym)) for (const g of dailyGapsOn(view, daily, etClock)) shapes.push({ kind: 'rect', t1: shown[g.from].t, t2: shown[g.to].t, p1: g.hi, p2: g.lo, color: gapCol(g.up) });
     const marks: SeriesMarker<Time>[] = [];
     const mbt = new Map<number, string[]>();
     const addMarkTip = (t: number, tip: string) => mbt.set(t, [...(mbt.get(t) ?? []), tip]);
@@ -1287,7 +1290,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       chart.timeScale().setVisibleLogicalRange({ from, to: n + pad });
       fitFromRef.current = from; touchedRef.current = false;
     }
-  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look]);
+  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look, daily]);
 
   /* Crypto ticks in real time (owner, 1 Dec 2026: "it should be real time"): Coinbase's public
      WebSocket ticker, straight from the browser (no key, no server, no KV). Each trade updates the
