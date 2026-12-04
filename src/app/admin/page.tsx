@@ -24,10 +24,8 @@ const EMAIL_PHASE_LABELS: Record<keyof EmailPrefs, string> = {
   weekly: 'Weekly',
 };
 
-const STARTER_PHASES = new Set<keyof EmailPrefs>(['pre', 'midday', 'closing']);
-
-function phaseAvailable(tier: string, phase: keyof EmailPrefs): boolean {
-  if (tier === 'starter') return STARTER_PHASES.has(phase);
+/* Every tier, Starter included, gets every phase listed here (4 Dec 2026). */
+function phaseAvailable(_tier: string, _phase: keyof EmailPrefs): boolean {
   return true;
 }
 

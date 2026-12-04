@@ -121,8 +121,6 @@ export async function getUsersByTier(...tiers: User['tier'][]): Promise<User[]> 
   return users.filter((u) => u.active && tiers.includes(u.tier));
 }
 
-const STARTER_PHASES = new Set<keyof EmailPrefs>(['pre', 'midday', 'closing']);
-
 export async function getEmailRecipients(emailType: 'briefing' | 'confluence', phase?: keyof EmailPrefs): Promise<string[]> {
   const users = await getUsers();
   return users
@@ -131,10 +129,9 @@ export async function getEmailRecipients(emailType: 'briefing' | 'confluence', p
       if (u.accessExpiresAt && new Date(u.accessExpiresAt) < new Date()) return false;
       if (u.tier === 'pro' || u.tier === 'trial_7' || u.tier === 'trial_14' || u.tier === 'trial_30') return true;
       if (u.tier === 'core') return true;
-      if (u.tier === 'starter' && emailType === 'briefing') {
-        if (phase && !STARTER_PHASES.has(phase)) return false;
-        return true;
-      }
+      /* Starter gets every briefing email (all five phases + weekly) since
+         4 Dec 2026; it is still email-only and gets no confluence email. */
+      if (u.tier === 'starter' && emailType === 'briefing') return true;
       return false;
     })
     .filter((u) => {
