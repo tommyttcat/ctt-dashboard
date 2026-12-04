@@ -23,6 +23,7 @@
 
 import { subscribeData } from '@/lib/cardsBus';
 import { getPl, subscribeBroker, subscribePl, type BrokerState } from '@/lib/chart/brokerBus';
+import { findGaps } from '@/lib/chart/gaps';
 import { vpci as runVpci, VPCI_TONE_COLOR, type VpciResult } from '@/lib/chart/vpci';
 import VpciSettings, { useVpciOpts } from './VpciSettings';
 import InfoDot from '@/components/InfoDot';
@@ -310,6 +311,8 @@ export interface PaneProps {
   onActivate: (id: string) => void;
   onTfChange: (id: string, tf: Tf) => void;
   onInfo: (info: PaneInfo) => void;
+  /** Send `onInfo` reports: the chart the right column follows (the active one, or the last stock chart while ATHI is active). */
+  report?: boolean;
   toggles: Toggles; studies: StudyInst[]; setStudies: React.Dispatch<React.SetStateAction<StudyInst[]>>;
   /** The CTT indicators' own colours on this chart (lib/chart/look). */ look?: Looks;
   onEditStudy: (uid: string) => void; onOpenIndicators: () => void;
@@ -335,7 +338,7 @@ export interface PaneProps {
 
 const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, ref) {
   const {
-    id, sym, tf, active, multi, onActivate, onTfChange, onInfo, toggles, studies, setStudies, onEditStudy, onOpenIndicators, onEditClouds, onRemoveClouds, look = NO_LOOK,
+    id, sym, tf, active, multi, onActivate, onTfChange, onInfo, report, toggles, studies, setStudies, onEditStudy, onOpenIndicators, onEditClouds, onRemoveClouds, look = NO_LOOK,
     chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, placeStop, moveOrder, tradeAction, brief,
     compares: comparesAll, setCompares, bus, syncCross, phone = false,
   } = props;
@@ -1016,6 +1019,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const ext = view.flatMap((b, i) => { const m = etClock(b.t).mins; return m < 570 || m >= 960 ? [{ t: shown[i].t, color: c.ext }] : []; });
       if (ext.length) shapes.push({ kind: 'cols', pts: ext });
     }
+    // Daily and weekly: open and filled price gaps, lightly shaded (lib/chart/gaps; owner, 4 Dec 2026).
+    if (isDaily) for (const g of findGaps(shown)) shapes.push({ kind: 'rect', t1: g.from, t2: g.to, p1: g.hi, p2: g.lo, color: g.up ? 'rgba(61,220,151,0.07)' : 'rgba(240,86,106,0.07)' });
     const marks: SeriesMarker<Time>[] = [];
     const mbt = new Map<number, string[]>();
     const addMarkTip = (t: number, tip: string) => mbt.set(t, [...(mbt.get(t) ?? []), tip]);
@@ -2020,7 +2025,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   }), [id, sym, tf, isDaily, lastC, chg, meta, ctx, stage, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdOut, bdrdBase, smart, vpciOut, shownCells, actions]);
   const onInfoRef = useRef(onInfo);
   useEffect(() => { onInfoRef.current = onInfo; }, [onInfo]);
-  useEffect(() => { if (active) onInfoRef.current(info); }, [active, info]);
+  useEffect(() => { if (report ?? active) onInfoRef.current(info); }, [report, active, info]);
 
   const selDrawing = active && selected ? drawings.find(d => d.id === selected) ?? null : null;
   const hb = hover.bar ?? (bars.length ? { ...bars[bars.length - 1] } : null);

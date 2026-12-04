@@ -409,50 +409,59 @@ export default function CttChart() {
     if (name && name.trim()) setTabs(ts => ts.map(x => (x.id === id ? { ...x, name: name.trim().slice(0, 24) } : x)));
   };
   const sym = activePane.sym, tf = activePane.tf;
-  /* The chart the Indicators window works on: the active one, or the first real chart while ATHI is active. */
-  const indPane = isBreadthSym(activePane.sym) ? ws.panes.find(p => !isBreadthSym(p.sym)) ?? activePane : activePane;
+  /* The chart the right column and the Indicators window follow: the active one, or while an ATHI window is active the last
+     stock chart selected (owner, 4 Dec 2026: "leave the right panel for the last chart selected"). Hotkeys still act on the
+     active window only, so on ATHI they send nothing. */
+  const lastStock = useRef<string | null>(null);
+  if (!isBreadthSym(activePane.sym)) lastStock.current = activePane.id;
+  const rPane = isBreadthSym(activePane.sym)
+    ? ws.panes.find(p => p.id === lastStock.current && !isBreadthSym(p.sym)) ?? ws.panes.find(p => !isBreadthSym(p.sym)) ?? activePane
+    : activePane;
+  const rSym = rPane.sym;
+  const indPane = rPane;
   const indStudies = indPane.studies ?? studies, indToggles = indPane.toggles ?? toggles, indLook = indPane.look ?? NO_LOOK;
   const setOwn = (id: string, f: (p: PaneSpec) => Own) => setWs(w => ({ ...w, panes: w.panes.map(p => (p.id === id ? { ...p, ...f(p) } : p)) }));
   const setPaneStudies = (id: string, v: React.SetStateAction<StudyInst[]>) => setOwn(id, p => { const cur = p.studies ?? studies; return { studies: typeof v === 'function' ? v(cur) : v }; });
   const pi = info && info.id === activePane.id ? info : null;   // the active pane's report
+  const rpi = info && info.id === rPane.id ? info : null;   // the right column's chart's report
   useEffect(() => {
-    if (fixture) { setCoInfo({ s: sym, shares: 2.44e10, mcap: null, sector: 'Technology', industry: 'Software - Infrastructure' }); return; }
-    if (isBreadthSym(sym)) { setCoInfo(null); return; }
+    if (fixture) { setCoInfo({ s: rSym, shares: 2.44e10, mcap: null, sector: 'Technology', industry: 'Software - Infrastructure' }); return; }
+    if (isBreadthSym(rSym)) { setCoInfo(null); return; }
     let stale = false;
     // v=3: the week-long browser cache holds answers from before sector existed (3 Dec 2026; v=2 was for `shares`).
-    fetch(`/api/admin/chart/name?s=${encodeURIComponent(sym)}&v=3`).then(r => (r.ok ? r.json() : null))
-      .then(j => { if (!stale) setCoInfo(j ? { s: sym, shares: typeof j.shares === 'number' ? j.shares : null, mcap: typeof j.mcap === 'number' ? j.mcap : null, sector: j.sector ?? null, industry: j.industry ?? null } : null); }).catch(() => {});
+    fetch(`/api/admin/chart/name?s=${encodeURIComponent(rSym)}&v=3`).then(r => (r.ok ? r.json() : null))
+      .then(j => { if (!stale) setCoInfo(j ? { s: rSym, shares: typeof j.shares === 'number' ? j.shares : null, mcap: typeof j.mcap === 'number' ? j.mcap : null, sector: j.sector ?? null, industry: j.industry ?? null } : null); }).catch(() => {});
     return () => { stale = true; };
-  }, [sym, fixture]);
-  const mcapNow = coInfo && coInfo.s === sym ? (coInfo.shares && pi?.last ? coInfo.shares * pi.last : coInfo.mcap) : null;
+  }, [rSym, fixture]);
+  const mcapNow = coInfo && coInfo.s === rSym ? (coInfo.shares && rpi?.last ? coInfo.shares * rpi.last : coInfo.mcap) : null;
   /* The charted ticker's news (owner, 1 Dec 2026): headlines, press releases and analyst moves from FMP
      (api/admin/chart/news) — fetched when the ticker changes, browser-cached 5 minutes. */
   const [tkNews, setTkNews] = useState<{ s: string; items: StreetItem[] } | null>(null);
   /* Re-checked every 5 minutes while the tab is visible (lib/poll), so fresh headlines show without changing
      ticker (owner, 1 Dec 2026). The route's browser cache is 5 minutes, so this is one FMP round per ticker per 5 min. */
   useEffect(() => {
-    if (fixture || isBreadthSym(sym) || /^(BTC|ETH)USD$/.test(sym)) { setTkNews(null); return; }
+    if (fixture || isBreadthSym(rSym) || /^(BTC|ETH)USD$/.test(rSym)) { setTkNews(null); return; }
     let stale = false;
-    const load = () => fetch(`/api/admin/chart/news?s=${encodeURIComponent(sym)}`).then(r => (r.ok ? r.json() : null))
-      .then(j => { if (!stale && j && Array.isArray(j.items)) setTkNews({ s: sym, items: j.items }); }).catch(() => {});
+    const load = () => fetch(`/api/admin/chart/news?s=${encodeURIComponent(rSym)}`).then(r => (r.ok ? r.json() : null))
+      .then(j => { if (!stale && j && Array.isArray(j.items)) setTkNews({ s: rSym, items: j.items }); }).catch(() => {});
     load();
     const stop = poll(load, 5 * 60_000);
     return () => { stale = true; stop(); };
-  }, [sym, fixture]);
+  }, [rSym, fixture]);
   /* The News section folds away by default; its header counts headlines newer than the last time it was opened
      for that ticker, only within the last 24 h (owner, 1 Dec 2026: "collapsible and show if there's new news").
      Seen times live in this browser (ctt_chart_news_seen: ticker -> newest publishedUtc seen, ms). */
   const [newsOpen, setNewsOpen] = useState(false);
   const [newsSeen, setNewsSeen] = useState<Record<string, number>>({});
   useEffect(() => { try { setNewsSeen(JSON.parse(localStorage.getItem('ctt_chart_news_seen') || '{}')); } catch { /* none */ } }, []);
-  const newsTimes = tkNews && tkNews.s === sym ? tkNews.items.map(it => Date.parse(it.publishedUtc)).filter(Number.isFinite) : [];
-  const newsFresh = newsTimes.filter(t => t > (newsSeen[sym] ?? 0) && Date.now() - t < 86_400_000).length;
+  const newsTimes = tkNews && tkNews.s === rSym ? tkNews.items.map(it => Date.parse(it.publishedUtc)).filter(Number.isFinite) : [];
+  const newsFresh = newsTimes.filter(t => t > (newsSeen[rSym] ?? 0) && Date.now() - t < 86_400_000).length;
   useEffect(() => {
     if (!newsOpen || !newsTimes.length) return;
     const top = Math.max(...newsTimes);
-    if ((newsSeen[sym] ?? 0) >= top) return;
+    if ((newsSeen[rSym] ?? 0) >= top) return;
     setNewsSeen(prev => {
-      const next = { ...prev, [sym]: top };
+      const next = { ...prev, [rSym]: top };
       const keep = Object.fromEntries(Object.entries(next).sort((a, b) => b[1] - a[1]).slice(0, 300));
       try { localStorage.setItem('ctt_chart_news_seen', JSON.stringify(keep)); } catch { /* storage off */ }
       return keep;
@@ -866,7 +875,7 @@ export default function CttChart() {
     return () => window.removeEventListener('keydown', onKey);
   }, [drawer, activeHandle, setTimeframe, toggleFav, sym]);
 
-  const ctx = pi?.ctx ?? null, stage = pi?.stage ?? null, lastReg = pi?.lastReg, lastRmv = pi?.lastRmv, lastRme = pi?.lastRme, today = pi?.today;
+  const ctx = rpi?.ctx ?? null, stage = rpi?.stage ?? null, lastReg = rpi?.lastReg, lastRmv = rpi?.lastRmv, lastRme = rpi?.lastRme, today = rpi?.today;   // the right column's chart
   const [ticketHost, setTicketHost] = useState<HTMLDivElement | null>(null);   // the pinned bottom of the right column: the Trade panel
   /* The pinned Trade panel's height: drag the strip above it (owner, 2 Dec 2026: "make this slidable"). null = as tall as it
      needs. It never gets shorter than the ticket; the account part above the ticket scrolls instead. */
@@ -885,7 +894,7 @@ export default function CttChart() {
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
   };
   const drawings = pi?.drawings ?? [];
-  const bz = pi?.bdrdCluster?.some(r => r.role !== 'off') ? bdrdZones(pi.bdrdCluster, pi.bdrdBase ?? [], pi.tf, pi.last, pi.today?.atr ?? null) : null;
+  const bz = rpi?.bdrdCluster?.some(r => r.role !== 'off') ? bdrdZones(rpi.bdrdCluster, rpi.bdrdBase ?? [], rpi.tf, rpi.last, rpi.today?.atr ?? null) : null;
   const bLevels = pi?.bLevels ?? [];
   const meta = pi?.meta ?? null;
   const chg = pi?.chg ?? null;
@@ -1252,7 +1261,7 @@ export default function CttChart() {
                   <ChartPane
                     ref={h => { if (h) handles.current.set(p.id, h); else handles.current.delete(p.id); }}
                     id={p.id} sym={p.sym} tf={p.tf} active={p.id === activePane.id} multi={multi}
-                    onActivate={onActivate} onTfChange={onTfChange} onInfo={onInfo}
+                    onActivate={onActivate} onTfChange={onTfChange} onInfo={onInfo} report={p.id === rPane.id}
                     toggles={p.toggles ?? toggles} studies={p.studies ?? studies} look={p.look ?? NO_LOOK}
                     setStudies={v => setPaneStudies(p.id, v)} onEditStudy={uid => setEditing({ pane: p.id, uid })} onOpenIndicators={onOpenIndicators}
                     onEditClouds={() => setEditLayer('clouds')} onRemoveClouds={() => setOwn(p.id, () => ({ toggles: { ...(p.toggles ?? toggles), clouds: false } }))}
@@ -1278,8 +1287,8 @@ export default function CttChart() {
             className="border-t md:border-t-0 md:border-l border-[var(--line)]"
             footer={<div ref={setTicketHost} style={tradeH != null ? { height: tradeH } : undefined} className="flex shrink-0 flex-col bg-[var(--panel)] text-[12px] leading-[1.55] empty:hidden md:max-h-[85%]" />}>
             {/* In the ATHI-on-top layouts these are tabs in the top row instead (owner, 2 Dec 2026). */}
-            {topN(grid) !== 1 && <TodayEvents current={sym} onPick={go} fixture={fixture} />}
-            <Section title={<><span className={`text-[15px] tracking-normal ${theme === 'light' ? 'text-[var(--text)]' : 'text-white'}`}>{sym}</span> today</>} clear>
+            {topN(grid) !== 1 && <TodayEvents current={rSym} onPick={go} fixture={fixture} />}
+            <Section title={<><span className={`text-[15px] tracking-normal ${theme === 'light' ? 'text-[var(--text)]' : 'text-white'}`}>{rSym}</span> today</>} clear>
               <div className="grid grid-cols-[0.8fr_0.8fr_1.2fr_1.2fr] gap-1.5 mb-3">   {/* RS / Stage are short; RMVE and MCAP get the room */}
                 <Stat label="RS" tip={`12-month relative strength percentile${ctx?.rsAsOf ? `, as of ${ctx.rsAsOf}` : ''}.${ctx?.rsReason ? ' ' + ctx.rsReason : ''}`}>
                   <span style={{ color: rsColor(ctx?.rs ?? null) }}>{ctx?.rs ?? '—'}</span>
@@ -1291,12 +1300,12 @@ export default function CttChart() {
                   <span className={regimeWord(lastReg?.regime).length > 8 ? 'text-[12px]' : ''} style={{ color: regimeColor(lastReg?.regime, lastReg ? TONE[lastReg.tone] : 'var(--faint)') }}>{regimeWord(lastReg?.regime)}</span>
                 </Stat>
                 {/* MCAP (owner, 1 Dec 2026): shares outstanding × the live price, else Polygon's market cap. */}
-                <Stat label="MCAP" tip={mcapNow != null ? `Market cap ${fmtCap(mcapNow)}${coInfo?.shares && pi?.last ? ` — ${(coInfo.shares / 1e6).toFixed(1)}M shares × ${pi.last.toFixed(2)}` : ' (Polygon reference)'}` : 'No market cap for this symbol.'}>
+                <Stat label="MCAP" tip={mcapNow != null ? `Market cap ${fmtCap(mcapNow)}${coInfo?.shares && rpi?.last ? ` — ${(coInfo.shares / 1e6).toFixed(1)}M shares × ${rpi.last.toFixed(2)}` : ' (Polygon reference)'}` : 'No market cap for this symbol.'}>
                   <span className="text-[var(--text)]">{mcapNow != null ? fmtCap(mcapNow) : '—'}</span>
                 </Stat>
               </div>
               {/* Sector and industry (owner, 3 Dec 2026), with the tiles' own labels. */}
-              {coInfo?.s === sym && coInfo.sector && (
+              {coInfo?.s === rSym && coInfo.sector && (
                 <div className="mb-3 flex items-baseline gap-2 rounded-lg bg-[var(--raise)] px-3 py-2" title={[coInfo.sector, coInfo.industry].filter(Boolean).join(' · ')}>
                   <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Sector</span>
                   <span className="min-w-0 truncate text-[13px] text-[var(--text)]">{coInfo.sector}{coInfo.industry && <span className="text-[var(--muted)]"> · {coInfo.industry.replace(/ - /g, ', ')}</span>}</span>
@@ -1363,7 +1372,7 @@ export default function CttChart() {
               {!ctx && <p className="text-[var(--muted)]">Loading scan data…</p>}
             </Section>
 
-            {tkNews && tkNews.s === sym && (() => {
+            {tkNews && tkNews.s === rSym && (() => {
               const newsRow = (it: StreetItem) => {
                   const mins = Math.max(0, Math.round((Date.now() - Date.parse(it.publishedUtc)) / 60000));
                   const age = mins < 60 ? `${mins}m` : mins < 1440 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`;
@@ -1384,7 +1393,7 @@ export default function CttChart() {
               return (
               <section className="px-4 py-4 border-b border-[var(--line)] text-[12px] leading-[1.55]">
                 <button onClick={() => setNewsOpen(o => !o)} aria-expanded={newsOpen} className="w-full flex items-center gap-2 text-left outline-none">
-                  <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">{`News · ${sym}`}</h3>
+                  <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">{`News · ${rSym}`}</h3>
                   {newsFresh > 0 && (
                     <span title={`${newsFresh} new since you last opened this`} className="px-1.5 rounded-full text-[10px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)] tabular-nums">{newsFresh} new</span>
                   )}
@@ -1422,7 +1431,7 @@ export default function CttChart() {
               {lastReg?.live && <p className="mt-1 text-[10px] leading-[1.45] text-[var(--muted)]"><span className="font-semibold" style={{ color: regimeColor(lastReg.regime, TONE[lastReg.tone]) }}>{regimeWord(lastReg.regime)}</span> · {lastReg.live}.</p>}
             </FoldSection>
 
-            {bz && pi?.bdrdCluster && (() => {
+            {bz && rpi?.bdrdCluster && (() => {
               const z = bz;
               /* One row per zone, like the RMV / RME meters (owner, 1 Dec 2026: "way smaller like RMVE"):
                  RES / SUP · price range · distance · "timeframes · strength" (cut short; the full line on hover). */
@@ -1450,7 +1459,7 @@ export default function CttChart() {
                     {zone('S', z.support)}
                   </div>
                     <div className="mt-1.5 space-y-0.5 text-[10px]">
-                      {pi.bdrdCluster.filter(r => r.role !== 'off').map(r => (
+                      {rpi.bdrdCluster.filter(r => r.role !== 'off').map(r => (
                         <div key={r.slot} title={r.tip} className="grid grid-cols-[38px_44px_1fr] items-center gap-2 tabular-nums">
                           <span className="text-[var(--muted)]">{r.tf}</span>
                           <span className="font-semibold" style={{ color: r.state === 'BD' ? '#5b8dff' : r.state === 'RD' ? 'var(--down)' : 'var(--faint)' }}>{r.state === 'base' ? 'chart' : r.state === 'none' ? '—' : r.state}</span>
@@ -1467,13 +1476,13 @@ export default function CttChart() {
             {/* Hidden, not closed, on a breadth chart: closing it wiped the position and order lines off every chart (owner,
                 4 Dec 2026: "should always stay") and stopped the fill sounds. */}
             {ticketHost && createPortal(
-              <div className={isBreadthSym(sym) ? 'hidden' : 'contents'}>
+              <div className={isBreadthSym(rSym) ? 'hidden' : 'contents'}>
                 <div role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset" onPointerDown={dragTrade} onDoubleClick={() => keepTradeH(null)}
                   className="group grid h-4 shrink-0 cursor-row-resize touch-none place-items-center border-y border-[var(--line)] bg-[var(--bg)]">
                   <span className="h-[3px] w-10 rounded-full bg-[var(--line2)] group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
                 </div>
                 <div className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-1">
-                  <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} slid={tradeH != null} win={activePane.id} />
+                  <TradePanel sym={rSym} last={rpi?.last ?? null} fixture={fixture} onPick={go} slid={tradeH != null} win={rPane.id} />
                 </div>
               </div>, ticketHost)}
           </DockAside>
