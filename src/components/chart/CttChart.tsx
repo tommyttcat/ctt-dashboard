@@ -740,16 +740,23 @@ export default function CttChart() {
       if (!next && !(r.ok && closer(r.stop))) { setFlash(`${sym} stop ${had.toFixed(2)} is already as close as this candle allows`); return; }
       if (next) r = { ok: true, side, stop: next.stop, names: [next.n === 0 ? 'this candle' : next.n === 1 ? 'the last candle' : `the last ${next.n} candles`], zone: [next.stop, next.stop], dist: Math.abs(p.last - next.stop), pct: (Math.abs(p.last - next.stop) / p.last) * 100, atrs: 0, past: 0 };
     }
+    /* The first stop of a trade goes by the kind of trade (owner, 5 Dec 2026, SMB video): a break halfway back into its range,
+       a turn just under its level, a curl just past its pullback. Unclear → the rules above. Once a stop works, the walk above. */
+    let kind: string | null = null;
+    if (had == null) {
+      const typed = p.smart.typed?.(side, held?.avg && held.avg > 0 ? held.avg : p.last);
+      if (typed) { r = typed; kind = typed.kind; }
+    }
     const be = had != null && r.ok ? breakEvenStep(had, r.stop, held?.avg, side) : null;
     if (be != null) r = { ok: true, side, stop: be, names: ['break-even'], zone: [be, be], dist: Math.abs(p.last - be), pct: (Math.abs(p.last - be) / p.last) * 100, atrs: 0, past: 0 };
     if (!r.ok) { setFlash(`No Smart STP for ${sym}: ${r.why}`); return; }
-    const where = `${r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2)} (${be != null ? 'break-even' : `${r.side === 'long' ? 'below' : 'above'} ${r.names.join(' + ')}`})`;
+    const where = `${r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2)} (${be != null ? 'break-even' : kind ? `${kind}: ${r.names.join(' + ')}` : `${r.side === 'long' ? 'below' : 'above'} ${r.names.join(' + ')}`})`;
     if (!qty) { setFlash(`No ${sym} position. A Smart STP would go at ${where}`); return; }
     if (fixture) { setFlash(`Sample mode · stop ${sym} at ${where} (not sent)`); return; }
     if (Date.now() - hotLock.current < 1000) { setFlash('Wait a second between hotkey orders'); return; }
     hotLock.current = Date.now();
     setFlash(`Smart STP ${sym} at ${where}…`);
-    fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent: 'sl', at: r.stop, price: p.last, smart: { side: r.side, names: r.names, atrs: r.atrs, pct: r.pct, tf: p.tf, avg: held?.avg ?? null, qty } }) })
+    fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent: 'sl', at: r.stop, price: p.last, smart: { side: r.side, names: kind ? [`${kind}: ${r.names.join(' + ')}`] : r.names, atrs: r.atrs, pct: r.pct, tf: p.tf, avg: held?.avg ?? null, qty } }) })
       .then(x => x.json()).then(j => { setFlash(j.message || 'Not sent'); if (j.ok && had != null) playStopMove(sym, true); }).catch(() => setFlash('Not sent — network error'))
       .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
   };

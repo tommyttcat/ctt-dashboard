@@ -58,6 +58,7 @@ import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
 import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
 import EarningsMarks from './EarningsMarks';
 import { offRound, smartStops } from '@/lib/chart/smartStop';
+import { typedFor, type TypedStop } from '@/lib/chart/tradeType';
 import { getTrails, serverTrails, subscribeTrails } from '@/lib/chart/trailer';
 
 /* ---- shared definitions (the workspace imports these) ---------------------------------------- */
@@ -294,7 +295,8 @@ export interface PaneInfo {
   /** the chart timeframe's own active BD / RD levels (the cluster row for it says only 'base') */
   bdrdBase: { price: number; broken: boolean }[];
   /** where a smart stop would go now, for a long and for a short (lib/chart/smartStop); null off the active pane */
-  smart: ReturnType<typeof smartStops> | null;
+  /** `typed`: the first stop by trade type (lib/chart/tradeType), for an entry price; null when the type is unclear. */
+  smart: (ReturnType<typeof smartStops> & { typed: (side: 'long' | 'short', entry: number) => TypedStop | null }) | null;
   /** VPCI's readings for the last bar */
   vpci: (Omit<VpciResult['cells'][number], 'key'> & { key: string })[] | null;
   deleteDrawing: (id: string) => void; selectDrawing: (id: string | null) => void; clearDrawings: () => void;
@@ -2028,7 +2030,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (lt.b.t === at) v = [...view.slice(0, -1), { ...vb, h: Math.max(vb.h, lt.b.h), l: Math.min(vb.l, lt.b.l), c: lt.b.c }];
       else if (lt.b.t > at) v = [...view, { t: vb.t + (lt.b.t - at) * 1000, o: lt.b.o, h: lt.b.h, l: lt.b.l, c: lt.b.c, v: 0 }];
     }
-    return smartStops({ view: v, daily, kind: tf === 'D' || tf === 'W' ? tf : 'intraday', today: t, bdrd, last: smartPx });
+    const kind = tf === 'D' || tf === 'W' ? tf : 'intraday';
+    const typed = (side: 'long' | 'short', entry: number) => (kind === 'intraday' ? typedFor({ side, view: v, daily, today: t, bdrd, entry, last: smartPx }) : null);
+    return { ...smartStops({ view: v, daily, kind, today: t, bdrd, last: smartPx }), typed };
   }, [active, sym, tf, barsKey, view, daily, today, bdrdOut, bdrdBase, smartPx]);
   // No Smart STP line on the chart (owner, 3 Dec 2026: "distracting"); ⇧P still uses `smart` and says where it goes.
   const info = useMemo<PaneInfo>(() => ({
