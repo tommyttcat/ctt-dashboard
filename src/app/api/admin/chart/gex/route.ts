@@ -108,12 +108,18 @@ export async function GET(req: NextRequest) {
   if (!session?.isAdmin) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: no });
   const s = (req.nextUrl.searchParams.get('s') || '').trim().toUpperCase();
   if (!TICKER.test(s)) return NextResponse.json({ error: 'ticker looks wrong' }, { status: 400, headers: no });
+  // Crypto (BTCUSD, ETHUSD) has no listed options here: answer "none" without spending a call.
+  if (/USD$/.test(s)) return NextResponse.json({ s, spot: 0, net: 0, flip: null, callWall: null, putWall: null, through: null, n: 0, listed: 0, at: Date.now() }, { headers: no });
   if (!webullConfigured()) return NextResponse.json({ error: 'Webull is not set up' }, { status: 503, headers: no });
   try {
     return NextResponse.json(await build(s), { headers: no });
   } catch (e) {
     if (e instanceof Empty || (e as Error)?.constructor?.name === 'Empty') return NextResponse.json({ s, spot: Number((e as Error).message) || 0, net: 0, flip: null, callWall: null, putWall: null, through: null, n: 0, listed: 0, at: Date.now() }, { headers: no });
-    console.error('CHART_GEX', s, String((e as Error)?.message || e).slice(0, 200));
+    const msg = String((e as Error)?.message || e);
+    // 4 Dec 2026: the site's Webull key lists option contracts but is not subscribed to option quotes (403
+    // MARKET_DATA_NOT_SUBSCRIBED, "please subscribe to US_OPTION"). Say so on the tab instead of a bare failure.
+    if (/MARKET_DATA_NOT_SUBSCRIBED/.test(msg)) return NextResponse.json({ error: 'Needs Webull option quotes (not on the site key yet)' }, { status: 503, headers: no });
+    console.error('CHART_GEX', s, msg.slice(0, 200));
     return NextResponse.json({ error: 'Could not load options' }, { status: 502, headers: no });
   }
 }
