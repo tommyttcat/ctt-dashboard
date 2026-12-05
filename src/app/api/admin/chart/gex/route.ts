@@ -22,6 +22,16 @@ export const maxDuration = 60;
 const TICKER = /^[A-Z][A-Z0-9.]{0,9}$/;
 const BAND = 0.07, DAYS = 45, CAP = 600, CONC = 6;
 
+// Webull answers with a bare list on some endpoints and a wrapped one on others.
+const rowsOf = (raw: unknown): Record<string, unknown>[] | null => {
+  if (Array.isArray(raw)) return raw;
+  const o = raw as Record<string, unknown> | null;
+  for (const k of ['data', 'list', 'items', 'contracts', 'result']) if (o && Array.isArray(o[k])) return o[k] as Record<string, unknown>[];
+  return null;
+};
+
+class Empty extends Error {}   // nothing listed: answered, but not kept, so a hiccup is never held for 15 minutes
+
 type Listed = { symbol: string; strike: number; exp: string; call: boolean };
 
 async function spotOf(s: string): Promise<number> {
@@ -40,8 +50,10 @@ async function listed(s: string, spot: number, today: string): Promise<Listed[]>
       strike_price_gte: (spot * (1 - BAND)).toFixed(2), strike_price_lte: (spot * (1 + BAND)).toFixed(2), page_size: '1000',
     };
     if (last) q.last_instrument_id = last;
-    const rows = await webullGet<Record<string, unknown>[]>('/trading/instruments/options/contracts/list', q, 10_000);
-    if (!Array.isArray(rows) || !rows.length) break;
+    const raw = await webullGet<unknown>('/trading/instruments/options/contracts/list', q, 10_000);
+    const rows = rowsOf(raw);
+    if (!rows) { console.error('[chart/gex] contract list shape', JSON.stringify(raw).slice(0, 300)); break; }
+    if (!rows.length) break;
     for (const r of rows) {
       const exp = String(r.expiration_date ?? ''), strike = Number(r.strike_price);
       if (!exp || !(strike > 0) || String(r.underlying_symbol ?? s) !== s) continue;
@@ -64,8 +76,10 @@ async function snapshots(list: Listed[]): Promise<GexContract[]> {
   const worker = async () => {
     while (next < chunks.length) {
       const chunk = chunks[next++];
-      const rows = await webullGet<Record<string, unknown>[]>('/market-data/options/snapshots/list', { category: 'US_OPTION', symbols: chunk.map(c => c.symbol).join(',') }, 10_000);
-      for (const r of Array.isArray(rows) ? rows : []) {
+      const raw = await webullGet<unknown>('/market-data/options/snapshots/list', { category: 'US_OPTION', symbols: chunk.map(c => c.symbol).join(',') }, 10_000);
+      const rows = rowsOf(raw);
+      if (!rows) console.error('[chart/gex] snapshot shape', JSON.stringify(raw).slice(0, 300));
+      for (const r of rows ?? []) {
         const c = by.get(String(r.symbol));
         if (!c) continue;
         out.push({ strike: c.strike, call: c.call, exp: c.exp, oi: Number(r.open_interest) || 0, gamma: Number(r.gamma) || 0, iv: Number(r.imp_vol) || 0 });
@@ -80,12 +94,13 @@ const build = (s: string) => unstable_cache(async () => {
   const t0 = Date.now(), today = etDateString();
   const spot = await spotOf(s);
   const all = await listed(s, spot, today);
+  if (!all.length) throw new Empty(String(spot));
   const pick = pickContracts(all, spot, BAND, CAP);
   const chain = await snapshots(pick);
   const r = computeGex(chain, spot, Date.now());
   console.log(`[chart/gex] ${s} listed ${all.length} priced ${chain.length} calls ${Math.ceil(pick.length / 20)} in ${Date.now() - t0} ms`);
   return { s, ...r, listed: all.length, at: Date.now() };
-}, ['chart-gex-v1', s], { revalidate: 900 })();
+}, ['chart-gex-v2', s], { revalidate: 900 })();
 
 export async function GET(req: NextRequest) {
   const no = { 'Cache-Control': 'no-store' };
@@ -97,6 +112,7 @@ export async function GET(req: NextRequest) {
   try {
     return NextResponse.json(await build(s), { headers: no });
   } catch (e) {
+    if (e instanceof Empty || (e as Error)?.constructor?.name === 'Empty') return NextResponse.json({ s, spot: Number((e as Error).message) || 0, net: 0, flip: null, callWall: null, putWall: null, through: null, n: 0, listed: 0, at: Date.now() }, { headers: no });
     console.error('CHART_GEX', s, String((e as Error)?.message || e).slice(0, 200));
     return NextResponse.json({ error: 'Could not load options' }, { status: 502, headers: no });
   }
