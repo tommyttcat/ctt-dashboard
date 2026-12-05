@@ -31,6 +31,7 @@
  * NOTICE: TradingView Lightweight Charts™ Copyright (c) 2025 TradingView, Inc. https://www.tradingview.com/
  */
 
+import FlowTabs from './FlowTabs';
 import { subscribeData } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
@@ -1150,6 +1151,7 @@ export default function CttChart() {
           ))}
           <button onClick={addTab} title="New chart tab" aria-label="New chart tab" className="w-8 h-8 shrink-0 grid place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)] text-[16px] leading-none">+</button>
         </div>
+        <FlowTabs sym={rSym} fixture={fixture} />
         {favToolList.length > 0 && (
           <div className="flex items-center gap-0.5 shrink-0 pl-2 border-l border-[var(--line)]" aria-label="Favorite drawing tools">
             {favToolList.map(t => <RailBtn key={t.id} active={tool === t.id} label={`${t.label}  ·  favorite (☆ in the left rail to change)`} onClick={() => setTool(tool === t.id ? 'none' : t.id)}>{t.icon}</RailBtn>)}
