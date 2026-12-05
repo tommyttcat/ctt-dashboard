@@ -1,12 +1,15 @@
 // app/api/admin/chart/gex/route.ts — dealer gamma exposure for one ticker, for TapeDeck's GEX toolbar tab (owner, 4 Dec
-// 2026). Admin cookie only, no KV. GET ?s=SPY → { s, spot, net, flip, callWall, putWall, through, n, at } (lib/chart/gex).
+// 2026). Admin cookie only, no KV. GET ?s=SPY → { s, spot, net, flip, callWall, putWall, through, n, src, at } (lib/chart/gex).
 //
-// Data: Webull options (15-min delayed greeks; open interest is last night's). Per build: the spot (2 stock snapshot
-// calls, one per category), 1-5 contract-list pages (strikes ±7%, next 45 days), then up to 30 option-snapshot calls of
-// 20 contracts (cap 600 contracts, nearest expirations first). The option-snapshot endpoint allows 60 calls a minute and
-// nothing else here uses it. A build is kept 15 minutes; a failed one is not kept. Admin only, so flat in users.
+// Data (owner, 4 Dec: "Try Polygon options"): Polygon's option-chain snapshot first. It carries gamma, implied
+// volatility and open interest for 250 contracts a page, so one build is the spot (2 Webull stock snapshot calls) plus
+// 1-16 Polygon pages (strikes ±7%, next 45 days), up to 4,000 contracts. If the Polygon plan has no options, Webull is
+// tried instead (contract list + 20-per-call option snapshots, capped at 600 contracts); on 4 Dec the site's Webull key
+// had no option quotes either (403 MARKET_DATA_NOT_SUBSCRIBED). A build is kept 15 minutes; a failed one is not kept.
+// Admin only, so flat in users. Greeks are 15 min late on both; open interest is last night's.
 //
-// Weak spot: SPY/QQQ have far more contracts than 600, so they count only the nearest expirations (`through` says to when).
+// Weak spot on the Webull path: SPY/QQQ have far more contracts than 600, so only the nearest expirations count
+// (`through` says to when).
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
@@ -20,7 +23,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const TICKER = /^[A-Z][A-Z0-9.]{0,9}$/;
-const BAND = 0.07, DAYS = 45, CAP = 600, CONC = 6;
+const BAND = 0.07, DAYS = 45, CAP = 600, CONC = 6, POLY_PAGES = 16, POLY_CAP = 4000;
 
 // Webull answers with a bare list on some endpoints and a wrapped one on others.
 const rowsOf = (raw: unknown): Record<string, unknown>[] | null => {
@@ -41,7 +44,7 @@ async function spotOf(s: string): Promise<number> {
 }
 
 async function listed(s: string, spot: number, today: string): Promise<Listed[]> {
-  const end = new Date(Date.parse(`${today}T12:00:00Z`) + DAYS * 86_400_000).toISOString().slice(0, 10);
+  const end = endOf(today);
   const out: Listed[] = [];
   let last = '';
   for (let page = 0; page < 5; page++) {
@@ -90,17 +93,57 @@ async function snapshots(list: Listed[]): Promise<GexContract[]> {
   return out;
 }
 
+type PolyRow = { details?: { ticker?: string; expiration_date?: string; strike_price?: number; contract_type?: string }; open_interest?: number; implied_volatility?: number; greeks?: { gamma?: number } };
+class NoAccess extends Error {}   // the plan does not include options
+
+const endOf = (today: string) => new Date(Date.parse(`${today}T12:00:00Z`) + DAYS * 86_400_000).toISOString().slice(0, 10);
+
+async function polygonChain(s: string, spot: number, today: string): Promise<(GexContract & { symbol: string })[]> {
+  const key = process.env.POLYGON_API_KEY;
+  if (!key) throw new NoAccess('no Polygon key');
+  const q = new URLSearchParams({
+    'strike_price.gte': (spot * (1 - BAND)).toFixed(2), 'strike_price.lte': (spot * (1 + BAND)).toFixed(2),
+    'expiration_date.gte': today, 'expiration_date.lte': endOf(today), limit: '250',
+  });
+  let url: string | null = `https://api.polygon.io/v3/snapshot/options/${encodeURIComponent(s)}?${q}`;
+  const out: (GexContract & { symbol: string })[] = [];
+  for (let page = 0; url && page < POLY_PAGES; page++) {
+    const r: Response = await fetch(`${url}${url.includes('?') ? '&' : '?'}apiKey=${key}`, { cache: 'no-store', signal: AbortSignal.timeout(12_000) });
+    const text = await r.text();
+    if (r.status === 401 || r.status === 403 || /NOT_AUTHORIZED/.test(text.slice(0, 300))) { console.error('[chart/gex] polygon', r.status, text.slice(0, 200)); throw new NoAccess(text.slice(0, 120)); }
+    if (!r.ok) throw new Error(`Polygon ${r.status} ${text.slice(0, 120)}`);
+    const j = JSON.parse(text) as { results?: PolyRow[]; next_url?: string };
+    for (const x of j.results ?? []) {
+      const d = x.details ?? {}, exp = String(d.expiration_date ?? ''), strike = Number(d.strike_price);
+      if (!exp || !(strike > 0)) continue;
+      out.push({ symbol: String(d.ticker ?? ''), strike, exp, call: String(d.contract_type).toLowerCase() === 'call',
+        oi: Number(x.open_interest) || 0, gamma: Number(x.greeks?.gamma) || 0, iv: Number(x.implied_volatility) || 0 });
+    }
+    url = j.next_url ?? null;
+  }
+  return out;
+}
+
 const build = (s: string) => unstable_cache(async () => {
   const t0 = Date.now(), today = etDateString();
   const spot = await spotOf(s);
+  try {
+    const all = await polygonChain(s, spot, today);
+    if (!all.length) throw new Empty(String(spot));
+    const r = computeGex(pickContracts(all, spot, BAND, POLY_CAP), spot, Date.now());
+    console.log(`[chart/gex] ${s} polygon ${all.length} contracts, counted ${r.n} in ${Date.now() - t0} ms`);
+    return { s, ...r, listed: all.length, src: 'polygon', at: Date.now() };
+  } catch (e) {
+    if (!(e instanceof NoAccess)) throw e;
+  }
   const all = await listed(s, spot, today);
   if (!all.length) throw new Empty(String(spot));
   const pick = pickContracts(all, spot, BAND, CAP);
   const chain = await snapshots(pick);
   const r = computeGex(chain, spot, Date.now());
-  console.log(`[chart/gex] ${s} listed ${all.length} priced ${chain.length} calls ${Math.ceil(pick.length / 20)} in ${Date.now() - t0} ms`);
-  return { s, ...r, listed: all.length, at: Date.now() };
-}, ['chart-gex-v2', s], { revalidate: 900 })();
+  console.log(`[chart/gex] ${s} webull listed ${all.length} priced ${chain.length} calls ${Math.ceil(pick.length / 20)} in ${Date.now() - t0} ms`);
+  return { s, ...r, listed: all.length, src: 'webull', at: Date.now() };
+}, ['chart-gex-v3', s], { revalidate: 900 })();
 
 export async function GET(req: NextRequest) {
   const no = { 'Cache-Control': 'no-store' };
@@ -118,7 +161,7 @@ export async function GET(req: NextRequest) {
     const msg = String((e as Error)?.message || e);
     // 4 Dec 2026: the site's Webull key lists option contracts but is not subscribed to option quotes (403
     // MARKET_DATA_NOT_SUBSCRIBED, "please subscribe to US_OPTION"). Say so on the tab instead of a bare failure.
-    if (/MARKET_DATA_NOT_SUBSCRIBED/.test(msg)) return NextResponse.json({ error: 'Needs Webull option quotes (not on the site key yet)' }, { status: 503, headers: no });
+    if (/MARKET_DATA_NOT_SUBSCRIBED/.test(msg)) return NextResponse.json({ error: 'No option data: Polygon plan and Webull key both lack options' }, { status: 503, headers: no });
     console.error('CHART_GEX', s, msg.slice(0, 200));
     return NextResponse.json({ error: 'Could not load options' }, { status: 502, headers: no });
   }
