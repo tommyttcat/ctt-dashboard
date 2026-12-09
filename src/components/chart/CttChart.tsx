@@ -979,7 +979,7 @@ export default function CttChart() {
   const toggleFavTool = (id: Tool) => setFavTools(f => { const next = f.includes(id) ? f.filter(x => x !== id) : [...f, id]; try { localStorage.setItem('ctt_chart_fav_tools', JSON.stringify(next)); } catch { /* storage off */ } return next; });
   const favToolList = TOOLS.flat().filter(t => favTools.includes(t.id));
   toggleTopRef.current = () => { if (barBetween) toggleTop(); else setFlash('This layout has no top row'); };
-  const toolbar = (
+  const tickerBox = (
     <>
         {/* Ticker, search, star and price sit tight together in one box of fixed width (owner, 2 Dec 2026: "tightened up"),
             so a longer ticker or price still never shifts the timeframes, tools or market strip (1 Dec: "static"). */}
@@ -1043,7 +1043,10 @@ export default function CttChart() {
         </div>
 
         </div>
-
+    </>
+  );
+  const toolbarRest = (
+    <>
         {/* Timeframes */}
         <div className="shrink-0 flex items-center rounded-lg bg-[var(--raise)] p-0.5">
           {TFS.map((t, i) => (
@@ -1171,8 +1174,15 @@ export default function CttChart() {
         )}
     </>
   );
+  const toolbar = <>{tickerBox}{toolbarRest}</>;
   const barRow = (
-    <div data-chart-bar className="relative z-40 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border border-[var(--line)] bg-[var(--panel)] px-2 py-1" style={{ gridColumn: '1 / -1' }}>{toolbar}</div>
+    /* The ticker search at the far left, the rest centred in the bar (owner, 9 Dec 2026: "move the ticker search to the left").
+       A short bar keeps the ticker's room and lets the middle slide right rather than overlap it. */
+    <div data-chart-bar className="relative z-40 grid grid-cols-[minmax(max-content,1fr)_auto_minmax(0,1fr)] items-center gap-x-2 border border-[var(--line)] bg-[var(--panel)] px-2 py-1" style={{ gridColumn: '1 / -1' }}>
+      <div className="justify-self-start flex items-center">{tickerBox}</div>
+      <div className="min-w-0 flex items-center gap-x-2">{toolbarRest}</div>
+      <div />
+    </div>
   );
 
   return (
