@@ -25,6 +25,10 @@ type Data = { build?: string; configured: boolean; broker?: string; env?: string
 
 const money = (v: number | null | undefined, dp = 2) => (v == null ? '—' : `${v < 0 ? '−' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })}`);
 const signed = (v: number | null | undefined) => (v == null ? '—' : `${v >= 0 ? '+' : '−'}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+/* What a burst of quick looks (kick, below) waits to see change: the held quantities, then the working orders. A market order
+   still working means its fill hasn't posted, so the looks go on. */
+const sigOf = (j: Data) => `${(j.positions ?? []).map(p => `${p.symbol}:${p.qty}`).sort().join(',')}|${(j.orders ?? []).map(o => `${o.id}:${o.status}:${o.filled}`).sort().join(',')}`;
+const settled = (base: string, now: string, j: Data | undefined) => base.split('|')[0] !== now.split('|')[0] || (base !== now && !(j?.orders ?? []).some(o => o.type === 'market'));
 const tone = (v: number | null | undefined) => (v == null || v === 0 ? 'var(--muted)' : v > 0 ? 'var(--up)' : 'var(--down)');
 
 export function rthNow(): boolean {
@@ -62,6 +66,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   const fills = useRef<FillWatch | null>(null), stops = useRef<StopWatch | null>(null);
   useEffect(() => (fixture ? undefined : armFillSound()), [fixture]);
 
+  const sig = useRef(''), dRef = useRef<Data | undefined>(undefined), burst = useRef<{ base: string; until: number; t: ReturnType<typeof setTimeout> | null } | null>(null);
   const load = useCallback(() => {
     if (fixture) return;
     const began = Date.now();
@@ -72,10 +77,33 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       if (j.account) (fills.current ??= new FillWatch()).all(j.positions ?? [], began).forEach(f => playFill(f.dir));
       if (j.account) (stops.current ??= new StopWatch()).all(j.positions ?? [], j.orders ?? []).forEach(m => playStopMove(m.symbol));
       if (j.account) publishBroker({ orders: j.orders ?? [], positions: j.positions ?? [] });
+      if (j.account) { sig.current = sigOf(j); dRef.current = j; }
       if (j.account) publishAcct(`${j.broker === 'tradestation' ? (j.env === 'live' ? 'TradeStation LIVE' : 'TradeStation practice') : 'Alpaca paper'}${j.acctTail ? ` ··${j.acctTail}` : ''}`);
     }).catch(() => setD(prev => prev ?? { configured: true, error: 'no answer' }));
   }, [fixture]);
   useEffect(() => () => publishBroker({ orders: [], positions: [] }), []);   // panel closed: no stale lines
+  /* After an order goes out, look again quickly until the account changes (owner, 9 Dec 2026: "when orders execute, it takes a
+     bit to update"): TradeStation can post a fill after the 1.5 s second look, and the next 15 s refresh was the only catch.
+     Up to 6 extra reads over 8 s per order, stopping at the first change; the position stream also opens for 20 s (expecting). */
+  const [expecting, setExpecting] = useState(false);
+  const expectT = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const kick = useCallback(() => {
+    if (fixture) return;
+    setExpecting(true);
+    if (expectT.current) clearTimeout(expectT.current);
+    expectT.current = setTimeout(() => setExpecting(false), 20_000);
+    if (burst.current) { burst.current.until = Date.now() + 8_000; return; }   // already looking: just look a little longer
+    const b = burst.current = { base: sig.current, until: Date.now() + 8_000, t: null as ReturnType<typeof setTimeout> | null };
+    const gaps = [400, 600, 1000, 1500, 2000, 2500];
+    let i = 0;
+    const next = () => {
+      if (burst.current !== b) return;
+      if (settled(b.base, sig.current, dRef.current) || Date.now() > b.until || i >= gaps.length) { burst.current = null; return; }
+      b.t = setTimeout(() => { load(); next(); }, gaps[i++]);
+    };
+    next();
+  }, [fixture, load]);
+  useEffect(() => () => { if (burst.current?.t) clearTimeout(burst.current.t); burst.current = null; if (expectT.current) clearTimeout(expectT.current); }, []);
   useEffect(() => { load(); return poll(load, 15_000); }, [load]);
   /* Each held stock's last price, once a second, in the charts' one shared request: the positions' value and profit move with
      it (owner, 3 Dec 2026: "slow at updating"); the broker's own figures come every 15 s. */
@@ -90,8 +118,9 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
      is held or an order is waiting (its fill rings at once); the ticks above carry on if it drops. Out of sight it stays open in
      one tab only (a browser lock), so a stop filling behind another tab still rings. */
   const waiting = (d?.orders?.length ?? 0) > 0;
+  const want = !!heldKey || waiting || expecting;
   useEffect(() => {
-    if (fixture || (!heldKey && !waiting) || d?.broker !== 'tradestation') return;
+    if (fixture || !want || d?.broker !== 'tradestation') return;
     let es: EventSource | null = null, fails = 0, lead = false, test = false;
     try { test = !!sessionStorage.getItem('ctt_squawk_skip'); } catch { /* storage off */ }
     const lock = new AbortController();
@@ -117,7 +146,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     open();
     document.addEventListener('visibilitychange', vis);
     return () => { document.removeEventListener('visibilitychange', vis); lock.abort(); close(); };
-  }, [heldKey, waiting, fixture, d?.broker, load]);
+  }, [want, fixture, d?.broker, load]);
   /* Shares per ⇧B / ⇧S press, one count per chart window, remembered in this browser (lib/chart/hotQty, read by CttChart's hotkeys). */
   const [, bumpQty] = useState(0);
   const hotQty = getQty(win);
@@ -125,10 +154,10 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   /* ⇧L limit mode (ctt_trade_limit), flipped by CttChart's hotkey or the chip below. */
   const [limitMode, setLimitMode] = useState(() => typeof window !== 'undefined' && localStorage.getItem('ctt_trade_limit') === '1');
   useEffect(() => {
-    const on = () => { load(); setLimitMode(localStorage.getItem('ctt_trade_limit') === '1'); bumpQty(x => x + 1); };
+    const on = (e: Event) => { load(); if ((e as CustomEvent).detail !== 'prefs') kick(); setLimitMode(localStorage.getItem('ctt_trade_limit') === '1'); bumpQty(x => x + 1); };
     window.addEventListener('ctt-broker-refresh', on);
     return () => window.removeEventListener('ctt-broker-refresh', on);
-  }, [load]);
+  }, [load, kick]);
 
 
   useEffect(() => { if (wantSide) setSide(wantSide.side); }, [wantSide]);
@@ -142,7 +171,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       const j = await r.json().catch(() => ({}));
       setNote(r.ok ? { ok: true, text: j.message || (j.status ? `Order placed · ${String(j.status).replace(/_/g, ' ')}` : 'Done') } : { ok: false, text: j.error || j.message || `Refused (${r.status})` });
       // Alpaca lists a new order a beat after accepting it: refresh now and again shortly.
-      load(); setTimeout(load, 1500);
+      load(); setTimeout(load, 1500); if (r.ok) kick();
       return r.ok;
     } finally { if (lock) setBusy(false); }
   };

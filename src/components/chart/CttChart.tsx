@@ -783,7 +783,7 @@ export default function CttChart() {
           setQtyType(null);
           if (v) {
             setQty(winRef.current, v);
-            window.dispatchEvent(new Event('ctt-broker-refresh'));
+            window.dispatchEvent(new CustomEvent('ctt-broker-refresh', { detail: 'prefs' }));   // not an order: TradePanel skips its quick looks
             setFlash(`This window’s hotkey shares: ${Number(v).toLocaleString()}`);
           }
         }
@@ -842,7 +842,7 @@ export default function CttChart() {
         e.preventDefault();
         const on = localStorage.getItem('ctt_trade_limit') !== '1';
         localStorage.setItem('ctt_trade_limit', on ? '1' : '0');
-        window.dispatchEvent(new Event('ctt-broker-refresh'));
+        window.dispatchEvent(new CustomEvent('ctt-broker-refresh', { detail: 'prefs' }));
         setFlash(on ? 'Limit mode ON — ⇧B / ⇧S send limits at last ± 0.05%' : 'Limit mode OFF — ⇧B / ⇧S send market orders');
         return;
       }
