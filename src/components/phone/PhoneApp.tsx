@@ -3,7 +3,7 @@
 /* components/phone/PhoneApp.tsx — TapeDeck on the phone, the app at /tapedeck/phone (owner, 2 Dec 2026: "something I can look at when I'm on my
  * phone… only need to see one chart at a time"). Six screens built from the big chart's own parts:
  *   Market  QQQ / SPY dots, Market, Sectors       Movers  Top Catalysts, Top Movers, $Vol Summary       Favorites
- *   Chart   one chart (VPCI Day Trader Mobile), scans, RS, stage, newest headline, Shares · Buy · Sell · Stop sent from here (no RMVE)
+ *   Chart   one chart (VPCI Day Trader Mobile), scans, RS, stage, newest headline, Qty · Buy · Sell · Stop · Flatten sent from here (no RMVE)
  *   Trades  account, positions, ticket, orders (everything asks first: ./confirm)
  *   Alerts  Sum Alerts, Econ Events, Earnings, Large Orders, price alerts
  * Every screen stays mounted, so going back keeps its place and the chart is ready. Order lines can't be dragged here.
@@ -223,7 +223,7 @@ export default function PhoneApp() {
     const s = sym, p = pi;
     if (!p || p.last == null) { setFlash(`${s} chart still loading`); return; }
     const n = Number(qty);
-    if (!(Number.isInteger(n) && n > 0)) { setFlash('Type the shares first'); qtyRef.current?.focus(); return; }
+    if (!(Number.isInteger(n) && n > 0)) { setFlash('Type the quantity first'); qtyRef.current?.focus(); return; }
     const held = brk.current.positions.find(x => x.symbol === s)?.qty ?? 0;
     const what = side === 'buy' ? (held < 0 ? 'Buy to cover' : 'Buy') : (held > 0 ? 'Sell' : 'Sell short');
     const lim = rthNow() ? null : limitFromLast(p.last, side);
@@ -235,6 +235,27 @@ export default function PhoneApp() {
     const now = piRef.current;
     if (now?.sym !== s || now.last == null) { setFlash('Ticker changed — not sent'); return; }
     await hot({ symbol: s, intent: side, qty: n, limit: false, price: now.last }, `${what} ${n} ${s}…`);
+  };
+  /* Flatten (owner, 9 Dec 2026): the big chart's ⇧F — cancels the ticker's open orders, then closes the whole position (at market
+     in hours, a limit off the last price outside them). */
+  const fastFlat = async () => {
+    const s = sym, p = pi;
+    let pos = brk.current.positions.find(x => x.symbol === s);
+    if (!pos?.qty && !fixture) {   // the Trades tab's copy is up to 15 s old, so ask the broker
+      const fresh = await fetch('/api/admin/broker', { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+      pos = ((fresh?.positions ?? []) as BrokerState['positions']).find(x => x.symbol === s);
+    }
+    const q = fixture ? 100 : pos?.qty ?? 0;
+    if (!q) { setFlash(`No ${s} position to flatten`); return; }
+    const working = brk.current.orders.filter(o => o.symbol === s).length;
+    if (!(await ask(`Flatten ${s}?`, [
+      ['Position', `${q > 0 ? 'Long' : 'Short'} ${Math.abs(q)}${pos?.avg ? ` @ ${pos.avg.toFixed(2)}` : ''}`],
+      ['Does', `${working ? `Cancels ${working} order${working > 1 ? 's' : ''}, then ` : ''}${q > 0 ? (working ? 'sells' : 'Sells') : (working ? 'covers' : 'Covers')} ${rthNow() ? 'at market' : 'with a limit (extended hours)'}`],
+      ['Account', fixture ? 'Sample' : getAcct() || '—'],
+    ], 'Flatten', true))) return;
+    if (fixture) { setFlash(`Sample mode · flatten ${s} (not sent)`); return; }
+    const now = piRef.current;
+    await hot({ symbol: s, intent: 'flatten', qty: Math.abs(q), limit: false, price: now?.sym === s ? now.last : p?.last ?? null }, `Flattening ${s}…`);
   };
   const fastStop = async () => {
     const s = sym, p = pi;
@@ -354,11 +375,12 @@ export default function PhoneApp() {
                 </div>
                 <div className="sticky bottom-0 flex items-center gap-1.5 bg-[var(--bg)] px-3 pb-1.5 pt-1">
                   {tradeOpen ? <>
-                    <input ref={qtyRef} inputMode="numeric" enterKeyHint="done" value={qty} onChange={e => setQty(e.target.value)} placeholder="Shs" aria-label="Shares" style={{ height: 28, borderRadius: 6 }}
+                    <input ref={qtyRef} inputMode="numeric" enterKeyHint="done" value={qty} onChange={e => setQty(e.target.value)} placeholder="Qty" aria-label="Quantity" style={{ height: 28, borderRadius: 6 }}
                       className="h-7 w-14 shrink-0 rounded-md border border-[var(--line)] bg-[var(--raise)] px-1 text-center text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" />
                     <button onClick={() => fastTrade('buy')} className="h-7 flex-1 rounded-md bg-[var(--up)] text-[12px] font-semibold text-white">Buy</button>
                     <button onClick={() => fastTrade('sell')} className="h-7 flex-1 rounded-md bg-[var(--down)] text-[12px] font-semibold text-white">Sell</button>
                     <button onClick={fastStop} title="Set or tighten the stop (the big chart's Shift-P)" className="h-7 flex-1 rounded-md border border-[var(--warn)] text-[12px] font-semibold text-[var(--warn)]">Stop</button>
+                    <button onClick={fastFlat} title="Cancel this ticker's orders and close the position (the big chart's Shift-F)" className="h-7 flex-1 rounded-md bg-[var(--raise)] border border-[var(--line2)] text-[12px] font-semibold">Flatten</button>
                   </> : <span className="flex-1 text-[11px] text-[var(--faint)]">Trade buttons hidden</span>}
                   <button onClick={() => setTradeOpen(!tradeOpen)} aria-label={tradeOpen ? 'Hide the trade buttons' : 'Show the trade buttons'} aria-expanded={tradeOpen}
                     className="h-7 w-8 shrink-0 grid place-items-center rounded-md bg-[var(--raise)] text-[12px] text-[var(--muted)]">{tradeOpen ? '▾' : '▴'}</button>
