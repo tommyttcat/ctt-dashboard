@@ -148,5 +148,16 @@ assert.equal(sent[0].StopPrice, '44.98'); assert.equal(sent[0].TradeAction, 'SEL
 orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' })]; r = await key({ intent: 'sl', at: 45, smart }); assert.ok(!r.ok && /already/.test(r.message) && !sent.length);
 orders = []; held = 0; r = await key({ intent: 'sl', at: 45, smart }); assert.ok(!r.ok && !sent.length);
 held = 0; r = await key({ intent: 'buy', qty: 1, smart }); assert.ok(!r.ok && !sent.length);
+// A fresh buy fill TradeStation's positions list hasn't posted yet is shown from the fill (pendingLongs); exits and old buys never.
+{
+  const now = Date.parse('2026-12-09T20:48:50Z');
+  const f = (act: string, q: number, p: number, at: string, st = 'FLL') => ({ Status: st, FilledPrice: String(p), ClosedDateTime: at, Legs: [{ Symbol: 'SOXL', BuyOrSell: act, ExecQuantity: String(q) }] });
+  eq(T.pendingLongs([f('Buy', 200, 33.7, '2026-12-09T20:48:47Z')], new Set(), now), [{ symbol: 'SOXL', qty: 200, avg: 33.7, ageMs: 3000 }]);
+  eq(T.pendingLongs([f('Buy', 200, 33.7, '2026-12-09T20:48:47Z')], new Set(['SOXL']), now), []);   // the list has it: nothing added
+  eq(T.pendingLongs([f('Buy', 200, 33.7, '2026-12-09T20:48:47Z'), f('Sell', 200, 33.9, '2026-12-09T20:48:49Z')], new Set(), now), []);   // in and out
+  eq(T.pendingLongs([f('Buy', 200, 33.7, '2026-12-09T20:47:00Z')], new Set(), now), []);   // too old to be a lag: no guess
+  eq(T.pendingLongs([f('Buy', 200, 33.7, '2026-12-09T20:47:00Z'), f('Sell', 200, 33.9, '2026-12-09T20:47:30Z'), f('Buy', 100, 34, '2026-12-09T20:48:45Z'), f('Buy', 100, 34.2, '2026-12-09T20:48:48Z')], new Set(), now), [{ symbol: 'SOXL', qty: 200, avg: 34.1, ageMs: 2000 }]);
+  eq(T.pendingLongs([f('SellShort', 200, 33.7, '2026-12-09T20:48:47Z'), f('Buy', 200, 33.7, '2026-12-09T20:48:47Z', 'ACK')], new Set(), now), []);   // shorts and working orders: never
+}
 console.log('broker: ok');
 process.exit(0);

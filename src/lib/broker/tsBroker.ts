@@ -85,8 +85,39 @@ export function thinHistory(points: [number, number][], now: number): [number, n
 /* ---- reading -------------------------------------------------------------------------------------- */
 
 async function openOrders(sym?: string): Promise<TsOrder[]> {
-  const j = await api<{ Orders?: Row[] }>(`/brokerage/accounts/${await acct()}/orders`);
-  return (j.Orders ?? []).map(toOrder).filter((o): o is TsOrder => !!o && (!sym || o.symbol === sym));
+  return workingOf((await api<{ Orders?: Row[] }>(`/brokerage/accounts/${await acct()}/orders`)).Orders ?? [], sym);
+}
+const workingOf = (raw: Row[], sym?: string) => raw.map(toOrder).filter((o): o is TsOrder => !!o && (!sym || o.symbol === sym));
+
+/** TradeStation's positions list can trail a fill by 10 s or more while its order list shows the fill at once (owner, 9 Dec 2026:
+ *  "still slow after the fill"). A long opened from flat in the last 30 s that the positions list doesn't have yet is shown from
+ *  the fills themselves (pending) until the list catches up. Longs from flat only: buys after the ticker's last sell, nothing
+ *  held, so it can't invent a short or hide an exit. Display only: the order paths still read TradeStation's own positions. */
+export type PendingPos = { symbol: string; qty: number; avg: number; ageMs: number };
+export function pendingLongs(raw: Row[], held: Set<string>, now: number, windowMs = 30_000): PendingPos[] {
+  const by = new Map<string, { buys: { q: number; p: number; t: number }[]; lastSell: number }>();
+  for (const o of raw) {
+    const st = String(o.Status ?? '').toUpperCase();
+    if (st !== 'FLL' && st !== 'FLP') continue;
+    const leg = (Array.isArray(o.Legs) ? o.Legs[0] : null) as Row | null;
+    const sym = String(leg?.Symbol ?? o.Symbol ?? '').toUpperCase(), q = num(leg?.ExecQuantity) ?? 0, t = Date.parse(String(o.ClosedDateTime ?? ''));
+    if (!sym || !(q > 0) || !Number.isFinite(t)) continue;
+    const e = by.get(sym) ?? { buys: [], lastSell: 0 };
+    const act = String(leg?.BuyOrSell ?? '');
+    if (/^buy$/i.test(act)) e.buys.push({ q, p: num(o.FilledPrice) ?? num(leg?.ExecutionPrice) ?? 0, t });
+    else e.lastSell = Math.max(e.lastSell, t);   // sell, sell short, buy to cover: not a fresh long
+    by.set(sym, e);
+  }
+  const out: PendingPos[] = [];
+  for (const [sym, e] of by) {
+    if (held.has(sym)) continue;
+    const fresh = e.buys.filter(b => b.t > e.lastSell && now - b.t <= windowMs && b.p > 0);
+    // Every buy since the last sell must be fresh: an older one means the list should already hold it, so don't guess.
+    if (!fresh.length || e.buys.some(b => b.t > e.lastSell && now - b.t > windowMs)) continue;
+    const qty = fresh.reduce((a, b) => a + b.q, 0), avg = fresh.reduce((a, b) => a + b.q * b.p, 0) / qty;
+    out.push({ symbol: sym, qty, avg: Math.round(avg * 10000) / 10000, ageMs: now - Math.max(...fresh.map(b => b.t)) });
+  }
+  return out;
 }
 
 let bod: { day: string; acct: string; equity: number } | null = null;   // the day's opening equity, per warm function
@@ -102,19 +133,23 @@ async function openingEquity(a: string): Promise<number | null> {
 /** The whole Trade panel, in the Alpaca route's shape. */
 export async function tsSnapshot() {
   const a = await acct(), env = tsEnv();
-  const [bal, pos, orders, open] = await Promise.all([
+  const [bal, pos, ordRaw, open] = await Promise.all([
     api<{ Balances?: Row[]; Errors?: Row[] }>(`/brokerage/accounts/${a}/balances`),
-    api<{ Positions?: Row[] }>(`/brokerage/accounts/${a}/positions`), openOrders(), openingEquity(a),
+    api<{ Positions?: Row[] }>(`/brokerage/accounts/${a}/positions`), api<{ Orders?: Row[] }>(`/brokerage/accounts/${a}/orders`).then(j => j.Orders ?? []), openingEquity(a),
   ]);
+  const orders = workingOf(ordRaw);
   const b = bal.Balances?.[0] ?? {}, equity = num(b.Equity), today = num(b.TodaysProfitLoss);
   if (equity) await recordEquity(a, equity).catch(() => { /* the chart only */ });
+  const held = (pos.Positions ?? []).map(p => {
+    const q = Math.abs(num(p.Quantity) ?? 0), qty = /short/i.test(String(p.LongShort)) ? -q : q;
+    return { symbol: String(p.Symbol ?? '').toUpperCase(), qty, side: qty < 0 ? 'short' : 'long', avg: num(p.AveragePrice), last: num(p.Last), value: num(p.MarketValue), pl: num(p.UnrealizedProfitLoss), plPct: num(p.UnrealizedProfitLossPercent), dayPl: num(p.TodaysProfitLoss) };
+  }).filter(p => p.symbol && p.qty);
+  const pending = pendingLongs(ordRaw, new Set(held.map(p => p.symbol)), Date.now());
+  for (const p of pending) console.log('[ts/lag]', p.symbol, p.qty, `filled ${Math.round(p.ageMs / 100) / 10}s ago, not in TradeStation's positions yet`);
   return {
     configured: true, broker: 'tradestation', env, paper: env === 'sim', maxOrderUsd: maxUsd(), acctTail: decodeURIComponent(a).slice(-4),   // which account, on screen (3 Dec 2026)
     account: { equity, lastEquity: open ?? (equity != null && today != null ? equity - today : null), cash: num(b.CashBalance), buyingPower: num(b.BuyingPower), status: null, blocked: false },
-    positions: (pos.Positions ?? []).map(p => {
-      const q = Math.abs(num(p.Quantity) ?? 0), qty = /short/i.test(String(p.LongShort)) ? -q : q;
-      return { symbol: String(p.Symbol ?? '').toUpperCase(), qty, side: qty < 0 ? 'short' : 'long', avg: num(p.AveragePrice), last: num(p.Last), value: num(p.MarketValue), pl: num(p.UnrealizedProfitLoss), plPct: num(p.UnrealizedProfitLossPercent), dayPl: num(p.TodaysProfitLoss) };
-    }).filter(p => p.symbol && p.qty),
+    positions: [...held, ...pending.map(p => ({ symbol: p.symbol, qty: p.qty, side: 'long', avg: p.avg, last: p.avg, value: r2(p.qty * p.avg), pl: 0, plPct: 0, dayPl: null, pending: true }))],
     orders,
   };
 }

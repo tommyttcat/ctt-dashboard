@@ -19,7 +19,7 @@ import { FillWatch, StopWatch } from '@/lib/chart/fills';
 import { armFillSound, playFill, playStopMove } from '@/lib/chart/fillSound';
 
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
-type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null };
+type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null; pending?: boolean };   // pending: from the fill, before TradeStation's positions list posts it (lib/broker/tsBroker pendingLongs)
 type Ord = { id: string; symbol: string; side: string; qty: number | null; filled: number | null; type: string; limit: number | null; stop: number | null; tif: string; ext: boolean; status: string };
 type Data = { build?: string; configured: boolean; broker?: string; env?: string; connected?: boolean; maxOrderUsd?: number | null; acctTail?: string; error?: string; account?: Acct; positions?: Pos[]; orders?: Ord[] };
 
@@ -339,7 +339,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
                 </div>
                 <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--muted)] tabular-nums">
                   <span className="min-w-0 truncate">
-                    {(p.qty ?? 0) < 0 ? 'Short' : 'Long'} {p.qty != null ? Math.abs(p.qty) : ''} @ {p.avg?.toFixed(2)}
+                    {(p.qty ?? 0) < 0 ? 'Short' : 'Long'} {p.qty != null ? Math.abs(p.qty) : ''} @ {p.avg?.toFixed(2)}{p.pending ? ' · filled, TradeStation posting' : ''}
                     {working.map(o => ` · ${o.side === 'buy' ? 'Buy' : 'Sell'} ${(o.qty ?? 0) - (o.filled ?? 0)} ${o.type.replace('_', ' ')}${o.stop != null ? ` ${o.stop.toFixed(2)}` : ''}${o.limit != null ? ` ${o.limit.toFixed(2)}` : ''}${o.status === 'pending_cancel' ? ' (stuck cancelling — holds the shares)' : ''}`).join('')}
                   </span>
                   {/* Its own busy state (2 Dec 2026: closing BE greyed SOXL's Close too and read as "both tried to close"). */}
