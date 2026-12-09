@@ -1161,6 +1161,11 @@ export default function CttChart() {
           ))}
           <button onClick={addTab} title="New chart tab" aria-label="New chart tab" className="w-8 h-8 shrink-0 grid place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)] text-[16px] leading-none">+</button>
         </div>
+    </>
+  );
+  /* Favourite drawing tools and the top-row toggle at the far right (owner, 9 Dec 2026: "move drawing tools to the right"). */
+  const toolbarRight = (
+    <>
         {favToolList.length > 0 && (
           <div className="flex items-center gap-0.5 shrink-0 pl-2 border-l border-[var(--line)]" aria-label="Favorite drawing tools">
             {favToolList.map(t => <RailBtn key={t.id} active={tool === t.id} label={`${t.label}  ·  favorite (☆ in the left rail to change)`} onClick={() => setTool(tool === t.id ? 'none' : t.id)}>{t.icon}</RailBtn>)}
@@ -1174,14 +1179,14 @@ export default function CttChart() {
         )}
     </>
   );
-  const toolbar = <>{tickerBox}{toolbarRest}</>;
+  const toolbar = <>{tickerBox}{toolbarRest}{toolbarRight}</>;
   const barRow = (
     /* The ticker search at the far left, the rest centred in the bar (owner, 9 Dec 2026: "move the ticker search to the left").
        A short bar keeps the ticker's room and lets the middle slide right rather than overlap it. */
-    <div data-chart-bar className="relative z-40 grid grid-cols-[minmax(max-content,1fr)_auto_minmax(0,1fr)] items-center gap-x-2 border border-[var(--line)] bg-[var(--panel)] px-2 py-1" style={{ gridColumn: '1 / -1' }}>
+    <div data-chart-bar className="relative z-40 grid grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] items-center gap-x-2 border border-[var(--line)] bg-[var(--panel)] px-2 py-1" style={{ gridColumn: '1 / -1' }}>
       <div className="justify-self-start flex items-center">{tickerBox}</div>
       <div className="min-w-0 flex items-center gap-x-2">{toolbarRest}</div>
-      <div />
+      <div className="justify-self-end flex items-center gap-x-2">{toolbarRight}</div>
     </div>
   );
 
