@@ -5,7 +5,8 @@
  * The lists come from the cards themselves: a hidden copy of MarketSummary renders with every
  * card open (CardsHarvestCtx) and each card publishes the tickers it shows (lib/cardsBus), so a
  * list here always matches its card. Prices: one /api/live-quotes call for all of them (Webull,
- * real time, ≤100 symbols, edge-cached 15 s, 0 KV), every 30 s in market hours.
+ * real time, ≤100 symbols, edge-cached 15 s, 0 KV), every 30 s in market hours, with the price moved every 2 s
+ * from FMP (api/admin/chart/list-quotes, 4:00-20:00 ET, ~7.5 KB a call for 100 names; 9 Dec 2026).
  *
  * Cost (only while this tab is open): the hidden cards make the same requests as an open
  * dashboard tab (CDN-cached, flat in users), plus the one live-quotes list. Admin-only page.
@@ -23,6 +24,7 @@ import { FlagIcon, FlagRow } from './favorites';
 import { flagName, isFlag, type Flag, type Flags } from '@/lib/chart/flags';
 import BenchmarkDots from './BenchmarkDots';
 import { paceOf, etMinuteNow } from '@/lib/scans/checklist';
+import { isTradingDay } from '@/lib/marketCalendar';
 import type { CatalystsPayload, CatalystItem, Grade } from '@/lib/catalysts';
 import { ActiveChartProvider } from '@/components/TickerChartHover';
 import { WatchlistProvider } from '@/components/WatchlistContext';
@@ -38,7 +40,23 @@ const SCANS = [
   dynamic(() => import('@/components/DollarVolumeScanner'), { ssr: false }),
 ];
 
-type Quote = { price: number; pct: number; vol?: number | null; ext?: { price: number; pct: number } | null };
+type Quote = { price: number; pct: number; prevClose?: number; vol?: number | null; ext?: { price: number; pct: number } | null };
+type Fast = { phase: 'rth' | 'pre' | 'post'; at: number; quotes: Record<string, { p: number; v?: number }> };
+const pct2 = (a: number, b: number) => +(((a - b) / b) * 100).toFixed(2);
+/* Webull's 30 s base with the 2 s FMP price on top (api/admin/chart/list-quotes): in hours the price, change and volume; before the
+   open the pre-market price (which is the row's price then); after the close the after-hours print. Older than 10 s → the base. */
+function overlay(base: Record<string, Quote>, fast: Fast | null): Record<string, Quote> {
+  if (!fast || Date.now() - fast.at > 10_000) return base;
+  const out = { ...base };
+  for (const [t, f] of Object.entries(fast.quotes)) {
+    const b = base[t], pc = b?.prevClose;
+    if (!b || !pc || !(pc > 0)) continue;
+    if (fast.phase === 'rth') out[t] = { ...b, price: f.p, pct: pct2(f.p, pc), vol: f.v ?? b.vol };
+    else if (fast.phase === 'pre') out[t] = { ...b, price: f.p, pct: pct2(f.p, pc), ext: { price: f.p, pct: pct2(f.p, pc) } };
+    else if (b.price > 0) out[t] = { ...b, ext: { price: f.p, pct: pct2(f.p, b.price) } };
+  }
+  return out;
+}
 
 const FIXTURE_LISTS: CardList[] = [
   { label: 'Setups Summary', tickers: ['NVDA', 'AVGO', 'MU', 'TSM', 'DELL', 'ANF'], tiers: { NVDA: 'green', AVGO: 'green', MU: 'yellow', TSM: 'yellow', DELL: 'red' }, rvol: { NVDA: 1.4, AVGO: 0.8, MU: 2.1 }, cnf: { NVDA: 82, AVGO: 71, MU: 64, TSM: 55, DELL: 38 } },
@@ -464,7 +482,9 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
   const [current, setCurrent] = useState('');
   const onPick = useCallback((t: string) => { setCurrent(t); pickChart(t); }, [pickChart]);
   const [lists, setLists] = useState<CardList[]>(fixture ? FIXTURE_LISTS : []);
-  const [quotes, setQuotes] = useState<Record<string, Quote>>({});
+  const [baseQ, setBaseQ] = useState<Record<string, Quote>>({});
+  const [fast, setFast] = useState<Fast | null>(null);
+  const quotes = useMemo(() => overlay(baseQ, fast), [baseQ, fast]);
   const [live, setLive] = useState<boolean | null>(null);
   const [session, setSession] = useState<string | null>(null);   // live-quotes' market session
   const showExt = session !== 'Open';
@@ -631,10 +651,27 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     let on = true;
     const load = () => fetch(`/api/live-quotes?s=${symKey}`).then(r => (r.ok ? r.json() : null)).then(j => {
       if (!on || !j) return;
-      setQuotes(prev => ({ ...prev, ...(j.quotes ?? {}) })); setLive(!!j.live); if (typeof j.session === 'string') setSession(j.session);
+      setBaseQ(prev => ({ ...prev, ...(j.quotes ?? {}) })); setLive(!!j.live); if (typeof j.session === 'string') setSession(j.session);
     }).catch(() => {});
     load();
     const stop = poll(load, pollMs.marketHours(30_000, 300_000));
+    return () => { on = false; stop(); };
+  }, [symKey, fixture]);
+  /* Every 2 s, 4:00-20:00 ET on a trading day, while this tab is in sight (owner, 9 Dec 2026: "how do we make these realtime?"):
+     the FMP price for the same names, laid over the Webull base above. One request at a time. */
+  useEffect(() => {
+    if (fixture || !symKey) return;
+    let on = true, busy = false;
+    const inSession = () => { const m = etMinuteNow(); return m >= 240 && m < 1200 && isTradingDay(new Date()); };
+    const load = () => {
+      if (busy || !inSession()) return;
+      busy = true;
+      fetch(`/api/admin/chart/list-quotes?s=${symKey}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
+        if (on && j && (j.phase === 'rth' || j.phase === 'pre' || j.phase === 'post')) setFast({ phase: j.phase, at: Date.now(), quotes: j.quotes ?? {} });
+      }).catch(() => {}).finally(() => { busy = false; });
+    };
+    load();
+    const stop = poll(load, () => (inSession() ? 2_000 : 60_000));
     return () => { on = false; stop(); };
   }, [symKey, fixture]);
 
