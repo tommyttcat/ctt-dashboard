@@ -688,6 +688,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   /* The stock panes' live last price (lib/chart/liveTicks, once a second in regular hours) — the header and
      legend read it; the candle itself is patched straight on the series below. */
   const [live, setLive] = useState<{ s: string; p: number } | null>(null);
+  /* Pre-market price on a daily chart (owner, 9 Dec 2026, a TradingView daily: "show pre market like this"): the daily candle
+     moves with the regular session only, so from 4:00 to 9:30 ET the last pre-market tick is an orange dotted line labelled Pre. */
+  const [pre, setPre] = useState<{ s: string; p: number } | null>(null);
   const lastBar = bars.length ? bars[bars.length - 1] : null;
   const last = lastBar && live && live.s === sym ? { ...lastBar, c: live.p, h: Math.max(lastBar.h, live.p), l: Math.min(lastBar.l, live.p) } : lastBar;
   /* Crypto trades round the clock: its change is the rolling 24 hours, as the market strip and every
@@ -1369,6 +1372,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       pending = null;
       if (!tk || !candle || !bars.length) return;
       const { mins } = etClock(tk.t);
+      if (tf === 'D') {
+        const pm = mins >= 240 && mins < 570 ? tk.p : null;
+        setPre(prev => (pm == null ? (prev ? null : prev) : prev && prev.s === sym && prev.p === pm ? prev : { s: sym, p: pm }));
+      }
       // Pre / post ticks only where the chart shows extended hours; daily candles move with the regular session only.
       if ((mins < 570 || mins >= 960) && (isDaily || !ext)) return;
       if (mins < 240 || mins >= 1200) return;
@@ -1477,6 +1484,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const lt = liveBarRef.current;
     return lt && lt.s === p.symbol && Date.now() - lt.at < 20_000 && p.avg != null && p.qty ? (lt.b.c - p.avg) * p.qty : p.pl;
   }, []);
+
+  useEffect(() => {
+    const candle = candleRef.current;
+    if (!candle || tf !== 'D' || !pre || pre.s !== sym) return;
+    const ORANGE = '#f7931a';
+    const l = candle.createPriceLine({ price: pre.p, color: ORANGE, lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: true, title: 'Pre', axisLabelColor: ORANGE, axisLabelTextColor: '#ffffff' });
+    return () => { try { candle.removePriceLine(l); } catch { /* series gone */ } };
+  }, [pre, sym, tf, chartType, chartGen, barsKey]);
 
   // Paper orders + position on this ticker (lib/chart/brokerBus), redrawn when they change or the series is rebuilt.
   useEffect(() => {
