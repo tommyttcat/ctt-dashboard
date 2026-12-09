@@ -1699,6 +1699,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     };
 
     const onDown = (e: PointerEvent) => {
+      /* Never locked (owner, 9 Dec 2026: "windows seems locked", the price scale would not move): a press that starts no drag of
+         ours always finds the chart free to move, whatever an earlier drag left behind. */
+      if (toolRef.current === 'none' && !drag && !odrag && !bdrag) chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
       if (e.button !== 0) return;
       const at = local(e);
       // A press on the price axis itself: see keepScale.
@@ -1929,7 +1932,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     el.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);   // the system took the touch: a drag left open kept the chart locked
-    return () => { window.removeEventListener('touchmove', onTouchMove); el.removeEventListener('dblclick', onDblAxis); el.removeEventListener('wheel', onWheel, { capture: true }); window.removeEventListener('pointercancel', onUp); el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
+    return () => {
+      /* This effect re-runs on live broker updates: a drag still held then lost its release here, and the chart stayed unable
+         to scroll or scale for good. Free it on the way out. */
+      if ((drag || odrag || bdrag) && toolRef.current === 'none') chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
+      window.removeEventListener('touchmove', onTouchMove); el.removeEventListener('dblclick', onDblAxis); el.removeEventListener('wheel', onWheel, { capture: true }); window.removeEventListener('pointercancel', onUp); el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
   }, [magnet, sym, selected, commit, addAlert, placeStop, moveOrder, tradeAction, setTool, drawBrokerTags, phone]);
 
   const screenshot = useCallback(() => {

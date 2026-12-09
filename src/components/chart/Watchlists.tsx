@@ -679,11 +679,9 @@ export default function Watchlists({ current, onPick, fixture, favorites, onRemo
     return () => window.removeEventListener('keydown', onKey);
   }, [current, onPick, rowFor]);
 
-  // Keep the charted row in view.
-  useEffect(() => {
-    const { rows, i } = rowFor(current);
-    if (i >= 0) rows[i].scrollIntoView({ block: 'nearest' });
-  }, [current, rowFor]);
+  /* The column stays where it was scrolled (owner, 9 Dec 2026: "this needs to stay for what's displayed. When I click on a chart,
+     it resets the view"): it used to scroll to the charted ticker whenever it changed, so a click on another chart pane jumped
+     the list. Only ↑ / ↓ (above) brings its row into view. */
 
   const renderList = (l: CardList, li: number) => {
             const groupHead = isScan(l.label) && (li === 0 || !isScan(shown[li - 1].label));
