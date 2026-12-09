@@ -3,7 +3,7 @@
 /* components/phone/PhoneApp.tsx — TapeDeck on the phone, the app at /tapedeck/phone (owner, 2 Dec 2026: "something I can look at when I'm on my
  * phone… only need to see one chart at a time"). Six screens built from the big chart's own parts:
  *   Market  QQQ / SPY dots, Market, Sectors       Movers  Top Catalysts, Top Movers, $Vol Summary       Favorites
- *   Chart   one chart (VPCI Day Trader Mobile), scans, RS, stage, newest headline, Buy / Sell (no RMVE or Smart STP: owner)
+ *   Chart   one chart (VPCI Day Trader Mobile), scans, RS, stage, newest headline, Shares · Buy · Sell · Stop sent from here (no RMVE)
  *   Trades  account, positions, ticket, orders (everything asks first: ./confirm)
  *   Alerts  Sum Alerts, Econ Events, Earnings, Large Orders, price alerts
  * Every screen stays mounted, so going back keeps its place and the chart is ready. Order lines can't be dragged here.
@@ -16,7 +16,11 @@ import type { StudyInst } from '@/components/chart/studiesUi';
 import type { Looks } from '@/lib/chart/look';
 import { FlagIcon, FlagMenu, useFavorites } from '@/components/chart/favorites';
 import Watchlists, { CardsHarvester } from '@/components/chart/Watchlists';
-import TradePanel from '@/components/chart/TradePanel';
+import TradePanel, { rthNow } from '@/components/chart/TradePanel';
+import { getAcct, subscribeBroker, type BrokerState } from '@/lib/chart/brokerBus';
+import { getQty, setQty as keepQty } from '@/lib/chart/hotQty';
+import { planSmartStop } from '@/lib/chart/smartStop';
+import { limitFromLast } from '@/lib/alpaca';
 import { ListingsBody } from '@/components/chart/NewListings';
 import EconBody from '@/components/chart/EconPane';
 import EarningsBody from '@/components/chart/EarningsPane';
@@ -73,6 +77,7 @@ export default function PhoneApp() {
   const [tf, setTfRaw] = useState<Tf>('5m');
   // Buy / Sell under the chart: smaller, and folds away (owner, 9 Dec 2026: "make the buy sell collapsable … or smaller"). Kept per phone.
   const [tradeOpen, setTradeOpenRaw] = useState(true);
+  const [qty, setQtyRaw] = useState('');   // the chart's fast Buy / Sell shares (below)
   const setTradeOpen = useCallback((v: boolean) => { setTradeOpenRaw(v); save('ctt_phone_trade_open', v ? '1' : '0'); }, []);
   /* The chart's indicators, synced from the desktop (api/admin/chart/phone-setup; owner, 4 Dec 2026). Read when the app opens
      and each time it comes back to the front; until something is saved, the built-in SOXL set. */
@@ -90,6 +95,7 @@ export default function PhoneApp() {
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     setFixture(process.env.NODE_ENV === 'development' && q.get('fixture') === '1');
+    setQtyRaw(getQty());
     const t = read('ctt_phone_tab', 'market') as Tab, s = (q.get('s') || read('ctt_phone_sym', 'SPY')).toUpperCase(), f = tfOf(read('ctt_phone_tf', '5m'));
     if (TABS.some(x => x[0] === t)) setTabRaw(t);
     if (SYM.test(s)) setSymRaw(s);
@@ -193,8 +199,68 @@ export default function PhoneApp() {
   }, [ready, fixture, tab, sym, news?.s]);
   const head = news?.s === sym ? news.item : null;
 
-  const [want, setWant] = useState<{ side: 'buy' | 'sell'; at: number } | null>(null);
-  const trade = (side: 'buy' | 'sell') => { setWant({ side, at: Date.now() }); setTab('trades'); };
+  /* Fast trades from the chart (owner, 9 Dec 2026: "it needs to be setup for faster trades", "something to set fast stops"): Buy, Sell
+     and Stop go straight to the broker through the big chart's hotkey route (api/admin/broker/hotkey: its price check, market in
+     hours, a limit off the last price outside them), each after the one confirm sheet; no trip to the Trades tab. Shares = this
+     phone's hotkey count (lib/chart/hotQty). Stop = the big chart's Shift-P (lib/chart/smartStop planSmartStop): the first stop by
+     the kind of trade, then candle by candle, never looser. */
+  const setQty = (v: string) => { const c = v.replace(/[^0-9]/g, '').slice(0, 6); setQtyRaw(c); keepQty(undefined, c); };
+  const qtyRef = useRef<HTMLInputElement>(null);
+  const brk = useRef<BrokerState>({ orders: [], positions: [] });
+  useEffect(() => subscribeBroker(s => { brk.current = s; }), []);
+  const piRef = useRef<PaneInfo | null>(null);
+  useEffect(() => { piRef.current = pi; }, [pi]);
+  const sentAt = useRef(0);
+  const hot = async (body: Record<string, unknown>, doing: string) => {
+    if (Date.now() - sentAt.current < 1000) { setFlash('Wait a second between orders'); return; }
+    sentAt.current = Date.now();
+    setFlash(doing);
+    const j = await fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(() => null);
+    setFlash(j?.message || 'Not sent — network error');
+    window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500);
+  };
+  const fastTrade = async (side: 'buy' | 'sell') => {
+    const s = sym, p = pi;
+    if (!p || p.last == null) { setFlash(`${s} chart still loading`); return; }
+    const n = Number(qty);
+    if (!(Number.isInteger(n) && n > 0)) { setFlash('Type the shares first'); qtyRef.current?.focus(); return; }
+    const held = brk.current.positions.find(x => x.symbol === s)?.qty ?? 0;
+    const what = side === 'buy' ? (held < 0 ? 'Buy to cover' : 'Buy') : (held > 0 ? 'Sell' : 'Sell short');
+    const lim = rthNow() ? null : limitFromLast(p.last, side);
+    if (!(await ask(`${what} ${n} ${s}?`, [
+      ['Order', lim == null ? 'Market' : `Limit ${lim.toFixed(2)} · extended hours`],
+      ['About', `$${Math.round(p.last * n).toLocaleString()}`], ['Account', fixture ? 'Sample' : getAcct() || '—'],
+    ], 'Send', side === 'sell'))) return;
+    if (fixture) { setFlash(`Sample mode · ${what} ${n} ${s} (not sent)`); return; }
+    const now = piRef.current;
+    if (now?.sym !== s || now.last == null) { setFlash('Ticker changed — not sent'); return; }
+    await hot({ symbol: s, intent: side, qty: n, limit: false, price: now.last }, `${what} ${n} ${s}…`);
+  };
+  const fastStop = async () => {
+    const s = sym, p = pi;
+    if (!p || p.last == null || !p.smart) { setFlash(`${s} chart still loading`); return; }
+    let pos = brk.current.positions.find(x => x.symbol === s), orders = brk.current.orders;
+    if (!pos?.qty && !fixture) {   // just bought: the Trades tab's copy is up to 15 s old, so ask the broker
+      const fresh = await fetch('/api/admin/broker', { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+      pos = ((fresh?.positions ?? []) as BrokerState['positions']).find(x => x.symbol === s);
+      if (Array.isArray(fresh?.orders)) orders = fresh.orders as BrokerState['orders'];
+    }
+    const q = fixture ? 100 : pos?.qty ?? 0, side = q < 0 ? 'short' as const : 'long' as const;
+    const had = q ? orders.find(o => o.symbol === s && o.side === (side === 'long' ? 'sell' : 'buy') && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel')?.stop ?? null : null;
+    const plan = planSmartStop({ smart: p.smart, side, last: p.last, avg: pos?.avg, had });
+    if (!plan.ok) { setFlash(plan.already ? `${s} ${plan.why}` : `No stop for ${s}: ${plan.why}`); return; }
+    const { r, kind } = plan;
+    if (!q) { setFlash(`No ${s} position. A stop would go at ${plan.where}`); return; }
+    const at = r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2);
+    if (!(await ask(`${had != null ? 'Move stop' : 'Stop'} ${Math.abs(q)} ${s} to ${at}?`, [
+      ['Why', plan.where.slice(plan.where.indexOf('(') + 1, -1)], ['Now', had != null ? `Stop at ${had.toFixed(2)}` : 'No stop'],
+      ['Away', `${r.pct.toFixed(2)}% from ${p.last.toFixed(2)}`], ['Account', fixture ? 'Sample' : getAcct() || '—'],
+    ], 'Set stop', false))) return;
+    if (fixture) { setFlash(`Sample mode · stop ${s} at ${plan.where} (not sent)`); return; }
+    const now = piRef.current;
+    if (now?.sym !== s || now.last == null) { setFlash('Ticker changed — not sent'); return; }
+    await hot({ symbol: s, intent: 'sl', at: r.stop, price: now.last, smart: { side: r.side, names: kind ? [`${kind}: ${r.names.join(' + ')}`] : r.names, atrs: r.atrs, pct: r.pct, tf: p.tf, avg: pos?.avg ?? null, qty: q } }, `Stop ${s} at ${plan.where}…`);
+  };
   const [alertTab, setAlertTab] = useState<(typeof ALERT_TABS)[number][0]>('sum');
 
   const screen = (t: Tab) => `absolute inset-0 ${tab === t ? '' : 'invisible pointer-events-none'}`;
@@ -288,10 +354,13 @@ export default function PhoneApp() {
                 </div>
                 <div className="sticky bottom-0 flex items-center gap-1.5 bg-[var(--bg)] px-3 pb-1.5 pt-1">
                   {tradeOpen ? <>
-                    <button onClick={() => trade('buy')} className="h-7 flex-1 rounded-md bg-[var(--up)] text-[12px] font-semibold text-white">Buy</button>
-                    <button onClick={() => trade('sell')} className="h-7 flex-1 rounded-md bg-[var(--down)] text-[12px] font-semibold text-white">Sell</button>
-                  </> : <span className="flex-1 text-[11px] text-[var(--faint)]">Buy · Sell hidden</span>}
-                  <button onClick={() => setTradeOpen(!tradeOpen)} aria-label={tradeOpen ? 'Hide Buy and Sell' : 'Show Buy and Sell'} aria-expanded={tradeOpen}
+                    <input ref={qtyRef} inputMode="numeric" enterKeyHint="done" value={qty} onChange={e => setQty(e.target.value)} placeholder="Shs" aria-label="Shares" style={{ height: 28, borderRadius: 6 }}
+                      className="h-7 w-14 shrink-0 rounded-md border border-[var(--line)] bg-[var(--raise)] px-1 text-center text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" />
+                    <button onClick={() => fastTrade('buy')} className="h-7 flex-1 rounded-md bg-[var(--up)] text-[12px] font-semibold text-white">Buy</button>
+                    <button onClick={() => fastTrade('sell')} className="h-7 flex-1 rounded-md bg-[var(--down)] text-[12px] font-semibold text-white">Sell</button>
+                    <button onClick={fastStop} title="Set or tighten the stop (the big chart's Shift-P)" className="h-7 flex-1 rounded-md border border-[var(--warn)] text-[12px] font-semibold text-[var(--warn)]">Stop</button>
+                  </> : <span className="flex-1 text-[11px] text-[var(--faint)]">Trade buttons hidden</span>}
+                  <button onClick={() => setTradeOpen(!tradeOpen)} aria-label={tradeOpen ? 'Hide the trade buttons' : 'Show the trade buttons'} aria-expanded={tradeOpen}
                     className="h-7 w-8 shrink-0 grid place-items-center rounded-md bg-[var(--raise)] text-[12px] text-[var(--muted)]">{tradeOpen ? '▾' : '▴'}</button>
                 </div>
               </div>
@@ -301,7 +370,7 @@ export default function PhoneApp() {
           {/* ---- Trades ---- */}
           <div className={`${screen('trades')} ${scroll}`}>
             <div className="pos-rows flex min-h-full flex-col px-4 pt-3 pb-4 text-[12px] leading-[1.55]">
-              <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} ask={ask} wantSide={want} />
+              <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} ask={ask} />
             </div>
           </div>
 

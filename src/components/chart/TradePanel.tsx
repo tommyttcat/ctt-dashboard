@@ -10,7 +10,7 @@ import { poll } from '@/lib/poll';
 import { limitFromLast, type OrderType } from '@/lib/alpaca';
 import EquityLine from './EquityLine';
 import ConnectTradeStation from './ConnectTradeStation';
-import { publishBroker, publishPl } from '@/lib/chart/brokerBus';
+import { publishAcct, publishBroker, publishPl } from '@/lib/chart/brokerBus';
 import type { LivePos } from '@/lib/broker/streamParse';
 import { setSmartPrefs } from '@/lib/chart/smartPrefs';
 import { subscribeTick } from '@/lib/chart/liveTicks';
@@ -27,7 +27,7 @@ const money = (v: number | null | undefined, dp = 2) => (v == null ? '—' : `${
 const signed = (v: number | null | undefined) => (v == null ? '—' : `${v >= 0 ? '+' : '−'}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const tone = (v: number | null | undefined) => (v == null || v === 0 ? 'var(--muted)' : v > 0 ? 'var(--up)' : 'var(--down)');
 
-function rthNow(): boolean {
+export function rthNow(): boolean {
   const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
   const g = (t: string) => p.find(x => x.type === t)?.value ?? '';
   if (g('weekday') === 'Sat' || g('weekday') === 'Sun') return false;
@@ -72,6 +72,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       if (j.account) (fills.current ??= new FillWatch()).all(j.positions ?? [], began).forEach(f => playFill(f.dir));
       if (j.account) (stops.current ??= new StopWatch()).all(j.positions ?? [], j.orders ?? []).forEach(m => playStopMove(m.symbol));
       if (j.account) publishBroker({ orders: j.orders ?? [], positions: j.positions ?? [] });
+      if (j.account) publishAcct(`${j.broker === 'tradestation' ? (j.env === 'live' ? 'TradeStation LIVE' : 'TradeStation practice') : 'Alpaca paper'}${j.acctTail ? ` ··${j.acctTail}` : ''}`);
     }).catch(() => setD(prev => prev ?? { configured: true, error: 'no answer' }));
   }, [fixture]);
   useEffect(() => () => publishBroker({ orders: [], positions: [] }), []);   // panel closed: no stale lines

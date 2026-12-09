@@ -146,6 +146,36 @@ export function breakEvenStep(had: number, next: number, avg: number | null | un
   return s * (be - had) > 0.004 && s * (next - be) > 0.004 ? be : null;
 }
 
+/** ⇧P's whole choice, shared by the big chart and the phone's Stop button (owner, 9 Dec 2026: "something to set fast stops").
+ *  No stop working yet → the first stop by the kind of trade (`typed`), else the rules. A stop working → the candle walk, then
+ *  break-even when it lies between. `where` is the price and its reason, as the flash and the confirm sheet say it. */
+export type StopPlan =
+  | { ok: true; r: SmartStop; kind: string | null; be: number | null; where: string }
+  | { ok: false; why: string; already?: boolean };
+export function planSmartStop(x: {
+  smart: { long: SmartResult; short: SmartResult; steps: Record<StopSide, { n: number; stop: number }[]>; typed?: (side: StopSide, entry: number) => (SmartStop & { kind: string }) | null };
+  side: StopSide; last: number; avg: number | null | undefined; had: number | null;
+}): StopPlan {
+  const { smart, side, last, avg, had } = x;
+  let r: SmartResult = smart[side];
+  const closer = (v: number) => had != null && (side === 'long' ? v > had + 0.004 : v < had - 0.004);
+  if (had != null && smart.steps[side].length) {
+    const next = nextCandleStop(smart.steps[side], had, side);
+    if (!next && !(r.ok && closer(r.stop))) return { ok: false, why: `stop ${had.toFixed(2)} is already as close as this candle allows`, already: true };
+    if (next) r = { ok: true, side, stop: next.stop, names: [next.n === 0 ? 'this candle' : next.n === 1 ? 'the last candle' : `the last ${next.n} candles`], zone: [next.stop, next.stop], dist: Math.abs(last - next.stop), pct: (Math.abs(last - next.stop) / last) * 100, atrs: 0, past: 0 };
+  }
+  let kind: string | null = null;
+  if (had == null) {
+    const typed = smart.typed?.(side, avg && avg > 0 ? avg : last);
+    if (typed) { r = typed; kind = typed.kind; }
+  }
+  const be = had != null && r.ok ? breakEvenStep(had, r.stop, avg, side) : null;
+  if (be != null) r = { ok: true, side, stop: be, names: ['break-even'], zone: [be, be], dist: Math.abs(last - be), pct: (Math.abs(last - be) / last) * 100, atrs: 0, past: 0 };
+  if (!r.ok) return { ok: false, why: r.why };
+  const where = `${r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2)} (${be != null ? 'break-even' : kind ? `${kind}: ${r.names.join(' + ')}` : `${r.side === 'long' ? 'below' : 'above'} ${r.names.join(' + ')}`})`;
+  return { ok: true, r, kind, be, where };
+}
+
 /** In this chart's own candles (14-bar ATR); RANGE_BACK in candles. */
 export const RANGE_TALL = 0.6, RANGE_WICK = 0.15, RANGE_PAD = 0.05, RANGE_BACK = 12;
 

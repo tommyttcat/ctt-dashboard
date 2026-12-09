@@ -26,3 +26,8 @@ export function subscribeBroker(fn: (s: BrokerState) => void): () => void {
   fn(state);
   return () => { subs.delete(fn); };
 }
+
+/* Which account the Trade panel is on ("TradeStation LIVE ··6696"), for the phone's chart Buy / Sell / Stop confirm sheet. */
+let acct = '';
+export const publishAcct = (s: string) => { acct = s; };
+export const getAcct = () => acct;

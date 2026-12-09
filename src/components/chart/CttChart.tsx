@@ -49,7 +49,7 @@ import { getSmartPrefs } from '@/lib/chart/smartPrefs';
 import { playStopMove } from '@/lib/chart/fillSound';
 import { getQty, setQty } from '@/lib/chart/hotQty';
 import { watchForKill } from '@/lib/chart/crashReport';
-import { breakEvenStep, nextCandleStop } from '@/lib/chart/smartStop';
+import { planSmartStop } from '@/lib/chart/smartStop';
 import { getTrails, inHours, runTrailer, startTrail, stopTrail, trailerLeads } from '@/lib/chart/trailer';
 import type { RmveBar } from '@/lib/chart/indicators';
 import { regimeColor, regimeWord } from '@/lib/chart/regime';
@@ -730,26 +730,12 @@ export default function CttChart() {
     }
     const qty = held?.qty ?? 0;
     const side = qty < 0 || (!qty && getSmartPrefs().side === 'short') ? 'short' as const : 'long' as const;
-    let r = p.smart[side];
-    /* A stop is already working: ⇧P moves it by candles — under the last 2, then the last 1, then the one forming — and never back (owner, 3 Dec 2026). */
+    /* A stop is already working: ⇧P moves it by candles — under the last 2, then the last 1, then the one forming — and never back (owner, 3 Dec 2026).
+       The first stop of a trade goes by the kind of trade (owner, 5 Dec 2026, SMB video). Both in lib/chart/smartStop planSmartStop. */
     const had = qty ? ordRef.current.find(o => o.symbol === sym && o.side === (side === 'long' ? 'sell' : 'buy') && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel')?.stop ?? null : null;
-    const closer = (v: number) => had != null && (side === 'long' ? v > had + 0.004 : v < had - 0.004);
-    if (had != null && p.smart.steps[side].length) {
-      const next = nextCandleStop(p.smart.steps[side], had, side);
-      if (!next && !(r.ok && closer(r.stop))) { setFlash(`${sym} stop ${had.toFixed(2)} is already as close as this candle allows`); return; }
-      if (next) r = { ok: true, side, stop: next.stop, names: [next.n === 0 ? 'this candle' : next.n === 1 ? 'the last candle' : `the last ${next.n} candles`], zone: [next.stop, next.stop], dist: Math.abs(p.last - next.stop), pct: (Math.abs(p.last - next.stop) / p.last) * 100, atrs: 0, past: 0 };
-    }
-    /* The first stop of a trade goes by the kind of trade (owner, 5 Dec 2026, SMB video): a break halfway back into its range,
-       a turn just under its level, a curl just past its pullback. Unclear → the rules above. Once a stop works, the walk above. */
-    let kind: string | null = null;
-    if (had == null) {
-      const typed = p.smart.typed?.(side, held?.avg && held.avg > 0 ? held.avg : p.last);
-      if (typed) { r = typed; kind = typed.kind; }
-    }
-    const be = had != null && r.ok ? breakEvenStep(had, r.stop, held?.avg, side) : null;
-    if (be != null) r = { ok: true, side, stop: be, names: ['break-even'], zone: [be, be], dist: Math.abs(p.last - be), pct: (Math.abs(p.last - be) / p.last) * 100, atrs: 0, past: 0 };
-    if (!r.ok) { setFlash(`No Smart STP for ${sym}: ${r.why}`); return; }
-    const where = `${r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2)} (${be != null ? 'break-even' : kind ? `${kind}: ${r.names.join(' + ')}` : `${r.side === 'long' ? 'below' : 'above'} ${r.names.join(' + ')}`})`;
+    const plan = planSmartStop({ smart: p.smart, side, last: p.last, avg: held?.avg, had });
+    if (!plan.ok) { setFlash(plan.already ? `${sym} ${plan.why}` : `No Smart STP for ${sym}: ${plan.why}`); return; }
+    const { r, kind, where } = plan;
     if (!qty) { setFlash(`No ${sym} position. A Smart STP would go at ${where}`); return; }
     if (fixture) { setFlash(`Sample mode · stop ${sym} at ${where} (not sent)`); return; }
     if (Date.now() - hotLock.current < 1000) { setFlash('Wait a second between hotkey orders'); return; }
