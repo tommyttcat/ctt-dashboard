@@ -688,9 +688,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   /* The stock panes' live last price (lib/chart/liveTicks, once a second in regular hours) — the header and
      legend read it; the candle itself is patched straight on the series below. */
   const [live, setLive] = useState<{ s: string; p: number } | null>(null);
-  /* Pre-market price on a daily chart (owner, 9 Dec 2026, a TradingView daily: "show pre market like this"): the daily candle
-     moves with the regular session only, so from 4:00 to 9:30 ET the last pre-market tick is an orange dotted line labelled Pre. */
-  const [pre, setPre] = useState<{ s: string; p: number } | null>(null);
+  /* Pre- and post-market price on a daily chart (owner, 9 Dec 2026, a TradingView daily: "show pre market like this", then "add
+     post market too"): the daily candle moves with the regular session only, so the last extended-hours tick is a dotted line,
+     orange "Pre" 4:00-9:30 ET and blue "Post" 16:00-20:00 ET (TradingView's colours). Gone in regular hours. */
+  const [pre, setPre] = useState<{ s: string; p: number; post: boolean } | null>(null);
   const lastBar = bars.length ? bars[bars.length - 1] : null;
   const last = lastBar && live && live.s === sym ? { ...lastBar, c: live.p, h: Math.max(lastBar.h, live.p), l: Math.min(lastBar.l, live.p) } : lastBar;
   /* Crypto trades round the clock: its change is the rolling 24 hours, as the market strip and every
@@ -1373,8 +1374,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (!tk || !candle || !bars.length) return;
       const { mins } = etClock(tk.t);
       if (tf === 'D') {
-        const pm = mins >= 240 && mins < 570 ? tk.p : null;
-        setPre(prev => (pm == null ? (prev ? null : prev) : prev && prev.s === sym && prev.p === pm ? prev : { s: sym, p: pm }));
+        const post = mins >= 960 && mins < 1200, pm = (mins >= 240 && mins < 570) || post ? tk.p : null;
+        setPre(prev => (pm == null ? (prev ? null : prev) : prev && prev.s === sym && prev.p === pm && prev.post === post ? prev : { s: sym, p: pm, post }));
       }
       // Pre / post ticks only where the chart shows extended hours; daily candles move with the regular session only.
       if ((mins < 570 || mins >= 960) && (isDaily || !ext)) return;
@@ -1488,8 +1489,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   useEffect(() => {
     const candle = candleRef.current;
     if (!candle || tf !== 'D' || !pre || pre.s !== sym) return;
-    const ORANGE = '#f7931a';
-    const l = candle.createPriceLine({ price: pre.p, color: ORANGE, lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: true, title: 'Pre', axisLabelColor: ORANGE, axisLabelTextColor: '#ffffff' });
+    const col = pre.post ? '#2962ff' : '#f7931a';
+    const l = candle.createPriceLine({ price: pre.p, color: col, lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: true, title: pre.post ? 'Post' : 'Pre', axisLabelColor: col, axisLabelTextColor: '#ffffff' });
     return () => { try { candle.removePriceLine(l); } catch { /* series gone */ } };
   }, [pre, sym, tf, chartType, chartGen, barsKey]);
 
