@@ -1087,6 +1087,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         for (const m of calc.or.marks) {
           const s = MARK[m.kind], t = T(m.t);
           if (!timeSet.has(t)) continue;
+          /* The opening-range break is a small star, not a dot (owner, 9 Dec 2026). The library's marks have no star, so it is
+             drawn as text under the bar's low (up) or over its high (down); the hover still says ORB. */
+          if (m.kind === 'ORB_UP' || m.kind === 'ORB_DN') {
+            const bar = shown.find(b => b.t === t);
+            if (bar) { topShapes.push({ kind: 'glyph', t, p: m.kind === 'ORB_UP' ? bar.l : bar.h, text: '★', color: s.color, below: m.kind === 'ORB_UP', size: 13 }); addMarkTip(t, m.tip); }
+            continue;
+          }
           marks.push({ time: t, position: s.pos, shape: s.shape, color: s.color, text: s.text, size: s.shape === 'circle' ? 0.2 : 0.8 });
           addMarkTip(t, m.tip);
         }
