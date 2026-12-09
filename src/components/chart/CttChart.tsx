@@ -31,7 +31,6 @@
  * NOTICE: TradingView Lightweight Charts™ Copyright (c) 2025 TradingView, Inc. https://www.tradingview.com/
  */
 
-import FlowTabs from './FlowTabs';
 import { subscribeData } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
@@ -1138,7 +1137,8 @@ export default function CttChart() {
         </div>
 
         {/* Chart tabs */}
-        <div className="flex-1 basis-[230px] flex items-center gap-1 min-w-0 overflow-hidden ml-1 pl-2 border-l border-[var(--line)]">
+        {/* In the bar between the charts the whole row sits centred (owner, 9 Dec 2026), so the tabs take only their own width there. */}
+        <div className={`${barUp ? 'flex-1 basis-[230px]' : 'shrink basis-auto'} flex items-center gap-1 min-w-0 overflow-hidden ml-1 pl-2 border-l border-[var(--line)]`}>
           <button onClick={() => setDash(true)} title="Today’s news"
             className={`w-[84px] shrink-0 outline-none flex items-center gap-1.5 pl-3 h-8 rounded-lg text-[12px] font-medium transition-colors ${dash ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dash ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />News
@@ -1158,7 +1158,6 @@ export default function CttChart() {
           ))}
           <button onClick={addTab} title="New chart tab" aria-label="New chart tab" className="w-8 h-8 shrink-0 grid place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)] text-[16px] leading-none">+</button>
         </div>
-        <FlowTabs sym={rSym} fixture={fixture} />
         {favToolList.length > 0 && (
           <div className="flex items-center gap-0.5 shrink-0 pl-2 border-l border-[var(--line)]" aria-label="Favorite drawing tools">
             {favToolList.map(t => <RailBtn key={t.id} active={tool === t.id} label={`${t.label}  ·  favorite (☆ in the left rail to change)`} onClick={() => setTool(tool === t.id ? 'none' : t.id)}>{t.icon}</RailBtn>)}
@@ -1173,7 +1172,7 @@ export default function CttChart() {
     </>
   );
   const barRow = (
-    <div data-chart-bar className="relative z-40 flex flex-wrap items-center gap-x-2 gap-y-1 border border-[var(--line)] bg-[var(--panel)] px-2 py-1" style={{ gridColumn: '1 / -1' }}>{toolbar}</div>
+    <div data-chart-bar className="relative z-40 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border border-[var(--line)] bg-[var(--panel)] px-2 py-1" style={{ gridColumn: '1 / -1' }}>{toolbar}</div>
   );
 
   return (
@@ -1244,15 +1243,17 @@ export default function CttChart() {
 
       {/* ---------------- workspace ---------------- */}
       <div className="relative flex-1 min-h-0 flex flex-col md:flex-row">
-        {/* Watchlists — auto-hide like the macOS Dock unless pinned (owner, 1 Dec 2026). */}
+        {/* Watchlists — auto-hide like the macOS Dock unless pinned (owner, 1 Dec 2026). On the RIGHT since 9 Dec 2026 (owner: "flip
+            these"), the CTT panel and trade ticket on the left; md:order puts them there, phones keep the old order. The pin
+            keeps its saved key (dockPin.left = watchlists). */}
         {watchOpen && (
-          <DockAside side="left" pinned={dockPin.left} onPin={() => setDockPin(p => ({ ...p, left: !p.left }))} widthCls="w-[380px]"
-            className="hidden md:block border-r border-[var(--line)]">
+          <DockAside side="right" pinned={dockPin.left} onPin={() => setDockPin(p => ({ ...p, left: !p.left }))} widthCls="w-[380px]"
+            className="hidden md:block md:order-3 border-l border-[var(--line)]">
             <Watchlists current={sym} onPick={go} fixture={fixture} favorites={favorites} onRemoveFav={toggleFav} flags={flags} onUnflag={setFlag} />
           </DockAside>
         )}
 
-        <main className="relative flex-1 min-w-0 min-h-[60vh] md:min-h-0 flex">
+        <main className="relative flex-1 min-w-0 min-h-[60vh] md:min-h-0 flex md:order-2">
           {dash && !barBetween && <DashPanel fixture={fixture} onPick={t => { setDash(false); go(t); }} />}
           {(tfType || flash || qtyType != null) && (
             <div className="pointer-events-none absolute left-1/2 top-[28%] -translate-x-1/2 z-40 rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-4 py-2.5 text-[13px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
@@ -1352,8 +1353,8 @@ export default function CttChart() {
 
         {/* ---------------- CTT panel ---------------- */}
         {panelOpen && (
-          <DockAside side="right" pinned={dockPin.right} onPin={() => setDockPin(p => ({ ...p, right: !p.right }))} widthCls="md:w-[340px]"
-            className="border-t md:border-t-0 md:border-l border-[var(--line)]"
+          <DockAside side="left" pinned={dockPin.right} onPin={() => setDockPin(p => ({ ...p, right: !p.right }))} widthCls="md:w-[340px]"
+            className="md:order-1 border-t md:border-t-0 md:border-r border-[var(--line)]"
             footer={<div ref={setTicketHost} style={tradeH != null ? { height: tradeH } : undefined} className="flex shrink-0 flex-col bg-[var(--panel)] text-[12px] leading-[1.55] empty:hidden md:max-h-[85%]" />}>
             {/* In the ATHI-on-top layouts these are tabs in the top row instead (owner, 2 Dec 2026). */}
             {topN(grid) !== 1 && <TodayEvents current={rSym} onPick={go} fixture={fixture} />}
