@@ -71,6 +71,9 @@ export default function PhoneApp() {
   const [tab, setTabRaw] = useState<Tab>('market');
   const [sym, setSymRaw] = useState('SPY');
   const [tf, setTfRaw] = useState<Tf>('5m');
+  // Buy / Sell under the chart: smaller, and folds away (owner, 9 Dec 2026: "make the buy sell collapsable … or smaller"). Kept per phone.
+  const [tradeOpen, setTradeOpenRaw] = useState(true);
+  const setTradeOpen = useCallback((v: boolean) => { setTradeOpenRaw(v); save('ctt_phone_trade_open', v ? '1' : '0'); }, []);
   /* The chart's indicators, synced from the desktop (api/admin/chart/phone-setup; owner, 4 Dec 2026). Read when the app opens
      and each time it comes back to the front; until something is saved, the built-in SOXL set. */
   const [setup, setSetup] = useState<{ studies: StudyInst[]; look: Looks; toggles: Toggles }>({ studies: PHONE_STUDIES, look: PHONE_LOOK, toggles: TOGGLES });
@@ -91,6 +94,7 @@ export default function PhoneApp() {
     if (TABS.some(x => x[0] === t)) setTabRaw(t);
     if (SYM.test(s)) setSymRaw(s);
     if (f) setTfRaw(f);
+    if (read('ctt_phone_trade_open', '1') === '0') setTradeOpenRaw(false);
     setReady(true);
   }, []);
   const setTab = useCallback((t: Tab) => { setTabRaw(t); save('ctt_phone_tab', t); }, []);
@@ -282,9 +286,13 @@ export default function PhoneApp() {
                     ? <a href={head.url} target="_blank" rel="noopener noreferrer" className="block border-t border-[var(--line)] pt-1.5 text-[12px] leading-[1.4] line-clamp-2"><span className="text-[var(--muted)]">{ago(head.publishedUtc)} · </span>{head.title}</a>
                     : <p className="border-t border-[var(--line)] pt-1.5 text-[12px] leading-[1.4] line-clamp-2"><span className="text-[var(--muted)]">{ago(head.publishedUtc)} · </span>{head.title}</p>)}
                 </div>
-                <div className="sticky bottom-0 flex gap-2 bg-[var(--bg)] px-3 pb-2 pt-1">
-                  <button onClick={() => trade('buy')} className="h-9 flex-1 rounded-lg bg-[var(--up)] text-[13px] font-semibold text-white">Buy</button>
-                  <button onClick={() => trade('sell')} className="h-9 flex-1 rounded-lg bg-[var(--down)] text-[13px] font-semibold text-white">Sell</button>
+                <div className="sticky bottom-0 flex items-center gap-1.5 bg-[var(--bg)] px-3 pb-1.5 pt-1">
+                  {tradeOpen ? <>
+                    <button onClick={() => trade('buy')} className="h-7 flex-1 rounded-md bg-[var(--up)] text-[12px] font-semibold text-white">Buy</button>
+                    <button onClick={() => trade('sell')} className="h-7 flex-1 rounded-md bg-[var(--down)] text-[12px] font-semibold text-white">Sell</button>
+                  </> : <span className="flex-1 text-[11px] text-[var(--faint)]">Buy · Sell hidden</span>}
+                  <button onClick={() => setTradeOpen(!tradeOpen)} aria-label={tradeOpen ? 'Hide Buy and Sell' : 'Show Buy and Sell'} aria-expanded={tradeOpen}
+                    className="h-7 w-8 shrink-0 grid place-items-center rounded-md bg-[var(--raise)] text-[12px] text-[var(--muted)]">{tradeOpen ? '▾' : '▴'}</button>
                 </div>
               </div>
             )}
