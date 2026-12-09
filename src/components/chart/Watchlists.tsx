@@ -457,7 +457,12 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
 /* `phone` (the phone app, owner 2 Dec 2026): Favorites and the dashboard's cards (no scan tables, no Liquid Leaders), in three screens picked by `show`
    ('market' = dots, Market, Sectors; 'favs' = Favorites, always open; 'movers' = Top Catalysts, then PHONE_ORDER). Both stay mounted, so the swipe order
    runs through all of them. Lists start open; pop-ups open on a tap of the star or grade. */
-export default function Watchlists({ current, onPick, fixture, favorites, onRemoveFav, flags, onUnflag, phone = false, show = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; flags: Flags; onUnflag: (t: string, f: Flag) => void; phone?: boolean; show?: 'market' | 'favs' | 'movers' | null }) {
+export default function Watchlists({ onPick: pickChart, fixture, favorites, onRemoveFav, flags, onUnflag, phone = false, show = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; flags: Flags; onUnflag: (t: string, f: Flag) => void; phone?: boolean; show?: 'market' | 'favs' | 'movers' | null }) {
+  /* The list only drives the chart, never follows it (owner, 9 Dec 2026: "it should only display the chart if selected in the list,
+     not selected in the list if you select the chart"): the highlighted row is the one last clicked here (or stepped to with ↑ / ↓),
+     not the ticker on the active chart, so clicking a chart neither highlights nor scrolls anything in this column. */
+  const [current, setCurrent] = useState('');
+  const onPick = useCallback((t: string) => { setCurrent(t); pickChart(t); }, [pickChart]);
   const [lists, setLists] = useState<CardList[]>(fixture ? FIXTURE_LISTS : []);
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const [live, setLive] = useState<boolean | null>(null);
