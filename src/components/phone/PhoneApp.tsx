@@ -30,6 +30,7 @@ import { sampleListings, watchListings } from '@/lib/chart/newListings';
 import { stageHex } from '@/lib/indicators/stage';
 import { VPCI_TONE_COLOR } from '@/lib/chart/vpci';
 import type { AlertStore } from '@/lib/chart/drawings';
+import { AlertToasts, useAlertFiring } from '@/components/chart/AlertToasts';
 import type { StreetItem } from '@/lib/news/street';
 import { ConfirmHost, ask } from './confirm';
 
@@ -123,6 +124,7 @@ export default function PhoneApp() {
 
   // ---- price alerts
   const [alerts, setAlerts] = useState<AlertStore>({ alerts: [], fired: [] });
+  const alertHits = useAlertFiring(alerts, setAlerts, fixture, ready);   // pop-up + bell while the app is open (lib/chart/alertWatch)
   useEffect(() => {
     if (!ready || fixture) return;
     fetch('/api/admin/chart/alerts').then(r => (r.ok ? r.json() : null)).then(j => { if (j) setAlerts(j); }).catch(() => {});
@@ -290,6 +292,7 @@ export default function PhoneApp() {
   return (
     <div ref={root} className="ctt-chart ctt-phone fixed inset-0 flex flex-col bg-[var(--bg)] text-[var(--text)] font-sans antialiased" style={{ ...(pal.vars as React.CSSProperties), paddingTop: full ? 0 : 'env(safe-area-inset-top)' }}
       onClickCapture={e => { const r = (e.target as HTMLElement).closest<HTMLElement>('[data-wl-row]'); if (r) at.current = { list: r.dataset.wlList ?? '', t: r.dataset.wlRow! }; }}>
+      <AlertToasts hits={alertHits.hits} dismiss={alertHits.dismiss} onPick={go} phone />
       <style>{`
         .ctt-phone{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
         .ctt-phone [data-wl-row]{height:40px;font-size:12.5px}
@@ -410,7 +413,7 @@ export default function PhoneApp() {
                     <input inputMode="decimal" value={alertPx} onChange={e => setAlertPx(e.target.value.replace(/[^0-9.]/g, ''))} placeholder={pi?.last != null ? `Price (now ${fmt(pi.last)})` : 'Price'} className="min-w-0 flex-1 rounded-lg border border-[var(--line)] bg-[var(--raise)] px-3 outline-none" />
                     <button className="h-[38px] shrink-0 rounded-lg bg-[var(--accent)] px-4 text-[14px] font-semibold text-white">Add</button>
                   </form>
-                  {alerts.alerts.length === 0 && <p className="text-[var(--muted)]">No price alerts yet. You get an email when one is hit.</p>}
+                  {alerts.alerts.length === 0 && <p className="text-[var(--muted)]">No price alerts yet. One pops up with a bell while this app is open, and is emailed when it is closed.</p>}
                   {alerts.alerts.map(a => (
                     <div key={a.id} className="flex items-center border-t border-[var(--line)] text-[14px] tabular-nums">
                       <button onClick={() => go(a.s)} className="h-11 w-20 text-left font-semibold">{a.s}</button>

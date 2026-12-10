@@ -97,13 +97,32 @@ export const MAX_ALERTS = 50;
 /** Which way an alert set at `price` points, given the price when it was set. */
 export const alertDir = (price: number, now: number): 'above' | 'below' => (price >= now ? 'above' : 'below');
 
+/** Has `p` reached the alert's price the way it points? */
+export const alertHit = (a: Pick<PriceAlert, 'price' | 'dir'>, p: number): boolean =>
+  p > 0 && (a.dir === 'above' ? p >= a.price : p <= a.price);
+
+/** A dragged alert line dropped at `price`: same alert, new price, direction from where the price is now. Null when the id is gone. */
+export function moveAlertIn(store: AlertStore, id: string, price: number, now: number): AlertStore | null {
+  if (!store.alerts.some(a => a.id === id)) return null;
+  const px = Math.round(price * 10000) / 10000;
+  return { ...store, alerts: store.alerts.map(a => (a.id === id ? { ...a, price: px, dir: alertDir(px, now) } : a)) };
+}
+
+/** An alert the browser saw hit: off the live list, onto the fired list (newest first, last 20). `won` is false when another
+ *  screen or the email check took it first, so it is never emailed or listed twice. */
+export function fireAlertIn(store: AlertStore, id: string, at: number, firedAt: string): { store: AlertStore; won: boolean } {
+  const a = store.alerts.find(x => x.id === id);
+  if (!a) return { store, won: false };
+  return { store: { alerts: store.alerts.filter(x => x.id !== id), fired: [{ ...a, firedAt, at }, ...store.fired].slice(0, 20) }, won: true };
+}
+
 /** Alerts whose condition the current prices meet. */
 export function dueAlerts(alerts: PriceAlert[], prices: Record<string, number>): { due: PriceAlert[]; at: Record<string, number> } {
   const due: PriceAlert[] = [];
   for (const a of alerts) {
     const p = prices[a.s];
     if (!(p > 0)) continue;
-    if ((a.dir === 'above' && p >= a.price) || (a.dir === 'below' && p <= a.price)) due.push(a);
+    if (alertHit(a, p)) due.push(a);
   }
   return { due, at: prices };
 }

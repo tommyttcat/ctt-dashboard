@@ -69,3 +69,28 @@ export function ring(c: AudioContext, to: AudioNode, dir: 'buy' | 'sell' | 'move
     tone(hz, t, 0.4, 0.35); tone(hz * 3.9, t, 0.12, 0.09); tap(t);
   });
 }
+
+/** A price alert hit (owner, 10 Dec 2026: "price alerts like TV"): a bright three-note bell, clearly not an order's wood block. With TapeDeck
+ *  open in two tabs of one browser only the first to see the alert plays it. False when the browser has not allowed sound yet. */
+export function playAlert(id: string): boolean {
+  try { if (sessionStorage.getItem('ctt_squawk_skip')) return false; } catch { /* storage off */ }
+  try { ctx ??= new AudioContext(); } catch { return false; }
+  const c = ctx;
+  void c.resume().catch(() => {});
+  if (c.state !== 'running') return false;
+  try {
+    const last = JSON.parse(localStorage.getItem('ctt_alert_sound') ?? 'null') as { id: string; at: number } | null;
+    if (last && last.id === id && Date.now() - last.at < 10_000) return false;
+    localStorage.setItem('ctt_alert_sound', JSON.stringify({ id, at: Date.now() }));
+  } catch { /* storage off */ }
+  [880, 1175, 1568, 1175, 1568].forEach((hz, i) => {
+    const t = c.currentTime + 0.02 + i * 0.13, o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine'; o.frequency.value = hz;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.32, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    o.connect(g).connect(c.destination);
+    o.start(t); o.stop(t + 0.52);
+  });
+  return true;
+}

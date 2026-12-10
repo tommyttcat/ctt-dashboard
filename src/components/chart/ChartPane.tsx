@@ -327,6 +327,8 @@ export interface PaneProps {
   magnet: boolean; drawHidden: boolean; tool: Tool; setTool: (t: Tool) => void;
   pal: Pal; light: boolean; fixture: boolean;
   alerts: AlertStore; addAlert: (sym: string, price: number, now: number) => void;
+  /** A dragged alert line was dropped at a new price (desktop only; the phone's finger slides the chart). */
+  moveAlert?: (id: string, price: number, now: number) => void;
   placeStop?: (sym: string, price: number, last: number | null) => void;
   /** A dragged order line was dropped: replace that paper order at the new price(s). */
   moveOrder?: (id: string, prices: { limit?: number; stop?: number }) => void;
@@ -344,7 +346,7 @@ export interface PaneProps {
 const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, ref) {
   const {
     id, sym, tf, active, multi, onActivate, onTfChange, onInfo, report, toggles, studies, setStudies, onEditStudy, onOpenIndicators, onEditClouds, onRemoveClouds, look = NO_LOOK,
-    chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, placeStop, moveOrder, tradeAction, brief,
+    chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, moveAlert, placeStop, moveOrder, tradeAction, brief,
     compares: comparesAll, setCompares, bus, syncCross, phone = false,
   } = props;
   /* Compare lines only on the active chart: every pane fetching every compared ticker would be
@@ -722,6 +724,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const topShapesRef = useRef<ShapesPrimitive | null>(null);
   const extraRef = useRef<ISeriesApi<'Line' | 'Histogram'>[]>([]);
   const linesRef = useRef<IPriceLine[]>([]);
+  const alertLines = useRef<{ id: string; price: number; l: IPriceLine }[]>([]);   // the price alerts' lines, for dragging
   const fitNext = useRef(true);
   /* The last framing (first bar shown) and whether the owner has moved the chart since. Until they do,
      a change of pane width re-applies it — a pane framed while the layout was still settling kept a
@@ -848,7 +851,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       chart.unsubscribeCrosshairMove(onMove); chart.unsubscribeDblClick(onDbl); chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
       wmRef.current?.detach(); wmRef.current = null;
       axisRef.current?.stop(); axisRef.current = null;
-      chart.remove(); chartRef.current = null; candleRef.current = null; extraRef.current = []; linesRef.current = [];
+      chart.remove(); chartRef.current = null; candleRef.current = null; extraRef.current = []; linesRef.current = []; alertLines.current = [];
     };
   }, []);
 
@@ -914,7 +917,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     markersRef.current = createSeriesMarkers(main, []);
     setChartGen(g => g + 1);
     return () => {
-      linesRef.current = [];
+      linesRef.current = []; alertLines.current = [];
       try { chartRef.current?.removeSeries(main); } catch { /* chart already gone */ }
     };
   }, [chartType]);
@@ -969,6 +972,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     cttSeries.current = new Set();
     for (const l of linesRef.current) { try { candle.removePriceLine(l); } catch { /* not on this series */ } }
     linesRef.current = [];
+    alertLines.current = [];
     chart.timeScale().applyOptions({ timeVisible: !isDaily, secondsVisible: false });
 
     const axisLabels: { price: number; color: string; title: string; col?: 0 | 1; zone?: boolean }[] = [];   // level names, drawn right of the last bar
@@ -1240,7 +1244,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     }
     ohlcRef.current = new Map(shown.map(b => [b.t, [b.o, b.h, b.l, b.c] as [number, number, number, number]]));
     for (const a of alerts.alerts.filter(x => x.s === sym)) {
-      linesRef.current.push(candle.createPriceLine({ price: a.price, color: 'rgba(245,185,74,0.9)', lineStyle: LineStyle.LargeDashed, lineWidth: 1, axisLabelVisible: true, title: `Alert ${a.dir === 'above' ? '↑' : '↓'}` , ...quietLabel('rgba(245,185,74,0.9)', c.bg)}));
+      const l = candle.createPriceLine({ price: a.price, color: 'rgba(245,185,74,0.9)', lineStyle: LineStyle.LargeDashed, lineWidth: 1, axisLabelVisible: true, title: `Alert ${a.dir === 'above' ? '↑' : '↓'}` , ...quietLabel('rgba(245,185,74,0.9)', c.bg)});
+      linesRef.current.push(l); alertLines.current.push({ id: a.id, price: a.price, l });
     }
     /* Level names (OR / PM / ATR, BDRD, brief) as quiet text right of the last bar, the way the
        Pine scripts show them on TradingView — the price axis keeps only price, last value and alerts
@@ -1667,6 +1672,21 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
        release — the order is replaced at the new price (stop-limit: both prices move together). */
     let odrag: { line: (typeof brokerLines.current)[number]; startPrice: number; cur: number; moved: boolean } | null = null;
     let bdrag: { kind: 'sl' | 'tp'; cur: number; moved: boolean } | null = null;   // an SL / TP tag being dragged off the position
+    /* Alert lines slide too (owner, 10 Dec 2026: alerts like TradingView's): press within 5 px of one, drag, release — moved there.
+       Desktop only: on the phone the finger slides the chart. An order line under the press wins. */
+    let adrag: { a: (typeof alertLines.current)[number]; cur: number; moved: boolean } | null = null;
+    const alertAt = (y: number) => {
+      const c = candleRef.current;
+      if (!c || !moveAlert || phone) return null;
+      let best: (typeof alertLines.current)[number] | null = null, bd = 6;
+      for (const al of alertLines.current) {
+        const yy = c.priceToCoordinate(al.price);
+        if (yy == null) continue;
+        const d = Math.abs(yy - y);
+        if (d < bd) { bd = d; best = al; }
+      }
+      return best;
+    };
     const orderAt = (y: number) => {
       const c = candleRef.current;
       if (!c) return null;
@@ -1708,7 +1728,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const onDown = (e: PointerEvent) => {
       /* Never locked (owner, 9 Dec 2026: "windows seems locked", the price scale would not move): a press that starts no drag of
          ours always finds the chart free to move, whatever an earlier drag left behind. */
-      if (toolRef.current === 'none' && !drag && !odrag && !bdrag) chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
+      if (toolRef.current === 'none' && !drag && !odrag && !bdrag && !adrag) chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
       if (e.button !== 0) return;
       const at = local(e);
       // A press on the price axis itself: see keepScale.
@@ -1737,7 +1757,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (t === 'alert') {
           const now = barsRef.current[barsRef.current.length - 1]?.c;
           setTool('none');
-          if (!now || !window.confirm(`Email me when ${sym} trades ${pt.p >= now ? 'up to' : 'down to'} ${pt.p}?\n\nChecked every 5 minutes, 9:30–4:00 ET.`)) return;
+          if (!now || !window.confirm(`Alert me when ${sym} trades ${pt.p >= now ? 'up to' : 'down to'} ${pt.p}?\n\nPops up with a bell within seconds while TapeDeck is open (4:00 am–8:00 pm ET). With it closed, an email instead (checked every 5 minutes, 9:30–4:00 ET).`)) return;
           addAlert(sym, pt.p, now);
           return;
         }
@@ -1755,6 +1775,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (ord) {
         e.stopPropagation(); e.preventDefault();
         odrag = { line: ord, startPrice: ord.price, cur: ord.price, moved: false };
+        chartRef.current?.applyOptions({ handleScroll: false, handleScale: false });
+        el.setPointerCapture?.(e.pointerId);
+        return;
+      }
+      const al = alertAt(at.y);
+      if (al) {
+        e.stopPropagation(); e.preventDefault();
+        adrag = { a: al, cur: al.price, moved: false };
         chartRef.current?.applyOptions({ handleScroll: false, handleScale: false });
         el.setPointerCapture?.(e.pointerId);
         return;
@@ -1805,6 +1833,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           drawBrokerTags();
         }
         el.style.cursor = 'grabbing';
+        return;
+      }
+      if (adrag) {
+        const p = candleRef.current?.coordinateToPrice(at.y);
+        if (p == null) return;
+        const px = Math.round(p * 100) / 100;
+        if (px !== adrag.cur && px > 0) { adrag.cur = px; adrag.moved = true; adrag.a.l.applyOptions({ price: px }); }
+        el.style.cursor = 'ns-resize';
         return;
       }
       if (odrag) {
@@ -1865,7 +1901,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (hid !== tradeHover.current && e.pointerType === 'mouse') { tradeHover.current = hid; drawBrokerTags(); }
         if (th && th.part !== 'zone') { el.style.cursor = th.part === 'x' ? 'pointer' : th.part === 'tag' ? (th.id === 'pos' ? 'default' : 'ns-resize') : 'grab'; return; }
       }
-      if (moveOrder && t === 'none' && orderAt(at.y)) { el.style.cursor = 'ns-resize'; return; }
+      if (t === 'none' && ((moveOrder && orderAt(at.y)) || alertAt(at.y))) { el.style.cursor = 'ns-resize'; return; }
       const hit = layer.find(at.x, at.y);
       const hid = hit?.id ?? null;
       if (hid !== layer.hover) { layer.hover = hid; layer.update(); }
@@ -1886,6 +1922,18 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         el.style.cursor = '';
         if (bt) { bt.items = bt.items.filter(x => x.id !== 'ghost'); tradeHover.current = null; drawBrokerTags(); }
         if (bd.moved) tradeAction?.(sym, { kind: bd.kind, price: bd.cur, last: barsRef.current[barsRef.current.length - 1]?.c ?? null });
+        return;
+      }
+      if (adrag) {
+        const ad = adrag;
+        adrag = null;
+        chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
+        el.style.cursor = '';
+        const now = barsRef.current[barsRef.current.length - 1]?.c;
+        if (!ad.moved || ad.cur === ad.a.price) return;
+        if (!now) { ad.a.l.applyOptions({ price: ad.a.price }); return; }
+        ad.a.price = ad.cur;
+        moveAlert?.(ad.a.id, ad.cur, now);
         return;
       }
       if (odrag) {
@@ -1942,9 +1990,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     return () => {
       /* This effect re-runs on live broker updates: a drag still held then lost its release here, and the chart stayed unable
          to scroll or scale for good. Free it on the way out. */
-      if ((drag || odrag || bdrag) && toolRef.current === 'none') chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
+      if ((drag || odrag || bdrag || adrag) && toolRef.current === 'none') chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
       window.removeEventListener('touchmove', onTouchMove); el.removeEventListener('dblclick', onDblAxis); el.removeEventListener('wheel', onWheel, { capture: true }); window.removeEventListener('pointercancel', onUp); el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
-  }, [magnet, sym, selected, commit, addAlert, placeStop, moveOrder, tradeAction, setTool, drawBrokerTags, phone]);
+  }, [magnet, sym, selected, commit, addAlert, moveAlert, placeStop, moveOrder, tradeAction, setTool, drawBrokerTags, phone]);
 
   const screenshot = useCallback(() => {
     const chart = chartRef.current;

@@ -17,6 +17,11 @@ import { isTradingDay } from '@/lib/marketCalendar';
 export interface Tick { p: number; t: number }   // price, ms
 
 const subs = new Map<string, Set<(t: Tick) => void>>();
+/* Listeners that hear every price the charts already get, asking for nothing (the price alerts, lib/chart/alertWatch). */
+const taps = new Set<(s: string, t: Tick) => void>();
+const send = (s: string, q: Tick) => { subs.get(s)?.forEach(f => f(q)); taps.forEach(f => f(s, q)); };
+/** Hear every live price the chart panes receive; adds no request. Returns the stop. */
+export function tapTicks(f: (s: string, t: Tick) => void): () => void { taps.add(f); return () => { taps.delete(f); }; }
 let stop: (() => void) | null = null;
 let busy = false;
 
@@ -50,7 +55,7 @@ function syncStream() {
     try { j = JSON.parse(e.data as string); } catch { return; }
     esFails = 0;
     const now = Date.now();
-    for (const [s, q] of Object.entries(j)) { alive.set(s, now); priced.add(s); subs.get(s)?.forEach(f => f(q)); }
+    for (const [s, q] of Object.entries(j)) { alive.set(s, now); priced.add(s); send(s, q); }
   };
   me.addEventListener('beat', e => { if (es === me) for (const s of String((e as MessageEvent).data).split(',')) alive.set(s, Date.now()); });
   me.onerror = () => {
@@ -71,7 +76,7 @@ async function pull() {
   try {
     const r = await fetch(`/api/admin/chart/ticks?s=${encodeURIComponent(syms.join(','))}`, { cache: 'no-store' });
     const j = r.ok ? await r.json() : null;
-    for (const [s, q] of Object.entries((j?.quotes ?? {}) as Record<string, Tick>)) if (!covered(s)) subs.get(s)?.forEach(f => f(q));   // an FMP answer under way when the stream took over is older
+    for (const [s, q] of Object.entries((j?.quotes ?? {}) as Record<string, Tick>)) if (!covered(s)) send(s, q);   // an FMP answer under way when the stream took over is older
   } catch { /* the next second tries again */ } finally { busy = false; }
 }
 

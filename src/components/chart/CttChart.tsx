@@ -56,6 +56,7 @@ import { regimeColor, regimeWord } from '@/lib/chart/regime';
 import { stageHex } from '@/lib/indicators/stage';
 import { poll } from '@/lib/poll';
 import type { AlertStore } from '@/lib/chart/drawings';
+import { AlertToasts, useAlertFiring } from '@/components/chart/AlertToasts';
 import { IndicatorDialog, LayerDialog, SettingsDialog, newInst, type StudyInst } from './studiesUi';
 import { cleanLooks, LAYER_PARTS, type Looks } from '@/lib/chart/look';
 import { studyById } from '@/lib/chart/studies';
@@ -331,6 +332,7 @@ export default function CttChart() {
   const [fixture, setFixture] = useState(false);
   const fixtureRef = useRef(false);
   fixtureRef.current = fixture;
+  const alertHits = useAlertFiring(alerts, setAlerts, fixture, ready);   // pop-up + bell the moment a price alert trades (lib/chart/alertWatch)
   /* Favorites watchlist (owner, 30 Nov 2026): ⌥W or the star adds / removes the charted ticker; the flag beside it puts it
      on a coloured list (2 Dec). Loaded once the page knows whether it is in sample mode. */
   const { favorites, flags, toggleFav, setFlag } = useFavorites(ready, fixture, setFlash);
@@ -621,6 +623,13 @@ export default function CttChart() {
     if (fixture) { setAlerts(a => ({ ...a, alerts: [...a.alerts, { id: rid(), s, price: pr, dir: pr >= now ? 'above' : 'below', email: '', createdAt: new Date().toISOString() }] })); return; }
     fetch('/api/admin/chart/alerts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ s, price: pr, now }) })
       .then(r => r.json()).then(j => { if (j.alerts) setAlerts(j); else window.alert(j.error ?? 'Could not save the alert'); }).catch(() => {});
+  }, [fixture]);
+  /* A dragged alert line dropped at a new price (owner, 10 Dec 2026: alerts like TradingView's). */
+  const moveAlert = useCallback((id: string, pr: number, now: number) => {
+    if (fixture) { setAlerts(a => ({ ...a, alerts: a.alerts.map(x => (x.id === id ? { ...x, price: pr, dir: pr >= now ? 'above' : 'below' } : x)) })); return; }
+    fetch('/api/admin/chart/alerts', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, price: pr, now }) })
+      .then(r => r.json()).then(j => { if (j.alerts) setAlerts({ alerts: j.alerts, fired: j.fired ?? [] }); setFlash(j.error ? `Alert not moved: ${j.error}` : `Alert moved to ${pr.toFixed(2)}`); })
+      .catch(() => setFlash('Alert not moved — network error'));
   }, [fixture]);
   const delAlert = (id: string) => {
     if (fixture) { setAlerts(a => ({ ...a, alerts: a.alerts.filter(x => x.id !== id) })); return; }
@@ -1179,6 +1188,7 @@ export default function CttChart() {
   return (
     <div className="ctt-chart fixed inset-0 flex flex-col bg-[var(--bg)] text-[var(--text)] font-sans antialiased" style={pal.vars as React.CSSProperties}>
       {!fixture && <CardsHarvester />}
+      <AlertToasts hits={alertHits.hits} dismiss={alertHits.dismiss} onPick={go} />
       {/* ---------------- header ---------------- */}
       <header className={`relative z-30 ${barUp ? 'h-14' : 'h-11'} shrink-0 flex items-center gap-2 px-3 border-b border-[var(--line)] bg-[var(--panel)]`}>
         <div className={`flex items-center gap-2 ${barUp ? 'shrink-0' : 'flex-1 basis-0 min-w-max'}`}>
@@ -1339,7 +1349,7 @@ export default function CttChart() {
                     chartType={chartType} scaleMode={scaleMode} autoScale={autoScale} ext={ext}
                     magnet={magnet} drawHidden={drawHidden} tool={p.id === activePane.id ? tool : 'none'} setTool={setTool}
                     pal={pal} light={theme === 'light'} fixture={fixture}
-                    alerts={alerts} addAlert={addAlert} placeStop={placeStop} moveOrder={fixture ? undefined : moveOrder} tradeAction={fixture ? undefined : tradeAction} brief={brief}
+                    alerts={alerts} addAlert={addAlert} moveAlert={moveAlert} placeStop={placeStop} moveOrder={fixture ? undefined : moveOrder} tradeAction={fixture ? undefined : tradeAction} brief={brief}
                     compares={compares} setCompares={setCompares}
                     bus={bus} syncCross={ws.syncCross}
                   />
