@@ -80,6 +80,7 @@ const SMALL_DASH = [2, 3];
 const LINE_FADE = 0.65;
 /** Crypto symbols (Coinbase feed, lib/chart/feed isCrypto). */
 const CRYPTO = /^(BTC|ETH|SOL|XRP|DOGE|LTC|AVAX|LINK|ADA)USD$/;
+const PHONE_SUB_PANE = 64;   // px: each pane under the price on the phone (fixSubPanes)
 const PANE_SIZES_KEY = 'ctt_chart_pane_sizes_v2';   // v1 also saved on plain clicks: dropped
 function readPaneSizes(): Record<string, number[]> {
   try { const v = JSON.parse(localStorage.getItem(PANE_SIZES_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
@@ -460,6 +461,21 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     all[key] = fr;
     try { localStorage.setItem(PANE_SIZES_KEY, JSON.stringify(all)); } catch { /* storage full or off */ }
   }, []);
+  /* Phone: the panes under the price (volume, 3/10, RMV…) are a fixed height and their dividers don't move (owner, 10 Dec 2026:
+     "lock the cells for volume and 3/10 so the chart doesn't interfere with them. separate panes and fixed height"). The library
+     sizes panes by share, so the shares are re-set from the chart's height whenever it changes. */
+  const fixSubPanes = useCallback(() => {
+    const c = chartRef.current;
+    if (!c || !phone) return;
+    const ps = c.panes();
+    if (ps.length < 2) return;
+    // From the box itself, not the panes' current heights: those may still be the old layout mid-resize.
+    const total = (boxRef.current?.clientHeight ?? 0) - c.timeScale().height() - (ps.length - 1);
+    if (total <= 0) return;
+    const sub = Math.min(PHONE_SUB_PANE, Math.floor((total * 0.45) / (ps.length - 1)));   // a short screen: the price keeps most of it
+    const want = [total - sub * (ps.length - 1), ...ps.slice(1).map(() => sub)];
+    ps.forEach((p, i) => p.setStretchFactor(want[i]));
+  }, [phone]);
   const measurePane0 = useCallback(() => {
     requestAnimationFrame(() => {
       const c = chartRef.current;
@@ -473,7 +489,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => measurePane0());
+    const ro = new ResizeObserver(() => { fixSubPanes(); requestAnimationFrame(fixSubPanes); measurePane0(); });
     ro.observe(el);
     // Save only when a divider actually moved between press and release (not on every click).
     let before = '';
@@ -483,7 +499,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     el.addEventListener('pointerdown', down, true);
     el.addEventListener('pointerup', up);
     return () => { ro.disconnect(); el.removeEventListener('pointerdown', down, true); el.removeEventListener('pointerup', up); };
-  }, [measurePane0, savePaneSizes]);
+  }, [measurePane0, savePaneSizes, fixSubPanes]);
   /* VPCI's Day Trader profile reads RS against QQQ (14-day RSI of the daily close ratio): QQQ's
      daily bars, fetched once per ticker while VPCI is on (no polling; the RS uses the last
      completed day). */
@@ -817,7 +833,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!el) return;
     const chart = createChart(el, {
       autoSize: true,
-      layout: { fontFamily: 'ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif', fontSize: 10, attributionLogo: false },   // 10 px: the axis tags read lighter (owner, 1 Dec 2026)
+      layout: { fontFamily: 'ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif', fontSize: 10, attributionLogo: false, panes: { enableResize: !phone } },   // phone: pane dividers locked (fixSubPanes). 10 px: the axis tags read lighter (owner, 1 Dec 2026)
       timeScale: { rightOffset: 22, barSpacing: 7 },   // room right of the last bar for the level names
       crosshair: { mode: CrosshairMode.Normal },
       // Phone: a held finger shows the crosshair only until it lifts. The library's default keeps it until the next tap, so
@@ -1192,6 +1208,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const saved = readPaneSizes()[paneKey];
       const fit = Array.isArray(saved) && saved.length === chart.panes().length && saved.every(x => typeof x === 'number' && x > 0);
       chart.panes().forEach((p, i) => p.setStretchFactor(fit ? saved[i] * 100 : i === 0 ? 12 : 1));
+      if (phone) { fixSubPanes(); requestAnimationFrame(fixSubPanes); }   // fixed heights; the second pass once the library has laid them out
       measurePane0();
     }
 
