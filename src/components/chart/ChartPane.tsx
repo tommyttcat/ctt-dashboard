@@ -1270,7 +1270,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     for (const a of alerts.alerts.filter(x => x.s === sym)) {
       // White dashed like TradingView's alert line (owner, 10 Dec 2026); dark grey on the light theme. Drag it to move the alert.
       const ac = light ? 'rgba(51,65,85,0.9)' : 'rgba(255,255,255,0.85)';
-      const l = candle.createPriceLine({ price: a.price, color: ac, lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: true, title: `Alert ${a.dir === 'above' ? '↑' : '↓'}`, ...quietLabel(ac, c.bg) });
+      const l = candle.createPriceLine({ price: a.price, color: ac, lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: true, title: '', ...quietLabel(ac, c.bg) });   // no "Alert ↑" tag on the line (owner, 10 Dec 2026)
       linesRef.current.push(l); alertLines.current.push({ id: a.id, price: a.price, l });
     }
     /* Level names (OR / PM / ATR, BDRD, brief) as quiet text right of the last bar, the way the
