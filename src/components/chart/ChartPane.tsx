@@ -329,6 +329,8 @@ export interface PaneProps {
   alerts: AlertStore; addAlert: (sym: string, price: number, now: number) => void;
   /** A dragged alert line was dropped at a new price (desktop only; the phone's finger slides the chart). */
   moveAlert?: (id: string, price: number, now: number) => void;
+  /** A click (phone: a tap) on an alert line offers "Delete alert" (owner, 10 Dec 2026). */
+  delAlert?: (id: string) => void;
   placeStop?: (sym: string, price: number, last: number | null) => void;
   /** A dragged order line was dropped: replace that paper order at the new price(s). */
   moveOrder?: (id: string, prices: { limit?: number; stop?: number }) => void;
@@ -346,7 +348,7 @@ export interface PaneProps {
 const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, ref) {
   const {
     id, sym, tf, active, multi, onActivate, onTfChange, onInfo, report, toggles, studies, setStudies, onEditStudy, onOpenIndicators, onEditClouds, onRemoveClouds, look = NO_LOOK,
-    chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, moveAlert, placeStop, moveOrder, tradeAction, brief,
+    chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, moveAlert, delAlert, placeStop, moveOrder, tradeAction, brief,
     compares: comparesAll, setCompares, bus, syncCross, phone = false,
   } = props;
   /* Compare lines only on the active chart: every pane fetching every compared ticker would be
@@ -720,6 +722,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const plusHold = useRef(false);
   const plusHide = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [plusMenu, setPlusMenu] = useState<{ x: number; y: number; price: number } | null>(null);
+  const [alertMenu, setAlertMenu] = useState<{ id: string; x: number; y: number; price: number; w: number } | null>(null);
+  const canDel = !!delAlert;
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<ISeriesApi<SeriesType> | null>(null);
   const autoScaleRef = useRef(autoScale);
@@ -1700,11 +1704,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     let bdrag: { kind: 'sl' | 'tp'; cur: number; moved: boolean } | null = null;   // an SL / TP tag being dragged off the position
     /* Alert lines slide too (owner, 10 Dec 2026: alerts like TradingView's): press within 5 px of one, drag, release — moved there.
        Desktop only: on the phone the finger slides the chart. An order line under the press wins. */
-    let adrag: { a: (typeof alertLines.current)[number]; cur: number; moved: boolean } | null = null;
-    const alertAt = (y: number) => {
+    let adrag: { a: (typeof alertLines.current)[number]; cur: number; moved: boolean; x: number; y: number } | null = null;
+    let atap: { a: (typeof alertLines.current)[number]; x: number; y: number; at: number } | null = null;   // phone: a tap on an alert line
+    const alertAt = (y: number, tol = 6) => {
       const c = candleRef.current;
-      if (!c || !moveAlert || phone) return null;
-      let best: (typeof alertLines.current)[number] | null = null, bd = 6;
+      if (!c) return null;
+      let best: (typeof alertLines.current)[number] | null = null, bd = tol;
       for (const al of alertLines.current) {
         const yy = c.priceToCoordinate(al.price);
         if (yy == null) continue;
@@ -1805,10 +1810,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         el.setPointerCapture?.(e.pointerId);
         return;
       }
-      const al = alertAt(at.y);
+      if (phone) { const ta = canDel ? alertAt(at.y, 14) : null; atap = ta ? { a: ta, x: at.x, y: at.y, at: Date.now() } : null; }
+      const al = moveAlert && !phone ? alertAt(at.y) : null;
       if (al) {
         e.stopPropagation(); e.preventDefault();
-        adrag = { a: al, cur: al.price, moved: false };
+        adrag = { a: al, cur: al.price, moved: false, x: at.x, y: at.y };
         chartRef.current?.applyOptions({ handleScroll: false, handleScale: false });
         el.setPointerCapture?.(e.pointerId);
         return;
@@ -1840,6 +1846,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const onMove = (e: PointerEvent) => {
       if (P.axis && (e.buttons & 1)) keepScale();
       const at = local(e);
+      if (atap && at && Math.abs(at.x - atap.x) + Math.abs(at.y - atap.y) > 8) atap = null;
       const layer = layerRef.current;
       if (!at || !layer) return;
       const t = toolRef.current;
@@ -1863,7 +1870,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       }
       if (adrag) {
         const p = candleRef.current?.coordinateToPrice(at.y);
-        if (p == null) return;
+        if (p == null || (!adrag.moved && Math.abs(at.y - adrag.y) < 3)) return;   // a click, not a drag
         const px = Math.round(p * 100) / 100;
         if (px !== adrag.cur && px > 0) { adrag.cur = px; adrag.moved = true; adrag.a.l.applyOptions({ price: px }); }
         el.style.cursor = 'ns-resize';
@@ -1935,6 +1942,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     };
 
     const onUp = () => {
+      if (atap) { const ta = atap; atap = null; if (Date.now() - ta.at < 450) setAlertMenu({ id: ta.a.id, x: ta.x, y: ta.y, price: ta.a.price, w: el.clientWidth }); }
       if (P.axis) { P.axis = false; keepScale(); }
       const locked = !!P.lock;
       P.lock = null;
@@ -1956,7 +1964,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
         el.style.cursor = '';
         const now = barsRef.current[barsRef.current.length - 1]?.c;
-        if (!ad.moved || ad.cur === ad.a.price) return;
+        if (!ad.moved) { if (canDel) setAlertMenu({ id: ad.a.id, x: ad.x, y: ad.y, price: ad.a.price, w: el.clientWidth }); return; }
+        if (ad.cur === ad.a.price) return;
         if (!now) { ad.a.l.applyOptions({ price: ad.a.price }); return; }
         ad.a.price = ad.cur;
         moveAlert?.(ad.a.id, ad.cur, now);
@@ -2018,7 +2027,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
          to scroll or scale for good. Free it on the way out. */
       if ((drag || odrag || bdrag || adrag) && toolRef.current === 'none') chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
       window.removeEventListener('touchmove', onTouchMove); el.removeEventListener('dblclick', onDblAxis); el.removeEventListener('wheel', onWheel, { capture: true }); window.removeEventListener('pointercancel', onUp); el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
-  }, [magnet, sym, selected, commit, addAlert, moveAlert, placeStop, moveOrder, tradeAction, setTool, drawBrokerTags, phone]);
+  }, [magnet, sym, selected, commit, addAlert, moveAlert, canDel, placeStop, moveOrder, tradeAction, setTool, drawBrokerTags, phone]);
 
   const screenshot = useCallback(() => {
     const chart = chartRef.current;
@@ -2264,6 +2273,19 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           onPointerLeave={() => { plusHold.current = false; if (!plusMenu && plusRef.current) plusRef.current.style.display = 'none'; }}
           onClick={() => { if (plusAt.current) setPlusMenu(plusAt.current); }}
           className={`absolute z-20 place-items-center rounded border border-[var(--line2)] bg-[var(--panel)] leading-none text-[var(--text)] shadow hover:bg-[var(--raise)] ${phone ? 'h-[26px] w-[26px] text-[17px]' : 'h-[18px] w-[18px] text-[14px]'}`}>+</button>
+        {alertMenu && (
+          <>
+            <div className="fixed inset-0 z-30" onPointerDown={() => setAlertMenu(null)} />
+            <div className="absolute z-40 min-w-[170px] rounded-lg border border-[var(--line2)] bg-[var(--panel)] py-1 text-[12px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
+              style={{ left: alertMenu.x, top: Math.max(4, alertMenu.y + 8), transform: alertMenu.x > alertMenu.w - 190 ? 'translateX(-100%)' : undefined }}>
+              <button className={`flex w-full items-center gap-2 px-3 text-left hover:bg-[var(--raise)] hover:text-[var(--down)] ${phone ? 'h-11' : 'h-8'}`}
+                onClick={() => { delAlert?.(alertMenu.id); setAlertMenu(null); }}>
+                <IconTrash />
+                <span>Delete alert at <span className="tabular-nums">{alertMenu.price}</span></span>
+              </button>
+            </div>
+          </>
+        )}
         {plusMenu && (
           <>
             <div className="fixed inset-0 z-30" onPointerDown={() => { setPlusMenu(null); if (plusRef.current) plusRef.current.style.display = 'none'; }} />

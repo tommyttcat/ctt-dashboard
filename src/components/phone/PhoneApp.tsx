@@ -356,7 +356,7 @@ export default function PhoneApp() {
                 onActivate={noop} onTfChange={(_, t) => setTf(t)} onInfo={setInfo}
                 toggles={setup.toggles} studies={setup.studies} look={setup.look} setStudies={noop} onEditStudy={noop} onOpenIndicators={noop}
                 chartType="candles" scaleMode="normal" autoScale ext magnet={false} drawHidden={false} tool="none" setTool={noop}
-                pal={pal} light={theme === 'light'} fixture={fixture} alerts={alerts} addAlert={addAlertFor} brief={null}
+                pal={pal} light={theme === 'light'} fixture={fixture} alerts={alerts} addAlert={addAlertFor} delAlert={delAlert} brief={null}
                 compares={NONE} setCompares={noop} bus={bus} syncCross={false} />
             </div>
             {!full && (

@@ -1349,7 +1349,7 @@ export default function CttChart() {
                     chartType={chartType} scaleMode={scaleMode} autoScale={autoScale} ext={ext}
                     magnet={magnet} drawHidden={drawHidden} tool={p.id === activePane.id ? tool : 'none'} setTool={setTool}
                     pal={pal} light={theme === 'light'} fixture={fixture}
-                    alerts={alerts} addAlert={addAlert} moveAlert={moveAlert} placeStop={placeStop} moveOrder={fixture ? undefined : moveOrder} tradeAction={fixture ? undefined : tradeAction} brief={brief}
+                    alerts={alerts} addAlert={addAlert} moveAlert={moveAlert} delAlert={delAlert} placeStop={placeStop} moveOrder={fixture ? undefined : moveOrder} tradeAction={fixture ? undefined : tradeAction} brief={brief}
                     compares={compares} setCompares={setCompares}
                     bus={bus} syncCross={ws.syncCross}
                   />
