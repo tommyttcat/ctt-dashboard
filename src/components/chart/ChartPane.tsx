@@ -288,6 +288,8 @@ export interface PaneInfo {
   stage: ReturnType<typeof computeStageDetail> | null;
   /** ADR%: the average daily range over the last 20 completed days (lib/chart/adr) */
   adr: number | null;
+  /** Shares traded in the latest session (pre-market included on an intraday chart), for the FLOAT tile's float rotation. */
+  volToday: number | null;
   lastReg: RmveBar | undefined; lastRmv: number | null | undefined; lastRme: number | null | undefined;
   today: OrResult['today'] | undefined; exact: ExactLevels | null; bLevels: BriefLevel[];
   drawings: Drawing[]; selected: string | null;
@@ -2127,6 +2129,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const lastRme = calc?.rme[calc.rme.length - 1];
   const today = calc?.or?.today;
   const lastC = last?.c ?? null;
+  /* The latest session's volume for the FLOAT tile (owner, 10 Dec 2026): an intraday chart adds up that day's bars (refreshed with
+     them); a daily chart takes its last bar. Before today's first bar it is the last session's. */
+  const volToday = useMemo(() => {
+    const src = isDaily ? daily : view, day = src.length ? etClock(src[src.length - 1].t).date : '';
+    let v = 0, n = 0;
+    for (let i = src.length - 1; i >= 0 && etClock(src[i].t).date === day; i--) { v += src[i].v || 0; n++; }
+    return n && v > 0 ? v : null;
+  }, [view, daily, isDaily]);
   const bdrdBase = useMemo(() => (bdrdOut?.levels ?? []).filter(l => l.active && l.scope === 'base').map(l => ({ price: l.price, broken: l.broken })), [bdrdOut]);
   /* Smart stop (owner, 2 Dec 2026): active pane only. Its opening range counts once the 15 minutes are over. */
   const smartPx = lastC == null ? null : lastC >= 1 ? Math.round(lastC * 100) / 100 : lastC;
@@ -2149,8 +2159,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   }, [active, sym, tf, barsKey, view, daily, today, bdrdOut, bdrdBase, smartPx]);
   // No Smart STP line on the chart (owner, 3 Dec 2026: "distracting"); ⇧P still uses `smart` and says where it goes.
   const info = useMemo<PaneInfo>(() => ({
-    id, sym, tf, isDaily, last: lastC, chg, meta, ctx, stage, adr, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdCluster: bdrdOut?.cluster ?? null, bdrdBase: bdrdBase, smart, vpci: vpciOut ? shownCells : null, ...actions,
-  }), [id, sym, tf, isDaily, lastC, chg, meta, ctx, stage, adr, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdOut, bdrdBase, smart, vpciOut, shownCells, actions]);
+    id, sym, tf, isDaily, last: lastC, chg, meta, ctx, stage, adr, volToday, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdCluster: bdrdOut?.cluster ?? null, bdrdBase: bdrdBase, smart, vpci: vpciOut ? shownCells : null, ...actions,
+  }), [id, sym, tf, isDaily, lastC, chg, meta, ctx, stage, adr, volToday, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdOut, bdrdBase, smart, vpciOut, shownCells, actions]);
   const onInfoRef = useRef(onInfo);
   useEffect(() => { onInfoRef.current = onInfo; }, [onInfo]);
   useEffect(() => { if (report ?? active) onInfoRef.current(info); }, [report, active, info]);

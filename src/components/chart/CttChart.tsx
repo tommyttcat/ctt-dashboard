@@ -56,6 +56,7 @@ import { regimeColor, regimeWord } from '@/lib/chart/regime';
 import { stageHex } from '@/lib/indicators/stage';
 import { poll } from '@/lib/poll';
 import type { AlertStore } from '@/lib/chart/drawings';
+import { squeeze, fmtShares, type FloatInfo } from '@/lib/chart/squeeze';
 import { AlertToasts, useAlertFiring } from '@/components/chart/AlertToasts';
 import { IndicatorDialog, LayerDialog, SettingsDialog, newInst, type StudyInst } from './studiesUi';
 import { cleanLooks, LAYER_PARTS, type Looks } from '@/lib/chart/look';
@@ -459,6 +460,18 @@ export default function CttChart() {
       .then(j => { if (!stale) setCoInfo(j ? { s: rSym, shares: typeof j.shares === 'number' ? j.shares : null, mcap: typeof j.mcap === 'number' ? j.mcap : null, sector: j.sector ?? null, industry: j.industry ?? null } : null); }).catch(() => {});
     return () => { stale = true; };
   }, [rSym, fixture]);
+  /* FLOAT tile (owner, 10 Dec 2026): float + short interest (api/admin/chart/float, browser-cached a day), coloured by squeeze odds. */
+  const [floatInfo, setFloatInfo] = useState<(FloatInfo & { s: string }) | null>(null);
+  useEffect(() => {
+    if (fixture || isBreadthSym(rSym) || /^(BTC|ETH)/.test(rSym)) return;   // nothing to fetch; `fl` below shows no float for them
+    let stale = false;
+    fetch(`/api/admin/chart/float?s=${encodeURIComponent(rSym)}`).then(r => (r.ok ? r.json() : null))
+      .then(j => { if (!stale) setFloatInfo(j && !j.error ? { s: rSym, float: j.float ?? null, floatIsOutstanding: !!j.floatIsOutstanding, shortShares: j.shortShares ?? null, daysToCover: j.daysToCover ?? null, shortDate: j.shortDate ?? null } : null); }).catch(() => {});
+    return () => { stale = true; };
+  }, [rSym, fixture]);
+  const fl: FloatInfo | null = fixture ? { float: 8.2e6, floatIsOutstanding: false, shortShares: 2.1e6, daysToCover: 4.1, shortDate: '2026-11-28' }
+    : floatInfo && floatInfo.s === rSym ? floatInfo : null;
+  const sq = squeeze(fl, rpi?.volToday ?? null);
   const mcapNow = coInfo && coInfo.s === rSym ? (coInfo.shares && rpi?.last ? coInfo.shares * rpi.last : coInfo.mcap) : null;
   /* The charted ticker's news (owner, 1 Dec 2026): headlines, press releases and analyst moves from FMP
      (api/admin/chart/news) — fetched when the ticker changes, browser-cached 5 minutes. */
@@ -1370,20 +1383,30 @@ export default function CttChart() {
             {/* In the ATHI-on-top layouts these are tabs in the top row instead (owner, 2 Dec 2026). */}
             {topN(grid) !== 1 && <TodayEvents current={rSym} onPick={go} fixture={fixture} />}
             <Section title={<><span className={`text-[15px] tracking-normal ${theme === 'light' ? 'text-[var(--text)]' : 'text-white'}`}>{rSym}</span> today</>} clear>
-              <div className="grid grid-cols-[0.8fr_0.8fr_1.2fr_1.2fr] gap-1.5 mb-3">   {/* RS / Stage are short. ADR took RMVE's place (owner, 4 Dec 2026: RMVE is shown further down) */}
-                <Stat label="RS" tip={`12-month relative strength percentile${ctx?.rsAsOf ? `, as of ${ctx.rsAsOf}` : ''}.${ctx?.rsReason ? ' ' + ctx.rsReason : ''}`}>
+              <div className="grid grid-cols-[repeat(5,minmax(min-content,1fr))] gap-1.5 mb-3">   {/* five across since FLOAT (10 Dec 2026): each at least its content */}   {/* RS / Stage are short. ADR took RMVE's place (owner, 4 Dec 2026: RMVE is shown further down) */}
+                <Stat label="RS" tight tip={`12-month relative strength percentile${ctx?.rsAsOf ? `, as of ${ctx.rsAsOf}` : ''}.${ctx?.rsReason ? ' ' + ctx.rsReason : ''}`}>
                   <span style={{ color: rsColor(ctx?.rs ?? null) }}>{ctx?.rs ?? '—'}</span>
                 </Stat>
-                <Stat label="Stage" tip={stage ? `${stage.label}: ${stage.description}` : 'Needs 170 daily bars.'}>
+                <Stat label="Stage" tight tip={stage ? `${stage.label}: ${stage.description}` : 'Needs 170 daily bars.'}>
                   <span style={{ color: stage ? stageHex(stage.label) : 'var(--faint)' }}>{stage?.short || '—'}</span>
                 </Stat>
                 {/* ADR (owner, 4 Dec 2026): the average daily range, last 20 completed days. */}
-                <Stat label="ADR" tip={rpi?.adr != null ? `Average daily range ${rpi.adr.toFixed(1)}%: the mean of high ÷ low over the last 20 completed days (today's bar left out until it's done).` : 'Needs 20 daily bars.'}>
+                <Stat label="ADR" tight tip={rpi?.adr != null ? `Average daily range ${rpi.adr.toFixed(1)}%: the mean of high ÷ low over the last 20 completed days (today's bar left out until it's done).` : 'Needs 20 daily bars.'}>
                   <span className="text-[var(--text)]">{rpi?.adr != null ? `${rpi.adr.toFixed(1)}%` : '—'}</span>
                 </Stat>
                 {/* MCAP (owner, 1 Dec 2026): shares outstanding × the live price, else Polygon's market cap. */}
-                <Stat label="MCAP" tip={mcapNow != null ? `Market cap ${fmtCap(mcapNow)}${coInfo?.shares && rpi?.last ? ` — ${(coInfo.shares / 1e6).toFixed(1)}M shares × ${rpi.last.toFixed(2)}` : ' (Polygon reference)'}` : 'No market cap for this symbol.'}>
+                <Stat label="MCAP" tight tip={mcapNow != null ? `Market cap ${fmtCap(mcapNow)}${coInfo?.shares && rpi?.last ? ` — ${(coInfo.shares / 1e6).toFixed(1)}M shares × ${rpi.last.toFixed(2)}` : ' (Polygon reference)'}` : 'No market cap for this symbol.'}>
                   <span className="text-[var(--text)]">{mcapNow != null ? fmtCap(mcapNow) : '—'}</span>
+                </Stat>
+                {/* FLOAT (owner, 10 Dec 2026): green = good squeeze odds, yellow = some (lib/chart/squeeze — rules of thumb, untested). */}
+                <Stat label="Float" tight tip={!fl?.float ? 'No float for this symbol.' : [
+                  `${fl.floatIsOutstanding ? '* Shares outstanding: no float on file' : 'Float'} ${fmtShares(fl.float)}`,
+                  sq.shortPct != null ? `Short ${sq.shortPct.toFixed(1)}% of float${fl.daysToCover != null ? `, ${fl.daysToCover.toFixed(1)} days to cover` : ''}${fl.shortDate ? ` (as of ${fl.shortDate})` : ''}` : 'No short interest on file',
+                  sq.rotation != null ? `${sq.rotation >= 0.1 ? sq.rotation.toFixed(1) : sq.rotation.toFixed(2)}× the float traded this session` : '',
+                  sq.tone === 'high' ? `Squeeze odds HIGH: ${sq.why.join(', ')}` : sq.tone === 'some' ? `Squeeze odds SOME: ${sq.why.join(', ')}` : 'Squeeze odds low: float 20M+ and little short interest',
+                  'Green: float under 20M with short 20%+ or 5+ days to cover, or the whole float traded this session. Yellow: one of float under 20M, short 15%+, 3+ days to cover. Rules of thumb, not tested.',
+                ].filter(Boolean).join('\n')}>
+                  <span style={{ color: sq.tone === 'high' ? 'var(--up)' : sq.tone === 'some' ? 'var(--warn)' : 'var(--text)' }}>{fl?.float ? fmtShares(fl.float) : '—'}{fl?.floatIsOutstanding && <span className="text-[var(--faint)]">*</span>}</span>
                 </Stat>
               </div>
               {/* Sector and industry (owner, 3 Dec 2026), with the tiles' own labels. */}
@@ -1902,9 +1925,9 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', footer, chil
   );
 }
 
-function Stat({ label, tip, children }: { label: string; tip: string; children: React.ReactNode }) {
+function Stat({ label, tip, children, tight = false }: { label: string; tip: string; children: React.ReactNode; tight?: boolean }) {
   return (
-    <div title={tip} className="rounded-lg bg-[var(--raise)] px-2.5 py-2 min-w-0">
+    <div title={tip} className={`rounded-lg bg-[var(--raise)] ${tight ? 'px-1.5' : 'px-2.5'} py-2 min-w-0`}>
       <div className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">{label}</div>
       <div className="mt-0.5 text-[14px] font-semibold tabular-nums whitespace-nowrap">{children}</div>
     </div>
