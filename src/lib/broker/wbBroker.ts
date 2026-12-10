@@ -4,7 +4,8 @@
  *
  * Account: WEBULL_TRADE_ACCOUNT_ID if set, else the key's INDIVIDUAL_MARGIN account (owner's pick, 10 Dec 2026).
  * Webull's API has no practice account for this key: EVERYTHING HERE IS REAL MONEY.
- *   - every order that opens or adds to a position needs WEBULL_MAX_ORDER_USD set and must be at or under it;
+ *   - every order that opens or adds to a position must be at or under WEBULL_MAX_ORDER_USD, or TradeStation's TS_MAX_ORDER_USD
+ *     when that is not set (owner, 10 Dec 2026: "fix the max orders" — one per-order cap for both brokers by default);
  *   - orders that only reduce a position are never blocked by that cap;
  *   - hotkey prices are held against Webull's own last trade (1%) before anything is sent;
  *   - nothing is sent 8 pm – 4 am ET or on closed days.
@@ -32,7 +33,7 @@ const px = (p: number) => (p >= 1 ? p.toFixed(2) : p.toFixed(4));
 const TAG = 'WEBULL · ';
 const CLOSED = 'Market closed (8 pm – 4 am ET) — not sent; orders open again at 4:00 am ET';
 const num = (v: unknown) => { if (v == null || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
-const maxUsd = () => { const n = Number((process.env.WEBULL_MAX_ORDER_USD || '').replace(/[$,]/g, '')); return Number.isFinite(n) && n > 0 ? n : null; };
+const maxUsd = () => { const n = Number((process.env.WEBULL_MAX_ORDER_USD || process.env.TS_MAX_ORDER_USD || '').replace(/[$,]/g, '')); return Number.isFinite(n) && n > 0 ? n : null; };
 export const wbConfigured = () => webullConfigured();
 
 /* ---- rules (pure, tested in scripts/wbBroker.test.mts) ---------------------------------------------- */
@@ -223,7 +224,7 @@ export async function wbPlace(input: Partial<OrderInput>): Promise<string> {
   if ('error' in act) throw new Error(act.error);
   const price = type === 'limit' || type === 'stop_limit' ? Number(input.limit) : type === 'stop' ? Number(input.stop) : last;
   const cap = capProblem('live', maxUsd(), act.opening, qty, price);
-  if (cap) throw new Error(cap.replace('TS_MAX_ORDER_USD', 'WEBULL_MAX_ORDER_USD'));
+  if (cap) throw new Error(cap.replace('TS_MAX_ORDER_USD', 'WEBULL_MAX_ORDER_USD (or TS_MAX_ORDER_USD)'));
   await one(wbOrder(sym, act.side, qty, { type, limit: input.limit, stop: input.stop, tif: input.tif === 'gtc' && !input.ext ? 'GTC' : 'DAY', ext: !!input.ext }));
   return `${TAG}${act.side} ${qty} ${sym} sent`;
 }
@@ -307,7 +308,7 @@ export async function wbHotkey(b: Row): Promise<{ ok: boolean; message: string }
       const raw = r2(Number(b.stop));
       if (!(raw > 0)) return no('no stop price');
       const side: OrderSide = raw > last ? 'buy' : 'sell', at = offRound(raw, side === 'sell' ? 'long' : 'short'), cap = capProblem('live', maxUsd(), true, qty, at);
-      if (cap) return no(cap.replace('TS_MAX_ORDER_USD', 'WEBULL_MAX_ORDER_USD'));
+      if (cap) return no(cap.replace('TS_MAX_ORDER_USD', 'WEBULL_MAX_ORDER_USD (or TS_MAX_ORDER_USD)'));
       await one(wbOrder(sym, side === 'buy' ? 'BUY' : 'SHORT', qty, { type: 'stop', stop: at, tif: 'DAY' }));
       return { ok: true, message: `${TAG}${side === 'buy' ? 'Buy' : 'Sell short'} stop ${qty} ${sym} @ ${at.toFixed(2)}${rth ? '' : ' · works from the open'}` };
     }
@@ -316,7 +317,7 @@ export async function wbHotkey(b: Row): Promise<{ ok: boolean; message: string }
     if ('error' in act) return no(act.error);
     const limit = !!b.limit || !rth ? limitFromLast(last, side) : null;
     const cap = capProblem('live', maxUsd(), act.opening, qty, limit ?? last);
-    if (cap) return no(cap.replace('TS_MAX_ORDER_USD', 'WEBULL_MAX_ORDER_USD'));
+    if (cap) return no(cap.replace('TS_MAX_ORDER_USD', 'WEBULL_MAX_ORDER_USD (or TS_MAX_ORDER_USD)'));
     await one(wbOrder(sym, act.side, qty, limit != null ? { type: 'limit', limit, tif: 'DAY', ext: !rth } : { type: 'market', tif: 'DAY' }));
     const word = act.side === 'SHORT' ? 'Sell short' : act.side === 'SELL' ? 'Sell' : held < 0 ? 'Cover' : 'Buy';
     return { ok: true, message: `${TAG}${word} ${qty} ${sym} ${limit != null ? `limit ${px(limit)}${rth ? '' : ' ext'}` : 'at market'}` };
