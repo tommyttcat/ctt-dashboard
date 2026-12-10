@@ -8,7 +8,7 @@
 import { type NextRequest } from 'next/server';
 import { brokerGuard } from '@/lib/broker/guard';
 import { account, openStream, tsConfigured } from '@/lib/broker/tradestation';
-import { JsonObjects, slimPosition } from '@/lib/broker/streamParse';
+import { JsonObjects, PositionNames, slimPosition } from '@/lib/broker/streamParse';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
   let up: Response;
   try { up = await openStream(`/brokerage/stream/accounts/${encodeURIComponent(await account())}/positions`, ctl.signal); }
   catch (e) { clearTimeout(life); return new Response((e as Error).message.slice(0, 200), { status: 502, headers: { 'Cache-Control': 'no-store' } }); }
-  const enc = new TextEncoder(), dec = new TextDecoder(), objs = new JsonObjects(), seen = new Map<string, number>();
+  const enc = new TextEncoder(), dec = new TextDecoder(), objs = new JsonObjects(), seen = new Map<string, number>(), names = new PositionNames();
   const body = new ReadableStream<Uint8Array>({
     async start(c) {
       const send = (s: string) => { try { c.enqueue(enc.encode(s)); } catch { ctl.abort(); } };
@@ -34,8 +34,12 @@ export async function GET(req: NextRequest) {
         for (;;) {
           const { done, value } = await rd.read();
           if (done) break;
-          for (const o of objs.push(dec.decode(value, { stream: true }))) {
+          for (const raw of objs.push(dec.decode(value, { stream: true }))) {
+            const o = names.fill(raw);
+            if (raw.Deleted === true || raw.Deleted === 'true') console.log('[ts/stream] deleted', JSON.stringify(raw).slice(0, 160), '→', String(o.Symbol ?? '?'), new Date().toISOString());
             const p = slimPosition(o);
+            // A closing we can't name still tells the panel to read now ("?" = some position closed).
+            if (!p && (raw.Deleted === true || raw.Deleted === 'true')) { send(`data: ${JSON.stringify({ symbol: '?', qty: 0, last: null, pl: null, gone: true })}\n\n`); continue; }
             // When the stream sees a position change, for timing it against the order (owner, 10 Dec 2026: exits "10 seconds or more").
             if (p && p.qty != null && seen.get(p.symbol) !== p.qty) { if (seen.has(p.symbol) || p.gone) console.log('[ts/stream]', p.symbol, `${seen.get(p.symbol) ?? 0} → ${p.qty}`, new Date().toISOString()); seen.set(p.symbol, p.qty); }
             send(p ? `data: ${JSON.stringify(p)}\n\n` : ': \n\n');

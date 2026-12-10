@@ -24,6 +24,19 @@ export class JsonObjects {
 
 const num = (v: unknown) => { if (v == null || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
 export interface LivePos { symbol: string; qty: number | null; last: number | null; pl: number | null; avg?: number | null; gone?: boolean }
+/** TradeStation's position stream names a closed position by its PositionID alone ({ PositionID, Deleted: true }, no Symbol), so a
+ *  stop that fills was dropped as nameless and the panel waited for its slow reads (owner, 10 Dec 2026: "when stops get hit, its
+ *  delayed"). This remembers each PositionID's ticker from the earlier messages and puts it back on the deletion. */
+export class PositionNames {
+  private names = new Map<string, string>();
+  fill(o: Record<string, unknown>): Record<string, unknown> {
+    const id = o.PositionID != null ? String(o.PositionID) : '', sym = String(o.Symbol ?? '');
+    if (id && sym) { this.names.set(id, sym); return o; }
+    if (id && !sym && this.names.has(id)) return { ...o, Symbol: this.names.get(id) };
+    return o;
+  }
+}
+
 /** A position message, slimmed; null for heartbeats, status and error messages. */
 export function slimPosition(o: Record<string, unknown>): LivePos | null {
   const symbol = String(o.Symbol ?? '').toUpperCase();

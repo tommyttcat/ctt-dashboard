@@ -179,6 +179,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
         let p: LivePos;
         try { p = JSON.parse(e.data as string); } catch { return; }
         fails = 0;
+        if (p.symbol === '?') { load(); kick(); return; }   // a position closed that the stream couldn't name: read now
         const f = fills.current?.stream(p.symbol, p.qty, Date.now());
         if (f) playFill(f.dir);
         // The stream moved before the reads did: show it now (see view above).
@@ -188,7 +189,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
           if (sq !== base && had?.qty !== sq) { streamQ.current.set(p.symbol, { qty: sq, base, avg: p.avg ?? had?.avg ?? null, at: Date.now() }); show(rest, Date.now()); }
           else if (sq === base && had) { streamQ.current.delete(p.symbol); show(rest, Date.now()); }
         }
-        if (f || p.gone) load();   // the panel and the chart's lines catch up now, not in 15 s
+        if (f || p.gone) { load(); kick(); }   // a stop that hit: the panel and the chart's lines catch up now, not in 15 s
         if (p.gone) return;
         if (p.pl != null) publishPl(p.symbol, p.pl);
         if (p.last != null) setTicks(prev => ({ ...prev, [p.symbol]: { p: p.last as number, at: Date.now(), tsAt: Date.now() } }));
@@ -200,7 +201,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     open();
     document.addEventListener('visibilitychange', vis);
     return () => { document.removeEventListener('visibilitychange', vis); lock.abort(); close(); };
-  }, [want, fixture, d?.broker, load]);
+  }, [want, fixture, d?.broker, load, kick]);
   /* Shares per ⇧B / ⇧S press, one count per chart window, remembered in this browser (lib/chart/hotQty, read by CttChart's hotkeys). */
   const [, bumpQty] = useState(0);
   const hotQty = getQty(win);
