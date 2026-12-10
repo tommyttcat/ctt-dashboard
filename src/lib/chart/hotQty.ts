@@ -4,24 +4,23 @@
  *
  * Kept apart per broker too (owner, 10 Dec 2026: "shift q should also follow TS or WB"): the count is read and saved for the broker
  * the tab trades now (lib/chart/brokerSel). Webull's start empty — never borrowed from TradeStation's, two accounts of different size. */
-import { getBroker } from './brokerSel';
+import { getBroker, type BrokerId } from './brokerSel';
 
 const ONE = 'ctt_trade_qty', BY = 'ctt_trade_qty_by', MAX = 80;
-const wb = () => getBroker() === 'wb';
 
 function all(): Record<string, string> {
   try { const v = JSON.parse(localStorage.getItem(BY) ?? '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
 }
-export function getQty(win?: string): string {
+export function getQty(win?: string, b: BrokerId = getBroker()): string {
   if (typeof window === 'undefined') return '';
-  const w = wb(), v = win ? all()[w ? `${win}|wb` : win] : undefined;
+  const w = b === 'wb', v = win ? all()[w ? `${win}|wb` : win] : undefined;
   if (typeof v === 'string' && /^\d{0,6}$/.test(v)) return v;
   if (w && win) return '';
   try { return localStorage.getItem(w ? `${ONE}_wb` : ONE) ?? ''; } catch { return ''; }
 }
-export function setQty(win: string | undefined, v: string): void {
+export function setQty(win: string | undefined, v: string, b: BrokerId = getBroker()): void {
   try {
-    const w = wb();
+    const w = b === 'wb';
     if (!win) { localStorage.setItem(w ? `${ONE}_wb` : ONE, v); return; }
     const m = all(), k = w ? `${win}|wb` : win;
     delete m[k]; m[k] = v;   // newest last

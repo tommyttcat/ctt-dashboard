@@ -50,7 +50,7 @@ import { playStopMove } from '@/lib/chart/fillSound';
 import { getQty, setQty } from '@/lib/chart/hotQty';
 import { watchForKill } from '@/lib/chart/crashReport';
 import { planSmartStop } from '@/lib/chart/smartStop';
-import { getTrails, inHours, runTrailer, startTrail, stopTrail, trailerLeads } from '@/lib/chart/trailer';
+import { getTrails, inHours, runTrailer, startTrail, stopTrail, trailKey, trailerLeads } from '@/lib/chart/trailer';
 import type { RmveBar } from '@/lib/chart/indicators';
 import { regimeColor, regimeWord } from '@/lib/chart/regime';
 import { stageHex } from '@/lib/indicators/stage';
@@ -70,7 +70,7 @@ import { FlagIcon, FlagMenu, useFavorites } from './favorites';
 import Watchlists, { CardsHarvester } from './Watchlists';
 import TodayEvents from './TodayEvents';
 import TradePanel from './TradePanel';
-import { bq, getBroker, isBroker, setBroker, type BrokerId } from '@/lib/chart/brokerSel';
+import { bq, getBoth, getBroker, hotTargets, isTabBroker, setTabBroker, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
 import ChartPane, {
   TFS, TF_MIN, tfOf, CHART_TYPES, RANGES, COMPARE_COLORS, DEFAULT_TOGGLES, PALETTE, TOOLS, createPaneBus, fmt, rid, intraday,
   IconGrid, IconSearch, IconPanel, IconSun, IconMoon, IconMagnet, IconUndo, IconRedo, IconEye, IconTrash, IconCandles,
@@ -211,7 +211,17 @@ function readWorkspace(): Workspace | null {
    browser tabs. Kept in this browser only (localStorage), no KV. The active tab's workspace is the
    live `ws`; the others sit here until switched to. */
 /** `broker`: which account this tab trades (owner, 10 Dec 2026: one tab TradeStation, another Webull); unset = TradeStation. */
-interface ChartTab { id: string; name: string; ws: Workspace; broker?: BrokerId }
+interface ChartTab { id: string; name: string; ws: Workspace; broker?: TabBroker }
+/** One hotkey order at one broker → its answer, "TS: …" / "WB: …" when it went to both (Both mode). */
+type HotRes = { b: BrokerId; ok: boolean; message: string };
+const BR = { ts: 'TS', wb: 'WB' } as const;
+async function postHot(b: BrokerId, body: Record<string, unknown>): Promise<HotRes> {
+  try {
+    const j = await fetch(bq('/api/admin/broker/hotkey', b), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+    return { b, ok: !!j.ok, message: String(j.message || 'Not sent') };
+  } catch { return { b, ok: false, message: 'Not sent — network error' }; }
+}
+const joinHot = (rs: HotRes[]) => (rs.length === 1 ? rs[0].message : rs.map(r => `${BR[r.b]}: ${r.message.replace(/^WEBULL · /, '')}`).join('  ·  '));
 const TABS_KEY = 'ctt_chart_tabs_v1';
 
 function checkWorkspace(raw: unknown): Workspace | null {
@@ -330,6 +340,10 @@ export default function CttChart() {
   const [qtyType, setQtyType] = useState<string | null>(null);
   const qtyTypeRef = useRef<string | null>(null);
   qtyTypeRef.current = qtyType;
+  /* Which broker's shares ⇧Q is typing: the tab's, or in Both mode TradeStation's first, then Webull's (⏎ moves on). */
+  const [qtyFor, setQtyFor] = useState<BrokerId>('ts');
+  const qtyForRef = useRef<BrokerId>('ts');
+  useEffect(() => { qtyForRef.current = qtyFor; }, [qtyFor]);
   useEffect(() => { if (qtyType == null) return; const id = setTimeout(() => setQtyType(null), 8000); return () => clearTimeout(id); }, [qtyType]);
   const [drawer, setDrawer] = useState(false);
   const [ready, setReady] = useState(false);
@@ -371,7 +385,7 @@ export default function CttChart() {
     if (!ready || tabId) return;
     try {
       const raw = JSON.parse(localStorage.getItem(TABS_KEY) || 'null') as { tabs?: ChartTab[]; active?: string } | null;
-      const list = (raw?.tabs ?? []).flatMap(t => { const w = checkWorkspace(t?.ws); return w && typeof t.id === 'string' ? [{ id: t.id, name: String(t.name || 'Chart').slice(0, 24), ws: w, ...(isBroker(t.broker) ? { broker: t.broker } : {}) }] : []; });
+      const list = (raw?.tabs ?? []).flatMap(t => { const w = checkWorkspace(t?.ws); return w && typeof t.id === 'string' ? [{ id: t.id, name: String(t.name || 'Chart').slice(0, 24), ws: w, ...(isTabBroker(t.broker) ? { broker: t.broker } : {}) }] : []; });
       if (list.length && raw?.active && list.some(t => t.id === raw.active)) { setTabs(list); setTabId(raw.active); return; }
     } catch { /* start fresh */ }
     const id = rid();
@@ -382,9 +396,9 @@ export default function CttChart() {
     localStorage.setItem(TABS_KEY, JSON.stringify({ tabs: tabs.map(t => (t.id === tabId ? { ...t, ws } : t)), active: tabId }));
   }, [tabs, tabId, ws, ready]);
   /* The tab on screen picks the broker every order goes to (lib/chart/brokerSel). News keeps the last chart tab's. */
-  const tabBroker: BrokerId = tabs.find(t => t.id === tabId)?.broker ?? 'ts';
-  useEffect(() => { if (tabId) setBroker(tabBroker); }, [tabId, tabBroker]);
-  const pickBroker = useCallback((b: BrokerId) => { setTabs(ts => ts.map(t => (t.id === tabId ? { ...t, broker: b } : t))); setBroker(b); }, [tabId]);
+  const tabBroker: TabBroker = tabs.find(t => t.id === tabId)?.broker ?? 'ts';
+  useEffect(() => { if (tabId) setTabBroker(tabBroker); }, [tabId, tabBroker]);
+  const pickBroker = useCallback((b: TabBroker) => { setTabs(ts => ts.map(t => (t.id === tabId ? { ...t, broker: b } : t))); setTabBroker(b); }, [tabId]);
   const pickRef = useRef(pickBroker);   // the Ctrl-1 / Ctrl-2 listener sees the latest
   useEffect(() => { pickRef.current = pickBroker; }, [pickBroker]);
   /* Ctrl-1 TradeStation, Ctrl-2 Webull for this chart tab (owner, 10 Dec 2026; was ⇧1 / ⇧2 the same day). Its own listener in the
@@ -392,12 +406,12 @@ export default function CttChart() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.shiftKey || e.metaKey || e.altKey) return;
-      const b: BrokerId | null = e.code === 'Digit1' || e.code === 'Numpad1' ? 'ts' : e.code === 'Digit2' || e.code === 'Numpad2' ? 'wb' : null;
+      const b: TabBroker | null = e.code === 'Digit1' || e.code === 'Numpad1' ? 'ts' : e.code === 'Digit2' || e.code === 'Numpad2' ? 'wb' : e.code === 'Digit3' || e.code === 'Numpad3' ? 'both' : null;
       if (!b) return;
       e.preventDefault(); e.stopPropagation();
       if (e.repeat) return;
       pickRef.current(b);
-      setFlash(`This tab trades ${b === 'ts' ? 'TradeStation (TS)' : 'Webull (WB)'}`);
+      setFlash(b === 'both' ? 'This tab trades BOTH: ⇧B ⇧S ⇧F ⇧P ⇧T go to TradeStation and Webull' : `This tab trades ${b === 'ts' ? 'TradeStation (TS)' : 'Webull (WB)'}`);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
@@ -758,28 +772,46 @@ export default function CttChart() {
     const p = piRef.current;
     if (isBreadthSym(sym)) { setFlash('ATHI is a breadth chart — nothing to protect'); return; }
     if (!p || p.sym !== sym || p.last == null || !p.smart) { setFlash(`${sym} chart still loading — not sent`); return; }
-    let held = posRef.current.find(x => x.symbol === sym);
-    if (!held && !fixture) {   // just bought: the panel's copy is up to 15 s old, so ask the broker
-      const fresh = await fetch(bq('/api/admin/broker'), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
-      held = ((fresh?.positions ?? []) as BusPos[]).find(x => x.symbol === sym);
-      if (Array.isArray(fresh?.orders)) ordRef.current = fresh.orders as BusOrder[];
-      if (piRef.current?.sym !== sym) { setFlash('Ticker changed — not sent'); return; }
+    /* Both mode: a Smart STP at each broker for what that account holds, each planned from its own average and its own working stop
+       (owner, 10 Dec 2026: "the stops should be sent when shift P is pressed"). The panel's broker reads from the panel's copy. */
+    const targets = hotTargets(), both = targets.length > 1, shown = getBroker();
+    type Leg = { b: BrokerId; held: BusPos | undefined; orders: BusOrder[] };
+    const legs: Leg[] = [];
+    for (const b of targets) {
+      let held = b === shown ? posRef.current.find(x => x.symbol === sym) : undefined, orders = b === shown ? ordRef.current : [];
+      if ((!held || b !== shown) && !fixture) {   // just bought (the panel's copy is up to 15 s old), or the other broker: ask it
+        const fresh = await fetch(bq('/api/admin/broker', b), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+        held = ((fresh?.positions ?? []) as BusPos[]).find(x => x.symbol === sym);
+        if (Array.isArray(fresh?.orders)) { orders = fresh.orders as BusOrder[]; if (b === shown) ordRef.current = orders; }
+        if (piRef.current?.sym !== sym) { setFlash('Ticker changed — not sent'); return; }
+      }
+      legs.push({ b, held, orders });
     }
-    const qty = held?.qty ?? 0;
-    const side = qty < 0 || (!qty && getSmartPrefs().side === 'short') ? 'short' as const : 'long' as const;
-    /* A stop is already working: ⇧P moves it by candles — under the last 2, then the last 1, then the one forming — and never back (owner, 3 Dec 2026).
-       The first stop of a trade goes by the kind of trade (owner, 5 Dec 2026, SMB video). Both in lib/chart/smartStop planSmartStop. */
-    const had = qty ? ordRef.current.find(o => o.symbol === sym && o.side === (side === 'long' ? 'sell' : 'buy') && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel')?.stop ?? null : null;
-    const plan = planSmartStop({ smart: p.smart, side, last: p.last, avg: held?.avg, had });
-    if (!plan.ok) { setFlash(plan.already ? `${sym} ${plan.why}` : `No Smart STP for ${sym}: ${plan.why}`); return; }
-    const { r, kind, where } = plan;
-    if (!qty) { setFlash(`No ${sym} position. A Smart STP would go at ${where}`); return; }
-    if (fixture) { setFlash(`Sample mode · stop ${sym} at ${where} (not sent)`); return; }
+    const plans = legs.map(({ b, held, orders }) => {
+      const qty = held?.qty ?? 0;
+      const side = qty < 0 || (!qty && getSmartPrefs().side === 'short') ? 'short' as const : 'long' as const;
+      /* A stop is already working: ⇧P moves it by candles — under the last 2, then the last 1, then the one forming — and never back (owner, 3 Dec 2026).
+         The first stop of a trade goes by the kind of trade (owner, 5 Dec 2026, SMB video). Both in lib/chart/smartStop planSmartStop. */
+      const had = qty ? orders.find(o => o.symbol === sym && o.side === (side === 'long' ? 'sell' : 'buy') && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel')?.stop ?? null : null;
+      return { b, qty, had, avg: held?.avg ?? null, plan: planSmartStop({ smart: p.smart!, side, last: p.last!, avg: held?.avg, had }) };
+    });
+    const tag = (b: BrokerId) => (both ? `${BR[b]}: ` : '');
+    const go = plans.filter(x => x.qty && x.plan.ok);
+    const notes = plans.filter(x => !x.qty || !x.plan.ok).map(x => (!x.plan.ok
+      ? `${tag(x.b)}${x.plan.already ? `${sym} ${x.plan.why}` : `No Smart STP for ${sym}: ${x.plan.why}`}`
+      : `${tag(x.b)}No ${sym} position. A Smart STP would go at ${x.plan.where}`));
+    if (!go.length) { setFlash(notes.join('  ·  ')); return; }
+    if (fixture) { setFlash(`Sample mode · stop ${sym} at ${go.map(x => `${tag(x.b)}${x.plan.ok ? x.plan.where : ''}`).join(' · ')} (not sent)`); return; }
     if (Date.now() - hotLock.current < 1000) { setFlash('Wait a second between hotkey orders'); return; }
     hotLock.current = Date.now();
-    setFlash(`Smart STP ${sym} at ${where}…`);
-    fetch(bq('/api/admin/broker/hotkey'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent: 'sl', at: r.stop, price: p.last, smart: { side: r.side, names: kind ? [`${kind}: ${r.names.join(' + ')}`] : r.names, atrs: r.atrs, pct: r.pct, tf: p.tf, avg: held?.avg ?? null, qty } }) })
-      .then(x => x.json()).then(j => { setFlash(j.message || 'Not sent'); if (j.ok && had != null) playStopMove(sym, true); }).catch(() => setFlash('Not sent — network error'))
+    setFlash(`Smart STP ${sym}${both ? ' at both' : ''}…`);
+    Promise.all(go.map(x => {
+      if (!x.plan.ok) return Promise.resolve({ b: x.b, ok: false, message: '' } as HotRes);
+      const { r, kind } = x.plan;
+      return postHot(x.b, { symbol: sym, intent: 'sl', at: r.stop, price: p.last, smart: { side: r.side, names: kind ? [`${kind}: ${r.names.join(' + ')}`] : r.names, atrs: r.atrs, pct: r.pct, tf: p.tf, avg: x.avg, qty: x.qty } })
+        .then(res => { if (res.ok && x.had != null) playStopMove(sym, true); return res; });
+    }))
+      .then(rs => setFlash([joinHot(rs), ...notes].filter(Boolean).join('  ·  ')))
       .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
   };
   useEffect(() => (fixture ? undefined : watchForKill()), [fixture]);
@@ -787,17 +819,23 @@ export default function CttChart() {
   useEffect(() => { if (!fixture) runTrailer(setFlash); }, [fixture]);
   const trailRef = useRef<() => void>(() => {});
   trailRef.current = async () => {
-    const min = TF_MIN[tf];
-    if (getTrails()[sym]) { stopTrail(sym); setFlash(`Trailing ${sym} is off — the stop stays where it is`); return; }
+    const min = TF_MIN[tf], targets = hotTargets(), both = targets.length > 1, who = (b: BrokerId) => (both ? ` (${BR[b]})` : '');
+    // ⇧T again is off — at every broker this tab trades (Both mode: both).
+    const on = targets.filter(b => getTrails()[trailKey(sym, b)]);
+    if (on.length) { on.forEach(b => stopTrail(trailKey(sym, b))); setFlash(`Trailing ${sym}${on.length < 2 ? who(on[0]) : ''} is off — the stop stays where it is`); return; }
     if (isBreadthSym(sym) || !min) { setFlash(min ? 'Nothing to trail here' : 'Trailing needs a minute chart (3m to 65m)'); return; }
     if (fixture) { setFlash(`Sample mode · trailing ${sym} (not sent)`); return; }
     if (!trailerLeads()) { setFlash('Another TapeDeck tab runs the trailing stops — press ⇧T there'); return; }
-    const fresh = await fetch(bq('/api/admin/broker'), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
-    const held = ((fresh?.positions ?? []) as BusPos[]).find(x => x.symbol === sym);
-    if (!fresh?.account) { setFlash('Could not read the broker — trailing is not on'); return; }
-    if (!held?.qty) { setFlash(`No ${sym} position to trail`); return; }
-    setFlash(`Trailing ${sym}: under the last 2 candles of the ${tf} chart${inHours() ? '' : ' · starts at 9:30'}`);
-    startTrail({ s: sym, tf, min, side: held.qty < 0 ? 'short' : 'long', env: fresh.env ?? '', since: Date.now(), b: getBroker() });
+    const notes: string[] = [];
+    for (const b of targets) {
+      const fresh = await fetch(bq('/api/admin/broker', b), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+      const held = ((fresh?.positions ?? []) as BusPos[]).find(x => x.symbol === sym);
+      if (!fresh?.account) { notes.push(`Could not read the broker${who(b)} — trailing is not on`); continue; }
+      if (!held?.qty) { notes.push(`No ${sym} position${who(b)} to trail`); continue; }
+      startTrail({ s: sym, tf, min, side: held.qty < 0 ? 'short' : 'long', env: fresh.env ?? '', since: Date.now(), b });
+      notes.push(`Trailing ${sym}${who(b)}: under the last 2 candles of the ${tf} chart${inHours() ? '' : ' · starts at 9:30'}`);
+    }
+    setFlash(notes.join('  ·  '));
   };
   useEffect(() => { const f = () => protectRef.current(); window.addEventListener('ctt-smart-stop', f); return () => window.removeEventListener('ctt-smart-stop', f); }, []);
   useEffect(() => {
@@ -809,7 +847,7 @@ export default function CttChart() {
       // ⌘ + arrows reach the chart from the Trade panel's boxes too.
       const chartKey = (e.metaKey || e.ctrlKey) && e.key.startsWith('Arrow') && (e.target as HTMLElement)?.dataset?.hotkeys === 'pass';
       // Ctrl-1 / Ctrl-2 (broker) work from any box: Ctrl + a digit types nothing, and focus often stays in a box after a click.
-      const brokerKey = e.ctrlKey && !e.shiftKey && !e.metaKey && !e.altKey && (e.code === 'Digit1' || e.code === 'Digit2');
+      const brokerKey = e.ctrlKey && !e.shiftKey && !e.metaKey && !e.altKey && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3');
       if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && !pass && !chartKey && !brokerKey) return;
       // ⇧Q share entry: while it is open only digits, ⌫, ⏎ and Esc count, so a stray ⇧B can't fire mid-typing.
       if (qtyTypeRef.current != null && !brokerKey) {
@@ -818,12 +856,13 @@ export default function CttChart() {
         else if (e.key === 'Backspace') setQtyType(v => (v ?? '').slice(0, -1));
         else if (e.key === 'Escape') setQtyType(null);
         else if (e.key === 'Enter') {
-          const v = qtyTypeRef.current;
-          setQtyType(null);
+          const v = qtyTypeRef.current, b = qtyForRef.current, next = getBoth() && b === 'ts';
+          setQtyType(next ? '' : null);
+          if (next) setQtyFor('wb');
           if (v) {
-            setQty(winRef.current, v);
+            setQty(winRef.current, v, b);
             window.dispatchEvent(new CustomEvent('ctt-broker-refresh', { detail: 'prefs' }));   // not an order: TradePanel skips its quick looks
-            setFlash(`This window’s ${getBroker() === 'wb' ? 'Webull' : 'TradeStation'} hotkey shares: ${Number(v).toLocaleString()}`);
+            setFlash(`This window’s ${b === 'wb' ? 'Webull' : 'TradeStation'} hotkey shares: ${Number(v).toLocaleString()}`);
           }
         }
         return;
@@ -831,6 +870,7 @@ export default function CttChart() {
       if (brokerKey) return;   // handled first, in the capture listener below
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[qQ]$/.test(e.key) && !tfTypeRef.current) {
         e.preventDefault();
+        setQtyFor(getBoth() ? 'ts' : getBroker());
         (document.activeElement as HTMLElement | null)?.blur?.();
         setQtyType('');
         return;
@@ -906,11 +946,15 @@ export default function CttChart() {
         const okPrice = !!pinfo && pinfo.sym === sym && pinfo.last != null;
         if (!okPrice && intent !== 'flatten') { setFlash(`${sym} chart still loading — not sent`); return; }   // flatten never waits on the chart
         hotLock.current = Date.now();
-        const qty = Number(getQty(winRef.current)) || 0;
         const limit = localStorage.getItem('ctt_trade_limit') === '1';
-        setFlash(`${intent === 'flatten' ? 'Flattening' : intent === 'buy' ? 'Buying' : 'Selling'} ${sym}…`);
-        fetch(bq('/api/admin/broker/hotkey'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent, qty, limit, price: okPrice ? pinfo!.last : null }) })
-          .then(r => r.json()).then(j => setFlash(j.message || 'Order not sent')).catch(() => setFlash('Order not sent — network error'))
+        /* Both mode: each broker with its own ⇧Q shares, at the same moment; a broker with no shares set is skipped (owner, 10 Dec
+           2026: "excute orders at the same time for both account if the QTY is set"). Flatten closes whatever each one holds. */
+        const both = getBoth(), legs = hotTargets().map(b => ({ b, qty: Number(getQty(winRef.current, b)) || 0 })).filter(x => !both || intent === 'flatten' || x.qty > 0);
+        if (!legs.length) { setFlash('Set the shares first (⇧Q on each broker)'); return; }
+        const skipped = both && legs.length < 2 ? `  ·  ${BR[legs[0].b === 'ts' ? 'wb' : 'ts']}: skipped, no shares set` : '';
+        setFlash(`${intent === 'flatten' ? 'Flattening' : intent === 'buy' ? 'Buying' : 'Selling'} ${sym}${both ? ' at both' : ''}…`);
+        Promise.all(legs.map(x => postHot(x.b, { symbol: sym, intent, qty: x.qty, limit, price: okPrice ? pinfo!.last : null })))
+          .then(rs => setFlash(joinHot(rs) + skipped))
           .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
         return;
       }
@@ -1181,6 +1225,7 @@ export default function CttChart() {
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${t.id === tabId && !dash ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />
                 <span className="truncate">{t.name}</span>
                 {t.broker === 'wb' && <span title="This tab trades Webull" className="shrink-0 rounded bg-[var(--warn)] px-1 text-[8px] font-bold leading-[13px] text-black">WB</span>}
+                {t.broker === 'both' && <span title="This tab's hotkeys trade TradeStation AND Webull" className="shrink-0 rounded bg-[var(--down)] px-1 text-[8px] font-bold leading-[13px] text-white">TS+WB</span>}
               </button>
               <button onClick={() => tabs.length > 1 && closeTab(t.id)} aria-label={`Close ${t.name}`} disabled={tabs.length < 2}
                 className="w-5 h-5 mr-1 shrink-0 grid place-items-center rounded-md text-[var(--faint)] opacity-0 enabled:group-hover:opacity-100 hover:text-[var(--down)] hover:bg-[var(--panel)]">×</button>
@@ -1300,7 +1345,7 @@ export default function CttChart() {
           {dash && !barBetween && <DashPanel fixture={fixture} onPick={t => { setDash(false); go(t); }} />}
           {(tfType || flash || qtyType != null) && (
             <div className="pointer-events-none absolute left-1/2 top-[28%] -translate-x-1/2 z-40 rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-4 py-2.5 text-[13px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
-              {qtyType != null ? <span className="tabular-nums">{activePane.sym} {activePane.tf} · hotkey shares <b className="text-[var(--accent)]">{qtyType ? Number(qtyType).toLocaleString() : <span className="text-[var(--faint)] font-normal">{Number(getQty(activePane.id)) || 0}</span>}</b> <span className="text-[var(--faint)]">⏎ · Esc</span></span>
+              {qtyType != null ? <span className="tabular-nums">{activePane.sym} {activePane.tf} · {qtyFor === 'wb' ? 'Webull' : 'TradeStation'} hotkey shares <b className="text-[var(--accent)]">{qtyType ? Number(qtyType).toLocaleString() : <span className="text-[var(--faint)] font-normal">{Number(getQty(activePane.id, qtyFor)) || 0}</span>}</b> <span className="text-[var(--faint)]">⏎ · Esc</span></span>
                 : tfType ? <span className="tabular-nums">Timeframe <b className="text-[var(--accent)]">{tfType}</b> <span className="text-[var(--faint)]">⏎</span></span> : flash}
             </div>
           )}
@@ -1606,7 +1651,7 @@ export default function CttChart() {
                   <span className="h-[3px] w-10 rounded-full bg-[var(--line2)] group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
                 </div>
                 <div className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-1">
-                  <TradePanel sym={rSym} last={rpi?.last ?? null} fixture={fixture} onPick={go} slid={tradeH != null} win={rPane.id} onBroker={pickBroker} />
+                  <TradePanel sym={rSym} last={rpi?.last ?? null} fixture={fixture} onPick={go} slid={tradeH != null} win={rPane.id} onBroker={pickBroker} bothOk />
                 </div>
               </div>, ticketHost)}
           </DockAside>

@@ -18,7 +18,7 @@ import { subscribeTick } from '@/lib/chart/liveTicks';
 import { getQty, setQty as keepQty } from '@/lib/chart/hotQty';
 import { FillWatch, StopWatch } from '@/lib/chart/fills';
 import { armFillSound, playFill, playStopMove } from '@/lib/chart/fillSound';
-import { bq, getBroker, serverBroker, subscribeBroker, type BrokerId } from '@/lib/chart/brokerSel';
+import { bq, getBroker, getTabBroker, serverBroker, serverTabBroker, subscribeBroker, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
 
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
 type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null; pending?: boolean; closing?: boolean };   // closing: an exit filled, TradeStation's list not caught up (lib/broker/exitLag)   // pending: from the fill, before TradeStation's positions list posts it (lib/broker/tsBroker pendingLongs)
@@ -41,9 +41,11 @@ export function rthNow(): boolean {
   return m >= 570 && m < 960;
 }
 
-export default function TradePanel({ sym, last, fixture, onPick, slid = false, ask, wantSide = null, win, onBroker }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void; slid?: boolean;
+export default function TradePanel({ sym, last, fixture, onPick, slid = false, ask, wantSide = null, win, onBroker, bothOk = false }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void; slid?: boolean;
   /** Pick this tab's broker (owner, 10 Dec 2026: one tab TradeStation, another Webull). Unset: no switch shown. */
-  onBroker?: (b: BrokerId) => void;
+  onBroker?: (b: TabBroker) => void;
+  /** Offer TS+WB (Both mode): the big chart only; the phone picks one broker. */
+  bothOk?: boolean;
   /** The chart window the hotkey shares belong to (lib/chart/hotQty); unset on the phone. */
   win?: string;
   /** The phone app: every order, cancel and close is confirmed here first. Unset: fires at once, as on the big chart. */
@@ -52,6 +54,22 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   const [d, setD] = useState<Data | null>(null);
   /* The broker this tab trades (lib/chart/brokerSel). A switch starts the panel over: nothing of one account may show on the other. */
   const broker = useSyncExternalStore(subscribeBroker, getBroker, serverBroker);
+  const tabB = useSyncExternalStore(subscribeBroker, getTabBroker, serverTabBroker), both = tabB === 'both';
+  /* Both mode: the panel is TradeStation's; Webull's positions show on one line under the header, read every 15 s (paused while the
+     tab is hidden). Cost: one Webull account read per 15 s while a Both tab is open; no KV; owner only. */
+  const [wbSide, setWbSide] = useState<{ equity: number | null; tail: string | null; pos: { symbol: string; qty: number; avg: number | null; pl: number | null }[] } | null>(null);
+  useEffect(() => {
+    if (!both || fixture) return;
+    let on = true;
+    const load = () => fetch(bq('/api/admin/broker', 'wb'), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
+      if (on && j?.account) setWbSide({ equity: j.account.equity ?? null, tail: j.acctTail ?? null, pos: (j.positions ?? []) as { symbol: string; qty: number; avg: number | null; pl: number | null }[] });
+    }).catch(() => {});
+    load();
+    const stop = poll(load, 15_000);
+    const now = () => { setTimeout(load, 2500); };   // after a hotkey order (CttChart dispatches ctt-broker-refresh)
+    window.addEventListener('ctt-broker-refresh', now);
+    return () => { on = false; stop(); window.removeEventListener('ctt-broker-refresh', now); };
+  }, [both, fixture]);
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const [qty, setQty] = useState('');
   const [type, setType] = useState<OrderType>('limit');
@@ -253,17 +271,18 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   };
 
   // Which account this is, always in sight: real money reads LIVE in red.
-  const live = d?.env === 'live' || broker === 'wb', where = d ? brokerLabel(d) : broker === 'wb' ? 'Webull LIVE' : 'TradeStation';
+  const live = d?.env === 'live' || broker === 'wb' || both, where = d ? brokerLabel(d) : broker === 'wb' ? 'Webull LIVE' : 'TradeStation';
   // Short on screen (owner, 10 Dec 2026: "label it TS and WB", "this can be smaller"); the full name stays in the hover.
-  const short = where.replace('TradeStation', 'TS').replace('Webull', 'WB').replace(' practice', ' SIM');
+  const short = (both ? 'TS+WB ' : '') + where.replace('TradeStation', 'TS').replace('Webull', 'WB').replace(' practice', ' SIM');
   const head = (
     <h3 title={live ? `${broker === 'wb' ? 'Webull' : 'TradeStation'} live account: real money` : 'Simulated money'} className="mb-1 flex shrink-0 items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">
       Trade<span title={`${where}${d?.acctTail ? ` ··${d.acctTail}` : ''}`} className={`whitespace-nowrap text-[9px] tracking-[0.08em] ${live ? 'rounded bg-[var(--down)] px-1 leading-[14px] text-white' : ''}`}>{live ? short : `· ${short}`}{d?.acctTail ? ` ··${d.acctTail}` : ''}</span>
       {onBroker && !fixture && (
         <span className="ml-auto flex overflow-hidden rounded border border-[var(--line)] normal-case tracking-normal" title="This chart tab's broker. Each tab keeps its own.">
-          {(['ts', 'wb'] as const).map(b => (
-            <button key={b} onClick={() => onBroker(b)} title={b === 'ts' ? 'TradeStation · Ctrl-1' : 'Webull · Ctrl-2'} className={`px-1.5 py-px text-[10px] font-medium ${broker === b ? 'bg-[var(--accent)] text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
-              {b === 'ts' ? 'TS' : 'WB'}
+          {(bothOk ? ['ts', 'wb', 'both'] as const : ['ts', 'wb'] as const).map(b => (
+            <button key={b} onClick={() => onBroker(b)} title={b === 'ts' ? 'TradeStation · Ctrl-1' : b === 'wb' ? 'Webull · Ctrl-2' : 'Both: ⇧B ⇧S ⇧F ⇧P ⇧T go to TradeStation AND Webull, each with its own ⇧Q shares · Ctrl-3'}
+              className={`px-1.5 py-px text-[10px] font-medium ${tabB === b ? (b === 'both' ? 'bg-[var(--down)] text-white' : 'bg-[var(--accent)] text-white') : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
+              {b === 'ts' ? 'TS' : b === 'wb' ? 'WB' : 'TS+WB'}
             </button>
           ))}
         </span>
@@ -381,6 +400,14 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {head}
+      {both && (
+        <p className="shrink-0 truncate rounded bg-[var(--raise)] px-1.5 py-0.5 text-[11px] tabular-nums" title="Webull, read every 15 s. The panel below is TradeStation's; the hotkeys go to both.">
+          <b className="text-[var(--warn)]">WB</b>{wbSide?.tail ? ` ··${wbSide.tail}` : ''} · {wbSide ? money(wbSide.equity, 0) : '…'}
+          {wbSide && (wbSide.pos.length
+            ? wbSide.pos.map(x => <span key={x.symbol}> · <b>{x.symbol}</b> {x.qty > 0 ? 'L' : 'S'} {Math.abs(x.qty)}{x.avg != null ? ` @ ${x.avg.toFixed(2)}` : ''}{x.pl != null ? <span className={x.pl >= 0 ? 'text-[var(--up)]' : 'text-[var(--down)]'}> {money(x.pl)}</span> : null}</span>)
+            : ' · flat')}
+        </p>
+      )}
       {live && !d.maxOrderUsd && <p className="shrink-0 text-[11px] text-[var(--down)]">Opening orders are off: {d.broker === 'webull' ? 'WEBULL_MAX_ORDER_USD' : 'TS_MAX_ORDER_USD'} is not set.</p>}
       {/* On a short window this part scrolls, never the ticket under it. */}
       <div className="min-h-0 shrink space-y-2 overflow-y-auto overscroll-contain">

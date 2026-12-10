@@ -18,7 +18,7 @@ import { FlagIcon, FlagMenu, useFavorites } from '@/components/chart/favorites';
 import Watchlists, { CardsHarvester } from '@/components/chart/Watchlists';
 import TradePanel, { rthNow } from '@/components/chart/TradePanel';
 import { getAcct, subscribeBroker, type BrokerState } from '@/lib/chart/brokerBus';
-import { BROKER_NAME, bq, getBroker, isBroker, setBroker, subscribeBroker as subscribeBrokerPick, serverBroker, type BrokerId } from '@/lib/chart/brokerSel';
+import { BROKER_NAME, bq, getBroker, getTabBroker, hotTargets, isTabBroker, serverTabBroker, setTabBroker, subscribeBroker as subscribeBrokerPick, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
 import { getQty, setQty as keepQty } from '@/lib/chart/hotQty';
 import { planSmartStop } from '@/lib/chart/smartStop';
 import { limitFromLast } from '@/lib/alpaca';
@@ -82,6 +82,7 @@ export default function PhoneApp() {
   // Buy / Sell under the chart: smaller, and folds away (owner, 9 Dec 2026: "make the buy sell collapsable … or smaller"). Kept per phone.
   const [tradeOpen, setTradeOpenRaw] = useState(true);
   const [qty, setQtyRaw] = useState('');   // the chart's fast Buy / Sell shares (below)
+  const [wbQty, setWbQtyRaw] = useState('');   // TS+WB: Webull's shares (TradeStation's are `qty`)
   const setTradeOpen = useCallback((v: boolean) => { setTradeOpenRaw(v); save('ctt_phone_trade_open', v ? '1' : '0'); }, []);
   /* The chart's indicators, synced from the desktop (api/admin/chart/phone-setup; owner, 4 Dec 2026). Read when the app opens
      and each time it comes back to the front; until something is saved, the built-in SOXL set. */
@@ -221,83 +222,111 @@ export default function PhoneApp() {
   const piRef = useRef<PaneInfo | null>(null);
   useEffect(() => { piRef.current = pi; }, [pi]);
   const sentAt = useRef(0);
-  /* Which broker the phone trades (owner, 10 Dec 2026: TradeStation and Webull), kept in this browser; switched on the Trades tab or
-     the chip by Buy. Every confirm sheet names it. */
-  const broker = useSyncExternalStore(subscribeBrokerPick, getBroker, serverBroker);
-  useEffect(() => { try { const v = localStorage.getItem('ctt_phone_broker'); if (isBroker(v)) setBroker(v); } catch { /* storage off */ } }, []);
-  const pickBroker = useCallback((b: BrokerId) => { setBroker(b); try { localStorage.setItem('ctt_phone_broker', b); } catch { /* storage off */ } }, []);
-  useEffect(() => subscribeBrokerPick(() => setQtyRaw(getQty())), []);   // each broker keeps its own shares (lib/chart/hotQty)
-  const acctLine = () => { const a = getAcct(); return a && a.startsWith(BROKER_NAME[getBroker()]) ? a : `${BROKER_NAME[getBroker()]} LIVE`; };
-  const hot = async (body: Record<string, unknown>, doing: string) => {
+  /* Which broker the phone trades (owner, 10 Dec 2026: TradeStation and Webull; "I want it on the phone too": TS+WB sends Buy, Sell,
+     Stop and Flatten to both, each with its own shares), kept in this browser; the chip by Buy goes TS → WB → TS+WB. The Trades tab
+     shows TradeStation's account in TS+WB. Every confirm sheet names the account(s). */
+  const tabB = useSyncExternalStore(subscribeBrokerPick, getTabBroker, serverTabBroker), both = tabB === 'both';
+  const broker = tabB === 'wb' ? 'wb' : 'ts';
+  const syncQty = useCallback(() => { setQtyRaw(getQty(undefined, getTabBroker() === 'wb' ? 'wb' : 'ts')); setWbQtyRaw(getQty(undefined, 'wb')); }, []);
+  useEffect(() => subscribeBrokerPick(syncQty), [syncQty]);   // each broker keeps its own shares (lib/chart/hotQty); before the restore below
+  useEffect(() => { try { const v = localStorage.getItem('ctt_phone_broker'); if (isTabBroker(v)) setTabBroker(v); } catch { /* storage off */ } }, []);
+  const pickBroker = useCallback((b: TabBroker) => { setTabBroker(b); try { localStorage.setItem('ctt_phone_broker', b); } catch { /* storage off */ } }, []);
+  const setWbQty = (v: string) => { const c = v.replace(/[^0-9]/g, '').slice(0, 6); setWbQtyRaw(c); keepQty(undefined, c, 'wb'); };
+  const acctOf = (b: BrokerId) => { const a = getAcct(); return b === getBroker() && a && a.startsWith(BROKER_NAME[b]) ? a : `${BROKER_NAME[b]} LIVE`; };
+  const acctLine = () => (hotTargets().length > 1 ? 'TradeStation AND Webull (both LIVE)' : acctOf(getBroker()));
+  /** One order per broker, at the same moment; one line back: "TS: … · WB: …" when there are two. */
+  const hot = async (legs: { b: BrokerId; body: Record<string, unknown> }[], doing: string) => {
     if (Date.now() - sentAt.current < 1000) { setFlash('Wait a second between orders'); return; }
     sentAt.current = Date.now();
     setFlash(doing);
-    const j = await fetch(bq('/api/admin/broker/hotkey'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(() => null);
-    setFlash(j?.message || 'Not sent — network error');
+    const rs = await Promise.all(legs.map(({ b, body }) => fetch(bq('/api/admin/broker/hotkey', b), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(r => r.json()).then(j => String(j?.message || 'Not sent')).catch(() => 'Not sent — network error').then(m => ({ b, m }))));
+    setFlash(rs.length === 1 ? rs[0].m : rs.map(r => `${r.b === 'wb' ? 'WB' : 'TS'}: ${r.m.replace(/^WEBULL · /, '')}`).join(' · '));
     window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500);
   };
+  /** A broker's positions and orders: the Trades tab's copy for the one it shows (unless `fresh`), else a read. */
+  const book = async (b: BrokerId, fresh: boolean): Promise<BrokerState> => {
+    if (b === getBroker() && !fresh) return brk.current;
+    const j = await fetch(bq('/api/admin/broker', b), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+    return { positions: (j?.positions ?? []) as BrokerState['positions'], orders: (j?.orders ?? []) as BrokerState['orders'] };
+  };
+  const tagOf = (b: BrokerId) => (hotTargets().length > 1 ? `${b === 'wb' ? 'WB' : 'TS'} ` : '');
   const fastTrade = async (side: 'buy' | 'sell') => {
     const s = sym, p = pi;
     if (!p || p.last == null) { setFlash(`${s} chart still loading`); return; }
-    const n = Number(qty);
-    if (!(Number.isInteger(n) && n > 0)) { setFlash('Type the quantity first'); qtyRef.current?.focus(); return; }
-    const held = brk.current.positions.find(x => x.symbol === s)?.qty ?? 0;
-    const what = side === 'buy' ? (held < 0 ? 'Buy to cover' : 'Buy') : (held > 0 ? 'Sell' : 'Sell short');
+    const two = hotTargets().length > 1;
+    // TS+WB: each account with its own shares; one with none typed is skipped.
+    const legs = hotTargets().map(b => ({ b, n: Number(b === 'wb' && two ? wbQty : qty) })).filter(x => Number.isInteger(x.n) && x.n > 0);
+    if (!legs.length) { setFlash('Type the quantity first'); qtyRef.current?.focus(); return; }
+    const held = two ? 0 : brk.current.positions.find(x => x.symbol === s)?.qty ?? 0;
+    const what = side === 'buy' ? (held < 0 ? 'Buy to cover' : 'Buy') : (held > 0 ? 'Sell' : two ? 'Sell' : 'Sell short');
     const lim = rthNow() ? null : limitFromLast(p.last, side);
-    if (!(await ask(`${what} ${n} ${s}?`, [
+    const shares = legs.map(x => `${tagOf(x.b)}${x.n}`).join(' + ');
+    if (!(await ask(`${what} ${shares} ${s}?`, [
       ['Order', lim == null ? 'Market' : `Limit ${lim.toFixed(2)} · extended hours`],
-      ['About', `$${Math.round(p.last * n).toLocaleString()}`], ['Account', fixture ? 'Sample' : acctLine()],
+      ...legs.map(x => [`About${two ? ` ${x.b === 'wb' ? 'WB' : 'TS'}` : ''}`, `$${Math.round(p.last! * x.n).toLocaleString()}`] as [string, string]),
+      ...(two && legs.length < 2 ? [['Skipped', `${legs[0].b === 'ts' ? 'Webull' : 'TradeStation'}: no shares typed`] as [string, string]] : []),
+      ['Account', fixture ? 'Sample' : acctLine()],
     ], 'Send', side === 'sell'))) return;
-    if (fixture) { setFlash(`Sample mode · ${what} ${n} ${s} (not sent)`); return; }
+    if (fixture) { setFlash(`Sample mode · ${what} ${shares} ${s} (not sent)`); return; }
     const now = piRef.current;
     if (now?.sym !== s || now.last == null) { setFlash('Ticker changed — not sent'); return; }
-    await hot({ symbol: s, intent: side, qty: n, limit: false, price: now.last }, `${what} ${n} ${s}…`);
+    await hot(legs.map(x => ({ b: x.b, body: { symbol: s, intent: side, qty: x.n, limit: false, price: now.last } })), `${what} ${shares} ${s}…`);
   };
   /* Flatten (owner, 9 Dec 2026): the big chart's ⇧F — cancels the ticker's open orders, then closes the whole position (at market
      in hours, a limit off the last price outside them). */
   const fastFlat = async () => {
     const s = sym, p = pi;
-    let pos = brk.current.positions.find(x => x.symbol === s);
-    if (!pos?.qty && !fixture) {   // the Trades tab's copy is up to 15 s old, so ask the broker
-      const fresh = await fetch(bq('/api/admin/broker'), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
-      pos = ((fresh?.positions ?? []) as BrokerState['positions']).find(x => x.symbol === s);
+    const legs: { b: BrokerId; q: number; avg: number | null; working: number }[] = [];
+    for (const b of hotTargets()) {
+      let bk = await book(b, false), pos = bk.positions.find(x => x.symbol === s);
+      if (!pos?.qty && !fixture && b === getBroker()) { bk = await book(b, true); pos = bk.positions.find(x => x.symbol === s); }   // the Trades tab's copy is up to 15 s old
+      const q = fixture ? 100 : pos?.qty ?? 0;
+      if (q) legs.push({ b, q, avg: pos?.avg ?? null, working: bk.orders.filter(o => o.symbol === s).length });
     }
-    const q = fixture ? 100 : pos?.qty ?? 0;
-    if (!q) { setFlash(`No ${s} position to flatten`); return; }
-    const working = brk.current.orders.filter(o => o.symbol === s).length;
+    if (!legs.length) { setFlash(`No ${s} position to flatten`); return; }
+    const how = rthNow() ? 'at market' : 'with a limit (extended hours)';
     if (!(await ask(`Flatten ${s}?`, [
-      ['Position', `${q > 0 ? 'Long' : 'Short'} ${Math.abs(q)}${pos?.avg ? ` @ ${pos.avg.toFixed(2)}` : ''}`],
-      ['Does', `${working ? `Cancels ${working} order${working > 1 ? 's' : ''}, then ` : ''}${q > 0 ? (working ? 'sells' : 'Sells') : (working ? 'covers' : 'Covers')} ${rthNow() ? 'at market' : 'with a limit (extended hours)'}`],
+      ...legs.map(x => [`Position${hotTargets().length > 1 ? ` ${x.b === 'wb' ? 'WB' : 'TS'}` : ''}`, `${x.q > 0 ? 'Long' : 'Short'} ${Math.abs(x.q)}${x.avg ? ` @ ${x.avg.toFixed(2)}` : ''}${x.working ? ` · cancels ${x.working} order${x.working > 1 ? 's' : ''}` : ''}`] as [string, string]),
+      ['Does', `${legs.some(x => x.q > 0) ? 'Sells' : 'Covers'} ${how}`],
       ['Account', fixture ? 'Sample' : acctLine()],
     ], 'Flatten', true))) return;
     if (fixture) { setFlash(`Sample mode · flatten ${s} (not sent)`); return; }
-    const now = piRef.current;
-    await hot({ symbol: s, intent: 'flatten', qty: Math.abs(q), limit: false, price: now?.sym === s ? now.last : p?.last ?? null }, `Flattening ${s}…`);
+    const now = piRef.current, price = now?.sym === s ? now.last : p?.last ?? null;
+    await hot(legs.map(x => ({ b: x.b, body: { symbol: s, intent: 'flatten', qty: Math.abs(x.q), limit: false, price } })), `Flattening ${s}…`);
   };
   const fastStop = async () => {
     const s = sym, p = pi;
     if (!p || p.last == null || !p.smart) { setFlash(`${s} chart still loading`); return; }
-    let pos = brk.current.positions.find(x => x.symbol === s), orders = brk.current.orders;
-    if (!pos?.qty && !fixture) {   // just bought: the Trades tab's copy is up to 15 s old, so ask the broker
-      const fresh = await fetch(bq('/api/admin/broker'), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
-      pos = ((fresh?.positions ?? []) as BrokerState['positions']).find(x => x.symbol === s);
-      if (Array.isArray(fresh?.orders)) orders = fresh.orders as BrokerState['orders'];
+    const two = hotTargets().length > 1, notes: string[] = [];
+    const legs: { b: BrokerId; q: number; had: number | null; avg: number | null; plan: Extract<ReturnType<typeof planSmartStop>, { ok: true }> }[] = [];
+    for (const b of hotTargets()) {
+      let bk = await book(b, false), pos = bk.positions.find(x => x.symbol === s);
+      if (!pos?.qty && !fixture && b === getBroker()) { bk = await book(b, true); pos = bk.positions.find(x => x.symbol === s); }   // just bought: the Trades tab's copy is up to 15 s old
+      const q = fixture ? 100 : pos?.qty ?? 0, side = q < 0 ? 'short' as const : 'long' as const;
+      const had = q ? bk.orders.find(o => o.symbol === s && o.side === (side === 'long' ? 'sell' : 'buy') && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel')?.stop ?? null : null;
+      const plan = planSmartStop({ smart: p.smart, side, last: p.last, avg: pos?.avg, had });
+      if (!plan.ok) { notes.push(`${tagOf(b)}${plan.already ? `${s} ${plan.why}` : `No stop for ${s}: ${plan.why}`}`); continue; }
+      if (!q) { notes.push(`${tagOf(b)}No ${s} position. A stop would go at ${plan.where}`); continue; }
+      legs.push({ b, q, had, avg: pos?.avg ?? null, plan });
     }
-    const q = fixture ? 100 : pos?.qty ?? 0, side = q < 0 ? 'short' as const : 'long' as const;
-    const had = q ? orders.find(o => o.symbol === s && o.side === (side === 'long' ? 'sell' : 'buy') && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel')?.stop ?? null : null;
-    const plan = planSmartStop({ smart: p.smart, side, last: p.last, avg: pos?.avg, had });
-    if (!plan.ok) { setFlash(plan.already ? `${s} ${plan.why}` : `No stop for ${s}: ${plan.why}`); return; }
-    const { r, kind } = plan;
-    if (!q) { setFlash(`No ${s} position. A stop would go at ${plan.where}`); return; }
-    const at = r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2);
-    if (!(await ask(`${had != null ? 'Move stop' : 'Stop'} ${Math.abs(q)} ${s} to ${at}?`, [
-      ['Why', plan.where.slice(plan.where.indexOf('(') + 1, -1)], ['Now', had != null ? `Stop at ${had.toFixed(2)}` : 'No stop'],
-      ['Away', `${r.pct.toFixed(2)}% from ${p.last.toFixed(2)}`], ['Account', fixture ? 'Sample' : acctLine()],
+    if (!legs.length) { setFlash(notes.join(' · ')); return; }
+    const fmt = (v: number) => (v < 1 ? v.toFixed(4) : v.toFixed(2));
+    const first = legs[0].plan;
+    if (!(await ask(`${legs.some(x => x.had != null) ? 'Move stop' : 'Stop'} ${legs.map(x => `${tagOf(x.b)}${Math.abs(x.q)}`).join(' + ')} ${s} to ${legs.map(x => fmt(x.plan.r.stop)).filter((v, i, a) => a.indexOf(v) === i).join(' / ')}?`, [
+      ['Why', first.where.slice(first.where.indexOf('(') + 1, -1)],
+      ...legs.map(x => [`Now${two ? ` ${x.b === 'wb' ? 'WB' : 'TS'}` : ''}`, x.had != null ? `Stop at ${x.had.toFixed(2)}` : 'No stop'] as [string, string]),
+      ['Away', `${first.r.pct.toFixed(2)}% from ${p.last.toFixed(2)}`],
+      ...notes.map(n => ['Skipped', n] as [string, string]),
+      ['Account', fixture ? 'Sample' : acctLine()],
     ], 'Set stop', false))) return;
-    if (fixture) { setFlash(`Sample mode · stop ${s} at ${plan.where} (not sent)`); return; }
+    if (fixture) { setFlash(`Sample mode · stop ${s} at ${first.where} (not sent)`); return; }
     const now = piRef.current;
     if (now?.sym !== s || now.last == null) { setFlash('Ticker changed — not sent'); return; }
-    await hot({ symbol: s, intent: 'sl', at: r.stop, price: now.last, smart: { side: r.side, names: kind ? [`${kind}: ${r.names.join(' + ')}`] : r.names, atrs: r.atrs, pct: r.pct, tf: p.tf, avg: pos?.avg ?? null, qty: q } }, `Stop ${s} at ${plan.where}…`);
+    await hot(legs.map(x => {
+      const { r, kind } = x.plan;
+      return { b: x.b, body: { symbol: s, intent: 'sl', at: r.stop, price: now.last, smart: { side: r.side, names: kind ? [`${kind}: ${r.names.join(' + ')}`] : r.names, atrs: r.atrs, pct: r.pct, tf: p.tf, avg: x.avg, qty: x.q } } };
+    }), `Stop ${s}…`);
   };
   const [alertTab, setAlertTab] = useState<(typeof ALERT_TABS)[number][0]>('sum');
 
@@ -395,10 +424,12 @@ export default function PhoneApp() {
                 </div>
                 <div className="sticky bottom-0 flex items-center gap-1.5 bg-[var(--bg)] px-3 pb-1.5 pt-1">
                   {tradeOpen ? <>
-                    <button onClick={() => pickBroker(broker === 'wb' ? 'ts' : 'wb')} aria-label={`Trading at ${BROKER_NAME[broker]} — tap to switch`} title={`Trading at ${BROKER_NAME[broker]} — tap to switch`}
-                      className={`h-7 w-11 shrink-0 rounded-md text-[11px] font-bold ${broker === 'wb' ? 'bg-[var(--warn)] text-black' : 'border border-[var(--line)] text-[var(--muted)]'}`}>{broker === 'wb' ? 'WB' : 'TS'}</button>
-                    <input ref={qtyRef} inputMode="numeric" enterKeyHint="done" value={qty} onChange={e => setQty(e.target.value)} placeholder="Qty" aria-label="Quantity" style={{ height: 28, borderRadius: 6 }}
-                      className="h-7 w-14 shrink-0 rounded-md border border-[var(--line)] bg-[var(--raise)] px-1 text-center text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" />
+                    <button onClick={() => pickBroker(tabB === 'ts' ? 'wb' : tabB === 'wb' ? 'both' : 'ts')} aria-label={`Trading at ${both ? 'TradeStation and Webull' : BROKER_NAME[broker]} — tap to switch`} title="TS → WB → TS+WB"
+                      className={`h-7 ${both ? 'w-14' : 'w-11'} shrink-0 rounded-md text-[11px] font-bold ${both ? 'bg-[var(--down)] text-white' : broker === 'wb' ? 'bg-[var(--warn)] text-black' : 'border border-[var(--line)] text-[var(--muted)]'}`}>{both ? 'TS+WB' : broker === 'wb' ? 'WB' : 'TS'}</button>
+                    <input ref={qtyRef} inputMode="numeric" enterKeyHint="done" value={qty} onChange={e => setQty(e.target.value)} placeholder={both ? 'TS' : 'Qty'} aria-label={both ? 'TradeStation quantity' : 'Quantity'} style={{ height: 28, borderRadius: 6 }}
+                      className={`h-7 ${both ? 'w-11' : 'w-14'} shrink-0 rounded-md border border-[var(--line)] bg-[var(--raise)] px-1 text-center text-[12px] tabular-nums outline-none focus:border-[var(--accent)]`} />
+                    {both && <input inputMode="numeric" enterKeyHint="done" value={wbQty} onChange={e => setWbQty(e.target.value)} placeholder="WB" aria-label="Webull quantity" style={{ height: 28, borderRadius: 6 }}
+                      className="h-7 w-11 shrink-0 rounded-md border border-[var(--warn)] bg-[var(--raise)] px-1 text-center text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" />}
                     <button onClick={() => fastTrade('buy')} className="h-7 flex-1 rounded-md bg-[var(--up)] text-[12px] font-semibold text-white">Buy</button>
                     <button onClick={() => fastTrade('sell')} className="h-7 flex-1 rounded-md bg-[var(--down)] text-[12px] font-semibold text-white">Sell</button>
                     <button onClick={fastStop} title="Set or tighten the stop (the big chart's Shift-P)" className="h-7 flex-1 rounded-md border border-[var(--warn)] text-[12px] font-semibold text-[var(--warn)]">Stop</button>

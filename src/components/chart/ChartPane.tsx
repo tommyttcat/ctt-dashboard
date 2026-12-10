@@ -375,7 +375,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
      a dashed line per order at its limit / stop, pending included, and a solid line at the position's average. */
   const [broker, setBroker] = useState<BrokerState>({ orders: [], positions: [] });
   useEffect(() => subscribeBroker(setBroker), []);
-  const trailing = !!useSyncExternalStore(subscribeTrails, getTrails, serverTrails)[sym];
+  const trailsNow = useSyncExternalStore(subscribeTrails, getTrails, serverTrails), trailing = !!(trailsNow[sym] || trailsNow[`${sym}|wb`]);
   // `o`: the working order a line stands for, so a drag can move it (owner, 1 Dec 2026: "slidable in the chart").
   const brokerLines = useRef<{ s: ISeriesApi<SeriesType>; l: ReturnType<ISeriesApi<SeriesType>['createPriceLine']>; price: number; o?: { id: string; side: string; type: string; limit: number | null; stop: number | null } }[]>([]);
   const [rangeTick, setRangeTick] = useState(0);
