@@ -378,7 +378,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {head}
-      {live && !d.maxOrderUsd && <p className="shrink-0 text-[11px] text-[var(--down)]">Opening orders are off: TS_MAX_ORDER_USD is not set.</p>}
+      {live && !d.maxOrderUsd && <p className="shrink-0 text-[11px] text-[var(--down)]">Opening orders are off: {d.broker === 'webull' ? 'WEBULL_MAX_ORDER_USD' : 'TS_MAX_ORDER_USD'} is not set.</p>}
       {/* On a short window this part scrolls, never the ticket under it. */}
       <div className="min-h-0 shrink space-y-2 overflow-y-auto overscroll-contain">
       {/* Account */}
