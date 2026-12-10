@@ -56,7 +56,8 @@ import { regimeColor, regimeWord } from '@/lib/chart/regime';
 import { stageHex } from '@/lib/indicators/stage';
 import { poll } from '@/lib/poll';
 import type { AlertStore } from '@/lib/chart/drawings';
-import { squeeze, fmtShares, type FloatInfo } from '@/lib/chart/squeeze';
+import { squeeze, fmtShares } from '@/lib/chart/squeeze';
+import { useFloat } from '@/components/chart/useFloat';
 import { AlertToasts, useAlertFiring } from '@/components/chart/AlertToasts';
 import { IndicatorDialog, LayerDialog, SettingsDialog, newInst, type StudyInst } from './studiesUi';
 import { cleanLooks, LAYER_PARTS, type Looks } from '@/lib/chart/look';
@@ -461,16 +462,7 @@ export default function CttChart() {
     return () => { stale = true; };
   }, [rSym, fixture]);
   /* FLOAT tile (owner, 10 Dec 2026): float + short interest (api/admin/chart/float, browser-cached a day), coloured by squeeze odds. */
-  const [floatInfo, setFloatInfo] = useState<(FloatInfo & { s: string }) | null>(null);
-  useEffect(() => {
-    if (fixture || isBreadthSym(rSym) || /^(BTC|ETH)/.test(rSym)) return;   // nothing to fetch; `fl` below shows no float for them
-    let stale = false;
-    fetch(`/api/admin/chart/float?s=${encodeURIComponent(rSym)}`).then(r => (r.ok ? r.json() : null))
-      .then(j => { if (!stale) setFloatInfo(j && !j.error ? { s: rSym, float: j.float ?? null, floatIsOutstanding: !!j.floatIsOutstanding, shortShares: j.shortShares ?? null, daysToCover: j.daysToCover ?? null, shortDate: j.shortDate ?? null } : null); }).catch(() => {});
-    return () => { stale = true; };
-  }, [rSym, fixture]);
-  const fl: FloatInfo | null = fixture ? { float: 8.2e6, floatIsOutstanding: false, shortShares: 2.1e6, daysToCover: 4.1, shortDate: '2026-11-28' }
-    : floatInfo && floatInfo.s === rSym ? floatInfo : null;
+  const fl = useFloat(rSym, fixture, isBreadthSym(rSym));
   const sq = squeeze(fl, rpi?.volToday ?? null);
   const mcapNow = coInfo && coInfo.s === rSym ? (coInfo.shares && rpi?.last ? coInfo.shares * rpi.last : coInfo.mcap) : null;
   /* The charted ticker's news (owner, 1 Dec 2026): headlines, press releases and analyst moves from FMP

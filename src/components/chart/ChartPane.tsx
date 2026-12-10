@@ -1068,7 +1068,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     /* Price gaps, lightly shaded (lib/chart/gaps; owner, 4 Dec 2026): intraday charts show the DAILY gaps ("from higher time
        frames but show on lower timeframes"); daily and weekly charts show their own. A CTT layer ("make it a layer"): on unless
        switched off (charts saved before it existed have no setting), colours in LAYER_PARTS.gaps. */
-    const gapCol = (up: boolean) => (up ? lk('gapU', 'rgba(61,220,151,0.02)') : lk('gapD', 'rgba(240,86,106,0.02)'));
+    const gapCol = (up: boolean) => (up ? lk('gapU', 'rgba(61,220,151,0.045)') : lk('gapD', 'rgba(240,86,106,0.045)'));
     if (toggles.gaps === false) { /* switched off */ }
     else if (isDaily) for (const g of findGaps(shown)) shapes.push({ kind: 'rect', t1: g.from, t2: g.to, p1: g.hi, p2: g.lo, color: gapCol(g.up) });
     else if (!CRYPTO.test(sym)) for (const g of dailyGapsOn(view, daily, etClock)) shapes.push({ kind: 'rect', t1: shown[g.from].t, t2: shown[g.to].t, p1: g.hi, p2: g.lo, color: gapCol(g.up) });

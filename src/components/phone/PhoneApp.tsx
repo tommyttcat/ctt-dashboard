@@ -31,6 +31,8 @@ import { stageHex } from '@/lib/indicators/stage';
 import { VPCI_TONE_COLOR } from '@/lib/chart/vpci';
 import type { AlertStore } from '@/lib/chart/drawings';
 import { AlertToasts, useAlertFiring } from '@/components/chart/AlertToasts';
+import { useFloat } from '@/components/chart/useFloat';
+import { squeeze, fmtShares } from '@/lib/chart/squeeze';
 import type { StreetItem } from '@/lib/news/street';
 import { ConfirmHost, ask } from './confirm';
 
@@ -147,6 +149,9 @@ export default function PhoneApp() {
   const [bus] = useState(createPaneBus);
   const [info, setInfo] = useState<PaneInfo | null>(null);
   const pi = info && info.sym === sym ? info : null;
+  /* Float + squeeze odds, as on the big chart's FLOAT tile (owner, 10 Dec 2026: "add float to the phone too"). */
+  const fl = useFloat(ready ? sym : '', fixture);
+  const sq = squeeze(fl, pi?.volToday ?? null);
   const up = pi?.chg == null || pi.chg >= 0;
   const [tipKey, setTipKey] = useState<string | null>(null);
   useEffect(() => { setTipKey(null); }, [sym, tab]);
@@ -374,6 +379,8 @@ export default function PhoneApp() {
                   <Line k="Scans" v={!pi?.ctx ? 'Loading…' : pi.ctx.hits.length === 0 ? 'Not on any list today' : pi.ctx.hits.map(h => `${h.label}${h.tier ? ` ${h.tier}` : ''} ${h.checks.filter(c => c[1]).length}/${h.checks.length}`).join(' · ')}
                     color={pi?.ctx?.hits[0]?.tier === 'green' ? 'var(--up)' : pi?.ctx?.hits[0]?.tier === 'yellow' ? 'var(--warn)' : undefined} />
                   <Line k="RS · Stage" v={<>{pi?.ctx?.rs ?? '—'} · <span style={{ color: pi?.stage ? stageHex(pi.stage.label) : undefined }}>{pi?.stage?.short || '—'}</span></>} />
+                  <Line k="Float" color={sq.tone === 'high' ? 'var(--up)' : sq.tone === 'some' ? 'var(--warn)' : undefined}
+                    v={!fl?.float ? '—' : [`${fmtShares(fl.float)}${fl.floatIsOutstanding ? '*' : ''}`, sq.shortPct != null ? `short ${sq.shortPct.toFixed(0)}%` : '', fl.daysToCover != null ? `${fl.daysToCover.toFixed(1)}d` : '', sq.rotation != null && sq.rotation >= 0.5 ? `${sq.rotation.toFixed(1)}× traded` : ''].filter(Boolean).join(' · ')} />
                   {head && (head.url
                     ? <a href={head.url} target="_blank" rel="noopener noreferrer" className="block border-t border-[var(--line)] pt-1.5 text-[12px] leading-[1.4] line-clamp-2"><span className="text-[var(--muted)]">{ago(head.publishedUtc)} · </span>{head.title}</a>
                     : <p className="border-t border-[var(--line)] pt-1.5 text-[12px] leading-[1.4] line-clamp-2"><span className="text-[var(--muted)]">{ago(head.publishedUtc)} · </span>{head.title}</p>)}
