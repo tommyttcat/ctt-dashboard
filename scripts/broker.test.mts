@@ -159,5 +159,17 @@ held = 0; r = await key({ intent: 'buy', qty: 1, smart }); assert.ok(!r.ok && !s
   eq(T.pendingLongs([f('Buy', 200, 33.7, '2026-12-09T20:47:00Z'), f('Sell', 200, 33.9, '2026-12-09T20:47:30Z'), f('Buy', 100, 34, '2026-12-09T20:48:45Z'), f('Buy', 100, 34.2, '2026-12-09T20:48:48Z')], new Set(), now), [{ symbol: 'SOXL', qty: 200, avg: 34.1, ageMs: 2000 }]);
   eq(T.pendingLongs([f('SellShort', 200, 33.7, '2026-12-09T20:48:47Z'), f('Buy', 200, 33.7, '2026-12-09T20:48:47Z', 'ACK')], new Set(), now), []);   // shorts and working orders: never
 }
+// A stop pressed before TradeStation's positions list posts a fresh buy: placed on the fill's shares (10 Dec 2026). Exits only.
+{
+  const fill = (act: string, q: number, agoMs: number) => ({ OrderID: String(500 + q), Status: 'FLL', OrderType: 'Limit', FilledPrice: '49.9', ClosedDateTime: new RealDate(Date.now() - agoMs).toISOString(), Legs: [{ Symbol: 'ABC', BuyOrSell: act, QuantityOrdered: String(q), ExecQuantity: String(q) }] });
+  held = 0; orders = [fill('Buy', 100, 5_000)];
+  r = await key({ intent: 'sl', at: 45 }); assert.ok(r.ok && /posting the fill/.test(r.message), r.message);
+  eq([sent[0].TradeAction, sent[0].Quantity, sent[0].OrderType], ['SELL', '100', 'StopMarket']);
+  r = await key({ intent: 'sl', at: 45, smart }); assert.ok(r.ok, r.message);
+  orders = [fill('Buy', 100, 9_000), fill('Sell', 60, 3_000)]; r = await key({ intent: 'sl', at: 45 }); assert.ok(!r.ok && /No ABC position/.test(r.message) && !sent.length);   // sold since: no guess
+  orders = [fill('Buy', 100, 120_000)]; r = await key({ intent: 'sl', at: 45 }); assert.ok(!r.ok && !sent.length);   // too old to be a lag
+  orders = [fill('Buy', 100, 5_000)]; r = await key({ intent: 'flatten' }); assert.ok(/No ABC position/.test(r.message) && !sent.length);   // flatten still reads TradeStation's positions only
+  orders = []; held = 0;
+}
 console.log('broker: ok');
 process.exit(0);

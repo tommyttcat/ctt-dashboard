@@ -87,14 +87,23 @@ export function thinHistory(points: [number, number][], now: number): [number, n
 async function openOrders(sym?: string): Promise<TsOrder[]> {
   return workingOf((await api<{ Orders?: Row[] }>(`/brokerage/accounts/${await acct()}/orders`)).Orders ?? [], sym);
 }
+/** Shares held, or — when TradeStation's positions list hasn't posted a fresh buy yet — the shares that buy filled (owner, 10 Dec
+ *  2026: a stop pressed right after a fill was refused "No SOXL position"). Stops and take-profits only: never an entry or flatten. */
+async function heldOrFilled(sym: string, posted: number): Promise<{ qty: number; fromFill: boolean }> {
+  if (posted) return { qty: posted, fromFill: false };
+  const raw = (await api<{ Orders?: Row[] }>(`/brokerage/accounts/${await acct()}/orders`)).Orders ?? [];
+  const f = pendingLongs(raw, new Set(), Date.now()).find(x => x.symbol === sym);
+  return f ? { qty: f.qty, fromFill: true } : { qty: 0, fromFill: false };
+}
 const workingOf = (raw: Row[], sym?: string) => raw.map(toOrder).filter((o): o is TsOrder => !!o && (!sym || o.symbol === sym));
 
 /** TradeStation's positions list can trail a fill by 10 s or more while its order list shows the fill at once (owner, 9 Dec 2026:
- *  "still slow after the fill"). A long opened from flat in the last 30 s that the positions list doesn't have yet is shown from
+ *  "still slow after the fill"). A long opened from flat in the last 60 s that the positions list doesn't have yet is shown from
  *  the fills themselves (pending) until the list catches up. Longs from flat only: buys after the ticker's last sell, nothing
  *  held, so it can't invent a short or hide an exit. Display only: the order paths still read TradeStation's own positions. */
 export type PendingPos = { symbol: string; qty: number; avg: number; ageMs: number };
-export function pendingLongs(raw: Row[], held: Set<string>, now: number, windowMs = 30_000): PendingPos[] {
+export const LAG_MS = 60_000;
+export function pendingLongs(raw: Row[], held: Set<string>, now: number, windowMs = LAG_MS): PendingPos[] {
   const by = new Map<string, { buys: { q: number; p: number; t: number }[]; lastSell: number }>();
   for (const o of raw) {
     const st = String(o.Status ?? '').toUpperCase();
@@ -261,7 +270,11 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
       if (!ref) return no(`Couldn't confirm ${sym}'s price with TradeStation — not sent`);
       if (Math.abs(last - ref) / ref > 0.01) return no(`${sym} chart price ${last.toFixed(2)} ≠ TradeStation last ${ref.toFixed(2)} — not sent (reload the chart)`);
     }
-    const held = pos.qty, long = held > 0;
+    const exitOnly = intent === 'sl' || intent === 'tp';
+    const { qty: held, fromFill } = exitOnly ? await heldOrFilled(sym, pos.qty) : { qty: pos.qty, fromFill: false };
+    if (fromFill) console.log('[ts/lag] stop on a fill not yet in positions', sym, held);
+    const long = held > 0;
+    const posting = fromFill ? ' · TradeStation still posting the fill' : '';
     const exitSide: OrderSide = long ? 'sell' : 'buy', exitAction: Action = long ? 'SELL' : 'BUYTOCOVER';
 
     if (intent === 'flatten') {
@@ -300,7 +313,7 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
           const j = await api<{ Error?: string; Message?: string }>(`/orderexecution/orders/${encodeURIComponent(lone.id)}`, { method: 'PUT', body: JSON.stringify({ StopPrice: px(at) }) });
           if (j?.Error) throw new Error(j.Message || j.Error);
           console.log('[ts/move]', tsEnv(), sym, px(at), lone.id);
-          return { ok: true, message: `${tag()}${name} ${Math.abs(held)} ${sym} @ ${at.toFixed(2)}${rth ? '' : ' · works from the open'}` };
+          return { ok: true, message: `${tag()}${name} ${Math.abs(held)} ${sym} @ ${at.toFixed(2)}${rth ? '' : ' · works from the open'}${posting}` };
         } catch (e) {
           console.error('[ts/move] refused', sym, (e as Error).message.slice(0, 200));
           working2 = (await openOrders(sym)).filter(o => o.side === exitSide);
@@ -309,7 +322,8 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
       const sl = exit === 'sl' ? at : exits.find(o => o.type === 'stop' || o.type === 'stop_limit')?.stop ?? null;
       const tp = exit === 'tp' ? at : exits.find(o => o.type === 'limit')?.limit ?? null;
       await cancelAll(working2, sym);
-      const left = Math.abs((await position(sym)).qty);
+      // Read again: a stop may have filled meanwhile. Still unposted → the fill's shares (fresh buys only, never after a sell).
+      const left = Math.abs((await heldOrFilled(sym, (await position(sym)).qty)).qty);
       if (!left) return no(`The ${sym} position closed while its orders were being replaced`);
       const slBody = sl != null ? orderBody(acctId, sym, exitAction, left, { type: 'stop', stop: sl, duration: 'GTC' }) : null;
       const tpBody = tp != null ? orderBody(acctId, sym, exitAction, left, { type: 'limit', limit: tp, duration: 'GTC' }) : null;
@@ -319,7 +333,7 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
         // The old exits are already cancelled: say plainly that nothing protects the position now.
         return no(`${name} failed: ${(e as Error).message}${exits.length ? ` · your earlier exit order${exits.length > 1 ? 's were' : ' was'} cancelled, so ${sym} has NO exit order now` : ''}`);
       }
-      return { ok: true, message: `${tag()}${name} ${left} ${sym} @ ${at.toFixed(2)}${slBody && tpBody ? ` · paired with ${exit === 'sl' ? `TP ${px(tp as number)}` : `SL ${px(sl as number)}`}` : ''}${rth ? '' : ' · works from the open'}` };
+      return { ok: true, message: `${tag()}${name} ${left} ${sym} @ ${at.toFixed(2)}${slBody && tpBody ? ` · paired with ${exit === 'sl' ? `TP ${px(tp as number)}` : `SL ${px(sl as number)}`}` : ''}${rth ? '' : ' · works from the open'}${posting}` };
     }
 
     const qty = Number(b.qty);
