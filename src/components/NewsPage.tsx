@@ -704,7 +704,7 @@ export default function NewsPage({ embedded = false }: { embedded?: boolean } = 
               {body}
 
               <div className="text-center text-[10px] text-slate-600 pt-10 pb-4 px-4">
-                Confluence Trading Tools LLC © {new Date().getFullYear()} • Not investment advice. • <a href="mailto:info@confluencetradingtools.com" className="text-slate-500 hover:text-slate-400" style={{ textDecoration: 'none' }}>info@confluencetradingtools.com</a>
+                Confluence Trading Tools LLC © {new Date().getFullYear()} • Not investment advice.
               </div>
             </div>
             <HelpModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />

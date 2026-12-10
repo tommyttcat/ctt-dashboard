@@ -263,10 +263,7 @@ export default function PricingPage() {
       {/* Footer */}
       <div className="max-w-2xl mx-auto px-4 pb-16 text-center">
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-          All plans include a 14-day free trial. Cancel anytime. Questions? Email{' '}
-          <a href="mailto:info@confluencetradingtools.com" style={{ color: '#818cf8', textDecoration: 'none' }}>
-            info@confluencetradingtools.com
-          </a>
+          All plans include a 14-day free trial. Cancel anytime.
         </p>
         <p className="text-[10px] mt-3" style={{ color: 'var(--text-muted)', opacity: 0.6 }}>
           &copy; 2026 Confluence Trading Tools LLC

@@ -7,12 +7,12 @@ import { SIGNUPS_CLOSED } from '@/lib/signups';
 const ERRORS: Record<string, string> = {
   'missing-token': 'Invalid sign-in link.',
   'invalid-or-expired': 'This link has expired. Request a new one below.',
-  'account-inactive': 'Your account is not active. Contact us at info@confluencetradingtools.com.',
+  'account-inactive': 'Your account is not active.',
 };
 
 const INFOS: Record<string, string> = {
   'email-only': 'Your subscription is email-only. Reports are delivered straight to your inbox — no login needed.',
-  'trial-expired': 'Your free trial has ended. Email info@confluencetradingtools.com to upgrade your access.',
+  'trial-expired': 'Your free trial has ended.',
 };
 
 export default function LoginPage() {

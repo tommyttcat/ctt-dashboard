@@ -219,12 +219,6 @@ function WelcomeContent() {
           >
             Manage Subscription
           </button>
-          <p className="text-xs mt-3" style={{ color: 'var(--text-muted)' }}>
-            Questions? Email{' '}
-            <a href="mailto:info@confluencetradingtools.com" className="font-medium" style={{ color: '#818cf8', textDecoration: 'none' }}>
-              info@confluencetradingtools.com
-            </a>
-          </p>
           <p className="text-[10px] mt-3" style={{ color: 'var(--text-muted)', opacity: 0.6 }}>
             &copy; 2026 Confluence Trading Tools LLC
           </p>
