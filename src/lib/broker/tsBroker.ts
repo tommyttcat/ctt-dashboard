@@ -95,6 +95,20 @@ async function heldOrFilled(sym: string, posted: number): Promise<{ qty: number;
   const f = pendingLongs(raw, new Set(), Date.now()).find(x => x.symbol === sym);
   return f ? { qty: f.qty, fromFill: true } : { qty: 0, fromFill: false };
 }
+/** Fills in the last 60 s, for the panel to take an exit off a position TradeStation's positions list hasn't updated yet
+ *  (lib/broker/exitLag). Buy and buy-to-cover → buy; sell and sell short → sell. */
+export function recentFills(raw: Row[], now: number, windowMs = LAG_MS) {
+  const out: { id: string; symbol: string; side: 'buy' | 'sell'; qty: number; at: number }[] = [];
+  for (const o of raw) {
+    const st = String(o.Status ?? '').toUpperCase();
+    if (st !== 'FLL' && st !== 'FLP') continue;
+    const leg = (Array.isArray(o.Legs) ? o.Legs[0] : null) as Row | null;
+    const symbol = String(leg?.Symbol ?? o.Symbol ?? '').toUpperCase(), qty = num(leg?.ExecQuantity) ?? 0, at = Date.parse(String(o.ClosedDateTime ?? ''));
+    if (!symbol || !(qty > 0) || !Number.isFinite(at) || now - at > windowMs || !o.OrderID) continue;
+    out.push({ id: String(o.OrderID), symbol, side: /^buy/i.test(String(leg?.BuyOrSell ?? '')) ? 'buy' : 'sell', qty, at });
+  }
+  return out;
+}
 const workingOf = (raw: Row[], sym?: string) => raw.map(toOrder).filter((o): o is TsOrder => !!o && (!sym || o.symbol === sym));
 
 /** TradeStation's positions list can trail a fill by 10 s or more while its order list shows the fill at once (owner, 9 Dec 2026:
@@ -141,7 +155,7 @@ async function openingEquity(a: string): Promise<number | null> {
 
 /** The whole Trade panel, in the Alpaca route's shape. */
 export async function tsSnapshot() {
-  const a = await acct(), env = tsEnv();
+  const a = await acct(), env = tsEnv(), began = Date.now();
   const [bal, pos, ordRaw, open] = await Promise.all([
     api<{ Balances?: Row[]; Errors?: Row[] }>(`/brokerage/accounts/${a}/balances`),
     api<{ Positions?: Row[] }>(`/brokerage/accounts/${a}/positions`), api<{ Orders?: Row[] }>(`/brokerage/accounts/${a}/orders`).then(j => j.Orders ?? []), openingEquity(a),
@@ -155,11 +169,16 @@ export async function tsSnapshot() {
   }).filter(p => p.symbol && p.qty);
   const pending = pendingLongs(ordRaw, new Set(held.map(p => p.symbol)), Date.now());
   for (const p of pending) console.log('[ts/lag]', p.symbol, p.qty, `filled ${Math.round(p.ageMs / 100) / 10}s ago, not in TradeStation's positions yet`);
+  const fills = recentFills(ordRaw, Date.now());
+  // Evidence for the exit lag (10 Dec 2026): an exit fill while the list still shows the ticker, and orders stuck cancelling.
+  for (const f of fills) { const h = held.find(p => p.symbol === f.symbol); if (h && (h.qty > 0) === (f.side === 'sell')) console.log('[ts/lag] exit', f.symbol, f.side, f.qty, `filled ${Math.round((Date.now() - f.at) / 100) / 10}s ago; positions show ${h.qty}`); }
+  for (const o of orders) if (o.status === 'pending_cancel') console.log('[ts/lag] cancelling', o.symbol, o.id, o.type);
+  if (Date.now() - began > 1500) console.log('[ts/time] snapshot', `${Date.now() - began} ms`);
   return {
     configured: true, broker: 'tradestation', env, paper: env === 'sim', maxOrderUsd: maxUsd(), acctTail: decodeURIComponent(a).slice(-4),   // which account, on screen (3 Dec 2026)
     account: { equity, lastEquity: open ?? (equity != null && today != null ? equity - today : null), cash: num(b.CashBalance), buyingPower: num(b.BuyingPower), status: null, blocked: false },
     positions: [...held, ...pending.map(p => ({ symbol: p.symbol, qty: p.qty, side: 'long', avg: p.avg, last: p.avg, value: r2(p.qty * p.avg), pl: 0, plPct: 0, dayPl: null, pending: true }))],
-    orders,
+    orders, fills,
   };
 }
 

@@ -171,5 +171,10 @@ held = 0; r = await key({ intent: 'buy', qty: 1, smart }); assert.ok(!r.ok && !s
   orders = [fill('Buy', 100, 5_000)]; r = await key({ intent: 'flatten' }); assert.ok(/No ABC position/.test(r.message) && !sent.length);   // flatten still reads TradeStation's positions only
   orders = []; held = 0;
 }
+// Fills for the panel's exit-lag correction: last 60 s only, buy-to-cover counts as a buy, working orders never.
+{
+  const now = Date.now(), f = (id: string, act: string, agoMs: number, st = 'FLL') => ({ OrderID: id, Status: st, ClosedDateTime: new RealDate(now - agoMs).toISOString(), Legs: [{ Symbol: 'ABC', BuyOrSell: act, ExecQuantity: '100' }] });
+  eq(T.recentFills([f('1', 'Sell', 2_000), f('2', 'BuyToCover', 3_000), f('3', 'Sell', 90_000), f('4', 'Sell', 1_000, 'ACK')], now).map(x => [x.id, x.side]), [['1', 'sell'], ['2', 'buy']]);
+}
 console.log('broker: ok');
 process.exit(0);

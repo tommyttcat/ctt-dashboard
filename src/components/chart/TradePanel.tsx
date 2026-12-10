@@ -12,6 +12,7 @@ import EquityLine from './EquityLine';
 import ConnectTradeStation from './ConnectTradeStation';
 import { publishAcct, publishBroker, publishPl } from '@/lib/chart/brokerBus';
 import type { LivePos } from '@/lib/broker/streamParse';
+import { ExitLag, type Fill } from '@/lib/broker/exitLag';
 import { setSmartPrefs } from '@/lib/chart/smartPrefs';
 import { subscribeTick } from '@/lib/chart/liveTicks';
 import { getQty, setQty as keepQty } from '@/lib/chart/hotQty';
@@ -19,9 +20,9 @@ import { FillWatch, StopWatch } from '@/lib/chart/fills';
 import { armFillSound, playFill, playStopMove } from '@/lib/chart/fillSound';
 
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
-type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null; pending?: boolean };   // pending: from the fill, before TradeStation's positions list posts it (lib/broker/tsBroker pendingLongs)
+type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null; pending?: boolean; closing?: boolean };   // closing: an exit filled, TradeStation's list not caught up (lib/broker/exitLag)   // pending: from the fill, before TradeStation's positions list posts it (lib/broker/tsBroker pendingLongs)
 type Ord = { id: string; symbol: string; side: string; qty: number | null; filled: number | null; type: string; limit: number | null; stop: number | null; tif: string; ext: boolean; status: string };
-type Data = { build?: string; configured: boolean; broker?: string; env?: string; connected?: boolean; maxOrderUsd?: number | null; acctTail?: string; error?: string; account?: Acct; positions?: Pos[]; orders?: Ord[] };
+type Data = { build?: string; configured: boolean; broker?: string; env?: string; connected?: boolean; maxOrderUsd?: number | null; acctTail?: string; error?: string; account?: Acct; positions?: Pos[]; orders?: Ord[]; fills?: Fill[] };
 
 const money = (v: number | null | undefined, dp = 2) => (v == null ? '—' : `${v < 0 ? '−' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })}`);
 const signed = (v: number | null | undefined) => (v == null ? '—' : `${v >= 0 ? '+' : '−'}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
@@ -67,10 +68,30 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   useEffect(() => (fixture ? undefined : armFillSound()), [fixture]);
 
   const sig = useRef(''), dRef = useRef<Data | undefined>(undefined), burst = useRef<{ base: string; until: number; t: ReturnType<typeof setTimeout> | null } | null>(null);
+  const seqRef = useRef({ sent: 0, shown: 0 }), exitLag = useRef<ExitLag | null>(null);
   const load = useCallback(() => {
     if (fixture) return;
-    const began = Date.now();
-    fetch('/api/admin/broker', { cache: 'no-store' }).then(r => r.json()).then((j: Data) => {
+    const began = Date.now(), seq = ++seqRef.current.sent;
+    fetch('/api/admin/broker', { cache: 'no-store' }).then(r => r.json()).then((raw: Data) => {
+      // Reads overlap after an order: an older answer arriving last must not undo a newer one.
+      if (seq < seqRef.current.shown) return;
+      seqRef.current.shown = seq;
+      let j = raw;
+      if (raw.account && raw.positions) {
+        const adj = (exitLag.current ??= new ExitLag()).apply(new Map(raw.positions.map(p => [p.symbol, p.qty ?? 0])), raw.fills ?? []);
+        if (adj.size) j = {
+          ...raw,
+          positions: raw.positions.flatMap(p => {
+            const n = adj.get(p.symbol);
+            if (n == null) return [p];
+            if (!n || !p.qty) return [];
+            const f = n / p.qty;
+            return [{ ...p, qty: n, value: p.value != null ? p.value * f : null, pl: p.pl != null ? p.pl * f : null, dayPl: null, closing: true }];
+          }),
+          // Flat now: an exit order TradeStation is still cancelling is not drawn.
+          orders: (raw.orders ?? []).filter(o => !(adj.get(o.symbol) === 0 && o.status === 'pending_cancel')),
+        };
+      }
       setD(j);
       if (j.build) window.dispatchEvent(new CustomEvent('ctt-build', { detail: j.build }));   // NewVersion
       // The chart panes draw these as price lines (lib/chart/brokerBus).
@@ -339,7 +360,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
                 </div>
                 <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--muted)] tabular-nums">
                   <span className="min-w-0 truncate">
-                    {(p.qty ?? 0) < 0 ? 'Short' : 'Long'} {p.qty != null ? Math.abs(p.qty) : ''} @ {p.avg?.toFixed(2)}{p.pending ? ' · filled, TradeStation posting' : ''}
+                    {(p.qty ?? 0) < 0 ? 'Short' : 'Long'} {p.qty != null ? Math.abs(p.qty) : ''} @ {p.avg?.toFixed(2)}{p.pending ? ' · filled, TradeStation posting' : p.closing ? ' · part sold, TradeStation posting' : ''}
                     {working.map(o => ` · ${o.side === 'buy' ? 'Buy' : 'Sell'} ${(o.qty ?? 0) - (o.filled ?? 0)} ${o.type.replace('_', ' ')}${o.stop != null ? ` ${o.stop.toFixed(2)}` : ''}${o.limit != null ? ` ${o.limit.toFixed(2)}` : ''}${o.status === 'pending_cancel' ? ' (stuck cancelling — holds the shares)' : ''}`).join('')}
                   </span>
                   {/* Its own busy state (2 Dec 2026: closing BE greyed SOXL's Close too and read as "both tried to close"). */}
