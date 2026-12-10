@@ -226,6 +226,7 @@ export default function PhoneApp() {
   const broker = useSyncExternalStore(subscribeBrokerPick, getBroker, serverBroker);
   useEffect(() => { try { const v = localStorage.getItem('ctt_phone_broker'); if (isBroker(v)) setBroker(v); } catch { /* storage off */ } }, []);
   const pickBroker = useCallback((b: BrokerId) => { setBroker(b); try { localStorage.setItem('ctt_phone_broker', b); } catch { /* storage off */ } }, []);
+  useEffect(() => subscribeBrokerPick(() => setQtyRaw(getQty())), []);   // each broker keeps its own shares (lib/chart/hotQty)
   const acctLine = () => { const a = getAcct(); return a && a.startsWith(BROKER_NAME[getBroker()]) ? a : `${BROKER_NAME[getBroker()]} LIVE`; };
   const hot = async (body: Record<string, unknown>, doing: string) => {
     if (Date.now() - sentAt.current < 1000) { setFlash('Wait a second between orders'); return; }

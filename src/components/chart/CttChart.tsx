@@ -823,7 +823,7 @@ export default function CttChart() {
           if (v) {
             setQty(winRef.current, v);
             window.dispatchEvent(new CustomEvent('ctt-broker-refresh', { detail: 'prefs' }));   // not an order: TradePanel skips its quick looks
-            setFlash(`This window’s hotkey shares: ${Number(v).toLocaleString()}`);
+            setFlash(`This window’s ${getBroker() === 'wb' ? 'Webull' : 'TradeStation'} hotkey shares: ${Number(v).toLocaleString()}`);
           }
         }
         return;
