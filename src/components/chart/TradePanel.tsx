@@ -273,10 +273,11 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   // Which account this is, always in sight: real money reads LIVE in red.
   const live = d?.env === 'live' || broker === 'wb' || both, where = d ? brokerLabel(d) : broker === 'wb' ? 'Webull LIVE' : 'TradeStation';
   // Short on screen (owner, 10 Dec 2026: "label it TS and WB", "this can be smaller"); the full name stays in the hover.
-  const short = (both ? 'TS+WB ' : '') + where.replace('TradeStation', 'TS').replace('Webull', 'WB').replace(' practice', ' SIM');
+  // Both mode reads "TS+WB LIVE" alone; each account then gets its own line below (owner, 10 Dec 2026: "both are selected but it show WB live").
+  const short = both ? 'TS+WB LIVE' : where.replace('TradeStation', 'TS').replace('Webull', 'WB').replace(' practice', ' SIM');
   const head = (
     <h3 title={live ? `${broker === 'wb' ? 'Webull' : 'TradeStation'} live account: real money` : 'Simulated money'} className="mb-1 flex shrink-0 items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">
-      Trade<span title={`${where}${d?.acctTail ? ` ··${d.acctTail}` : ''}`} className={`whitespace-nowrap text-[9px] tracking-[0.08em] ${live ? 'rounded bg-[var(--down)] px-1 leading-[14px] text-white' : ''}`}>{live ? short : `· ${short}`}{d?.acctTail ? ` ··${d.acctTail}` : ''}</span>
+      Trade<span title={both ? 'Hotkeys go to TradeStation AND Webull: real money at both' : `${where}${d?.acctTail ? ` ··${d.acctTail}` : ''}`} className={`whitespace-nowrap text-[9px] tracking-[0.08em] ${live ? 'rounded bg-[var(--down)] px-1 leading-[14px] text-white' : ''}`}>{live ? short : `· ${short}`}{!both && d?.acctTail ? ` ··${d.acctTail}` : ''}</span>
       {onBroker && !fixture && (
         <span className="ml-auto flex overflow-hidden rounded border border-[var(--line)] normal-case tracking-normal" title="This chart tab's broker. Each tab keeps its own.">
           {(bothOk ? ['ts', 'wb', 'both'] as const : ['ts', 'wb'] as const).map(b => (
@@ -400,14 +401,23 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {head}
-      {both && (
-        <p className="shrink-0 truncate rounded bg-[var(--raise)] px-1.5 py-0.5 text-[11px] tabular-nums" title="Webull, read every 15 s. The panel below is TradeStation's; the hotkeys go to both.">
-          <b className="text-[var(--warn)]">WB</b>{wbSide?.tail ? ` ··${wbSide.tail}` : ''} · {wbSide ? money(wbSide.equity, 0) : '…'}
-          {wbSide && (wbSide.pos.length
-            ? wbSide.pos.map(x => <span key={x.symbol}> · <b>{x.symbol}</b> {x.qty > 0 ? 'L' : 'S'} {Math.abs(x.qty)}{x.avg != null ? ` @ ${x.avg.toFixed(2)}` : ''}{x.pl != null ? <span className={x.pl >= 0 ? 'text-[var(--up)]' : 'text-[var(--down)]'}> {money(x.pl)}</span> : null}</span>)
-            : ' · flat')}
-        </p>
-      )}
+      {both && (() => {
+        // One line per account, the same shape: TradeStation from this panel's own read, Webull from its 15-second read.
+        type P = { symbol: string; qty: number | null; avg: number | null; pl: number | null };
+        const row = (tag: string, color: string, tail: string | null | undefined, equity: number | null | undefined, pos: P[] | null, title: string) => (
+          <p className="shrink-0 truncate rounded bg-[var(--raise)] px-1.5 py-0.5 text-[11px] tabular-nums" title={title}>
+            <b className={color}>{tag}</b>{tail ? ` ··${tail}` : ''} · {pos ? money(equity, 0) : '…'}
+            {pos && (pos.filter(x => x.qty).length
+              ? pos.filter(x => x.qty).map(x => <span key={x.symbol}> · <b>{x.symbol}</b> {x.qty! > 0 ? 'L' : 'S'} {Math.abs(x.qty!)}{x.avg != null ? ` @ ${x.avg.toFixed(2)}` : ''}{x.pl != null ? <span className={x.pl >= 0 ? 'text-[var(--up)]' : 'text-[var(--down)]'}> {money(x.pl)}</span> : null}</span>)
+              : ' · flat')}
+          </p>
+        );
+        return <>
+          {row('TS', 'text-[var(--accent)]', d.acctTail, d.account?.equity, (d.positions ?? []) as P[], 'TradeStation. The account, ticket and chart lines below are TradeStation\'s.')}
+          {row('WB', 'text-[var(--warn)]', wbSide?.tail, wbSide?.equity, wbSide ? wbSide.pos : null, 'Webull, read every 15 s.')}
+          <p className="shrink-0 text-[10px] text-[var(--faint)]">Hotkeys go to both. Below: TradeStation only.</p>
+        </>;
+      })()}
       {live && !d.maxOrderUsd && <p className="shrink-0 text-[11px] text-[var(--down)]">Opening orders are off: {d.broker === 'webull' ? 'WEBULL_MAX_ORDER_USD' : 'TS_MAX_ORDER_USD'} is not set.</p>}
       {/* On a short window this part scrolls, never the ticket under it. */}
       <div className="min-h-0 shrink space-y-2 overflow-y-auto overscroll-contain">
