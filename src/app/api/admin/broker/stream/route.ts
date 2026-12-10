@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
   let up: Response;
   try { up = await openStream(`/brokerage/stream/accounts/${encodeURIComponent(await account())}/positions`, ctl.signal); }
   catch (e) { clearTimeout(life); return new Response((e as Error).message.slice(0, 200), { status: 502, headers: { 'Cache-Control': 'no-store' } }); }
-  const enc = new TextEncoder(), dec = new TextDecoder(), objs = new JsonObjects();
+  const enc = new TextEncoder(), dec = new TextDecoder(), objs = new JsonObjects(), seen = new Map<string, number>();
   const body = new ReadableStream<Uint8Array>({
     async start(c) {
       const send = (s: string) => { try { c.enqueue(enc.encode(s)); } catch { ctl.abort(); } };
@@ -36,6 +36,8 @@ export async function GET(req: NextRequest) {
           if (done) break;
           for (const o of objs.push(dec.decode(value, { stream: true }))) {
             const p = slimPosition(o);
+            // When the stream sees a position change, for timing it against the order (owner, 10 Dec 2026: exits "10 seconds or more").
+            if (p && p.qty != null && seen.get(p.symbol) !== p.qty) { if (seen.has(p.symbol) || p.gone) console.log('[ts/stream]', p.symbol, `${seen.get(p.symbol) ?? 0} → ${p.qty}`, new Date().toISOString()); seen.set(p.symbol, p.qty); }
             send(p ? `data: ${JSON.stringify(p)}\n\n` : ': \n\n');
           }
         }

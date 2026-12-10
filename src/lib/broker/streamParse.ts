@@ -23,14 +23,14 @@ export class JsonObjects {
 }
 
 const num = (v: unknown) => { if (v == null || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
-export interface LivePos { symbol: string; qty: number | null; last: number | null; pl: number | null; gone?: boolean }
+export interface LivePos { symbol: string; qty: number | null; last: number | null; pl: number | null; avg?: number | null; gone?: boolean }
 /** A position message, slimmed; null for heartbeats, status and error messages. */
 export function slimPosition(o: Record<string, unknown>): LivePos | null {
   const symbol = String(o.Symbol ?? '').toUpperCase();
   if (!symbol) return null;
   if (o.Deleted === true || o.Deleted === 'true') return { symbol, qty: 0, last: null, pl: null, gone: true };
   const q = num(o.Quantity);
-  return { symbol, qty: q == null ? null : /short/i.test(String(o.LongShort)) ? -Math.abs(q) : q, last: num(o.Last), pl: num(o.UnrealizedProfitLoss) };
+  return { symbol, qty: q == null ? null : /short/i.test(String(o.LongShort)) ? -Math.abs(q) : q, last: num(o.Last), pl: num(o.UnrealizedProfitLoss), avg: num(o.AveragePrice) };
 }
 
 /** The forming 1-minute bar → its last price, stamped inside that minute (so a trade at :59.9 never lands in the next candle). Null

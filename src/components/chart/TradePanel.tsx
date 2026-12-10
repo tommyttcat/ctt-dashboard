@@ -68,6 +68,38 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   useEffect(() => (fixture ? undefined : armFillSound()), [fixture]);
 
   const sig = useRef(''), dRef = useRef<Data | undefined>(undefined), burst = useRef<{ base: string; until: number; t: ReturnType<typeof setTimeout> | null } | null>(null);
+  /* What TradeStation's position stream says, ahead of its account reads (owner, 10 Dec 2026: stops and flattens still "10 seconds
+     or more"; logs: 9 reads over 10 s after a market flatten, both its positions and order lists unchanged). The stream's
+     quantity is shown while the reads still say what they said when the stream moved; a read that moves, or 30 s, ends it. */
+  const restRef = useRef<Data | null>(null), streamQ = useRef(new Map<string, { qty: number; base: number; avg: number | null; at: number }>());
+  const view = (j: Data): Data => {
+    if (!streamQ.current.size || !j.positions) return j;
+    const now = Date.now(), got = new Map(j.positions.map(p => [p.symbol, p.qty ?? 0]));
+    for (const [s, o] of streamQ.current) if ((got.get(s) ?? 0) !== o.base || now - o.at > 30_000) streamQ.current.delete(s);
+    if (!streamQ.current.size) return j;
+    const positions: Pos[] = j.positions.flatMap(p => {
+      const o = streamQ.current.get(p.symbol);
+      if (!o) return [p];
+      if (!o.qty || !p.qty) return [];
+      const f = o.qty / p.qty;
+      return [{ ...p, qty: o.qty, side: o.qty < 0 ? 'short' : 'long', value: p.value != null ? p.value * f : null, pl: p.pl != null ? p.pl * f : null, dayPl: null, closing: Math.abs(o.qty) < Math.abs(p.qty), pending: Math.abs(o.qty) > Math.abs(p.qty) }];
+    });
+    for (const [s, o] of streamQ.current) if (!got.has(s) && o.qty && o.avg) positions.push({ symbol: s, qty: o.qty, side: o.qty < 0 ? 'short' : 'long', avg: o.avg, last: o.avg, value: Math.abs(o.qty) * o.avg, pl: 0, plPct: 0, dayPl: null, pending: true });
+    // Flat by the stream: the exit orders the reads still list were cancelled by the flatten or filled as the stop; not drawn.
+    const orders = (j.orders ?? []).filter(o => { const l = streamQ.current.get(o.symbol); return !(l && l.qty === 0 && o.side === (l.base > 0 ? 'sell' : 'buy')); });
+    return { ...j, positions, orders };
+  };
+  const show = useCallback((rest: Data, began: number) => {
+      const j = view(rest);
+      setD(j);
+      if (j.build) window.dispatchEvent(new CustomEvent('ctt-build', { detail: j.build }));   // NewVersion
+      // The chart panes draw these as price lines (lib/chart/brokerBus).
+      if (j.account) (fills.current ??= new FillWatch()).all(j.positions ?? [], began).forEach(f => playFill(f.dir));
+      if (j.account) (stops.current ??= new StopWatch()).all(j.positions ?? [], j.orders ?? []).forEach(m => playStopMove(m.symbol));
+      if (j.account) publishBroker({ orders: j.orders ?? [], positions: j.positions ?? [] });
+      if (j.account) { sig.current = sigOf(j); dRef.current = j; }
+      if (j.account) publishAcct(`${j.broker === 'tradestation' ? (j.env === 'live' ? 'TradeStation LIVE' : 'TradeStation practice') : 'Alpaca paper'}${j.acctTail ? ` ··${j.acctTail}` : ''}`);
+  }, []);
   const seqRef = useRef({ sent: 0, shown: 0 }), exitLag = useRef<ExitLag | null>(null);
   const load = useCallback(() => {
     if (fixture) return;
@@ -92,16 +124,10 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
           orders: (raw.orders ?? []).filter(o => !(adj.get(o.symbol) === 0 && o.status === 'pending_cancel')),
         };
       }
-      setD(j);
-      if (j.build) window.dispatchEvent(new CustomEvent('ctt-build', { detail: j.build }));   // NewVersion
-      // The chart panes draw these as price lines (lib/chart/brokerBus).
-      if (j.account) (fills.current ??= new FillWatch()).all(j.positions ?? [], began).forEach(f => playFill(f.dir));
-      if (j.account) (stops.current ??= new StopWatch()).all(j.positions ?? [], j.orders ?? []).forEach(m => playStopMove(m.symbol));
-      if (j.account) publishBroker({ orders: j.orders ?? [], positions: j.positions ?? [] });
-      if (j.account) { sig.current = sigOf(j); dRef.current = j; }
-      if (j.account) publishAcct(`${j.broker === 'tradestation' ? (j.env === 'live' ? 'TradeStation LIVE' : 'TradeStation practice') : 'Alpaca paper'}${j.acctTail ? ` ··${j.acctTail}` : ''}`);
+      restRef.current = j;
+      show(j, began);
     }).catch(() => setD(prev => prev ?? { configured: true, error: 'no answer' }));
-  }, [fixture]);
+  }, [fixture, show]);
   useEffect(() => () => publishBroker({ orders: [], positions: [] }), []);   // panel closed: no stale lines
   /* After an order goes out, look again quickly until the account changes (owner, 9 Dec 2026: "when orders execute, it takes a
      bit to update"): TradeStation can post a fill after the 1.5 s second look, and the next 15 s refresh was the only catch.
@@ -155,6 +181,13 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
         fails = 0;
         const f = fills.current?.stream(p.symbol, p.qty, Date.now());
         if (f) playFill(f.dir);
+        // The stream moved before the reads did: show it now (see view above).
+        const rest = restRef.current, sq = p.gone ? 0 : p.qty;
+        if (rest?.positions && sq != null) {
+          const base = rest.positions.find(x => x.symbol === p.symbol)?.qty ?? 0, had = streamQ.current.get(p.symbol);
+          if (sq !== base && had?.qty !== sq) { streamQ.current.set(p.symbol, { qty: sq, base, avg: p.avg ?? had?.avg ?? null, at: Date.now() }); show(rest, Date.now()); }
+          else if (sq === base && had) { streamQ.current.delete(p.symbol); show(rest, Date.now()); }
+        }
         if (f || p.gone) load();   // the panel and the chart's lines catch up now, not in 15 s
         if (p.gone) return;
         if (p.pl != null) publishPl(p.symbol, p.pl);
