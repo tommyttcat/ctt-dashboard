@@ -17,7 +17,7 @@ export type Shape =
   | { kind: 'seg'; t1: number; p1: number; t2: number; p2: number; color: string; width?: number; dash?: number[]; ends?: boolean }
   | { kind: 'cols'; pts: { t: number; color: string }[] }
   /* A text mark on a bar, like a Pine label with style_none (e.g. the MACD Crossover's "+"): under the price when `below`, else over it. */
-  | { kind: 'glyph'; t: number; p: number; text: string; color: string; below: boolean; size?: number }
+  | { kind: 'glyph'; t: number; p: number; text: string; color: string; below: boolean; size?: number; gap?: number | 'marker' }   // gap: px off the bar (default 3); 'marker': past a BD / RD dot on that bar
   /* Level names as quiet text right of the last bar (like TradingView's Pine labels), not as tags on
      the price axis. col 0 (the day's levels) sits nearer the bars than col 1 (BDRD). */
   | { kind: 'tags'; t: number; items: { p: number; text: string; color: string; col: 0 | 1; bg?: string; above?: boolean }[] }   // above: sit just over the price (a trade line would strike through it)
@@ -196,7 +196,9 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
           ctx.font = `600 ${s.size ?? 18}px ui-sans-serif, system-ui, -apple-system, sans-serif`;   // Pine's size.large
           ctx.textAlign = 'center'; ctx.textBaseline = s.below ? 'top' : 'bottom';
           ctx.fillStyle = s.color;
-          ctx.fillText(s.text, x, s.below ? y + 3 : y - 3);
+          // 'marker': the library puts a dot 3 px off the bar, its size from the bar spacing (12-30 px × 0.7, lightweight-charts' markers).
+          const gap = s.gap === 'marker' ? 3 + Math.ceil(Math.min(Math.max(ts.options().barSpacing, 12), 30) * 0.7) + 3 : s.gap ?? 3;
+          ctx.fillText(s.text, x, s.below ? y + gap : y - gap);
           ctx.textAlign = 'left';
         } else if (s.kind === 'cols') {
           const spacing = Math.max(1, ts.options().barSpacing);

@@ -120,7 +120,8 @@ export function drawStudy(
     carrier.setData([...new Map(gl.map(g => [times[g.i], { time: times[g.i] as UTCTimestamp, value: g.p }])).values()].sort((x, y) => (x.time as number) - (y.time as number)));
     const prim = new ShapesPrimitive('top');
     carrier.attachPrimitive(prim);
-    prim.set(gl.map(g => ({ kind: 'glyph' as const, t: times[g.i], p: g.p, text: g.text, color: restyle(g.color, look[g.below ? 'up' : 'down']), below: g.below })));
+    // Past the BD / RD dot that can sit on the same bar (owner, 10 Dec 2026: "the cross is covering the blue dot").
+    prim.set(gl.map(g => ({ kind: 'glyph' as const, t: times[g.i], p: g.p, text: g.text, color: restyle(g.color, look[g.below ? 'up' : 'down']), below: g.below, gap: 'marker' as const })));
     for (const g of gl) tips.push({ t: times[g.i], tip: g.tip });
     series.push(carrier);
   }
