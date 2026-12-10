@@ -321,7 +321,7 @@ export default function LoginPage() {
               the TradingView indicators are a separate product and are still
               sold from it — it just is not advertised here. The link returns
               on its own the moment FREE_ACCESS is switched off. */}
-          {!FREE_ACCESS && (
+          {!FREE_ACCESS && !SIGNUPS_CLOSED && (
             <p className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>
               <a href="/pricing" className="font-medium text-indigo-400 hover:text-indigo-300" style={{ textDecoration: 'none' }}>View pricing</a>
             </p>
