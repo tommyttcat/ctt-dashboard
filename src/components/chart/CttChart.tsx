@@ -790,9 +790,9 @@ export default function CttChart() {
       const tag = (e.target as HTMLElement)?.tagName;
       /* The Trade panel's number boxes and dropdowns (data-hotkeys="pass") let the trading hotkeys through — focus
          stayed in "Hotkey shares" after typing, so ⇧L / ⇧B did nothing (owner, 1 Dec 2026). Those boxes take digits only. */
-      const pass = (e.target as HTMLElement)?.dataset?.hotkeys === 'pass' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (/^[bsflxqptBSFLXQPT]$/.test(e.key) || e.code === 'BracketLeft' || e.code === 'BracketRight' || e.code === 'Digit1' || e.code === 'Digit2');
+      const pass = (e.target as HTMLElement)?.dataset?.hotkeys === 'pass' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (/^[bsflxqptBSFLXQPT]$/.test(e.key) || e.code === 'BracketLeft' || e.code === 'BracketRight');
       // ⌘ + arrows reach the chart from the Trade panel's boxes too.
-      const chartKey = (e.metaKey || e.ctrlKey) && e.key.startsWith('Arrow') && (e.target as HTMLElement)?.dataset?.hotkeys === 'pass';
+      const chartKey = (e.metaKey || e.ctrlKey) && (e.key.startsWith('Arrow') || (e.ctrlKey && (e.code === 'Digit1' || e.code === 'Digit2'))) && (e.target as HTMLElement)?.dataset?.hotkeys === 'pass';
       if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && !pass && !chartKey) return;
       // ⇧Q share entry: while it is open only digits, ⌫, ⏎ and Esc count, so a stray ⇧B can't fire mid-typing.
       if (qtyTypeRef.current != null) {
@@ -811,8 +811,8 @@ export default function CttChart() {
         }
         return;
       }
-      // ⇧1 TradeStation, ⇧2 Webull for this chart tab (owner, 10 Dec 2026). By key position, so ⇧1 is ⇧1 on any layout.
-      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.code === 'Digit1' || e.code === 'Digit2') && !tfTypeRef.current) {
+      // Ctrl-1 TradeStation, Ctrl-2 Webull for this chart tab (owner, 10 Dec 2026; was ⇧1 / ⇧2 the same day). By key position.
+      if (e.ctrlKey && !e.shiftKey && !e.metaKey && !e.altKey && (e.code === 'Digit1' || e.code === 'Digit2')) {
         e.preventDefault();
         if (e.repeat) return;
         const b: BrokerId = e.code === 'Digit1' ? 'ts' : 'wb';
