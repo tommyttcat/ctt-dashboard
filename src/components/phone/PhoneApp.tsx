@@ -130,11 +130,13 @@ export default function PhoneApp() {
     fetch('/api/admin/chart/alerts').then(r => (r.ok ? r.json() : null)).then(j => { if (j) setAlerts(j); }).catch(() => {});
   }, [ready, fixture]);
   const [alertPx, setAlertPx] = useState('');
-  const addAlert = (price: number, now: number) => {
-    if (fixture) { setAlerts(a => ({ ...a, alerts: [...a.alerts, { id: String(Date.now()), s: sym, price, dir: price >= now ? 'above' : 'below', email: '', createdAt: new Date().toISOString() }] })); return; }
-    fetch('/api/admin/chart/alerts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ s: sym, price, now }) })
-      .then(r => r.json()).then(j => { if (j.alerts) { setAlerts(j); setAlertPx(''); } else setFlash(j.error ?? 'Could not save the alert'); }).catch(() => setFlash('Could not save the alert'));
-  };
+  /* Any ticker, from the form below or the chart's "+" on the price scale (owner, 10 Dec 2026). */
+  const addAlertFor = useCallback((s: string, price: number, now: number) => {
+    if (fixture) { setAlerts(a => ({ ...a, alerts: [...a.alerts, { id: String(Date.now()), s, price, dir: price >= now ? 'above' : 'below', email: '', createdAt: new Date().toISOString() }] })); return; }
+    fetch('/api/admin/chart/alerts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ s, price, now }) })
+      .then(r => r.json()).then(j => { if (j.alerts) { setAlerts(j); setAlertPx(''); setFlash(`Alert set: ${s} ${price >= now ? '↑' : '↓'} ${price}`); } else setFlash(j.error ?? 'Could not save the alert'); }).catch(() => setFlash('Could not save the alert'));
+  }, [fixture, setFlash]);
+  const addAlert = (price: number, now: number) => addAlertFor(sym, price, now);
   const delAlert = (id: string) => {
     if (fixture) { setAlerts(a => ({ ...a, alerts: a.alerts.filter(x => x.id !== id) })); return; }
     fetch(`/api/admin/chart/alerts?id=${id}`, { method: 'DELETE' }).then(r => r.json()).then(j => { if (j.alerts) setAlerts(j); }).catch(() => {});
@@ -354,7 +356,7 @@ export default function PhoneApp() {
                 onActivate={noop} onTfChange={(_, t) => setTf(t)} onInfo={setInfo}
                 toggles={setup.toggles} studies={setup.studies} look={setup.look} setStudies={noop} onEditStudy={noop} onOpenIndicators={noop}
                 chartType="candles" scaleMode="normal" autoScale ext magnet={false} drawHidden={false} tool="none" setTool={noop}
-                pal={pal} light={theme === 'light'} fixture={fixture} alerts={alerts} addAlert={noop} brief={null}
+                pal={pal} light={theme === 'light'} fixture={fixture} alerts={alerts} addAlert={addAlertFor} brief={null}
                 compares={NONE} setCompares={noop} bus={bus} syncCross={false} />
             </div>
             {!full && (

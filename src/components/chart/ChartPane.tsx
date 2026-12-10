@@ -712,6 +712,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
 
   // ---- chart ----
   const boxRef = useRef<HTMLDivElement>(null);
+  /* TradingView's "+" on the price scale (owner, 10 Dec 2026: "wheres the add button?"): it rides the crosshair's price; a click
+     opens "Add alert on SYM at 34.04". Moved by hand, not by React, so a mouse move never re-renders the pane. On the phone it shows
+     while a finger holds the chart and stays 4 s after it lifts, long enough to tap. */
+  const plusRef = useRef<HTMLButtonElement>(null);
+  const plusAt = useRef<{ x: number; y: number; price: number } | null>(null);
+  const plusHold = useRef(false);
+  const plusHide = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [plusMenu, setPlusMenu] = useState<{ x: number; y: number; price: number } | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<ISeriesApi<SeriesType> | null>(null);
   const autoScaleRef = useRef(autoScale);
@@ -823,6 +831,22 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     };
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
     const onMove = (p: MouseEventParams<Time>) => {
+      const pb = plusRef.current, pt = p.point, h0 = chart.panes()[0]?.getHeight() ?? 0;
+      if (pb && pt && p.sourceEvent && toolRef.current === 'none' && pt.y >= 8 && pt.y <= h0 - 8) {
+        const pr = candleRef.current?.coordinateToPrice(pt.y);
+        if (pr != null && pr > 0) {
+          if (plusHide.current) { clearTimeout(plusHide.current); plusHide.current = null; }
+          const price = pr >= 1 ? Math.round(pr * 100) / 100 : Math.round(pr * 10000) / 10000;
+          const x = chart.timeScale().width() - (phone ? 30 : 22);
+          plusAt.current = { x, y: pt.y, price };
+          pb.style.left = `${x}px`;
+          pb.style.top = `${pt.y - (phone ? 13 : 9)}px`;
+          pb.style.display = 'grid';
+          pb.title = `Add alert at ${price}`;
+        }
+      } else if (pb && !pt && !plusHide.current) {
+        plusHide.current = setTimeout(() => { plusHide.current = null; if (!plusHold.current) pb.style.display = 'none'; }, phone ? 4000 : 250);
+      }
       if (!p.time) {
         setHover(h => (h.bar ? { bar: null, marks: [] } : h));
         // The pointer left this chart: clear the others. (Programmatic crosshairs fire no event.)
@@ -2233,6 +2257,29 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         )}
 
         <div ref={boxRef} className={`absolute inset-0 ${phone ? 'touch-none' : ''} ${tool !== 'none' ? 'cursor-crosshair' : ''}`} />
+        <button ref={plusRef} aria-label="Add alert at this price" style={{ display: 'none' }}
+          onPointerEnter={() => { plusHold.current = true; }}
+          onPointerLeave={() => { plusHold.current = false; if (!plusMenu && plusRef.current) plusRef.current.style.display = 'none'; }}
+          onClick={() => { if (plusAt.current) setPlusMenu(plusAt.current); }}
+          className={`absolute z-20 place-items-center rounded border border-[var(--line2)] bg-[var(--panel)] leading-none text-[var(--text)] shadow hover:bg-[var(--raise)] ${phone ? 'h-[26px] w-[26px] text-[17px]' : 'h-[18px] w-[18px] text-[14px]'}`}>+</button>
+        {plusMenu && (
+          <>
+            <div className="fixed inset-0 z-30" onPointerDown={() => { setPlusMenu(null); if (plusRef.current) plusRef.current.style.display = 'none'; }} />
+            <div className="absolute z-40 min-w-[200px] rounded-lg border border-[var(--line2)] bg-[var(--panel)] py-1 text-[12px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
+              style={{ left: plusMenu.x, top: Math.max(4, plusMenu.y - 14), transform: 'translateX(calc(-100% - 4px))' }}>
+              <button className={`flex w-full items-center gap-2 px-3 text-left hover:bg-[var(--raise)] ${phone ? 'h-11' : 'h-8'}`}
+                onClick={() => {
+                  const now = barsRef.current[barsRef.current.length - 1]?.c;
+                  if (now) addAlert(sym, plusMenu.price, now);
+                  setPlusMenu(null); plusHold.current = false;
+                  if (plusRef.current) plusRef.current.style.display = 'none';
+                }}>
+                <span style={{ color: 'var(--warn)' }}><IconBell /></span>
+                <span>Add alert on <b>{sym}</b> at <span className="tabular-nums">{plusMenu.price}</span></span>
+              </button>
+            </div>
+          </>
+        )}
         {!phone && vpciOut && shownCells.length > 0 && (() => {
           /* The VPCI tables, bottom right as on TradingView. MST / TRD / VM / CNF follow the bar under
              the crosshair (perBar); the rest are the last bar's. */
