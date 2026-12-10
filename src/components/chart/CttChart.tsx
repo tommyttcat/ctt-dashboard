@@ -385,8 +385,23 @@ export default function CttChart() {
   const tabBroker: BrokerId = tabs.find(t => t.id === tabId)?.broker ?? 'ts';
   useEffect(() => { if (tabId) setBroker(tabBroker); }, [tabId, tabBroker]);
   const pickBroker = useCallback((b: BrokerId) => { setTabs(ts => ts.map(t => (t.id === tabId ? { ...t, broker: b } : t))); setBroker(b); }, [tabId]);
-  const pickRef = useRef(pickBroker);   // the key handler (⇧1 / ⇧2) sees the latest
+  const pickRef = useRef(pickBroker);   // the Ctrl-1 / Ctrl-2 listener sees the latest
   useEffect(() => { pickRef.current = pickBroker; }, [pickBroker]);
+  /* Ctrl-1 TradeStation, Ctrl-2 Webull for this chart tab (owner, 10 Dec 2026; was ⇧1 / ⇧2 the same day). Its own listener in the
+     capture phase, ahead of every other key handler on the page, from any box; by key position (e.code). Also Ctrl + numpad 1/2. */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.shiftKey || e.metaKey || e.altKey) return;
+      const b: BrokerId | null = e.code === 'Digit1' || e.code === 'Numpad1' ? 'ts' : e.code === 'Digit2' || e.code === 'Numpad2' ? 'wb' : null;
+      if (!b) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.repeat) return;
+      pickRef.current(b);
+      setFlash(`This tab trades ${b === 'ts' ? 'TradeStation (TS)' : 'Webull (WB)'}`);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
   const switchTab = (id: string) => {
     setDash(false);
     if (id === tabId) return;
@@ -813,15 +828,7 @@ export default function CttChart() {
         }
         return;
       }
-      // Ctrl-1 TradeStation, Ctrl-2 Webull for this chart tab (owner, 10 Dec 2026; was ⇧1 / ⇧2 the same day). By key position.
-      if (brokerKey) {
-        e.preventDefault();
-        if (e.repeat) return;
-        const b: BrokerId = e.code === 'Digit1' ? 'ts' : 'wb';
-        pickRef.current(b);
-        setFlash(`This tab trades ${b === 'ts' ? 'TradeStation (TS)' : 'Webull (WB)'}`);
-        return;
-      }
+      if (brokerKey) return;   // handled first, in the capture listener below
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[qQ]$/.test(e.key) && !tfTypeRef.current) {
         e.preventDefault();
         (document.activeElement as HTMLElement | null)?.blur?.();
