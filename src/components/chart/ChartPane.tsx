@@ -80,7 +80,7 @@ const SMALL_DASH = [2, 3];
 const LINE_FADE = 0.65;
 /** Crypto symbols (Coinbase feed, lib/chart/feed isCrypto). */
 const CRYPTO = /^(BTC|ETH|SOL|XRP|DOGE|LTC|AVAX|LINK|ADA)USD$/;
-const PHONE_SUB_PANE = 45;   // px: each pane under the price on the phone (fixSubPanes)
+const PHONE_SUB_PANE = 35;   // px: each pane under the price on the phone (fixSubPanes)
 const PANE_SIZES_KEY = 'ctt_chart_pane_sizes_v2';   // v1 also saved on plain clicks: dropped
 function readPaneSizes(): Record<string, number[]> {
   try { const v = JSON.parse(localStorage.getItem(PANE_SIZES_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
