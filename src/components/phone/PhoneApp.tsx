@@ -18,6 +18,7 @@ import { FlagIcon, FlagMenu, useFavorites } from '@/components/chart/favorites';
 import Watchlists, { CardsHarvester } from '@/components/chart/Watchlists';
 import TradePanel, { rthNow } from '@/components/chart/TradePanel';
 import { getAcct, subscribeBroker, type BrokerState } from '@/lib/chart/brokerBus';
+import { BROKER_NAME, bq, getBroker, isBroker, setBroker, subscribeBroker as subscribeBrokerPick, serverBroker, type BrokerId } from '@/lib/chart/brokerSel';
 import { getQty, setQty as keepQty } from '@/lib/chart/hotQty';
 import { planSmartStop } from '@/lib/chart/smartStop';
 import { limitFromLast } from '@/lib/alpaca';
@@ -220,11 +221,17 @@ export default function PhoneApp() {
   const piRef = useRef<PaneInfo | null>(null);
   useEffect(() => { piRef.current = pi; }, [pi]);
   const sentAt = useRef(0);
+  /* Which broker the phone trades (owner, 10 Dec 2026: TradeStation and Webull), kept in this browser; switched on the Trades tab or
+     the chip by Buy. Every confirm sheet names it. */
+  const broker = useSyncExternalStore(subscribeBrokerPick, getBroker, serverBroker);
+  useEffect(() => { try { const v = localStorage.getItem('ctt_phone_broker'); if (isBroker(v)) setBroker(v); } catch { /* storage off */ } }, []);
+  const pickBroker = useCallback((b: BrokerId) => { setBroker(b); try { localStorage.setItem('ctt_phone_broker', b); } catch { /* storage off */ } }, []);
+  const acctLine = () => { const a = getAcct(); return a && a.startsWith(BROKER_NAME[getBroker()]) ? a : `${BROKER_NAME[getBroker()]} LIVE`; };
   const hot = async (body: Record<string, unknown>, doing: string) => {
     if (Date.now() - sentAt.current < 1000) { setFlash('Wait a second between orders'); return; }
     sentAt.current = Date.now();
     setFlash(doing);
-    const j = await fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(() => null);
+    const j = await fetch(bq('/api/admin/broker/hotkey'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(() => null);
     setFlash(j?.message || 'Not sent — network error');
     window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500);
   };
@@ -238,7 +245,7 @@ export default function PhoneApp() {
     const lim = rthNow() ? null : limitFromLast(p.last, side);
     if (!(await ask(`${what} ${n} ${s}?`, [
       ['Order', lim == null ? 'Market' : `Limit ${lim.toFixed(2)} · extended hours`],
-      ['About', `$${Math.round(p.last * n).toLocaleString()}`], ['Account', fixture ? 'Sample' : getAcct() || '—'],
+      ['About', `$${Math.round(p.last * n).toLocaleString()}`], ['Account', fixture ? 'Sample' : acctLine()],
     ], 'Send', side === 'sell'))) return;
     if (fixture) { setFlash(`Sample mode · ${what} ${n} ${s} (not sent)`); return; }
     const now = piRef.current;
@@ -251,7 +258,7 @@ export default function PhoneApp() {
     const s = sym, p = pi;
     let pos = brk.current.positions.find(x => x.symbol === s);
     if (!pos?.qty && !fixture) {   // the Trades tab's copy is up to 15 s old, so ask the broker
-      const fresh = await fetch('/api/admin/broker', { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+      const fresh = await fetch(bq('/api/admin/broker'), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
       pos = ((fresh?.positions ?? []) as BrokerState['positions']).find(x => x.symbol === s);
     }
     const q = fixture ? 100 : pos?.qty ?? 0;
@@ -260,7 +267,7 @@ export default function PhoneApp() {
     if (!(await ask(`Flatten ${s}?`, [
       ['Position', `${q > 0 ? 'Long' : 'Short'} ${Math.abs(q)}${pos?.avg ? ` @ ${pos.avg.toFixed(2)}` : ''}`],
       ['Does', `${working ? `Cancels ${working} order${working > 1 ? 's' : ''}, then ` : ''}${q > 0 ? (working ? 'sells' : 'Sells') : (working ? 'covers' : 'Covers')} ${rthNow() ? 'at market' : 'with a limit (extended hours)'}`],
-      ['Account', fixture ? 'Sample' : getAcct() || '—'],
+      ['Account', fixture ? 'Sample' : acctLine()],
     ], 'Flatten', true))) return;
     if (fixture) { setFlash(`Sample mode · flatten ${s} (not sent)`); return; }
     const now = piRef.current;
@@ -271,7 +278,7 @@ export default function PhoneApp() {
     if (!p || p.last == null || !p.smart) { setFlash(`${s} chart still loading`); return; }
     let pos = brk.current.positions.find(x => x.symbol === s), orders = brk.current.orders;
     if (!pos?.qty && !fixture) {   // just bought: the Trades tab's copy is up to 15 s old, so ask the broker
-      const fresh = await fetch('/api/admin/broker', { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+      const fresh = await fetch(bq('/api/admin/broker'), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
       pos = ((fresh?.positions ?? []) as BrokerState['positions']).find(x => x.symbol === s);
       if (Array.isArray(fresh?.orders)) orders = fresh.orders as BrokerState['orders'];
     }
@@ -284,7 +291,7 @@ export default function PhoneApp() {
     const at = r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2);
     if (!(await ask(`${had != null ? 'Move stop' : 'Stop'} ${Math.abs(q)} ${s} to ${at}?`, [
       ['Why', plan.where.slice(plan.where.indexOf('(') + 1, -1)], ['Now', had != null ? `Stop at ${had.toFixed(2)}` : 'No stop'],
-      ['Away', `${r.pct.toFixed(2)}% from ${p.last.toFixed(2)}`], ['Account', fixture ? 'Sample' : getAcct() || '—'],
+      ['Away', `${r.pct.toFixed(2)}% from ${p.last.toFixed(2)}`], ['Account', fixture ? 'Sample' : acctLine()],
     ], 'Set stop', false))) return;
     if (fixture) { setFlash(`Sample mode · stop ${s} at ${plan.where} (not sent)`); return; }
     const now = piRef.current;
@@ -387,6 +394,8 @@ export default function PhoneApp() {
                 </div>
                 <div className="sticky bottom-0 flex items-center gap-1.5 bg-[var(--bg)] px-3 pb-1.5 pt-1">
                   {tradeOpen ? <>
+                    <button onClick={() => pickBroker(broker === 'wb' ? 'ts' : 'wb')} aria-label={`Trading at ${BROKER_NAME[broker]} — tap to switch`} title={`Trading at ${BROKER_NAME[broker]} — tap to switch`}
+                      className={`h-7 shrink-0 rounded-md px-1.5 text-[10px] font-bold ${broker === 'wb' ? 'bg-[var(--warn)] text-black' : 'border border-[var(--line)] text-[var(--muted)]'}`}>{broker === 'wb' ? 'WB' : 'TS'}</button>
                     <input ref={qtyRef} inputMode="numeric" enterKeyHint="done" value={qty} onChange={e => setQty(e.target.value)} placeholder="Qty" aria-label="Quantity" style={{ height: 28, borderRadius: 6 }}
                       className="h-7 w-14 shrink-0 rounded-md border border-[var(--line)] bg-[var(--raise)] px-1 text-center text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" />
                     <button onClick={() => fastTrade('buy')} className="h-7 flex-1 rounded-md bg-[var(--up)] text-[12px] font-semibold text-white">Buy</button>
@@ -404,7 +413,7 @@ export default function PhoneApp() {
           {/* ---- Trades ---- */}
           <div className={`${screen('trades')} ${scroll}`}>
             <div className="pos-rows flex min-h-full flex-col px-4 pt-3 pb-4 text-[12px] leading-[1.55]">
-              <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} ask={ask} />
+              <TradePanel sym={sym} last={pi?.last ?? null} fixture={fixture} onPick={go} ask={ask} onBroker={pickBroker} />
             </div>
           </div>
 

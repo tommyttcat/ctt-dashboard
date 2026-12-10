@@ -8,7 +8,8 @@ import { atr as atrOf, etClock, type Bar } from './indicators';
 import { bucketEnd, bucketStart } from './resample';
 import { candleStops, type StopSide } from './smartStop';
 
-export interface Trail { s: string; tf: string; min: number; side: StopSide; env: string; since: number }
+/** `b`: the broker the trailed position is at (lib/chart/brokerSel); unset = TradeStation (trails set before 10 Dec 2026). */
+export interface Trail { s: string; tf: string; min: number; side: StopSide; env: string; since: number; b?: 'ts' | 'wb' }
 export interface TrailOrder { id: string; symbol: string; side: string; qty: number | null; filled: number | null; type: string; stop: number | null; status: string }
 
 /** The candle now forming, as a key: a new key means one has just closed. */

@@ -4,8 +4,9 @@
  * dotted line is where the range started (1D: the last close). Green above it, red below. 1D runs 4 AM to 8 PM New York,
  * so the line stops at "now". Point at it for the value at that time. */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { poll } from '@/lib/poll';
+import { bq, getBroker, serverBroker, subscribeBroker } from '@/lib/chart/brokerSel';
 
 const RANGES = ['1D', '1W', '1M', '3M', 'YTD', '1Y', 'ALL'] as const;
 type Range = (typeof RANGES)[number];
@@ -20,16 +21,17 @@ export default function EquityLine({ equity, lastClose }: { equity: number | nul
   const [range, setRange] = useState<Range>(() => { try { const v = localStorage.getItem(KEY) as Range; return RANGES.includes(v) ? v : '1D'; } catch { return '1D'; } });
   const [got, setGot] = useState<{ range: Range; points: [number, number][]; base: number | null; error?: string } | null>(null);
   const [at, setAt] = useState<number | null>(null);   // the point under the pointer
+  const broker = useSyncExternalStore(subscribeBroker, getBroker, serverBroker);   // the tab's broker (lib/chart/brokerSel)
 
   useEffect(() => {
     let on = true;
-    const load = () => fetch(`/api/admin/broker/history?range=${range}`, { cache: 'no-store' }).then(r => r.json())
+    const load = () => fetch(bq(`/api/admin/broker/history?range=${range}`, broker), { cache: 'no-store' }).then(r => r.json())
       .then(j => { if (on) setGot({ range, points: Array.isArray(j.points) ? j.points : [], base: j.base ?? null, error: j.error }); })
       .catch(() => { if (on) setGot(g => (g?.range === range ? g : { range, points: [], base: null, error: 'Could not load' })); });
     load();
     const stop = poll(load, range === '1D' ? 60_000 : 600_000);
     return () => { on = false; stop(); };
-  }, [range]);
+  }, [range, broker]);
 
   const view = useMemo(() => {
     if (!got || got.range !== range || !got.points.length) return null;

@@ -18,6 +18,7 @@ type History = { timestamp?: number[]; equity?: (number | null)[]; base_value?: 
 export async function GET(req: NextRequest) {
   const s = await verifySession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!s?.isAdmin) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
+  if (req.nextUrl.searchParams.get('b') === 'wb') return NextResponse.json({ points: [], base: null }, { headers: NO_STORE });   // Webull: no value history kept yet (10 Dec 2026)
   if (tsConfigured()) {
     try { return NextResponse.json(await tsHistory(req.nextUrl.searchParams.get('range') ?? '1D'), { headers: NO_STORE }); }
     catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 502, headers: NO_STORE }); }

@@ -5,7 +5,7 @@
    Polls every 15 s while the tab is visible (lib/poll); refreshes at once after each order or cancel.
    Outside regular hours a limit order goes in as a DAY extended-hours order, the only kind Alpaca takes then. */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { poll } from '@/lib/poll';
 import { limitFromLast, type OrderType } from '@/lib/alpaca';
 import EquityLine from './EquityLine';
@@ -18,6 +18,7 @@ import { subscribeTick } from '@/lib/chart/liveTicks';
 import { getQty, setQty as keepQty } from '@/lib/chart/hotQty';
 import { FillWatch, StopWatch } from '@/lib/chart/fills';
 import { armFillSound, playFill, playStopMove } from '@/lib/chart/fillSound';
+import { bq, getBroker, serverBroker, subscribeBroker, type BrokerId } from '@/lib/chart/brokerSel';
 
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
 type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null; pending?: boolean; closing?: boolean };   // closing: an exit filled, TradeStation's list not caught up (lib/broker/exitLag)   // pending: from the fill, before TradeStation's positions list posts it (lib/broker/tsBroker pendingLongs)
@@ -40,13 +41,17 @@ export function rthNow(): boolean {
   return m >= 570 && m < 960;
 }
 
-export default function TradePanel({ sym, last, fixture, onPick, slid = false, ask, wantSide = null, win }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void; slid?: boolean;
+export default function TradePanel({ sym, last, fixture, onPick, slid = false, ask, wantSide = null, win, onBroker }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void; slid?: boolean;
+  /** Pick this tab's broker (owner, 10 Dec 2026: one tab TradeStation, another Webull). Unset: no switch shown. */
+  onBroker?: (b: BrokerId) => void;
   /** The chart window the hotkey shares belong to (lib/chart/hotQty); unset on the phone. */
   win?: string;
   /** The phone app: every order, cancel and close is confirmed here first. Unset: fires at once, as on the big chart. */
   ask?: (title: string, lines: [string, string][], yes: string, danger: boolean) => Promise<boolean>;
   wantSide?: { side: 'buy' | 'sell'; at: number } | null }) {
   const [d, setD] = useState<Data | null>(null);
+  /* The broker this tab trades (lib/chart/brokerSel). A switch starts the panel over: nothing of one account may show on the other. */
+  const broker = useSyncExternalStore(subscribeBroker, getBroker, serverBroker);
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const [qty, setQty] = useState('');
   const [type, setType] = useState<OrderType>('limit');
@@ -98,15 +103,18 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       if (j.account) (stops.current ??= new StopWatch()).all(j.positions ?? [], j.orders ?? []).forEach(m => playStopMove(m.symbol));
       if (j.account) publishBroker({ orders: j.orders ?? [], positions: j.positions ?? [] });
       if (j.account) { sig.current = sigOf(j); dRef.current = j; }
-      if (j.account) publishAcct(`${j.broker === 'tradestation' ? (j.env === 'live' ? 'TradeStation LIVE' : 'TradeStation practice') : 'Alpaca paper'}${j.acctTail ? ` ··${j.acctTail}` : ''}`);
+      if (j.account) publishAcct(`${brokerLabel(j)}${j.acctTail ? ` ··${j.acctTail}` : ''}`);
   }, []);
   const seqRef = useRef({ sent: 0, shown: 0 }), exitLag = useRef<ExitLag | null>(null);
   const load = useCallback(() => {
     if (fixture) return;
     const began = Date.now(), seq = ++seqRef.current.sent;
-    fetch('/api/admin/broker', { cache: 'no-store' }).then(r => r.json()).then((raw: Data) => {
+    const b = broker;
+    fetch(bq('/api/admin/broker', b), { cache: 'no-store' }).then(r => r.json()).then((raw: Data) => {
       // Reads overlap after an order: an older answer arriving last must not undo a newer one.
-      if (seq < seqRef.current.shown) return;
+      if (seq < seqRef.current.shown || b !== getBroker()) return;   // or the tab moved to the other broker meanwhile
+      // Webull allows 2 account reads per 2 s: a refused read keeps what is on screen rather than blanking the panel.
+      if (b === 'wb' && !raw.account && dRef.current?.account) { console.warn('[wb] read refused', raw.error); return; }
       seqRef.current.shown = seq;
       let j = raw;
       if (raw.account && raw.positions) {
@@ -126,8 +134,18 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       }
       restRef.current = j;
       show(j, began);
-    }).catch(() => setD(prev => prev ?? { configured: true, error: 'no answer' }));
-  }, [fixture, show]);
+    }).catch(() => { if (b === getBroker()) setD(prev => prev ?? { configured: true, error: 'no answer' }); });
+  }, [fixture, show, broker]);
+  // Broker switched: forget everything the other account showed (positions, orders, stream corrections, sounds' memory).
+  const shownBroker = useRef(broker);
+  useEffect(() => {
+    if (shownBroker.current === broker) return;
+    shownBroker.current = broker;
+    seqRef.current.shown = seqRef.current.sent;
+    exitLag.current = null; fills.current = null; stops.current = null; streamQ.current.clear(); sig.current = ''; dRef.current = undefined; restRef.current = null;
+    publishBroker({ orders: [], positions: [] }); publishAcct('');
+    setD(null);
+  }, [broker]);
   useEffect(() => () => publishBroker({ orders: [], positions: [] }), []);   // panel closed: no stale lines
   /* After an order goes out, look again quickly until the account changes (owner, 9 Dec 2026: "when orders execute, it takes a
      bit to update"): TradeStation can post a fill after the 1.5 s second look, and the next 15 s refresh was the only catch.
@@ -141,7 +159,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     expectT.current = setTimeout(() => setExpecting(false), 20_000);
     if (burst.current) { burst.current.until = Date.now() + 8_000; return; }   // already looking: just look a little longer
     const b = burst.current = { base: sig.current, until: Date.now() + 8_000, t: null as ReturnType<typeof setTimeout> | null };
-    const gaps = [400, 600, 1000, 1500, 2000, 2500];
+    const gaps = broker === 'wb' ? [1500, 1500, 2000, 2500] : [400, 600, 1000, 1500, 2000, 2500];   // Webull: 2 reads / 2 s
     let i = 0;
     const next = () => {
       if (burst.current !== b) return;
@@ -149,7 +167,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       b.t = setTimeout(() => { load(); next(); }, gaps[i++]);
     };
     next();
-  }, [fixture, load]);
+  }, [fixture, load, broker]);
   useEffect(() => () => { if (burst.current?.t) clearTimeout(burst.current.t); burst.current = null; if (expectT.current) clearTimeout(expectT.current); }, []);
   useEffect(() => { load(); return poll(load, 15_000); }, [load]);
   /* Each held stock's last price, once a second, in the charts' one shared request: the positions' value and profit move with
@@ -222,7 +240,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     if (lock) setBusy(true);
     setNote(null);
     try {
-      const r = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json' } });
+      const r = await fetch(bq(url, broker), { ...init, headers: { 'Content-Type': 'application/json' } });
       const j = await r.json().catch(() => ({}));
       setNote(r.ok ? { ok: true, text: j.message || (j.status ? `Order placed · ${String(j.status).replace(/_/g, ' ')}` : 'Done') } : { ok: false, text: j.error || j.message || `Refused (${r.status})` });
       // Alpaca lists a new order a beat after accepting it: refresh now and again shortly.
@@ -232,10 +250,19 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   };
 
   // Which account this is, always in sight: real money reads LIVE in red.
-  const live = d?.env === 'live', where = d?.broker === 'tradestation' ? (live ? 'TradeStation LIVE' : 'TradeStation practice') : 'Alpaca paper';
+  const live = d?.env === 'live' || broker === 'wb', where = d ? brokerLabel(d) : broker === 'wb' ? 'Webull LIVE' : 'TradeStation';
   const head = (
-    <h3 title={live ? 'TradeStation live account: real money' : 'Simulated money'} className="mb-1 flex shrink-0 items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">
+    <h3 title={live ? `${broker === 'wb' ? 'Webull' : 'TradeStation'} live account: real money` : 'Simulated money'} className="mb-1 flex shrink-0 items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">
       Trade<span className={live ? 'rounded bg-[var(--down)] px-1.5 text-white' : ''}>{live ? where : `· ${where}`}{d?.acctTail ? ` ··${d.acctTail}` : ''}</span>
+      {onBroker && !fixture && (
+        <span className="ml-auto flex overflow-hidden rounded border border-[var(--line)] normal-case tracking-normal" title="This chart tab's broker. Each tab keeps its own.">
+          {(['ts', 'wb'] as const).map(b => (
+            <button key={b} onClick={() => onBroker(b)} className={`px-1.5 py-px text-[10px] font-medium ${broker === b ? 'bg-[var(--accent)] text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
+              {b === 'ts' ? 'TradeStation' : 'Webull'}
+            </button>
+          ))}
+        </span>
+      )}
     </h3>
   );
   if (fixture) return <>{head}<p className="mb-2 text-[var(--muted)]">Trading is off in sample mode.</p></>;
@@ -418,4 +445,11 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       <div data-ticket className="flex shrink-0 grow flex-col">{ticket}</div>
     </div>
   );
+}
+
+/** Which account, in words: real money says LIVE. */
+function brokerLabel(j: { broker?: string; env?: string }): string {
+  if (j.broker === 'webull') return 'Webull LIVE';
+  if (j.broker === 'tradestation') return j.env === 'live' ? 'TradeStation LIVE' : 'TradeStation practice';
+  return 'Alpaca paper';
 }

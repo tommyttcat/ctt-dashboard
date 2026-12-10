@@ -115,6 +115,30 @@ export async function webullPost<T = any>(uri: string, body: Record<string, unkn
   return webullRequest<T>('POST', uri, {}, body, timeoutMs);
 }
 
+/* Trading calls (owner, 10 Dec 2026: TapeDeck trades Webull from one chart tab, lib/broker/wbBroker). Never throws on Webull's
+   answer: { ok, status, data } so the broker can pass Webull's own refusal text on. `headers` go out unsigned, as the SDK does
+   (place / replace send category: US_EQUITY). Same key and signing as the market data. */
+export async function webullTrade<T = unknown>(
+  method: 'GET' | 'POST', uri: string, query: Record<string, string>, body?: Record<string, unknown>, headers: Record<string, string> = {}, timeoutMs = 8000,
+): Promise<{ ok: boolean; status: number; data: T | null; text: string }> {
+  const bodyText = body != null ? JSON.stringify(body) : undefined;
+  const h = { ...buildSignedHeaders(uri, query, bodyText), ...headers };
+  if (bodyText != null) h['Content-Type'] = 'application/json';
+  const qs = new URLSearchParams(query).toString();
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`https://${HOST}${uri}${qs ? `?${qs}` : ''}`, { method, headers: h, body: bodyText, signal: controller.signal, cache: 'no-store' });
+    const text = await res.text();
+    let data: T | null = null;
+    try { data = text ? (JSON.parse(text) as T) : null; } catch { /* not JSON */ }
+    if (!res.ok) console.error('[wb/trade]', res.status, uri, text.slice(0, 300));
+    return { ok: res.ok, status: res.status, data, text };
+  } finally {
+    clearTimeout(id);
+  }
+}
+
 async function webullRequest<T>(
   method: 'GET' | 'POST',
   uri: string,

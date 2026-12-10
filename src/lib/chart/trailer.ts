@@ -9,6 +9,7 @@
 import { getMarketDay } from '@/lib/marketCalendar';
 import { etClock, type Bar } from './indicators';
 import { candleKey, decide, type Trail, type TrailOrder } from './trail';
+import { bq } from './brokerSel';
 
 const KEY = 'ctt_trail_v1';
 let trails: Record<string, Trail> = {};
@@ -37,7 +38,7 @@ const refresh = () => { window.dispatchEvent(new Event('ctt-broker-refresh')); s
 async function one(t: Trail): Promise<void> {
   const now = Date.now();
   const [snapR, barR] = await Promise.all([
-    fetch('/api/admin/broker', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null),
+    fetch(bq('/api/admin/broker', t.b ?? 'ts'), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null),
     fetch(`/api/admin/chart/bars?s=${encodeURIComponent(t.s)}&tf=${t.tf}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null),
   ]);
   if (!trails[t.s]) return;                                              // switched off meanwhile
@@ -49,8 +50,8 @@ async function one(t: Trail): Promise<void> {
   if (d.do === 'none') { if (d.why) say(t.s, `Trailing ${t.s}: ${d.why}`, true); return; }
   const head = { 'Content-Type': 'application/json' };
   const res = d.do === 'move'
-    ? await fetch(`/api/admin/broker?id=${encodeURIComponent(d.id)}`, { method: 'PATCH', headers: head, body: JSON.stringify({ stop: d.stop }) }).then(async r => ({ ok: r.ok, m: (await r.json().catch(() => ({}))).error as string | undefined })).catch(() => ({ ok: false, m: 'network error' }))
-    : await fetch('/api/admin/broker/hotkey', { method: 'POST', headers: head, body: JSON.stringify({ symbol: t.s, intent: 'sl', at: d.stop, price: pos?.last, smart: { side: t.side, names: ['trailing, the last 2 candles'], tf: t.tf, qty: pos?.qty } }) })
+    ? await fetch(bq(`/api/admin/broker?id=${encodeURIComponent(d.id)}`, t.b ?? 'ts'), { method: 'PATCH', headers: head, body: JSON.stringify({ stop: d.stop }) }).then(async r => ({ ok: r.ok, m: (await r.json().catch(() => ({}))).error as string | undefined })).catch(() => ({ ok: false, m: 'network error' }))
+    : await fetch(bq('/api/admin/broker/hotkey', t.b ?? 'ts'), { method: 'POST', headers: head, body: JSON.stringify({ symbol: t.s, intent: 'sl', at: d.stop, price: pos?.last, smart: { side: t.side, names: ['trailing, the last 2 candles'], tf: t.tf, qty: pos?.qty } }) })
         .then(async r => { const j = await r.json().catch(() => ({})); return { ok: !!j.ok, m: j.message as string | undefined }; }).catch(() => ({ ok: false, m: 'network error' }));
   say(t.s, res.ok ? `Trailing ${t.s}: stop now ${d.stop.toFixed(2)}` : `Trailing ${t.s}: stop NOT moved — ${res.m || 'the broker refused it'}`);
   refresh();

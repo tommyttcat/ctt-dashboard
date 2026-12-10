@@ -14,6 +14,7 @@ import { getMarketSession } from '@/lib/indicators/marketScorecard';
 import { NotConnected, tsConfigured, tsEnv } from '@/lib/broker/tradestation';
 import { buildId } from '@/lib/chart/build';
 import { tsCancel, tsHotkey, tsPlace, tsReplace, tsSnapshot } from '@/lib/broker/tsBroker';
+import { wbCancel, wbConfigured, wbHotkey, wbPlace, wbReplace, wbSnapshot } from '@/lib/broker/wbBroker';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,9 +37,18 @@ const tsError = (e: unknown) => (e instanceof NotConnected
   ? NextResponse.json({ configured: true, broker: 'tradestation', env: tsEnv(), connected: false, error: 'TradeStation is not connected' }, { status: 409, headers: NO_STORE })
   : NextResponse.json({ configured: true, broker: 'tradestation', env: tsEnv(), error: (e as Error).message }, { status: 502, headers: NO_STORE }));
 
+/* ?b=wb — the tab is on Webull (owner, 10 Dec 2026: "one tab will be TradeStation and the other Webull"). Real money; lib/broker/wbBroker. */
+const onWebull = (req: NextRequest) => req.nextUrl.searchParams.get('b') === 'wb';
+const wbErr = (e: unknown) => NextResponse.json({ configured: true, broker: 'webull', env: 'live', error: (e as Error).message }, { status: 502, headers: NO_STORE });
+const WB_ID = /^[0-9a-zA-Z]{8,40}$/;
+
 /* eslint-disable @typescript-eslint/no-explicit-any -- Alpaca payloads */
 export async function GET(req: NextRequest) {
   if (!(await admin())) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
+  if (onWebull(req)) {
+    if (!wbConfigured()) return NextResponse.json({ configured: false, broker: 'webull' }, { headers: NO_STORE });
+    try { return NextResponse.json({ ...(await wbSnapshot()), build: buildId() }, { headers: NO_STORE }); } catch (e) { return wbErr(e); }
+  }
   if (tsConfigured()) {
     try { return NextResponse.json({ ...(await tsSnapshot()), build: buildId() }, { headers: NO_STORE }); } catch (e) { return tsError(e); }
   }
@@ -94,6 +104,9 @@ export async function POST(req: NextRequest) {
   if (!(await admin())) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
   if (!sameOrigin(req)) return NextResponse.json({ error: 'wrong origin' }, { status: 403, headers: NO_STORE });
   const body = await req.json().catch(() => null);
+  if (onWebull(req)) {
+    try { return NextResponse.json({ ok: true, message: await wbPlace(body ?? {}) }, { headers: NO_STORE }); } catch (e) { return wbErr(e); }
+  }
   if (tsConfigured()) {
     try { return NextResponse.json({ ok: true, message: await tsPlace(body ?? {}) }, { headers: NO_STORE }); } catch (e) { return tsError(e); }
   }
@@ -113,7 +126,7 @@ export async function PATCH(req: NextRequest) {
   if (!(await admin())) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
   if (!sameOrigin(req)) return NextResponse.json({ error: 'wrong origin' }, { status: 403, headers: NO_STORE });
   const id = req.nextUrl.searchParams.get('id');
-  if (!id || !(tsConfigured() ? /^\d{3,20}$/ : ID).test(id)) return NextResponse.json({ error: 'which order?' }, { status: 400, headers: NO_STORE });
+  if (!id || !(onWebull(req) ? WB_ID : tsConfigured() ? /^\d{3,20}$/ : ID).test(id)) return NextResponse.json({ error: 'which order?' }, { status: 400, headers: NO_STORE });
   const b = await req.json().catch(() => ({}));
   const px = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? String(Math.round(v * 100) / 100) : undefined);
   const body: Record<string, string> = {};
@@ -121,6 +134,9 @@ export async function PATCH(req: NextRequest) {
   if (lim) body.limit_price = lim;
   if (stp) body.stop_price = stp;
   if (!lim && !stp) return NextResponse.json({ error: 'no new price' }, { status: 400, headers: NO_STORE });
+  if (onWebull(req)) {
+    try { await wbReplace(id, { limit: lim ? Number(lim) : undefined, stop: stp ? Number(stp) : undefined }); return NextResponse.json({ ok: true, id }, { headers: NO_STORE }); } catch (e) { console.error('[wb/move] refused', (e as Error).message?.slice(0, 200)); return wbErr(e); }
+  }
   if (tsConfigured()) {
     try { await tsReplace(id, { limit: lim ? Number(lim) : undefined, stop: stp ? Number(stp) : undefined }); return NextResponse.json({ ok: true, id }, { headers: NO_STORE }); } catch (e) { console.error('[ts/move] refused', id, (e as Error).message?.slice(0, 200)); return tsError(e); }
   }
@@ -150,6 +166,13 @@ export async function DELETE(req: NextRequest) {
   if (!sameOrigin(req)) return NextResponse.json({ error: 'wrong origin' }, { status: 403, headers: NO_STORE });
   const id = req.nextUrl.searchParams.get('id');
   const close = (req.nextUrl.searchParams.get('close') || '').toUpperCase();
+  if (onWebull(req)) {
+    try {
+      if (id && WB_ID.test(id)) { await wbCancel(id); return NextResponse.json({ ok: true }, { headers: NO_STORE }); }
+      if (close && SYM.test(close)) { const r = await wbHotkey({ symbol: close, intent: 'flatten' }); return NextResponse.json(r.ok ? { ok: true, message: r.message } : { error: r.message }, { status: r.ok ? 200 : 409, headers: NO_STORE }); }
+      return NextResponse.json({ error: 'nothing to cancel' }, { status: 400, headers: NO_STORE });
+    } catch (e) { return wbErr(e); }
+  }
   if (tsConfigured()) {
     try {
       if (id && /^\d{3,20}$/.test(id)) { await tsCancel(id); return NextResponse.json({ ok: true }, { headers: NO_STORE }); }

@@ -14,6 +14,7 @@ import { alpaca, alpacaConfig, toAlpacaOrder, limitFromLast, alpacaLastTrade, al
 import { getMarketSession } from '@/lib/indicators/marketScorecard';
 import { tsConfigured, tsEnv } from '@/lib/broker/tradestation';
 import { tsHotkey } from '@/lib/broker/tsBroker';
+import { wbHotkey } from '@/lib/broker/wbBroker';
 import { logSmartStop } from '@/lib/broker/smartLog';
 
 export const dynamic = 'force-dynamic';
@@ -31,6 +32,12 @@ export async function POST(req: NextRequest) {
   const origin = req.headers.get('origin');
   if (origin && origin !== req.nextUrl.origin) return out('wrong origin', false, 403);
   const b = await req.json().catch(() => ({}));
+  // ?b=wb — the tab is on Webull (owner, 10 Dec 2026). Real money; lib/broker/wbBroker.
+  if (req.nextUrl.searchParams.get('b') === 'wb') {
+    const r = await wbHotkey(b ?? {});
+    if (r.ok && b?.smart) await logSmartStop(b, 'webull');
+    return out(r.message, r.ok, r.ok ? 200 : 409);
+  }
   if (tsConfigured()) {
     const r = await tsHotkey(b ?? {});
     if (r.ok && b?.smart) await logSmartStop(b, tsEnv());

@@ -70,6 +70,7 @@ import { FlagIcon, FlagMenu, useFavorites } from './favorites';
 import Watchlists, { CardsHarvester } from './Watchlists';
 import TodayEvents from './TodayEvents';
 import TradePanel from './TradePanel';
+import { bq, getBroker, isBroker, setBroker, type BrokerId } from '@/lib/chart/brokerSel';
 import ChartPane, {
   TFS, TF_MIN, tfOf, CHART_TYPES, RANGES, COMPARE_COLORS, DEFAULT_TOGGLES, PALETTE, TOOLS, createPaneBus, fmt, rid, intraday,
   IconGrid, IconSearch, IconPanel, IconSun, IconMoon, IconMagnet, IconUndo, IconRedo, IconEye, IconTrash, IconCandles,
@@ -209,7 +210,8 @@ function readWorkspace(): Workspace | null {
 /* Chart tabs (owner, 1 Dec 2026): each tab is its own workspace — layout, panes, links — like
    browser tabs. Kept in this browser only (localStorage), no KV. The active tab's workspace is the
    live `ws`; the others sit here until switched to. */
-interface ChartTab { id: string; name: string; ws: Workspace }
+/** `broker`: which account this tab trades (owner, 10 Dec 2026: one tab TradeStation, another Webull); unset = TradeStation. */
+interface ChartTab { id: string; name: string; ws: Workspace; broker?: BrokerId }
 const TABS_KEY = 'ctt_chart_tabs_v1';
 
 function checkWorkspace(raw: unknown): Workspace | null {
@@ -369,7 +371,7 @@ export default function CttChart() {
     if (!ready || tabId) return;
     try {
       const raw = JSON.parse(localStorage.getItem(TABS_KEY) || 'null') as { tabs?: ChartTab[]; active?: string } | null;
-      const list = (raw?.tabs ?? []).flatMap(t => { const w = checkWorkspace(t?.ws); return w && typeof t.id === 'string' ? [{ id: t.id, name: String(t.name || 'Chart').slice(0, 24), ws: w }] : []; });
+      const list = (raw?.tabs ?? []).flatMap(t => { const w = checkWorkspace(t?.ws); return w && typeof t.id === 'string' ? [{ id: t.id, name: String(t.name || 'Chart').slice(0, 24), ws: w, ...(isBroker(t.broker) ? { broker: t.broker } : {}) }] : []; });
       if (list.length && raw?.active && list.some(t => t.id === raw.active)) { setTabs(list); setTabId(raw.active); return; }
     } catch { /* start fresh */ }
     const id = rid();
@@ -379,6 +381,10 @@ export default function CttChart() {
     if (!ready || !tabId) return;
     localStorage.setItem(TABS_KEY, JSON.stringify({ tabs: tabs.map(t => (t.id === tabId ? { ...t, ws } : t)), active: tabId }));
   }, [tabs, tabId, ws, ready]);
+  /* The tab on screen picks the broker every order goes to (lib/chart/brokerSel). News keeps the last chart tab's. */
+  const tabBroker: BrokerId = tabs.find(t => t.id === tabId)?.broker ?? 'ts';
+  useEffect(() => { if (tabId) setBroker(tabBroker); }, [tabId, tabBroker]);
+  const pickBroker = useCallback((b: BrokerId) => { setTabs(ts => ts.map(t => (t.id === tabId ? { ...t, broker: b } : t))); setBroker(b); }, [tabId]);
   const switchTab = (id: string) => {
     setDash(false);
     if (id === tabId) return;
@@ -589,7 +595,7 @@ export default function CttChart() {
     if (fixture) { setFlash(`Sample mode · stop ${s} @ ${px.toFixed(2)} (not sent)`); return; }
     const qty = Number(getQty(winRef.current)) || 0;
     setFlash(`Stop ${s} @ ${px.toFixed(2)}…`);
-    fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: s, intent: 'stop', stop: px, price: last, qty }) })
+    fetch(bq('/api/admin/broker/hotkey'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: s, intent: 'stop', stop: px, price: last, qty }) })
       .then(r => r.json()).then(j => setFlash(j.message || 'Stop not sent')).catch(() => setFlash('Stop not sent — network error'))
       .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
   }, [fixture]);
@@ -598,7 +604,7 @@ export default function CttChart() {
   const moveOrder = useCallback((id: string, prices: { limit?: number; stop?: number }) => {
     const at = [prices.stop != null ? `stop ${prices.stop.toFixed(2)}` : '', prices.limit != null ? `limit ${prices.limit.toFixed(2)}` : ''].filter(Boolean).join(' · ');
     setFlash(`Moving order to ${at}…`);
-    fetch(`/api/admin/broker?id=${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(prices) })
+    fetch(bq(`/api/admin/broker?id=${encodeURIComponent(id)}`), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(prices) })
       .then(r => r.json().then(j => ({ ok: r.ok, j })))
       .then(({ ok, j }) => { if (ok && prices.stop != null) { const o = ordRef.current.find(x => x.id === id); if (o) playStopMove(o.symbol, true); } setFlash(ok ? `Order moved to ${at}` : `Not moved: ${j.error || 'the broker refused it'}`); })
       .catch(() => setFlash('Not moved — network error'))
@@ -612,7 +618,7 @@ export default function CttChart() {
     const done = () => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); };
     if (a.kind === 'cancel') {
       setFlash('Cancelling order…');
-      fetch(`/api/admin/broker?id=${encodeURIComponent(a.id)}`, { method: 'DELETE' })
+      fetch(bq(`/api/admin/broker?id=${encodeURIComponent(a.id)}`), { method: 'DELETE' })
         .then(r => r.json().then(j => ({ ok: r.ok, j })))
         .then(({ ok, j }) => setFlash(ok ? 'Order cancelled' : `Not cancelled: ${j.error || 'the broker refused it'}`))
         .catch(() => setFlash('Not cancelled — network error')).finally(done);
@@ -620,7 +626,7 @@ export default function CttChart() {
     }
     const body = a.kind === 'flatten' ? { symbol: s, intent: 'flatten', price: a.last } : { symbol: s, intent: a.kind, at: Math.round(a.price * 100) / 100, price: a.last };
     setFlash(a.kind === 'flatten' ? `Flattening ${s}…` : `${a.kind === 'sl' ? 'Stop loss' : 'Take profit'} ${s} @ ${a.price.toFixed(2)}…`);
-    fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    fetch(bq('/api/admin/broker/hotkey'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(r => r.json()).then(j => setFlash(j.message || 'Not sent')).catch(() => setFlash('Not sent — network error')).finally(done);
   }, [fixture]);
 
@@ -737,7 +743,7 @@ export default function CttChart() {
     if (!p || p.sym !== sym || p.last == null || !p.smart) { setFlash(`${sym} chart still loading — not sent`); return; }
     let held = posRef.current.find(x => x.symbol === sym);
     if (!held && !fixture) {   // just bought: the panel's copy is up to 15 s old, so ask the broker
-      const fresh = await fetch('/api/admin/broker', { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+      const fresh = await fetch(bq('/api/admin/broker'), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
       held = ((fresh?.positions ?? []) as BusPos[]).find(x => x.symbol === sym);
       if (Array.isArray(fresh?.orders)) ordRef.current = fresh.orders as BusOrder[];
       if (piRef.current?.sym !== sym) { setFlash('Ticker changed — not sent'); return; }
@@ -755,7 +761,7 @@ export default function CttChart() {
     if (Date.now() - hotLock.current < 1000) { setFlash('Wait a second between hotkey orders'); return; }
     hotLock.current = Date.now();
     setFlash(`Smart STP ${sym} at ${where}…`);
-    fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent: 'sl', at: r.stop, price: p.last, smart: { side: r.side, names: kind ? [`${kind}: ${r.names.join(' + ')}`] : r.names, atrs: r.atrs, pct: r.pct, tf: p.tf, avg: held?.avg ?? null, qty } }) })
+    fetch(bq('/api/admin/broker/hotkey'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent: 'sl', at: r.stop, price: p.last, smart: { side: r.side, names: kind ? [`${kind}: ${r.names.join(' + ')}`] : r.names, atrs: r.atrs, pct: r.pct, tf: p.tf, avg: held?.avg ?? null, qty } }) })
       .then(x => x.json()).then(j => { setFlash(j.message || 'Not sent'); if (j.ok && had != null) playStopMove(sym, true); }).catch(() => setFlash('Not sent — network error'))
       .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
   };
@@ -769,12 +775,12 @@ export default function CttChart() {
     if (isBreadthSym(sym) || !min) { setFlash(min ? 'Nothing to trail here' : 'Trailing needs a minute chart (3m to 65m)'); return; }
     if (fixture) { setFlash(`Sample mode · trailing ${sym} (not sent)`); return; }
     if (!trailerLeads()) { setFlash('Another TapeDeck tab runs the trailing stops — press ⇧T there'); return; }
-    const fresh = await fetch('/api/admin/broker', { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+    const fresh = await fetch(bq('/api/admin/broker'), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
     const held = ((fresh?.positions ?? []) as BusPos[]).find(x => x.symbol === sym);
     if (!fresh?.account) { setFlash('Could not read the broker — trailing is not on'); return; }
     if (!held?.qty) { setFlash(`No ${sym} position to trail`); return; }
     setFlash(`Trailing ${sym}: under the last 2 candles of the ${tf} chart${inHours() ? '' : ' · starts at 9:30'}`);
-    startTrail({ s: sym, tf, min, side: held.qty < 0 ? 'short' : 'long', env: fresh.env ?? '', since: Date.now() });
+    startTrail({ s: sym, tf, min, side: held.qty < 0 ? 'short' : 'long', env: fresh.env ?? '', since: Date.now(), b: getBroker() });
   };
   useEffect(() => { const f = () => protectRef.current(); window.addEventListener('ctt-smart-stop', f); return () => window.removeEventListener('ctt-smart-stop', f); }, []);
   useEffect(() => {
@@ -883,7 +889,7 @@ export default function CttChart() {
         const qty = Number(getQty(winRef.current)) || 0;
         const limit = localStorage.getItem('ctt_trade_limit') === '1';
         setFlash(`${intent === 'flatten' ? 'Flattening' : intent === 'buy' ? 'Buying' : 'Selling'} ${sym}…`);
-        fetch('/api/admin/broker/hotkey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent, qty, limit, price: okPrice ? pinfo!.last : null }) })
+        fetch(bq('/api/admin/broker/hotkey'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, intent, qty, limit, price: okPrice ? pinfo!.last : null }) })
           .then(r => r.json()).then(j => setFlash(j.message || 'Order not sent')).catch(() => setFlash('Order not sent — network error'))
           .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
         return;
@@ -1154,6 +1160,7 @@ export default function CttChart() {
               <button onClick={() => switchTab(t.id)} className="flex-1 min-w-0 outline-none flex items-center gap-1.5 pl-3 pr-1 h-full">
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${t.id === tabId && !dash ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />
                 <span className="truncate">{t.name}</span>
+                {t.broker === 'wb' && <span title="This tab trades Webull" className="shrink-0 rounded bg-[var(--warn)] px-1 text-[8px] font-bold leading-[13px] text-black">WB</span>}
               </button>
               <button onClick={() => tabs.length > 1 && closeTab(t.id)} aria-label={`Close ${t.name}`} disabled={tabs.length < 2}
                 className="w-5 h-5 mr-1 shrink-0 grid place-items-center rounded-md text-[var(--faint)] opacity-0 enabled:group-hover:opacity-100 hover:text-[var(--down)] hover:bg-[var(--panel)]">×</button>
@@ -1579,7 +1586,7 @@ export default function CttChart() {
                   <span className="h-[3px] w-10 rounded-full bg-[var(--line2)] group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
                 </div>
                 <div className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-1">
-                  <TradePanel sym={rSym} last={rpi?.last ?? null} fixture={fixture} onPick={go} slid={tradeH != null} win={rPane.id} />
+                  <TradePanel sym={rSym} last={rpi?.last ?? null} fixture={fixture} onPick={go} slid={tradeH != null} win={rPane.id} onBroker={pickBroker} />
                 </div>
               </div>, ticketHost)}
           </DockAside>
