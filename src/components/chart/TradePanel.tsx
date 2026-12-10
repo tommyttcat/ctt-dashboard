@@ -251,14 +251,16 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
 
   // Which account this is, always in sight: real money reads LIVE in red.
   const live = d?.env === 'live' || broker === 'wb', where = d ? brokerLabel(d) : broker === 'wb' ? 'Webull LIVE' : 'TradeStation';
+  // Short on screen (owner, 10 Dec 2026: "label it TS and WB", "this can be smaller"); the full name stays in the hover.
+  const short = where.replace('TradeStation', 'TS').replace('Webull', 'WB').replace(' practice', ' SIM');
   const head = (
     <h3 title={live ? `${broker === 'wb' ? 'Webull' : 'TradeStation'} live account: real money` : 'Simulated money'} className="mb-1 flex shrink-0 items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">
-      Trade<span className={live ? 'rounded bg-[var(--down)] px-1.5 text-white' : ''}>{live ? where : `· ${where}`}{d?.acctTail ? ` ··${d.acctTail}` : ''}</span>
+      Trade<span title={`${where}${d?.acctTail ? ` ··${d.acctTail}` : ''}`} className={`whitespace-nowrap text-[9px] tracking-[0.08em] ${live ? 'rounded bg-[var(--down)] px-1 leading-[14px] text-white' : ''}`}>{live ? short : `· ${short}`}{d?.acctTail ? ` ··${d.acctTail}` : ''}</span>
       {onBroker && !fixture && (
         <span className="ml-auto flex overflow-hidden rounded border border-[var(--line)] normal-case tracking-normal" title="This chart tab's broker. Each tab keeps its own.">
           {(['ts', 'wb'] as const).map(b => (
-            <button key={b} onClick={() => onBroker(b)} className={`px-1.5 py-px text-[10px] font-medium ${broker === b ? 'bg-[var(--accent)] text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
-              {b === 'ts' ? 'TradeStation' : 'Webull'}
+            <button key={b} onClick={() => onBroker(b)} title={b === 'ts' ? 'TradeStation · ⇧1' : 'Webull · ⇧2'} className={`px-1.5 py-px text-[10px] font-medium ${broker === b ? 'bg-[var(--accent)] text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
+              {b === 'ts' ? 'TS' : 'WB'}
             </button>
           ))}
         </span>

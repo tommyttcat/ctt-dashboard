@@ -385,6 +385,8 @@ export default function CttChart() {
   const tabBroker: BrokerId = tabs.find(t => t.id === tabId)?.broker ?? 'ts';
   useEffect(() => { if (tabId) setBroker(tabBroker); }, [tabId, tabBroker]);
   const pickBroker = useCallback((b: BrokerId) => { setTabs(ts => ts.map(t => (t.id === tabId ? { ...t, broker: b } : t))); setBroker(b); }, [tabId]);
+  const pickRef = useRef(pickBroker);   // the key handler (⇧1 / ⇧2) sees the latest
+  useEffect(() => { pickRef.current = pickBroker; }, [pickBroker]);
   const switchTab = (id: string) => {
     setDash(false);
     if (id === tabId) return;
@@ -788,7 +790,7 @@ export default function CttChart() {
       const tag = (e.target as HTMLElement)?.tagName;
       /* The Trade panel's number boxes and dropdowns (data-hotkeys="pass") let the trading hotkeys through — focus
          stayed in "Hotkey shares" after typing, so ⇧L / ⇧B did nothing (owner, 1 Dec 2026). Those boxes take digits only. */
-      const pass = (e.target as HTMLElement)?.dataset?.hotkeys === 'pass' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (/^[bsflxqptBSFLXQPT]$/.test(e.key) || e.code === 'BracketLeft' || e.code === 'BracketRight');
+      const pass = (e.target as HTMLElement)?.dataset?.hotkeys === 'pass' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (/^[bsflxqptBSFLXQPT]$/.test(e.key) || e.code === 'BracketLeft' || e.code === 'BracketRight' || e.code === 'Digit1' || e.code === 'Digit2');
       // ⌘ + arrows reach the chart from the Trade panel's boxes too.
       const chartKey = (e.metaKey || e.ctrlKey) && e.key.startsWith('Arrow') && (e.target as HTMLElement)?.dataset?.hotkeys === 'pass';
       if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && !pass && !chartKey) return;
@@ -807,6 +809,15 @@ export default function CttChart() {
             setFlash(`This window’s hotkey shares: ${Number(v).toLocaleString()}`);
           }
         }
+        return;
+      }
+      // ⇧1 TradeStation, ⇧2 Webull for this chart tab (owner, 10 Dec 2026). By key position, so ⇧1 is ⇧1 on any layout.
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.code === 'Digit1' || e.code === 'Digit2') && !tfTypeRef.current) {
+        e.preventDefault();
+        if (e.repeat) return;
+        const b: BrokerId = e.code === 'Digit1' ? 'ts' : 'wb';
+        pickRef.current(b);
+        setFlash(`This tab trades ${b === 'ts' ? 'TradeStation (TS)' : 'Webull (WB)'}`);
         return;
       }
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[qQ]$/.test(e.key) && !tfTypeRef.current) {
