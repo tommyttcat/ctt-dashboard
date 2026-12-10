@@ -119,29 +119,36 @@ export function wbError(r: { status: number; data: unknown; text: string }): str
 
 const EQUITY = { category: 'US_EQUITY' };
 let acctMem: string | null = null;
+/** Orders, cancels and the reads an order needs try again on a 429 (0.7 s, 1.4 s, 2.1 s); the panel's 15-second read does not. */
+const RETRY = 3;
 /** The trading account: WEBULL_TRADE_ACCOUNT_ID, else the key's Individual Margin account. Not secret, but never written to logs. */
 export async function wbAccount(): Promise<string> {
   const env = (process.env.WEBULL_TRADE_ACCOUNT_ID || '').trim();
   if (env) return env;
   if (acctMem) return acctMem;
-  const r = await webullTrade<Row[] | { data?: Row[] }>('GET', '/trading/accounts/list', {});
+  const r = await webullTrade<Row[] | { data?: Row[] }>('GET', '/trading/accounts/list', {}, undefined, {}, 8000, RETRY);
   if (!r.ok) throw new Error(wbError(r));
   const list = (Array.isArray(r.data) ? r.data : (r.data?.data ?? [])) as Row[];
   const pick = list.find(a => String(a.account_class ?? '').toUpperCase() === 'INDIVIDUAL_MARGIN');
   if (!pick?.account_id) throw new Error(`Webull: no Individual Margin account on this key (${list.length} account${list.length === 1 ? '' : 's'} seen)`);
   acctMem = String(pick.account_id);
+  tailMem = String(pick.account_number ?? acctMem).slice(-4);   // from the same read: no second accounts call
   return acctMem;
 }
+let tailMem: string | null = null, tailTried = 0;
+/** The last 4 of the account number for the panel; with WEBULL_TRADE_ACCOUNT_ID set it costs one accounts read, at most once a minute. */
 const acctTail = async () => {
   const id = await wbAccount();
+  if (tailMem) return tailMem;
+  if (Date.now() - tailTried < 60_000) return null;
+  tailTried = Date.now();
   const r = await webullTrade<Row[]>('GET', '/trading/accounts/list', {}).catch(() => null);
   const row = (Array.isArray(r?.data) ? r!.data : []).find(a => a.account_id === id);
-  return String(row?.account_number ?? id).slice(-4);
+  return row ? (tailMem = String(row.account_number ?? id).slice(-4)) : null;
 };
-let tailMem: string | null = null;
 
-async function get(uri: string, q: Row = {}): Promise<unknown> {
-  const r = await webullTrade('GET', uri, { account_id: await wbAccount(), ...Object.fromEntries(Object.entries(q).map(([k, v]) => [k, String(v)])) });
+async function get(uri: string, q: Row = {}, retries = RETRY): Promise<unknown> {
+  const r = await webullTrade('GET', uri, { account_id: await wbAccount(), ...Object.fromEntries(Object.entries(q).map(([k, v]) => [k, String(v)])) }, undefined, {}, 8000, retries);
   if (!r.ok) throw new Error(wbError(r));
   return r.data;
 }
@@ -162,7 +169,7 @@ async function lastPrice(sym: string): Promise<number | null> {
 
 async function place(body: Row): Promise<string> {
   const acct = await wbAccount();
-  const r = await webullTrade<Row>('POST', '/trading/orders/place', {}, { account_id: acct, ...body }, EQUITY);
+  const r = await webullTrade<Row>('POST', '/trading/orders/place', {}, { account_id: acct, ...body }, EQUITY, 8000, RETRY);
   if (!r.ok) throw new Error(wbError(r));
   const orders = (body.new_orders as Row[]) ?? [];
   console.log('[wb/order]', orders.map(o => `${o.symbol} ${o.side} ${o.quantity} ${o.order_type} ${o.limit_price ?? ''}${o.stop_price ?? ''} ${o.combo_type}`).join(' | '), String(r.data?.order_id ?? r.data?.combo_order_id ?? ''));
@@ -172,7 +179,7 @@ const one = (o: Row) => place({ new_orders: [o] });
 const pair = (tp: Row, sl: Row) => place({ client_combo_order_id: cid(), new_orders: [tp, sl] });
 
 export async function wbCancel(id: string): Promise<void> {
-  const r = await webullTrade('POST', '/trading/orders/cancel', {}, { account_id: await wbAccount(), client_order_id: id });
+  const r = await webullTrade('POST', '/trading/orders/cancel', {}, { account_id: await wbAccount(), client_order_id: id }, {}, 8000, RETRY);
   if (!r.ok) throw new Error(wbError(r));
 }
 const wait = (ms: number) => new Promise(res => setTimeout(res, ms));
@@ -190,7 +197,7 @@ async function modify(o: TsOrder, p: { limit?: number; stop?: number }): Promise
   const m: Row = { client_order_id: o.id, quantity: String(o.qty ?? '') };
   if (p.limit) m.limit_price = px(p.limit);
   if (p.stop) m.stop_price = px(p.stop);
-  const r = await webullTrade('POST', '/trading/orders/replace', {}, { account_id: await wbAccount(), modify_orders: [m] }, EQUITY);
+  const r = await webullTrade('POST', '/trading/orders/replace', {}, { account_id: await wbAccount(), modify_orders: [m] }, EQUITY, 8000, RETRY);
   if (!r.ok) throw new Error(wbError(r));
   console.log('[wb/move]', o.symbol, p.limit ?? p.stop, o.id);
 }
@@ -202,8 +209,9 @@ export async function wbReplace(id: string, p: { limit?: number; stop?: number }
 
 /** The whole Trade panel, in the TradeStation route's shape. */
 export async function wbSnapshot() {
-  const [bal, pos, ord] = await Promise.all([get('/trading/assets/balances/get'), get('/trading/assets/positions/list'), get('/trading/orders/open-orders/list')]);
-  if (!tailMem) tailMem = await acctTail().catch(() => null);
+  // The panel's read never retries: a refused read keeps what is on screen (TradePanel), and retries would crowd out orders.
+  const [bal, pos, ord] = await Promise.all([get('/trading/assets/balances/get', {}, 0), get('/trading/assets/positions/list', {}, 0), get('/trading/orders/open-orders/list', {}, 0)]);
+  if (!tailMem) await acctTail().catch(() => null);
   const b = (bal ?? {}) as Row, usd = ((Array.isArray(b.account_currency_assets) ? b.account_currency_assets : []) as Row[]).find(x => x.currency === 'USD') ?? {};
   const equity = num(b.total_net_liquidation_value), today = num(b.total_day_profit_loss);
   return {

@@ -120,22 +120,29 @@ export async function webullPost<T = any>(uri: string, body: Record<string, unkn
    (place / replace send category: US_EQUITY). Same key and signing as the market data. */
 export async function webullTrade<T = unknown>(
   method: 'GET' | 'POST', uri: string, query: Record<string, string>, body?: Record<string, unknown>, headers: Record<string, string> = {}, timeoutMs = 8000,
+  retries = 0,
 ): Promise<{ ok: boolean; status: number; data: T | null; text: string }> {
+  /* `retries`: how many times to try again after Webull's 429 "Too many requests" (2 account reads per 2 s; owner, 10 Dec 2026:
+     a stop refused while the panel was re-reading after a buy). A 429 means the request was not taken, so a retry can't double
+     an order. Each try is signed afresh (the signature carries a timestamp and nonce). */
   const bodyText = body != null ? JSON.stringify(body) : undefined;
-  const h = { ...buildSignedHeaders(uri, query, bodyText), ...headers };
-  if (bodyText != null) h['Content-Type'] = 'application/json';
   const qs = new URLSearchParams(query).toString();
-  const controller = new AbortController();
-  const id = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(`https://${HOST}${uri}${qs ? `?${qs}` : ''}`, { method, headers: h, body: bodyText, signal: controller.signal, cache: 'no-store' });
-    const text = await res.text();
-    let data: T | null = null;
-    try { data = text ? (JSON.parse(text) as T) : null; } catch { /* not JSON */ }
-    if (!res.ok) console.error('[wb/trade]', res.status, uri, text.slice(0, 300));
-    return { ok: res.ok, status: res.status, data, text };
-  } finally {
-    clearTimeout(id);
+  for (let attempt = 0; ; attempt++) {
+    const h = { ...buildSignedHeaders(uri, query, bodyText), ...headers };
+    if (bodyText != null) h['Content-Type'] = 'application/json';
+    const controller = new AbortController();
+    const id = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`https://${HOST}${uri}${qs ? `?${qs}` : ''}`, { method, headers: h, body: bodyText, signal: controller.signal, cache: 'no-store' });
+      const text = await res.text();
+      if (res.status === 429 && attempt < retries) { console.warn('[wb/trade] 429, retry', attempt + 1, uri); await new Promise(r => setTimeout(r, 700 * (attempt + 1))); continue; }
+      let data: T | null = null;
+      try { data = text ? (JSON.parse(text) as T) : null; } catch { /* not JSON */ }
+      if (!res.ok) console.error('[wb/trade]', res.status, uri, text.slice(0, 300));
+      return { ok: res.ok, status: res.status, data, text };
+    } finally {
+      clearTimeout(id);
+    }
   }
 }
 

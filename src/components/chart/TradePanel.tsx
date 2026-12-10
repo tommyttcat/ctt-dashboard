@@ -159,7 +159,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     expectT.current = setTimeout(() => setExpecting(false), 20_000);
     if (burst.current) { burst.current.until = Date.now() + 8_000; return; }   // already looking: just look a little longer
     const b = burst.current = { base: sig.current, until: Date.now() + 8_000, t: null as ReturnType<typeof setTimeout> | null };
-    const gaps = broker === 'wb' ? [1500, 1500, 2000, 2500] : [400, 600, 1000, 1500, 2000, 2500];   // Webull: 2 reads / 2 s
+    const gaps = broker === 'wb' ? [2500, 2500, 3000] : [400, 600, 1000, 1500, 2000, 2500];   // Webull: 2 reads / 2 s
     let i = 0;
     const next = () => {
       if (burst.current !== b) return;
