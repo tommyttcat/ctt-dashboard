@@ -792,10 +792,12 @@ export default function CttChart() {
          stayed in "Hotkey shares" after typing, so ⇧L / ⇧B did nothing (owner, 1 Dec 2026). Those boxes take digits only. */
       const pass = (e.target as HTMLElement)?.dataset?.hotkeys === 'pass' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (/^[bsflxqptBSFLXQPT]$/.test(e.key) || e.code === 'BracketLeft' || e.code === 'BracketRight');
       // ⌘ + arrows reach the chart from the Trade panel's boxes too.
-      const chartKey = (e.metaKey || e.ctrlKey) && (e.key.startsWith('Arrow') || (e.ctrlKey && (e.code === 'Digit1' || e.code === 'Digit2'))) && (e.target as HTMLElement)?.dataset?.hotkeys === 'pass';
-      if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && !pass && !chartKey) return;
+      const chartKey = (e.metaKey || e.ctrlKey) && e.key.startsWith('Arrow') && (e.target as HTMLElement)?.dataset?.hotkeys === 'pass';
+      // Ctrl-1 / Ctrl-2 (broker) work from any box: Ctrl + a digit types nothing, and focus often stays in a box after a click.
+      const brokerKey = e.ctrlKey && !e.shiftKey && !e.metaKey && !e.altKey && (e.code === 'Digit1' || e.code === 'Digit2');
+      if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && !pass && !chartKey && !brokerKey) return;
       // ⇧Q share entry: while it is open only digits, ⌫, ⏎ and Esc count, so a stray ⇧B can't fire mid-typing.
-      if (qtyTypeRef.current != null) {
+      if (qtyTypeRef.current != null && !brokerKey) {
         e.preventDefault();
         if (/^[0-9]$/.test(e.key)) setQtyType(v => ((v ?? '') + e.key).replace(/^0+/, '').slice(0, 6));
         else if (e.key === 'Backspace') setQtyType(v => (v ?? '').slice(0, -1));
@@ -812,7 +814,7 @@ export default function CttChart() {
         return;
       }
       // Ctrl-1 TradeStation, Ctrl-2 Webull for this chart tab (owner, 10 Dec 2026; was ⇧1 / ⇧2 the same day). By key position.
-      if (e.ctrlKey && !e.shiftKey && !e.metaKey && !e.altKey && (e.code === 'Digit1' || e.code === 'Digit2')) {
+      if (brokerKey) {
         e.preventDefault();
         if (e.repeat) return;
         const b: BrokerId = e.code === 'Digit1' ? 'ts' : 'wb';
