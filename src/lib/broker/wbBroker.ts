@@ -152,6 +152,8 @@ async function get(uri: string, q: Row = {}, retries = RETRY): Promise<unknown> 
   if (!r.ok) throw new Error(wbError(r));
   return r.data;
 }
+/** Every stock position now (one read, retried on 429): the trade-events stream's starting book. */
+export async function wbHeld() { return wbPositions(await get('/trading/assets/positions/list')); }
 export async function wbPosition(sym: string): Promise<{ qty: number; avg: number | null }> {
   const p = wbPositions(await get('/trading/assets/positions/list')).find(x => x.symbol === sym);
   return { qty: p?.qty ?? 0, avg: p?.avg ?? null };

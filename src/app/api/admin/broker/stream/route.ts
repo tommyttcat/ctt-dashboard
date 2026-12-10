@@ -9,14 +9,89 @@ import { type NextRequest } from 'next/server';
 import { brokerGuard } from '@/lib/broker/guard';
 import { account, openStream, tsConfigured } from '@/lib/broker/tradestation';
 import { JsonObjects, PositionNames, slimPosition } from '@/lib/broker/streamParse';
+import { wbAccount, wbConfigured, wbHeld } from '@/lib/broker/wbBroker';
+import { WbBook, orderEvent } from '@/lib/broker/wbEvents';
+import { webullEventsHeaders } from '@/lib/webull';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 const LIFE_MS = 270_000;
 
+const SSE_HEADERS = { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' };
+
+/* ?b=wb — Webull's trade-events stream (owner, 10 Dec 2026: "add the Webull live order stream so stops update faster"). One POST to
+   events-api.webull.com/subscribe/sse (subscribeType 1: order events), turned into the same position messages as TradeStation's
+   (lib/broker/wbEvents) so the panel needs no second path. Listens only. Webull allows ONE subscription per app key: while another
+   is open (this function's last life, still closing; another device) it answers 429 or a numOfConnExceed frame, so this tries a few
+   times and otherwise ends, and the panel keeps its 15-second reads. Cost: one open function while a Webull tab holds a position
+   or waits on an order, reopened every ~4.5 minutes, plus one positions read per opening. No KV. Owner only. */
+async function webull(req: NextRequest): Promise<Response> {
+  if (!wbConfigured()) return new Response('not Webull', { status: 404 });
+  const ctl = new AbortController();
+  req.signal.addEventListener('abort', () => ctl.abort());
+  const life = setTimeout(() => ctl.abort(), LIFE_MS);
+  let up: Response | null = null, why = '';
+  try {
+    const accounts = [await wbAccount()];
+    for (let i = 0; i < 4 && !ctl.signal.aborted; i++) {
+      const body = JSON.stringify({ subscribeType: 1, timestamp: Date.now(), accounts });
+      const r = await fetch('https://events-api.webull.com/subscribe/sse', { method: 'POST', headers: webullEventsHeaders(body), body, signal: ctl.signal, cache: 'no-store' });
+      if (r.ok && r.body) { up = r; break; }
+      why = `${r.status} ${(await r.text().catch(() => '')).slice(0, 160)}`;
+      console.warn('[wb/stream] subscribe', why);
+      if (r.status !== 429) break;
+      await new Promise(res => setTimeout(res, 1500 * (i + 1)));   // the last subscription is still closing
+    }
+  } catch (e) { why = (e as Error).message.slice(0, 160); }
+  if (!up) { clearTimeout(life); return new Response(why || 'no stream', { status: 502, headers: { 'Cache-Control': 'no-store' } }); }
+  const book = new WbBook(await wbHeld().catch(() => []));
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const body = new ReadableStream<Uint8Array>({
+    async start(c) {
+      const send = (s: string) => { try { c.enqueue(enc.encode(s)); } catch { ctl.abort(); } };
+      send('retry: 2000\n\n');
+      let buf = '', ev = 'message', data: string[] = [];
+      try {
+        const rd = up!.body!.getReader();
+        for (;;) {
+          const { done, value } = await rd.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let nl: number;
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, nl).replace(/\r$/, '');
+            buf = buf.slice(nl + 1);
+            if (line === '') {
+              const d = data.join('\n'), name = ev;
+              ev = 'message'; data = [];
+              if (name === 'event') {
+                const o = orderEvent(d), m = o ? book.apply(o) : null;
+                if (o) console.log('[wb/stream]', String(o.symbol ?? '?'), String(o.side ?? ''), String(o.scene_type ?? ''), String(o.filled_qty ?? ''), m ? (m.refresh ? 'read' : `→ ${m.qty}`) : '-', new Date().toISOString());
+                send(m ? `data: ${JSON.stringify(m)}\n\n` : ': \n\n');
+              } else if (name === 'authError' || name === 'subscribeExpired' || name === 'numOfConnExceed') {
+                console.warn('[wb/stream]', name, d.slice(0, 160));
+                ctl.abort();
+              } else send(': \n\n');   // subscribeSuccess, ping: keeps the browser's connection warm
+              continue;
+            }
+            if (line.startsWith(':')) continue;
+            const k = line.indexOf(':'), field = k < 0 ? line : line.slice(0, k), val = k < 0 ? '' : line.slice(k + 1).replace(/^ /, '');
+            if (field === 'event') ev = val; else if (field === 'data') data.push(val);
+          }
+        }
+      } catch { /* aborted, or Webull hung up: the browser reopens it */ }
+      clearTimeout(life);
+      try { c.close(); } catch { /* already closed */ }
+    },
+    cancel() { clearTimeout(life); ctl.abort(); },
+  });
+  return new Response(body, { headers: SSE_HEADERS });
+}
+
 export async function GET(req: NextRequest) {
   const bad = await brokerGuard(req, false);
   if (bad) return bad;
+  if (req.nextUrl.searchParams.get('b') === 'wb') return webull(req);
   if (!tsConfigured()) return new Response('not TradeStation', { status: 404 });
   const ctl = new AbortController();
   req.signal.addEventListener('abort', () => ctl.abort());
@@ -51,5 +126,5 @@ export async function GET(req: NextRequest) {
     },
     cancel() { clearTimeout(life); ctl.abort(); },
   });
-  return new Response(body, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' } });
+  return new Response(body, { headers: SSE_HEADERS });
 }

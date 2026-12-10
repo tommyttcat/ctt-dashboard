@@ -185,19 +185,22 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   const waiting = (d?.orders?.length ?? 0) > 0;
   const want = !!heldKey || waiting || expecting;
   useEffect(() => {
-    if (fixture || !want || d?.broker !== 'tradestation') return;
+    // TradeStation's position stream, or Webull's order events made into the same messages (api/admin/broker/stream?b=wb).
+    const sb: 'ts' | 'wb' | null = d?.broker === 'tradestation' ? 'ts' : d?.broker === 'webull' ? 'wb' : null;
+    if (fixture || !want || !sb) return;
     let es: EventSource | null = null, fails = 0, lead = false, test = false;
     try { test = !!sessionStorage.getItem('ctt_squawk_skip'); } catch { /* storage off */ }
     const lock = new AbortController();
-    if (!test && navigator.locks) void navigator.locks.request('ctt-fills', { signal: lock.signal }, () => new Promise<void>(res => { lead = true; open(); lock.signal.addEventListener('abort', () => res()); })).catch(() => { /* this tab closed first */ });
+    if (!test && navigator.locks) void navigator.locks.request(sb === 'wb' ? 'ctt-fills-wb' : 'ctt-fills', { signal: lock.signal }, () => new Promise<void>(res => { lead = true; open(); lock.signal.addEventListener('abort', () => res()); })).catch(() => { /* this tab closed first */ });
     const open = () => {
       if (es || (document.hidden && !lead) || fails > 5 || lock.signal.aborted) return;
-      es = new EventSource('/api/admin/broker/stream');
+      es = new EventSource(bq('/api/admin/broker/stream', sb));
       es.onmessage = e => {
         let p: LivePos;
         try { p = JSON.parse(e.data as string); } catch { return; }
         fails = 0;
         if (p.symbol === '?') { load(); kick(); return; }   // a position closed that the stream couldn't name: read now
+        if ((p as LivePos & { refresh?: boolean }).refresh) { load(); return; }   // Webull: an order cancelled, moved or refused
         const f = fills.current?.stream(p.symbol, p.qty, Date.now());
         if (f) playFill(f.dir);
         // The stream moved before the reads did: show it now (see view above).

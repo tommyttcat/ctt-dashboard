@@ -107,6 +107,27 @@ function buildSignedHeaders(uri: string, query: Record<string, string>, body?: s
   };
 }
 
+/** Headers for Webull's trade-events stream (POST https://events-api.webull.com/subscribe/sse), signed the way the official SDK's
+ *  SSE client does it (webull/core/sse/signature_composer.py): the five x- headers, sorted "k=v" pairs joined with "=" (the SDK
+ *  joins them so when there is no path), then "&" and the lower-case SHA-256 hex of the exact body bytes; HMAC-SHA256 with
+ *  secret + "&", base64. No host, no path, no query. */
+export function webullEventsHeaders(bodyText: string): Record<string, string> {
+  const appKey = (process.env.WEBULL_APP_KEY || '').trim();
+  const appSecret = (process.env.WEBULL_APP_SECRET || '').trim();
+  if (!appKey || !appSecret) throw new Error('live feed keys not set');
+  const signHeaders: Record<string, string> = {
+    'x-app-key': appKey,
+    'x-signature-algorithm': 'HMAC-SHA256',
+    'x-signature-version': '1.0',
+    'x-signature-nonce': randomUUID(),
+    'x-timestamp': isoSeconds(),
+  };
+  const sorted = Object.keys(signHeaders).sort().map(k => `${k}=${signHeaders[k]}`).join('=');
+  const stringToSign = pyQuote(`${sorted}&${createHash('sha256').update(bodyText).digest('hex')}`);
+  const signature = createHmac('sha256', `${appSecret}&`).update(stringToSign).digest('base64');
+  return { ...signHeaders, 'x-signature': signature, 'X-Request-Id': randomUUID(), 'Content-Type': 'application/json', Accept: 'text/event-stream', 'User-Agent': 'ctt-dashboard' };
+}
+
 export async function webullGet<T = any>(uri: string, query: Record<string, string>, timeoutMs = 8000): Promise<T> {
   return webullRequest<T>('GET', uri, query, undefined, timeoutMs);
 }

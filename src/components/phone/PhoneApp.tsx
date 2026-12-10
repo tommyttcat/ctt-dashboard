@@ -395,7 +395,7 @@ export default function PhoneApp() {
                 <div className="sticky bottom-0 flex items-center gap-1.5 bg-[var(--bg)] px-3 pb-1.5 pt-1">
                   {tradeOpen ? <>
                     <button onClick={() => pickBroker(broker === 'wb' ? 'ts' : 'wb')} aria-label={`Trading at ${BROKER_NAME[broker]} — tap to switch`} title={`Trading at ${BROKER_NAME[broker]} — tap to switch`}
-                      className={`h-7 shrink-0 rounded-md px-1.5 text-[10px] font-bold ${broker === 'wb' ? 'bg-[var(--warn)] text-black' : 'border border-[var(--line)] text-[var(--muted)]'}`}>{broker === 'wb' ? 'WB' : 'TS'}</button>
+                      className={`h-7 w-11 shrink-0 rounded-md text-[11px] font-bold ${broker === 'wb' ? 'bg-[var(--warn)] text-black' : 'border border-[var(--line)] text-[var(--muted)]'}`}>{broker === 'wb' ? 'WB' : 'TS'}</button>
                     <input ref={qtyRef} inputMode="numeric" enterKeyHint="done" value={qty} onChange={e => setQty(e.target.value)} placeholder="Qty" aria-label="Quantity" style={{ height: 28, borderRadius: 6 }}
                       className="h-7 w-14 shrink-0 rounded-md border border-[var(--line)] bg-[var(--raise)] px-1 text-center text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" />
                     <button onClick={() => fastTrade('buy')} className="h-7 flex-1 rounded-md bg-[var(--up)] text-[12px] font-semibold text-white">Buy</button>
