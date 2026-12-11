@@ -437,8 +437,8 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       </div>
       <EquityLine equity={a.equity} lastClose={a.lastEquity} />
 
-      {/* Every position, under the account (owner, 1 Dec 2026): line 1 the summary — ticker · qty · value · P&L · %;
-          line 2 the actual order — "Long 100 @ 224.20" and any working orders on it — with Close (= ⇧F flatten).
+      {/* Every position, under the account (owner, 1 Dec 2026): line 1 ticker · L/S shares · P&L · %; line 2 average ·
+          value · working orders as tags — with Close (= ⇧F flatten).
           The charted one is highlighted; a ticker click charts it. */}
       {/* Slid to a height: this box keeps room for two, so a new position never shifts the Buy / Sell buttons. */}
       {((d.positions ?? []).length > 0 || slid) && (
@@ -453,19 +453,34 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
             const working = orders.filter(o => o.symbol === p.symbol);
             const here = p.symbol === sym;
             return (
-              <div key={p.symbol} className="py-1 border-t border-[var(--line)] first-of-type:border-t-0">
-                <div className={`flex items-baseline gap-2 text-[12px] tabular-nums ${here ? 'text-[var(--accent)]' : ''}`}>
-                  <button onClick={() => onPick?.(p.symbol)} title={`Chart ${p.symbol}`} className="font-semibold w-11 text-left truncate hover:underline">{p.symbol}</button>
-                  <span className="w-9 text-right">{p.qty != null ? Math.abs(p.qty) : '—'}</span>
-                  <span className={`flex-1 text-right ${here ? '' : 'text-[var(--muted)]'}`} title="Market value">{money(p.value != null ? Math.abs(p.value) : null, 0)}</span>
-                  <span className="w-[68px] text-right whitespace-nowrap" style={{ color: tone(p.pl) }}>{signed(p.pl)}</span>
-                  <span className="w-12 text-right whitespace-nowrap" style={{ color: tone(p.pl) }}>{p.plPct != null ? `${p.plPct >= 0 ? '+' : ''}${p.plPct.toFixed(1)}%` : '—'}</span>
+              <div key={p.symbol} className={`relative py-1.5 pl-2 border-t border-[var(--line)] first-of-type:border-t-0 ${here ? 'before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2px] before:rounded before:bg-[var(--accent)]' : ''}`}>
+                {/* Line 1 (owner, 11 Dec 2026: "clean this up, make it look better"): ticker, a Long/Short tag with the shares, then
+                    the P&L in $ and %. The charted one gets a bar on the left instead of turning the whole row purple. */}
+                <div className="flex items-center gap-1.5 text-[12px] tabular-nums">
+                  <button onClick={() => onPick?.(p.symbol)} title={`Chart ${p.symbol}`} className={`font-semibold text-left truncate hover:underline ${here ? 'text-[var(--accent)]' : ''}`}>{p.symbol}</button>
+                  <span className={`shrink-0 rounded px-1 text-[10px] font-semibold leading-[15px] ${(p.qty ?? 0) < 0 ? 'bg-[var(--down)]/15 text-[var(--down)]' : 'bg-[var(--up)]/15 text-[var(--up)]'}`}>{(p.qty ?? 0) < 0 ? 'S' : 'L'} {p.qty != null ? Math.abs(p.qty).toLocaleString() : '—'}</span>
+                  <span className="ml-auto whitespace-nowrap font-semibold" style={{ color: tone(p.pl) }}>{signed(p.pl)}</span>
+                  <span className="w-12 text-right whitespace-nowrap text-[11px]" style={{ color: tone(p.pl) }}>{p.plPct != null ? `${p.plPct >= 0 ? '+' : ''}${p.plPct.toFixed(1)}%` : '—'}</span>
                 </div>
-                <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--muted)] tabular-nums">
-                  <span className="min-w-0 truncate">
-                    {(p.qty ?? 0) < 0 ? 'Short' : 'Long'} {p.qty != null ? Math.abs(p.qty) : ''} @ {p.avg?.toFixed(2)}{p.pending ? ' · filled, TradeStation posting' : p.closing ? ' · part sold, TradeStation posting' : ''}
-                    {working.map(o => ` · ${o.side === 'buy' ? 'Buy' : 'Sell'} ${(o.qty ?? 0) - (o.filled ?? 0)} ${o.type.replace('_', ' ')}${o.stop != null ? ` ${o.stop.toFixed(2)}` : ''}${o.limit != null ? ` ${o.limit.toFixed(2)}` : ''}${o.status === 'pending_cancel' ? ' (stuck cancelling — holds the shares)' : ''}`).join('')}
-                  </span>
+                {/* Line 2: average and value, then each working order as a small tag (a stop reads "Stop 13.68"; the share count
+                    only when it differs from the position), then Close. */}
+                <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[var(--muted)] tabular-nums">
+                  <span className="whitespace-nowrap">@ {p.avg != null ? p.avg.toFixed(2) : '—'}</span>
+                  <span className="text-[var(--faint)]">·</span>
+                  <span className="whitespace-nowrap" title="Market value">{money(p.value != null ? Math.abs(p.value) : null, 0)}</span>
+                  {(p.pending || p.closing) && <span className="truncate text-[10px] text-[var(--warn)]">{p.pending ? 'filled, TS posting' : 'part sold, TS posting'}</span>}
+                  {working.map((o, i) => {
+                    const left = (o.qty ?? 0) - (o.filled ?? 0), all = left === Math.abs(p.qty ?? 0);
+                    const isStop = o.type === 'stop' || o.type === 'stop_limit';
+                    const px = o.stop ?? o.limit;
+                    const label = isStop ? 'Stop' : `${o.side === 'buy' ? 'Buy' : 'Sell'} ${o.type === 'limit' ? 'lmt' : o.type.replace('_', ' ')}`;
+                    return (
+                      <span key={o.id ?? i} title={`${o.side === 'buy' ? 'Buy' : 'Sell'} ${left} ${o.type.replace('_', ' ')}${o.stop != null ? ` ${o.stop.toFixed(2)}` : ''}${o.limit != null ? ` limit ${o.limit.toFixed(2)}` : ''}${o.status === 'pending_cancel' ? ' — stuck cancelling, holds the shares' : ''}`}
+                        className={`shrink-0 whitespace-nowrap rounded border px-1 text-[10px] leading-[15px] ${o.status === 'pending_cancel' ? 'border-[var(--down)] text-[var(--down)]' : isStop ? 'border-[var(--warn)]/50 text-[var(--warn)]' : 'border-[var(--line2)] text-[var(--text)]'}`}>
+                        {label}{all ? '' : ` ${left}`} {px != null ? px.toFixed(2) : ''}{o.status === 'pending_cancel' ? ' ⚠' : ''}
+                      </span>
+                    );
+                  })}
                   {/* Its own busy state (2 Dec 2026: closing BE greyed SOXL's Close too and read as "both tried to close"). */}
                   <button disabled={closing.has(p.symbol)} onClick={async () => {
                     if (ask && !(await ask(`Close ${p.symbol}?`, [['Shares', `${Math.abs(p.qty ?? 0)} ${(p.qty ?? 0) < 0 ? 'short' : 'long'}`], ['Profit or loss', signed(p.pl)], ['Also', 'cancels its open orders'], ['Account', where]], 'Close it', true))) return;
@@ -474,7 +489,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
                     finally { setClosing(c => { const n = new Set(c); n.delete(p.symbol); return n; }); }
                   }}
                     title={`Flatten ${p.symbol} (⇧F): cancel its open orders and close the position`}
-                    className="ml-auto h-5 px-2 rounded-md text-[10px] font-semibold text-[var(--down)] border border-[var(--line)] hover:bg-[var(--panel)] disabled:opacity-40">{closing.has(p.symbol) ? 'Closing…' : 'Close'}</button>
+                    className="ml-auto h-5 shrink-0 px-2 rounded-md text-[10px] font-semibold text-[var(--down)] border border-[var(--line)] hover:bg-[var(--panel)] disabled:opacity-40">{closing.has(p.symbol) ? 'Closing…' : 'Close'}</button>
                 </div>
               </div>
             );
