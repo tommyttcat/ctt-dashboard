@@ -248,8 +248,9 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
     if (!q) return;
     const c = d.color;
     ctx.save();
-    ctx.lineWidth = selected || hovered ? 2 : 1.5;
-    ctx.strokeStyle = c;
+    // Softer at rest (owner, 11 Dec 2026: "make the drawing tool not as bright"): thinner and 55% strength; full when picked or hovered.
+    ctx.lineWidth = selected || hovered ? 1.5 : 1;
+    ctx.strokeStyle = selected || hovered || !/^#[0-9a-fA-F]{6}$/.test(c) ? c : alpha(c, 0.55);
     ctx.fillStyle = c;
     ctx.font = '11px ui-sans-serif, system-ui, -apple-system, sans-serif';
     const line = (a: XY, b: XY) => { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); };

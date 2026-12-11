@@ -634,12 +634,26 @@ export default function CttChart() {
      the next read puts the line back where the order really is. */
   const moveOrder = useCallback((id: string, prices: { limit?: number; stop?: number }) => {
     const at = [prices.stop != null ? `stop ${prices.stop.toFixed(2)}` : '', prices.limit != null ? `limit ${prices.limit.toFixed(2)}` : ''].filter(Boolean).join(' · ');
-    setFlash(`Moving order to ${at}…`);
-    fetch(bq(`/api/admin/broker?id=${encodeURIComponent(id)}`), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(prices) })
-      .then(r => r.json().then(j => ({ ok: r.ok, j })))
-      .then(({ ok, j }) => { if (ok && prices.stop != null) { const o = ordRef.current.find(x => x.id === id); if (o) playStopMove(o.symbol, true); } setFlash(ok ? `Order moved to ${at}` : `Not moved: ${j.error || 'the broker refused it'}`); })
-      .catch(() => setFlash('Not moved — network error'))
-      .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
+    const patch = (b: BrokerId, oid: string, body: { limit?: number; stop?: number }) => fetch(bq(`/api/admin/broker?id=${encodeURIComponent(oid)}`, b), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(r => r.json().then(j => (r.ok ? `moved to ${at}` : `not moved: ${j.error || 'the broker refused it'}`)), () => 'not moved — network error');
+    const mine = ordRef.current.find(x => x.id === id);
+    /* Both mode (owner, 11 Dec 2026: "make dragging the stop line move both stops"): the chart's lines are TradeStation's, so
+       a dragged TradeStation stop also moves Webull's stop on the same ticker and side to the same price. */
+    const alsoWb = getBoth() && prices.stop != null && !!mine && (mine.type === 'stop' || mine.type === 'stop_limit');
+    setFlash(`Moving ${alsoWb ? 'both stops' : 'order'} to ${at}…`);
+    const ts = patch(getBroker(), id, prices);
+    const wb: Promise<string | null> = !alsoWb ? Promise.resolve(null) : fetch(bq('/api/admin/broker', 'wb'), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null).then(j => {
+      const stops = ((j?.orders ?? []) as BusOrder[]).filter(o => o.symbol === mine!.symbol && o.side === mine!.side && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel');
+      if (!j) return 'could not read the account';
+      if (!stops.length) return 'no stop to move';
+      return Promise.all(stops.map(o => patch('wb', o.id, o.type === 'stop_limit' && o.limit != null && o.stop != null
+        ? { stop: prices.stop, limit: Math.round((o.limit + prices.stop! - o.stop) * 100) / 100 } : { stop: prices.stop }))).then(rs => rs.join(', '));
+    });
+    Promise.all([ts, wb]).then(([t, w]) => {
+      if (mine && prices.stop != null && t.startsWith('moved')) playStopMove(mine.symbol, true);
+      const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+      setFlash(w == null ? (t.startsWith('moved') ? `Order ${t}` : cap(t)) : `TS: ${t}  ·  WB: ${w}`);
+    }).finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
   }, []);
 
   /* The trade tags' hover buttons (owner, 2 Dec 2026, TradingView's): ⊖ on an order cancels it, ⊖ on the position
