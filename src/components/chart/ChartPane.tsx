@@ -429,6 +429,24 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const [paneW, setPaneW] = useState<number | null>(null);
   /* The VPCI tables' own widths, so they sit side by side only when both fit (measured after paint). */
   const tblMRef = useRef<HTMLDivElement | null>(null), tblVRef = useRef<HTMLDivElement | null>(null);
+  /* The VPCI tables get their own band at the foot of the price pane (owner, 11 Dec 2026: "these should be separate panes so
+     there's no image overlap"): the price scale's bottom margin keeps candles and lines above it, and a solid strip behind the
+     tables hides anything drawn on another scale. Measured from the tables after each render; only a change is applied. */
+  const [vpciBand, setVpciBand] = useState<number | null>(null);
+  const bandMargin = useRef(-1);
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || pane0H == null) return;
+    // The tables' own `top` (set from pane0H as they render); stacked, it sits on their shared wrapper.
+    const tops = [tblMRef.current, tblVRef.current].map(e => (e?.isConnected ? parseFloat(e.style.top || e.parentElement?.style.top || '') : NaN)).filter(Number.isFinite);
+    const topPx = tops.length && pane0H > 160 ? Math.min(...tops) - 6 : null;
+    const band = topPx != null && topPx > pane0H * 0.45 ? topPx : null;
+    setVpciBand(prev => (prev === band ? prev : band));
+    const bottom = band != null ? Math.round(((pane0H - band + 6) / pane0H) * 1000) / 1000 : 0.1;
+    if (bottom === bandMargin.current) return;
+    bandMargin.current = bottom;
+    chart.priceScale('right', 0).applyOptions({ scaleMargins: { top: band != null ? 0.1 : 0.2, bottom } });
+  });
   const fitMem = useRef<Fit | null>(null);
   const tblPx = useRef(9), tblPad = useRef(0);   // the text size and the cells' side padding they were drawn with
   const [tblW, setTblW] = useState<{ m: number; v: number; px: number; pad: number } | null>(null);
@@ -2381,12 +2399,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           // Owner, 1 Dec 2026: "always like the top" — side by side whenever the two measured tables
           // fit between the left edge and the price axis; stacked at the left only when they can't.
           const top = pane0H != null ? pane0H - (stack ? 2 * (cellPx * 3 + 9) + 4 : cellPx * 3 + 17) - 18 : undefined;   // 18: room for the E badges under them
-          return stack ? (
+          const strip = vpciBand != null && pane0H != null && paneW != null
+            ? <div aria-hidden="true" className="pointer-events-none absolute left-0 z-[15] border-t border-[var(--line)] bg-[var(--bg)]" style={{ top: vpciBand, height: pane0H - vpciBand, width: paneW }} /> : null;
+          return stack ? (<>{strip}
             <div onDoubleClick={() => setVpciEdit(true)} title="Double-click for VPCI settings" className="absolute left-2 z-20 flex flex-col items-start gap-1" style={top != null ? { top } : { bottom: 40 }}>
               <div ref={tblMRef}>{table('metrics')}</div><div ref={tblVRef}>{table('volume')}</div>
-            </div>
+            </div></>
           ) : (
-            <>
+            <>{strip}
               <div ref={tblMRef} onDoubleClick={() => setVpciEdit(true)} className="absolute left-3 z-20" style={top != null ? { top } : { bottom: 40 }}>{table('metrics')}</div>
               <div ref={tblVRef} onDoubleClick={() => setVpciEdit(true)} className="absolute right-[72px] z-20" style={top != null ? { top } : { bottom: 40 }}>{table('volume')}</div>
             </>
