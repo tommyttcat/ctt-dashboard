@@ -1331,8 +1331,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     }
     // HOD / LOD: faint dashed across the whole chart, name on the line, price on the scale in its colour.
     for (const x of dayExt) linesRef.current.push(candle.createPriceLine({
-      price: x.price, color: x.color.replace('0.75)', '0.35)'), lineWidth: 1, lineStyle: LineStyle.Dashed, lineVisible: true,
-      axisLabelVisible: true, title: x.title, axisLabelColor: x.color.replace('0.75)', '0.9)'), axisLabelTextColor: '#ffffff',
+      // Grey and readable (owner, 11 Dec 2026): the name on the line in light grey, a solid grey tag on the scale.
+      price: x.price, color: light ? 'rgba(71,85,105,0.7)' : 'rgba(203,213,225,0.6)', lineWidth: 1, lineStyle: LineStyle.Dashed, lineVisible: true,
+      axisLabelVisible: true, title: x.title, axisLabelColor: light ? '#475569' : '#64748b', axisLabelTextColor: '#ffffff',
     }));
     /* Level names (OR / PM / ATR, BDRD, brief) as quiet text right of the last bar, the way the
        Pine scripts show them on TradingView — the price axis keeps only price, last value and alerts
