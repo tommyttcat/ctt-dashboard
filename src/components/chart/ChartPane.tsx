@@ -2350,8 +2350,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           const tight = paneW != null && paneW / cells.length < 52;   // small charts: smaller values so they aren't cut off
           return (
             <div onDoubleClick={() => setVpciEdit(true)} title="Double-click for VPCI settings"
-              className="absolute inset-x-0 bottom-0 z-20 grid select-none items-center border-t border-[var(--line)] bg-[var(--raise)] px-1 text-center tabular-nums"
-              style={{ height: VPCI_STRIP_H, gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))` }}>
+              /* equal gaps between cells whatever each one's width (owner, 11 Dec 2026: "space it better") */
+              className="absolute inset-x-0 bottom-0 z-20 flex select-none items-center justify-evenly gap-1 border-t border-[var(--line)] bg-[var(--raise)] px-1 text-center tabular-nums"
+              style={{ height: VPCI_STRIP_H }}>
               {cells.map(c => {
                 const c24 = c.key === 'CHG%' && base24 && last ? (last.c / base24 - 1) * 100 : null;
                 const cur = c24 != null
@@ -2359,7 +2360,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
                   : per[c.key] ?? c;
                 return (
                   <InfoDot key={c.key} content={<div className="whitespace-pre-line">{c.tip}</div>}>
-                    <div className="min-w-0">
+                    <div className="min-w-0 shrink">
                       <div className={`truncate uppercase tracking-[0.04em] text-[var(--muted)] ${tight ? 'text-[10px]' : 'text-[12px]'}`}>{c.key}</div>
                       <div className={`truncate font-light ${tight ? 'text-[10px]' : 'text-[12px]'}`} style={{ color: VPCI_TONE_COLOR[cur.tone] }}>{cur.text}</div>
                     </div>
