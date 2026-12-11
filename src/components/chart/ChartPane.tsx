@@ -45,14 +45,13 @@ import { computeStageDetail } from '@/lib/indicators/stage';
 import { cleanDrawings, TOOL_POINTS, defaultTarget, type Drawing, type DrawKind, type DrawPoint, type AlertStore } from '@/lib/chart/drawings';
 import { DrawLayer } from './drawLayer';
 import { steadyAxis } from '@/lib/chart/steadyAxis';
-import { settle, type Fit } from '@/lib/chart/fitOnce';
 import { drawStudy, computeInst, instLabel, lastValues, type StudyInst } from './studiesUi';
 import { restyle, type Looks } from '@/lib/chart/look';
 import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/lib/chart/fixture';
 import { RESAMPLED, resampleIntraday, bucketStart, clockText, secondsLeft } from '@/lib/chart/resample';
 import { getMarketDay } from '@/lib/marketCalendar';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
-import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
+import { isMarketSym, marketCells, mkmCell, MARKET_MOBILE } from '@/lib/chart/vpciMarket';
 import { useMkm } from './useMkm';
 import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
 import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
@@ -100,6 +99,10 @@ export type Range = (typeof RANGES)[number];
 export const COMPARE_COLORS = ['#f5b94a', '#38bdf8', '#e879f9', '#a3e635'];
 
 export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean };
+/** Height of the desktop VPCI row under the chart (px). */
+const VPCI_STRIP_H = 34;
+/** The phone's VPCI cells, in its order; the desktop row leads with them (owner, 11 Dec 2026: "like this"). */
+const PHONE_VPCI = ['CHG%', 'VTR', 'RVOL', '$VOL', 'CNF', 'MST', 'RHY'];
 export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true };
 
 /* 'stop': ⇧X, the next click sets a paper stop order's price (owner, 1 Dec 2026). */
@@ -427,34 +430,6 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
      (Webull's 60 calls a minute are shared). A chart already on 1m / 5m reuses its own bars. */
   const [pane0H, setPane0H] = useState<number | null>(null);   // the price pane's height: VPCI's tables sit at its foot
   const [paneW, setPaneW] = useState<number | null>(null);
-  /* The VPCI tables' own widths, so they sit side by side only when both fit (measured after paint). */
-  const tblMRef = useRef<HTMLDivElement | null>(null), tblVRef = useRef<HTMLDivElement | null>(null);
-  /* The VPCI tables get their own band at the foot of the price pane (owner, 11 Dec 2026: "these should be separate panes so
-     there's no image overlap"): the price scale's bottom margin keeps candles and lines above it. The strip is the chart's own
-     background colour (owner, 11 Dec 2026: see-through was tried, then "go back to how VPCI was … for the background"). Measured from the tables after each render; only a change is applied. */
-  const [vpciBand, setVpciBand] = useState<number | null>(null);
-  const bandMargin = useRef(-1);
-  useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart || pane0H == null) return;
-    // The tables' own `top` (set from pane0H as they render); stacked, it sits on their shared wrapper.
-    const tops = [tblMRef.current, tblVRef.current].map(e => (e?.isConnected ? parseFloat(e.style.top || e.parentElement?.style.top || '') : NaN)).filter(Number.isFinite);
-    const topPx = tops.length && pane0H > 160 ? Math.min(...tops) - 6 : null;
-    const band = topPx != null && topPx > pane0H * 0.45 ? topPx : null;
-    setVpciBand(prev => (prev === band ? prev : band));
-    const bottom = band != null ? Math.round(((pane0H - band + 6) / pane0H) * 1000) / 1000 : 0.1;
-    if (bottom === bandMargin.current) return;
-    bandMargin.current = bottom;
-    chart.priceScale('right', 0).applyOptions({ scaleMargins: { top: band != null ? 0.1 : 0.2, bottom } });
-  });
-  const fitMem = useRef<Fit | null>(null);
-  const tblPx = useRef(9), tblPad = useRef(0);   // the text size and the cells' side padding they were drawn with
-  const [tblW, setTblW] = useState<{ m: number; v: number; px: number; pad: number } | null>(null);
-  useLayoutEffect(() => {
-    const m = tblMRef.current?.offsetWidth, v = tblVRef.current?.offsetWidth;
-    const px = tblPx.current, pad = tblPad.current;
-    if (m && v && (tblW?.m !== m || tblW?.v !== v || tblW?.px !== px || tblW?.pad !== pad)) setTblW({ m, v, px, pad });
-  });
   const [legendOpen, setLegendOpen] = useState(false);   // collapsed on every load; opening one chart's list is not remembered (owner, 3 Dec 2026)
   /* MKM for VPCI's metrics table: the dashboard scorecard's Market Momentum (lib/cardsBus 'market'). */
   const [mkm, setMkm] = useState<{ mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null } | null>(null);
@@ -690,14 +665,6 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const m = mkmCell(mkmTf ?? mkm);
     return m ? [...vpciOut.cells, m] : vpciOut.cells;
   }, [vpciOut, marketSym, mktQuotes, mkm, mkmTf, hl]);
-  /* The readings that follow the cursor keep one width each — room for the widest text they show on this chart — so the row
-     never shifts while hovering (owner, 2 Dec 2026: "chart gets shaky"). */
-  const tblRoom = useMemo((): Record<string, string[]> => {
-    const pb = vpciOut?.perBar;
-    if (!pb) return {};
-    const uniq = (a: ({ text: string } | undefined)[]) => [...new Set(a.slice(-600).flatMap(x => (x?.text ? [x.text] : [])))].sort((x, y) => y.length - x.length).slice(0, 12);
-    return { MST: uniq(pb.mst), TRD: uniq(pb.trd), VM: uniq(pb.vm), CNF: ['100 ↑', '100 ↓'] };
-  }, [vpciOut]);
 
   // CTT BDRD Full V1.4 (lib/chart/bdrd): base + MTF Buy / Red dots and levels.
   const bdrdOut = useMemo<BdrdResult | null>(() => {
@@ -2226,6 +2193,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const hbChg = hb ? (hb.c / hb.o - 1) * 100 : null;
   const up = chg == null || chg >= 0;
 
+  const vpciStrip = !phone && !!vpciOut && shownCells.length > 0;
   return (
     <div onPointerDownCapture={() => { if (!active) onActivate(id); }}
       className={`relative flex-1 min-w-0 min-h-0 flex flex-col ${multi ? `border ${active ? 'border-[var(--accent)]' : 'border-[var(--line)]'}` : ''}`}>
@@ -2333,7 +2301,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           </div>
         )}
 
-        <div ref={boxRef} className={`absolute inset-0 ${phone ? 'touch-none' : ''} ${tool !== 'none' ? 'cursor-crosshair' : ''}`} />
+        <div ref={boxRef} className={`absolute inset-x-0 top-0 ${phone ? 'touch-none' : ''} ${tool !== 'none' ? 'cursor-crosshair' : ''}`} style={{ bottom: vpciStrip ? VPCI_STRIP_H : 0 }} />
         <button ref={plusRef} aria-label="Add alert at this price" style={{ display: 'none' }}
           onPointerEnter={() => { plusHold.current = true; }}
           onPointerLeave={() => { plusHold.current = false; if (!plusMenu && plusRef.current) plusRef.current.style.display = 'none'; }}
@@ -2370,67 +2338,38 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
             </div>
           </>
         )}
-        {!phone && vpciOut && shownCells.length > 0 && (() => {
-          /* The VPCI tables, bottom right as on TradingView. MST / TRD / VM / CNF follow the bar under
-             the crosshair (perBar); the rest are the last bar's. */
+        {vpciStrip && (() => {
+          /* VPCI as one row under the chart, like the phone (owner, 11 Dec 2026: "make the desktop display VPCI like this"): label
+             over value, every cell its own column, nothing drawn over the candles. MST / TRD / VM / CNF follow the bar under the
+             crosshair (perBar); the rest are the last bar's. Double-click for the VPCI settings. */
           const hi = hover.bar ? view.findIndex(b => toChartTime(b.t, isDaily) === hover.bar!.t) : -1;
           const per: Record<string, { text: string; tone: keyof typeof VPCI_TONE_COLOR } | undefined> = hi >= 0
-            ? { MST: vpciOut.perBar.mst[hi], TRD: vpciOut.perBar.trd[hi], VM: vpciOut.perBar.vm[hi], CNF: vpciOut.perBar.cnf[hi] } : {};
-          /* As on TradingView (owner's screenshot): no boxes — muted labels over larger values with a
-             dotted rule between; CHG% VTR MF bottom left, RVOL … RHY bottom right of the price pane. */
-          const narrowT = paneW != null && paneW < 760;
-          /* The biggest size (9-12 px) at which both tables fit side by side, from their real widths (owner, 2 Dec 2026: three and
-             four charts across read too small). Only the text grows with the size, not the cells' padding. */
-          const nCells = shownCells.length, pad = nCells * (narrowT ? 8 : 16);
-          const perPx = tblW ? (tblW.m + tblW.v - tblW.pad) / tblW.px : null, room = paneW != null ? paneW - 52 : null;   // 52: the left edge, a gap, and the slack by the price axis
-          const fits = (px: number) => perPx == null || room == null || pad + perPx * px <= room;
-          const stackNow = perPx != null ? !fits(9) : paneW != null && paneW < 420;
-          // Stacked, only the wider table has to fit.
-          const one = tblW ? Math.max(tblW.m, tblW.v) : 0;
-          const fitsOne = (px: number) => tblW == null || paneW == null || one * (px / tblW.px) <= paneW - 16;
-          // Until the tables are measured nothing is remembered; after that the size only shrinks in this layout (fitOnce).
-          const fitKey = `${paneW}|${nCells}|${pad}|${sym}|${tf}`, pxNow = [12, 11, 10, 9].find(stackNow ? fitsOne : fits) ?? 9;
-          if (tblW) fitMem.current = settle(fitMem.current, fitKey, pxNow, stackNow);
-          const stack = tblW && fitMem.current ? fitMem.current.stack : stackNow, cellPx = tblW && fitMem.current ? fitMem.current.px : pxNow;
-          tblPx.current = cellPx; tblPad.current = pad;
-          const table = (which: 'volume' | 'metrics') => (
-            <div className="flex select-none">
-              {shownCells.filter(c => c.table === which).map(c => {
+            ? { MST: vpciOut!.perBar.mst[hi], TRD: vpciOut!.perBar.trd[hi], VM: vpciOut!.perBar.vm[hi], CNF: vpciOut!.perBar.cnf[hi] } : {};
+          // The phone's cells first, in its order, then the rest of the ones switched on; a chart too narrow for ~64 px a cell keeps
+          // only the phone's.
+          const lead = marketSym ? MARKET_MOBILE : PHONE_VPCI, rank = (k: string) => { const i = lead.indexOf(k); return i < 0 ? 99 : i; };
+          const ordered = [...shownCells].sort((a, b) => rank(a.key) - rank(b.key));
+          const cells = paneW != null && paneW / ordered.length < 64 ? ordered.filter(c => lead.includes(c.key)) : ordered;
+          const tight = paneW != null && paneW / cells.length < 46;   // small charts: smaller values so they aren't cut off
+          return (
+            <div onDoubleClick={() => setVpciEdit(true)} title="Double-click for VPCI settings"
+              className="absolute inset-x-0 bottom-0 z-20 grid select-none items-center border-t border-[var(--line)] bg-[var(--raise)] px-1 text-center tabular-nums"
+              style={{ height: VPCI_STRIP_H, gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))` }}>
+              {cells.map(c => {
                 const c24 = c.key === 'CHG%' && base24 && last ? (last.c / base24 - 1) * 100 : null;
                 const cur = c24 != null
                   ? { ...c, text: `${c24 >= 0 ? '' : '−'}${Math.abs(c24).toFixed(2)}%`, tone: (c24 > 0 ? 'brightUp' : 'brightDown') as typeof c.tone }
                   : per[c.key] ?? c;
                 return (
                   <InfoDot key={c.key} content={<div className="whitespace-pre-line">{c.tip}</div>}>
-                    <div className={`${narrowT ? 'px-1' : 'px-2'} text-center`}>
-                      <div className="uppercase tracking-[0.04em] text-[var(--muted)] pb-1 border-b border-dotted border-[var(--line2)]" style={{ fontSize: cellPx }}>{c.key}</div>
-                      <div className="pt-1 grid justify-items-center font-light tracking-[0.04em] tabular-nums whitespace-nowrap" style={{ color: VPCI_TONE_COLOR[cur.tone], fontSize: cellPx }}>
-                        <span className="[grid-area:1/1]">{cur.text}</span>
-                        {tblRoom[c.key]?.map(x => <span key={x} aria-hidden="true" className="invisible [grid-area:1/1]">{x}</span>)}
-                      </div>
+                    <div className="min-w-0">
+                      <div className="text-[9px] uppercase tracking-[0.04em] text-[var(--muted)]">{c.key}</div>
+                      <div className={`truncate font-light ${tight ? 'text-[10px]' : 'text-[12px]'}`} style={{ color: VPCI_TONE_COLOR[cur.tone] }}>{cur.text}</div>
                     </div>
                   </InfoDot>
                 );
               })}
             </div>
-          );
-          /* CHG% VTR MF bottom-left, RVOL … RHY bottom-right, on one baseline (small text under 760 px).
-             Only a chart too narrow for both side by side (under 430 px) stacks them — at the left, clear of the price
-             axis (owner, 30 Nov 2026: stacked at the right looked broken in the 2+3 layout). */
-          // Owner, 1 Dec 2026: "always like the top" — side by side whenever the two measured tables
-          // fit between the left edge and the price axis; stacked at the left only when they can't.
-          const top = pane0H != null ? pane0H - (stack ? 2 * (cellPx * 3 + 9) + 4 : cellPx * 3 + 17) - 3 : undefined;   // sits at the foot of its band (owner, 11 Dec 2026: "drop it down a little … fill this space"; was 18)
-          const strip = vpciBand != null && pane0H != null && paneW != null
-            ? <div aria-hidden="true" className="pointer-events-none absolute left-0 z-[15] border-t border-[var(--line)]" style={{ top: vpciBand, height: pane0H - vpciBand, width: paneW, background: pal.chart.bg }} /> : null;
-          return stack ? (<>{strip}
-            <div onDoubleClick={() => setVpciEdit(true)} title="Double-click for VPCI settings" className="absolute left-2 z-20 flex flex-col items-start gap-1" style={top != null ? { top } : { bottom: 40 }}>
-              <div ref={tblMRef}>{table('metrics')}</div><div ref={tblVRef}>{table('volume')}</div>
-            </div></>
-          ) : (
-            <>{strip}
-              <div ref={tblMRef} onDoubleClick={() => setVpciEdit(true)} className="absolute left-3 z-20" style={top != null ? { top } : { bottom: 40 }}>{table('metrics')}</div>
-              <div ref={tblVRef} onDoubleClick={() => setVpciEdit(true)} className="absolute right-[72px] z-20" style={top != null ? { top } : { bottom: 40 }}>{table('volume')}</div>
-            </>
           );
         })()}
         {!CRYPTO.test(sym) && pane0H != null && paneW != null && (
