@@ -27,8 +27,8 @@ const NO_STORE = { 'Cache-Control': 'no-store' };
 const TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/;
 // Kept in step with components/chart/CttChart.tsx and ChartPane.tsx.
 const GRID_N: Record<string, number> = { '1': 1, '2h': 2, '2v': 2, '3': 3, '3c': 3, '4': 4, '4c': 4, '2+1': 3, '2+2': 4, '2+3': 5, '2+4': 6, '6': 6, '1+1': 2, '1+2': 3, '1+3': 4, '1+4': 5 };
-const TFS = ['3m', '5m', '15m', '45m', '65m', 'D', 'W'];
-const OLD_TF: Record<string, string> = { '1m': '3m', '1h': '65m' };   // timeframes the chart no longer offers (30 Nov 2026)
+const TFS = ['1m', '3m', '5m', '15m', '45m', '65m', 'D', 'W'];
+const OLD_TF: Record<string, string> = { '1h': '65m' };   // timeframes the chart no longer offers (30 Nov 2026; 1m back 11 Dec)
 const CHART_TYPES = ['candles', 'hollow', 'ha', 'bars', 'line', 'area', 'baseline'];
 const TOGGLE_DEFAULTS: Record<string, boolean> = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true };
 

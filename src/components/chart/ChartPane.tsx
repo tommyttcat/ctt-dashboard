@@ -65,11 +65,11 @@ import { getTrails, serverTrails, subscribeTrails } from '@/lib/chart/trailer';
 
 /* The owner's timeframes (30 Nov 2026). 3m / 45m / 65m are built server-side from smaller bars,
    anchored at 9:30 ET (lib/chart/resample). */
-export type Tf = '3m' | '5m' | '15m' | '45m' | '65m' | 'D' | 'W';
-export const TFS: Tf[] = ['3m', '5m', '15m', '45m', '65m', 'D', 'W'];
-export const TF_MIN: Record<Tf, number> = { '3m': 3, '5m': 5, '15m': 15, '45m': 45, '65m': 65, D: 0, W: 0 };
+export type Tf = '1m' | '3m' | '5m' | '15m' | '45m' | '65m' | 'D' | 'W';
+export const TFS: Tf[] = ['1m', '3m', '5m', '15m', '45m', '65m', 'D', 'W'];   // 1m back 11 Dec 2026 (owner: "add 1 minute chart")
+export const TF_MIN: Record<Tf, number> = { '1m': 1, '3m': 3, '5m': 5, '15m': 15, '45m': 45, '65m': 65, D: 0, W: 0 };
 /** A stored timeframe the chart no longer offers → the nearest one it does. */
-export const tfOf = (t: unknown): Tf | null => (TFS.includes(t as Tf) ? (t as Tf) : t === '1m' ? '3m' : t === '1h' ? '65m' : null);
+export const tfOf = (t: unknown): Tf | null => (TFS.includes(t as Tf) ? (t as Tf) : t === '1h' ? '65m' : null);
 /** Sample bars for a timeframe (dev fixture mode), resampled the same way the server does. */
 export const fixtureBars = (s: string, t: Tf): Bar[] =>
   t === 'D' || t === 'W' ? fixtureDaily(s) : RESAMPLED[t] ? resampleIntraday(fixtureIntraday(s, parseInt(RESAMPLED[t].base, 10)), RESAMPLED[t].n) : fixtureIntraday(s, TF_MIN[t]);

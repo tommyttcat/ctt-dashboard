@@ -823,7 +823,7 @@ export default function CttChart() {
     // ⇧T again is off — at every broker this tab trades (Both mode: both).
     const on = targets.filter(b => getTrails()[trailKey(sym, b)]);
     if (on.length) { on.forEach(b => stopTrail(trailKey(sym, b))); setFlash(`Trailing ${sym}${on.length < 2 ? who(on[0]) : ''} is off — the stop stays where it is`); return; }
-    if (isBreadthSym(sym) || !min) { setFlash(min ? 'Nothing to trail here' : 'Trailing needs a minute chart (3m to 65m)'); return; }
+    if (isBreadthSym(sym) || !min) { setFlash(min ? 'Nothing to trail here' : 'Trailing needs a minute chart (1m to 65m)'); return; }
     if (fixture) { setFlash(`Sample mode · trailing ${sym} (not sent)`); return; }
     if (!trailerLeads()) { setFlash('Another TapeDeck tab runs the trailing stops — press ⇧T there'); return; }
     const notes: string[] = [];
@@ -969,7 +969,7 @@ export default function CttChart() {
         e.preventDefault();
         const v = tfTypeRef.current, n = parseInt(v, 10);
         const pick: Tf | null = /D$/.test(v) ? (n === 1 || !n ? 'D' : null) : /W$/.test(v) ? (n === 1 || !n ? 'W' : null) : (TFS.includes(`${n}m` as Tf) ? (`${n}m` as Tf) : null);
-        if (pick) setTimeframe(pick); else setFlash(`No ${v} chart — 3m 5m 15m 45m 65m D W`);
+        if (pick) setTimeframe(pick); else setFlash(`No ${v} chart — 1m 3m 5m 15m 45m 65m D W`);
         setTfType('');
         return;
       }
