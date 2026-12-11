@@ -430,8 +430,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   /* The VPCI tables' own widths, so they sit side by side only when both fit (measured after paint). */
   const tblMRef = useRef<HTMLDivElement | null>(null), tblVRef = useRef<HTMLDivElement | null>(null);
   /* The VPCI tables get their own band at the foot of the price pane (owner, 11 Dec 2026: "these should be separate panes so
-     there's no image overlap"): the price scale's bottom margin keeps candles and lines above it. The strip is see-through, so it
-     is always the chart's own colour, extended-hours shading included (owner, 11 Dec 2026: band background "this color"). Measured from the tables after each render; only a change is applied. */
+     there's no image overlap"): the price scale's bottom margin keeps candles and lines above it. The strip is the chart's own
+     background colour (owner, 11 Dec 2026: see-through was tried, then "go back to how VPCI was … for the background"). Measured from the tables after each render; only a change is applied. */
   const [vpciBand, setVpciBand] = useState<number | null>(null);
   const bandMargin = useRef(-1);
   useEffect(() => {
@@ -2419,7 +2419,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           // fit between the left edge and the price axis; stacked at the left only when they can't.
           const top = pane0H != null ? pane0H - (stack ? 2 * (cellPx * 3 + 9) + 4 : cellPx * 3 + 17) - 3 : undefined;   // sits at the foot of its band (owner, 11 Dec 2026: "drop it down a little … fill this space"; was 18)
           const strip = vpciBand != null && pane0H != null && paneW != null
-            ? <div aria-hidden="true" className="pointer-events-none absolute left-0 z-[15] border-t border-[var(--line)]" style={{ top: vpciBand, height: pane0H - vpciBand, width: paneW }} /> : null;
+            ? <div aria-hidden="true" className="pointer-events-none absolute left-0 z-[15] border-t border-[var(--line)]" style={{ top: vpciBand, height: pane0H - vpciBand, width: paneW, background: pal.chart.bg }} /> : null;
           return stack ? (<>{strip}
             <div onDoubleClick={() => setVpciEdit(true)} title="Double-click for VPCI settings" className="absolute left-2 z-20 flex flex-col items-start gap-1" style={top != null ? { top } : { bottom: 40 }}>
               <div ref={tblMRef}>{table('metrics')}</div><div ref={tblVRef}>{table('volume')}</div>
