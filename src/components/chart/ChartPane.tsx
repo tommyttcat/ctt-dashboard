@@ -51,7 +51,7 @@ import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/
 import { RESAMPLED, resampleIntraday, bucketStart, clockText, secondsLeft } from '@/lib/chart/resample';
 import { getMarketDay } from '@/lib/marketCalendar';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
-import { isMarketSym, marketCells, mkmCell, MARKET_MOBILE } from '@/lib/chart/vpciMarket';
+import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { useMkm } from './useMkm';
 import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
 import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
@@ -101,8 +101,6 @@ export const COMPARE_COLORS = ['#f5b94a', '#38bdf8', '#e879f9', '#a3e635'];
 export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean };
 /** Height of the desktop VPCI row under the chart (px). */
 const VPCI_STRIP_H = 34;
-/** The phone's VPCI cells, in its order; the desktop row leads with them (owner, 11 Dec 2026: "like this"). */
-const PHONE_VPCI = ['CHG%', 'VTR', 'RVOL', '$VOL', 'CNF', 'MST', 'RHY'];
 export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true };
 
 /* 'stop': ⇧X, the next click sets a paper stop order's price (owner, 1 Dec 2026). */
@@ -2345,12 +2343,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           const hi = hover.bar ? view.findIndex(b => toChartTime(b.t, isDaily) === hover.bar!.t) : -1;
           const per: Record<string, { text: string; tone: keyof typeof VPCI_TONE_COLOR } | undefined> = hi >= 0
             ? { MST: vpciOut!.perBar.mst[hi], TRD: vpciOut!.perBar.trd[hi], VM: vpciOut!.perBar.vm[hi], CNF: vpciOut!.perBar.cnf[hi] } : {};
-          // The phone's cells first, in its order, then the rest of the ones switched on; a chart too narrow for ~64 px a cell keeps
-          // only the phone's.
-          const lead = marketSym ? MARKET_MOBILE : PHONE_VPCI, rank = (k: string) => { const i = lead.indexOf(k); return i < 0 ? 99 : i; };
-          const ordered = [...shownCells].sort((a, b) => rank(a.key) - rank(b.key));
-          const cells = paneW != null && paneW / ordered.length < 64 ? ordered.filter(c => lead.includes(c.key)) : ordered;
-          const tight = paneW != null && paneW / cells.length < 46;   // small charts: smaller values so they aren't cut off
+          /* Every cell of the chart's own profile (Day Trader; Market on QQQ etc.), not the phone's Mobile set (owner, 11 Dec 2026:
+             "it can be day trading profile, not day trading mobile"): the metrics table's cells, then the volume table's, as they
+             read left to right on TradingView. */
+          const cells = [...shownCells.filter(c => c.table === 'metrics'), ...shownCells.filter(c => c.table !== 'metrics')];
+          const tight = paneW != null && paneW / cells.length < 52;   // small charts: smaller values so they aren't cut off
           return (
             <div onDoubleClick={() => setVpciEdit(true)} title="Double-click for VPCI settings"
               className="absolute inset-x-0 bottom-0 z-20 grid select-none items-center border-t border-[var(--line)] bg-[var(--raise)] px-1 text-center tabular-nums"
