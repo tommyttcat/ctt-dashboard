@@ -100,7 +100,7 @@ export const COMPARE_COLORS = ['#f5b94a', '#38bdf8', '#e879f9', '#a3e635'];
 
 export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean };
 /** Height of the desktop VPCI row under the chart (px). */
-const VPCI_STRIP_H = 34;
+const VPCI_STRIP_H = 38;
 export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true };
 
 /* 'stop': ⇧X, the next click sets a paper stop order's price (owner, 1 Dec 2026). */
@@ -2360,7 +2360,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
                 return (
                   <InfoDot key={c.key} content={<div className="whitespace-pre-line">{c.tip}</div>}>
                     <div className="min-w-0">
-                      <div className="text-[9px] uppercase tracking-[0.04em] text-[var(--muted)]">{c.key}</div>
+                      <div className={`truncate uppercase tracking-[0.04em] text-[var(--muted)] ${tight ? 'text-[10px]' : 'text-[12px]'}`}>{c.key}</div>
                       <div className={`truncate font-light ${tight ? 'text-[10px]' : 'text-[12px]'}`} style={{ color: VPCI_TONE_COLOR[cur.tone] }}>{cur.text}</div>
                     </div>
                   </InfoDot>
