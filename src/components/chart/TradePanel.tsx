@@ -483,9 +483,27 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
                   })}
                   {/* Its own busy state (2 Dec 2026: closing BE greyed SOXL's Close too and read as "both tried to close"). */}
                   <button disabled={closing.has(p.symbol)} onClick={async () => {
-                    if (ask && !(await ask(`Close ${p.symbol}?`, [['Shares', `${Math.abs(p.qty ?? 0)} ${(p.qty ?? 0) < 0 ? 'short' : 'long'}`], ['Profit or loss', signed(p.pl)], ['Also', 'cancels its open orders'], ['Account', where]], 'Close it', true))) return;
+                    /* Both mode (owner, 11 Dec 2026: "make the panel Close button flatten both"): this row is TradeStation's; Close also
+                       flattens Webull's position in the same ticker, when it has one. */
+                    const wbPos = both ? wbSide?.pos.find(x => x.symbol === p.symbol && x.qty) : undefined;
+                    if (ask && !(await ask(`Close ${p.symbol}${wbPos ? ' at both' : ''}?`, [
+                      [wbPos ? 'TS shares' : 'Shares', `${Math.abs(p.qty ?? 0)} ${(p.qty ?? 0) < 0 ? 'short' : 'long'}`],
+                      ...(wbPos ? [['WB shares', `${Math.abs(wbPos.qty)} ${wbPos.qty < 0 ? 'short' : 'long'}`] as [string, string]] : []),
+                      ['Profit or loss', wbPos ? `TS ${signed(p.pl)} · WB ${signed(wbPos.pl)}` : signed(p.pl)], ['Also', 'cancels its open orders'],
+                      ['Account', wbPos ? 'TradeStation AND Webull' : where]], 'Close it', true))) return;
                     setClosing(c => new Set(c).add(p.symbol));
-                    try { await send({ method: 'POST', body: JSON.stringify({ symbol: p.symbol, intent: 'flatten', price: here ? last ?? p.last : p.last }) }, '/api/admin/broker/hotkey', false); }
+                    const body = JSON.stringify({ symbol: p.symbol, intent: 'flatten', price: here ? last ?? p.last : p.last });
+                    try {
+                      if (!wbPos) await send({ method: 'POST', body }, '/api/admin/broker/hotkey', false);
+                      else {
+                        const one = (b: BrokerId) => fetch(bq('/api/admin/broker/hotkey', b), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
+                          .then(r => r.json().then(j => ({ ok: r.ok, m: String(j.message || j.error || (r.ok ? 'Done' : `Refused (${r.status})`)) }))).catch(() => ({ ok: false, m: 'network error' }));
+                        const [t, w] = await Promise.all([one(broker), one('wb')]);
+                        setNote({ ok: t.ok && w.ok, text: `TS: ${t.m}  ·  WB: ${w.m.replace(/^WEBULL · /, '')}` });
+                        load(); setTimeout(load, 1500); kick();
+                        window.dispatchEvent(new Event('ctt-broker-refresh'));
+                      }
+                    }
                     finally { setClosing(c => { const n = new Set(c); n.delete(p.symbol); return n; }); }
                   }}
                     title={`Flatten ${p.symbol} (⇧F): cancel its open orders and close the position`}
