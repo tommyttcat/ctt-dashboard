@@ -488,13 +488,15 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
                     const wbPos = both ? wbSide?.pos.find(x => x.symbol === p.symbol && x.qty) : undefined;
                     if (ask && !(await ask(`Close ${p.symbol}${wbPos ? ' at both' : ''}?`, [
                       [wbPos ? 'TS shares' : 'Shares', `${Math.abs(p.qty ?? 0)} ${(p.qty ?? 0) < 0 ? 'short' : 'long'}`],
-                      ...(wbPos ? [['WB shares', `${Math.abs(wbPos.qty)} ${wbPos.qty < 0 ? 'short' : 'long'}`] as [string, string]] : []),
+                      ...(wbPos ? [['WB shares', `${Math.abs(wbPos.qty)} ${wbPos.qty < 0 ? 'short' : 'long'}`] as [string, string]] : both ? [['WB shares', 'none seen yet (Webull is read every 15 s); flattens whatever it holds'] as [string, string]] : []),
                       ['Profit or loss', wbPos ? `TS ${signed(p.pl)} · WB ${signed(wbPos.pl)}` : signed(p.pl)], ['Also', 'cancels its open orders'],
-                      ['Account', wbPos ? 'TradeStation AND Webull' : where]], 'Close it', true))) return;
+                      ['Account', both ? 'TradeStation AND Webull' : where]], 'Close it', true))) return;
                     setClosing(c => new Set(c).add(p.symbol));
                     const body = JSON.stringify({ symbol: p.symbol, intent: 'flatten', price: here ? last ?? p.last : p.last });
                     try {
-                      if (!wbPos) await send({ method: 'POST', body }, '/api/admin/broker/hotkey', false);
+                      /* Both mode always sends to both (owner, 11 Dec 2026: Close in Both mode on the phone too): Webull's line is read every
+                         15 s, so a fresh Webull fill may not be in it yet; a flatten where Webull holds nothing just says so. */
+                      if (!both) await send({ method: 'POST', body }, '/api/admin/broker/hotkey', false);
                       else {
                         const one = (b: BrokerId) => fetch(bq('/api/admin/broker/hotkey', b), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
                           .then(r => r.json().then(j => ({ ok: r.ok, m: String(j.message || j.error || (r.ok ? 'Done' : `Refused (${r.status})`)) }))).catch(() => ({ ok: false, m: 'network error' }));
