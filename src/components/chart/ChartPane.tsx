@@ -2400,7 +2400,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           // fit between the left edge and the price axis; stacked at the left only when they can't.
           const top = pane0H != null ? pane0H - (stack ? 2 * (cellPx * 3 + 9) + 4 : cellPx * 3 + 17) - 18 : undefined;   // 18: room for the E badges under them
           const strip = vpciBand != null && pane0H != null && paneW != null
-            ? <div aria-hidden="true" className="pointer-events-none absolute left-0 z-[15] border-t border-[var(--line)] bg-[var(--bg)]" style={{ top: vpciBand, height: pane0H - vpciBand, width: paneW }} /> : null;
+            ? <div aria-hidden="true" className="pointer-events-none absolute left-0 z-[15] border-t border-[var(--line)]" style={{ top: vpciBand, height: pane0H - vpciBand, width: paneW, background: pal.chart.bg }} /> : null;
           return stack ? (<>{strip}
             <div onDoubleClick={() => setVpciEdit(true)} title="Double-click for VPCI settings" className="absolute left-2 z-20 flex flex-col items-start gap-1" style={top != null ? { top } : { bottom: 40 }}>
               <div ref={tblMRef}>{table('metrics')}</div><div ref={tblVRef}>{table('volume')}</div>
