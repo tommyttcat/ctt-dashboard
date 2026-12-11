@@ -2398,7 +2398,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
              axis (owner, 30 Nov 2026: stacked at the right looked broken in the 2+3 layout). */
           // Owner, 1 Dec 2026: "always like the top" — side by side whenever the two measured tables
           // fit between the left edge and the price axis; stacked at the left only when they can't.
-          const top = pane0H != null ? pane0H - (stack ? 2 * (cellPx * 3 + 9) + 4 : cellPx * 3 + 17) - 18 : undefined;   // 18: room for the E badges under them
+          const top = pane0H != null ? pane0H - (stack ? 2 * (cellPx * 3 + 9) + 4 : cellPx * 3 + 17) - 3 : undefined;   // sits at the foot of its band (owner, 11 Dec 2026: "drop it down a little … fill this space"; was 18)
           const strip = vpciBand != null && pane0H != null && paneW != null
             ? <div aria-hidden="true" className="pointer-events-none absolute left-0 z-[15] border-t border-[var(--line)]" style={{ top: vpciBand, height: pane0H - vpciBand, width: paneW, background: pal.chart.bg }} /> : null;
           return stack ? (<>{strip}
