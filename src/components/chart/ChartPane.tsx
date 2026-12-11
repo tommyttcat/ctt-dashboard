@@ -1040,6 +1040,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     chart.timeScale().applyOptions({ timeVisible: !isDaily, secondsVisible: false });
 
     const axisLabels: { price: number; color: string; title: string; col?: 0 | 1; zone?: boolean }[] = [];   // level names, drawn right of the last bar
+    const dayExt: { price: number; color: string; title: string }[] = [];   // HOD / LOD: full-width lines with their own price tag
     const T = (ms: number) => toChartTime(ms, isDaily);
     // `view` is empty until bars for this ticker and timeframe arrive, and strictly ordered.
     const shown = view.map(b => ({ ...b, t: T(b.t) as number }));
@@ -1156,14 +1157,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
             if (!hi || b.h > hi.p) hi = { p: b.h, t: b.t };
             if (!lo || b.l < lo.p) lo = { p: b.l, t: b.t };
           }
-          for (const [x, name, base] of [[hi, 'HOD', 'rgba(61,220,151,0.75)'], [lo, 'LOD', 'rgba(240,86,106,0.75)']] as const) {
-            if (!x) continue;
-            const t1 = T(x.t);
-            // A faint dashed line (owner: "with faint dashed line"); the tag on the price axis stays readable.
-            topShapes.push({ kind: 'seg', t1: timeSet.has(t1) ? t1 : dayStart, p1: x.p, t2: lastT, p2: x.p, color: base.replace('0.75)', '0.3)'), width: 1, dash: [3, 4] });
-            const same = axisLabels.find(a => a.price === x.p);
-            if (same) same.title += `/${name}`; else axisLabels.push({ price: x.p, color: base, title: name });
-          }
+          // A faint dashed line all the way across, with its price on the scale (owner, 11 Dec 2026: "should go all the way across and
+          // label on price scale").
+          for (const [x, name, base] of [[hi, 'HOD', 'rgba(61,220,151,0.75)'], [lo, 'LOD', 'rgba(240,86,106,0.75)']] as const) if (x) dayExt.push({ price: x.p, color: base, title: name });
         }
         const MARK: Record<OrMark['kind'], { pos: 'aboveBar' | 'belowBar'; shape: 'arrowUp' | 'arrowDown' | 'circle'; color: string; text: string }> = {
           ORB_UP: { pos: 'belowBar', shape: 'circle', color: lk('orbU', '#22d3ee'), text: '' }, ORB_DN: { pos: 'aboveBar', shape: 'circle', color: lk('orbD', '#fb923c'), text: '' },   // no label, small dot (owner, 4 Dec 2026: "distracting"); the hover says ORB
@@ -1333,6 +1329,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const l = candle.createPriceLine({ price: a.price, color: ac, lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: true, title: '', ...quietLabel(ac, c.bg) });   // no "Alert ↑" tag on the line (owner, 10 Dec 2026)
       linesRef.current.push(l); alertLines.current.push({ id: a.id, price: a.price, l });
     }
+    // HOD / LOD: faint dashed across the whole chart, name on the line, price on the scale in its colour.
+    for (const x of dayExt) linesRef.current.push(candle.createPriceLine({
+      price: x.price, color: x.color.replace('0.75)', '0.35)'), lineWidth: 1, lineStyle: LineStyle.Dashed, lineVisible: true,
+      axisLabelVisible: true, title: x.title, axisLabelColor: x.color.replace('0.75)', '0.9)'), axisLabelTextColor: '#ffffff',
+    }));
     /* Level names (OR / PM / ATR, BDRD, brief) as quiet text right of the last bar, the way the
        Pine scripts show them on TradingView — the price axis keeps only price, last value and alerts
        (owner, 30 Nov 2026: a tag per level made a wall down the axis). Same price → one name. */
@@ -1353,7 +1354,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         ...onAxis.filter(a => a.p >= lastPx).sort((x, y) => x.p - y.p).slice(0, 2),
         ...onAxis.filter(a => a.p < lastPx).sort((x, y) => y.p - x.p).slice(0, 2),
       ];
-      for (const a of near) linesRef.current.push(candle.createPriceLine({ price: a.p, color: a.color, lineVisible: false, axisLabelVisible: true, title: '', lineWidth: 1, ...quietLabel(a.color, c.bg) }));
+      for (const a of near) if (!dayExt.some(x => x.price.toFixed(2) === a.p.toFixed(2))) linesRef.current.push(candle.createPriceLine({ price: a.p, color: a.color, lineVisible: false, axisLabelVisible: true, title: '', lineWidth: 1, ...quietLabel(a.color, c.bg) }));
       topShapes.push({ kind: 'tags', t: shown[shown.length - 1].t, items: all });
     }
 
