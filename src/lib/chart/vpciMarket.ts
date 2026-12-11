@@ -2,7 +2,8 @@
  *
  * Left: CHG% VTR BTC ETH VIX MKM MKT. Right: CNF TRD MST RHY. BTC / ETH / VIX / MKM and the new highs and lows come from the
  * dashboard scorecard already running on this page (lib/cardsBus): nothing extra is fetched. Pure.
- * MKT is new highs as a share of new highs + lows. No ↑ / ↓ on it: yesterday's count is not kept here. */
+ * MKT is stocks at today's high as a share of today's highs + lows (TradingView's VPCI), arrow vs the bar before; the dashboard's
+ * 52-week new highs / lows only when today's count is missing. */
 
 import type { VpciCell } from './vpci';
 
@@ -13,7 +14,7 @@ export const MARKET_RIGHT = ['CNF', 'TRD', 'MST', 'RHY'] as const;
 export const MARKET_MOBILE = ['CHG%', 'VTR', 'RHY', 'BTC', 'ETH', 'VIX', 'MKM', 'MKT'];
 
 type Q = { price: number; pct: number };
-export interface MarketInputs { quotes: Record<string, Q> | null; mkm: { mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null; bar?: number } | null; nh: number | null; nl: number | null }
+export interface MarketInputs { quotes: Record<string, Q> | null; mkm: { mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null; bar?: number; mkt?: { v: number; prev: number | null; h: number; l: number } } | null; nh: number | null; nl: number | null }
 type Cell = Omit<VpciCell, 'key'> & { key: string };
 
 const price = (v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(2)}K` : v.toFixed(2));
@@ -37,9 +38,18 @@ export function marketCells(cells: VpciCell[], x: MarketInputs): Cell[] {
     tip: `VIX, change today${v ? ` (now ${v.price.toFixed(2)})` : ''}\nRising = more fear · Falling = less fear` });
   const m = mkmCell(x.mkm);
   if (m) by.set('MKM', m);
-  const tot = (x.nh ?? 0) + (x.nl ?? 0), score = x.nh == null || x.nl == null || tot <= 0 ? null : (x.nh / tot) * 100;
-  by.set('MKT', { key: 'MKT', table: 'metrics', text: score == null ? '-' : String(Math.round(score)), tone: score == null ? 'neutral' : score >= 60 ? 'brightUp' : score <= 40 ? 'brightDown' : 'neutral',
-    tip: `MKT — new highs as a share of new highs and lows\n${score == null ? 'No count yet' : `${x.nh} new highs · ${x.nl} new lows`}\n60+ risk on · 40 or less risk off` });
+  /* MKT as TradingView's VPCI (owner, 11 Dec 2026: "we need MKT to match TV"): stocks at TODAY's high vs today's low, from our own
+     count, arrow vs the bar before. Only when that count is missing does it fall back to the dashboard's 52-week highs / lows. */
+  const t = x.mkm?.mkt;
+  if (t) {
+    const s = t.v, up = t.prev == null ? null : s > t.prev;
+    by.set('MKT', { key: 'MKT', table: 'metrics', text: `${Math.round(s)}${up == null ? '' : up ? ' ↑' : ' ↓'}`, tone: s >= 60 ? 'brightUp' : s <= 40 ? 'brightDown' : 'neutral',
+      tip: `MKT — stocks at today's high as a share of stocks at today's high or low (as TradingView's VPCI)\n${t.h.toLocaleString()} at the high · ${t.l.toLocaleString()} at the low${t.prev != null ? ` · ${Math.round(t.prev)} the bar before` : ''}\nOur own count on ${x.mkm?.bar ?? 15}-minute bars; may differ from TradingView's by a few points\n60+ risk on · 40 or less risk off` });
+  } else {
+    const tot = (x.nh ?? 0) + (x.nl ?? 0), score = x.nh == null || x.nl == null || tot <= 0 ? null : (x.nh / tot) * 100;
+    by.set('MKT', { key: 'MKT', table: 'metrics', text: score == null ? '-' : String(Math.round(score)), tone: score == null ? 'neutral' : score >= 60 ? 'brightUp' : score <= 40 ? 'brightDown' : 'neutral',
+      tip: `MKT — 52-week new highs as a share of new highs and lows (today's count not loaded yet)\n${score == null ? 'No count yet' : `${x.nh} new highs · ${x.nl} new lows`}\n60+ risk on · 40 or less risk off` });
+  }
   const take = (keys: readonly string[], table: 'metrics' | 'volume') => keys.flatMap(k => { const c = by.get(k); return c ? [{ ...c, table }] : []; });
   return [...take(MARKET_LEFT, 'metrics'), ...take(MARKET_RIGHT, 'volume')];
 }

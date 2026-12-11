@@ -23,7 +23,10 @@ function lastSessions(n: number): string[] {
   return out;
 }
 
-export interface MkmRead { mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null; bar: number }
+export interface MkmRead { mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null; bar: number;
+  /** MKT as TradingView's VPCI has it (owner, 11 Dec 2026: "we need MKT to match TV"): stocks at today's high ÷ (at today's high +
+      at today's low) × 100 on the last bar, and the bar before for the arrow. */
+  mkt?: { v: number; prev: number | null; h: number; l: number } }
 /** The last reading of MKM on `min`-minute bars (3, 5 or 15; anything else reads 15). Pure. */
 export function mkmOf(days: Record<string, Sample[]>, min: number): MkmRead | null {
   const bar = min === 3 || min === 5 ? min : 15;
@@ -31,7 +34,9 @@ export function mkmOf(days: Record<string, Sample[]>, min: number): MkmRead | nu
   const { mkm, signal } = mkmSeries(bars), n = bars.length, v = mkm[n - 1], p = mkm[n - 2], s = signal[n - 1];
   if (v == null || s == null) return null;
   const rising = p != null ? v > p : v > s;
-  return { mkm: v, mkmSignal: s, mkmRising: rising, mkmTone: mkmCellTone(v, s, rising), bar };
+  const pct = (b: { h: number; l: number } | undefined) => (b && b.h + b.l > 0 ? (b.h / (b.h + b.l)) * 100 : null);
+  const last = bars[n - 1], mv = pct(last);
+  return { mkm: v, mkmSignal: s, mkmRising: rising, mkmTone: mkmCellTone(v, s, rising), bar, ...(mv != null ? { mkt: { v: mv, prev: pct(bars[n - 2]), h: last.h, l: last.l } } : {}) };
 }
 
 /* One set of samples for the whole page: every chart pane reads it, one request a minute in all. */
