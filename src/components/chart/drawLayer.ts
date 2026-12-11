@@ -249,7 +249,7 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
     const c = d.color;
     ctx.save();
     // Softer at rest (owner, 11 Dec 2026: "make the drawing tool not as bright"): thinner and 55% strength; full when picked or hovered.
-    ctx.lineWidth = selected || hovered ? 1.5 : 1;
+    ctx.lineWidth = 1;   // owner, 11 Dec 2026: "make the lines thinner … maybe 1" — picked ones show by full colour, not width
     ctx.strokeStyle = selected || hovered || !/^#[0-9a-fA-F]{6}$/.test(c) ? c : alpha(c, 0.55);
     ctx.fillStyle = c;
     ctx.font = '11px ui-sans-serif, system-ui, -apple-system, sans-serif';
