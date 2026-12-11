@@ -1146,6 +1146,25 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           topShapes.push({ kind: 'seg', t1: dayStart, p1: l.price, t2: lastT, p2: l.price, color: lineOf(part, base), width: look[part]?.w ?? 1, dash: SMALL_DASH });
           axisLabels.push({ price: l.price, color, title: l.name });
         }
+        /* HOD / LOD (owner, 11 Dec 2026): today's regular-hours high and low so far, from the bar that made it to now. A level
+           already labelled at the same price gets "/HOD" added instead of a second tag. */
+        {
+          let hi: { p: number; t: number } | null = null, lo: { p: number; t: number } | null = null;
+          for (const b of view) {
+            const k = etClock(b.t);
+            if (k.date !== d.date || k.mins < 570 || k.mins >= 960) continue;
+            if (!hi || b.h > hi.p) hi = { p: b.h, t: b.t };
+            if (!lo || b.l < lo.p) lo = { p: b.l, t: b.t };
+          }
+          for (const [x, name, base] of [[hi, 'HOD', 'rgba(61,220,151,0.75)'], [lo, 'LOD', 'rgba(240,86,106,0.75)']] as const) {
+            if (!x) continue;
+            const t1 = T(x.t);
+            // A faint dashed line (owner: "with faint dashed line"); the tag on the price axis stays readable.
+            topShapes.push({ kind: 'seg', t1: timeSet.has(t1) ? t1 : dayStart, p1: x.p, t2: lastT, p2: x.p, color: base.replace('0.75)', '0.3)'), width: 1, dash: [3, 4] });
+            const same = axisLabels.find(a => a.price === x.p);
+            if (same) same.title += `/${name}`; else axisLabels.push({ price: x.p, color: base, title: name });
+          }
+        }
         const MARK: Record<OrMark['kind'], { pos: 'aboveBar' | 'belowBar'; shape: 'arrowUp' | 'arrowDown' | 'circle'; color: string; text: string }> = {
           ORB_UP: { pos: 'belowBar', shape: 'circle', color: lk('orbU', '#22d3ee'), text: '' }, ORB_DN: { pos: 'aboveBar', shape: 'circle', color: lk('orbD', '#fb923c'), text: '' },   // no label, small dot (owner, 4 Dec 2026: "distracting"); the hover says ORB
           BREAK_UP: { pos: 'belowBar', shape: 'arrowUp', color: c.up, text: 'Break' }, FAIL_DN: { pos: 'aboveBar', shape: 'arrowDown', color: c.down, text: 'Fail' },
