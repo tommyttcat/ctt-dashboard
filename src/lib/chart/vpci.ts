@@ -972,7 +972,9 @@ export function vpci(input: VpciInput): VpciResult {
     // ---- CNF (confluence score) ----
     const stackBull = ef > es && es > ema50[i], stackBear = ef < es && es < ema50[i];
     const pTrend = stackBull ? 15 : stackBear ? -15 : ef > es ? 10 : ef < es ? -10 : 0;
-    const pMacro = macroT === 1 ? 15 : macroT === -1 ? -15 : 0;
+    // Daily trend: +15 when the 50-day is above the 200-day, nothing when below (owner, 11 Dec 2026: "drop the daily trend
+    // penalty from CNF"). The Pine's -15 held CNF at 70 or under all day on SOXL / TSLA, so GO!! almost never showed.
+    const pMacro = macroT === 1 ? 15 : 0;
     const mh = macd.hist[i], ml = macd.line[i], msg = macd.sig[i];
     const pMacd = mh > 0 ? (ml > msg ? 15 : 10) : mh < 0 ? (ml < msg ? -15 : -10) : 0;
     const pMf = mf >= 60 ? 15 : mf >= 50 ? 10 : mf <= 40 ? -15 : mf < 50 ? -10 : 0;
@@ -1462,7 +1464,7 @@ export function vpci(input: VpciInput): VpciResult {
     if (i === n - 1) {
       const sign = (x: number, s: string) => `${x > 0 ? '+' : x < 0 ? '−' : ' '}${Math.abs(x) === 0 ? ' 0' : Math.abs(x)}  ${s}`;
       const cnfParts = [
-        sign(pTrend, 'Trend (EMA stack)'), sign(pMacro, 'Macro trend'), sign(pMacd, 'MACD'), sign(pMf, 'Money flow'),
+        sign(pTrend, 'Trend (EMA stack)'), sign(pMacro, macroT === -1 ? 'Macro trend (down: no penalty)' : 'Macro trend'), sign(pMacd, 'MACD'), sign(pMf, 'Money flow'),
         sign(pVtr, 'Volume trend'), sign(pVwap, `VWAP${intraday ? '' : ' (intraday only)'}`), sign(pStoch, 'Stochastic'), sign(pDiv, 'Divergence'),
       ];
       const mark = (x: number) => (x === 1 ? '✓ ' : x === -1 ? '✗ ' : '· ');

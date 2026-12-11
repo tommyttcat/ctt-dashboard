@@ -83,7 +83,7 @@ ok('1 intraday bar, no companions', vpci({ bars: [{ t: Date.parse('2026-12-01T09
 }
 
 // ---- CNF ------------------------------------------------------------------------------------
-// CNF = ±15 EMA stack + ±15 macro (50/200 EMA of completed days) + ±15 MACD + ±15 money flow
+// CNF = ±15 EMA stack + 15 macro when 50 > 200 EMA of completed days (0 when below: owner, 11 Dec 2026) + ±15 MACD + ±15 money flow
 //     + ±15 VTR + ±10 VWAP (0 on daily) + ±10 stochastic dot in the last 5 bars + ±5 divergence.
 // A steady 0.5%/day climb, every bar closing at its high, flat volume: 10>21>50 EMA (+15), macro
 // 50 > 200 (+15), MACD hist > 0 and line > signal (+15), money flow 100 (+15), VTR >= 60 (+15),
@@ -98,9 +98,10 @@ ok('1 intraday bar, no companions', vpci({ bars: [{ t: Date.parse('2026-12-01T09
   eq('CNF cell bright green (50+)', r.cells.find(c => c.key === 'CNF')?.tone, 'brightUp');
   ok('CNF hover lists the macro term', /\+15 {2}Macro trend/.test(r.cells.find(c => c.key === 'CNF')?.tip ?? ''));
   eq('TRD full bull alignment ↑↑↑', r.cells.find(c => c.key === 'TRD')?.text, '↑↑↑');
-  // the mirror: a steady decline closing at the lows => -75
+  // the mirror: a steady decline closing at the lows => -60 (the macro term no longer takes 15 off when 50 < 200)
   const dn = bars.map(x => ({ ...x, o: 400 - x.o, c: 400 - x.c, h: 400 - x.l, l: 400 - x.h }));  // accelerating fall, closes at the lows
-  eq('CNF on a steady decline = -75', run(dn).series.cnf[259], -75);
+  eq('CNF on a steady decline = -60', run(dn).series.cnf[259], -60);
+  ok('CNF hover says the down macro term costs nothing', /  0  Macro trend \(down: no penalty\)/.test(run(dn).cells.find(c => c.key === 'CNF')?.tip ?? ''));
   eq('TRD full bear alignment ↓↓↓', run(dn).cells.find(c => c.key === 'TRD')?.text, '↓↓↓');
 }
 
