@@ -27,6 +27,7 @@ import EconBody from '@/components/chart/EconPane';
 import EarningsBody from '@/components/chart/EarningsPane';
 import LargeOrdersBody from '@/components/chart/LargeOrdersPane';
 import { isMarketSym, MARKET_MOBILE } from '@/lib/chart/vpciMarket';
+import { EM_SYMS } from '@/lib/chart/expectedMove';
 import { sampleListings, watchListings } from '@/lib/chart/newListings';
 import { stageHex } from '@/lib/indicators/stage';
 import { VPCI_TONE_COLOR } from '@/lib/chart/vpci';
@@ -157,7 +158,8 @@ export default function PhoneApp() {
   const up = pi?.chg == null || pi.chg >= 0;
   const [tipKey, setTipKey] = useState<string | null>(null);
   useEffect(() => { setTipKey(null); }, [sym, tab]);
-  const vpciKeys = isMarketSym(sym) ? MARKET_MOBILE : VPCI_KEYS;   // QQQ: VPCI's Market Mobile (owner, 3 Dec 2026)
+  // QQQ: VPCI's Market Mobile (owner, 3 Dec 2026). SPY / QQQ add EM, how much of the expected move is used (owner, 11 Dec 2026).
+  const vpciKeys = useMemo(() => { const k = isMarketSym(sym) ? MARKET_MOBILE : VPCI_KEYS; return EM_SYMS.has(sym.toUpperCase()) ? [...k, 'EM'] : k; }, [sym]);
   const cells = useMemo(() => vpciKeys.flatMap(k => pi?.vpci?.find(c => c.key === k) ?? []), [pi?.vpci, vpciKeys]);
   const tip = cells.find(c => c.key === tipKey);
 
@@ -403,7 +405,7 @@ export default function PhoneApp() {
             </div>
             {!full && (
               <div className={`shrink-0 max-h-[46%] ${scroll} border-t border-[var(--line)]`}>
-                <div className="grid bg-[var(--raise)] px-1 pt-1.5 pb-1 text-center tabular-nums" style={{ gridTemplateColumns: `repeat(${vpciKeys.length}, minmax(0, 1fr))` }}>
+                <div className="grid justify-between gap-x-0.5 bg-[var(--raise)] px-1 pt-1.5 pb-1 text-center tabular-nums" style={{ gridTemplateColumns: `repeat(${vpciKeys.length}, auto)` }}>   {/* columns sized to their text, so a ninth (EM on QQQ) still fits */}
                   {vpciKeys.map(k => { const c = cells.find(x => x.key === k); return (
                     <button key={k} onClick={() => setTipKey(t => (t === k ? null : k))} className={`min-w-0 rounded ${tipKey === k ? 'bg-[var(--panel)]' : ''}`}>
                       <div className="text-[9px] uppercase tracking-[0.04em] text-[var(--muted)]">{k}</div>
