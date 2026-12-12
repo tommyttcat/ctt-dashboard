@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": { "dev": false } },
   "crons": [
     {
       "path": "/api/rs/run",
