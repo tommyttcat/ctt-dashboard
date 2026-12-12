@@ -52,6 +52,7 @@ import { RESAMPLED, resampleIntraday, bucketStart, clockText, secondsLeft } from
 import { getMarketDay } from '@/lib/marketCalendar';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
+import { EM_SYMS, expectedMove, emCell } from '@/lib/chart/expectedMove';
 import { useMkm } from './useMkm';
 import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
 import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
@@ -650,19 +651,24 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const [mktQuotes, setMktQuotes] = useState<Record<string, { price: number; pct: number }> | null>(null);
   const [hl, setHl] = useState<{ nh: number | null; nl: number | null }>({ nh: null, nl: null });
   useEffect(() => {
-    if (!marketSym) return;
-    if (fixture) { setMktQuotes({ BTC: { price: 52860, pct: -10.2 }, ETH: { price: 1567, pct: -4.7 }, VIX: { price: 18.3, pct: -0.27 } }); setHl({ nh: 126, nl: 201 }); return; }
+    if (!marketSym && !EM_SYMS.has(sym.toUpperCase())) return;   // SPY too: its expected move reads SPY and VIX from here
+    if (fixture) { setMktQuotes({ BTC: { price: 52860, pct: -10.2 }, ETH: { price: 1567, pct: -4.7 }, VIX: { price: 18.3, pct: -0.27 }, SPY: { price: 731.8, pct: 0.42 }, QQQ: { price: 656.8, pct: 0.65 } }); setHl({ nh: 126, nl: 201 }); return; }
     const a = subscribeData<Record<string, { price: number; pct: number }>>('marketQuotes', setMktQuotes);
     const b = subscribeData<string>('scoreTiles', x => { try { const j = x ? JSON.parse(x) : null; setHl({ nh: j?.nh ?? null, nl: j?.nl ?? null }); } catch { /* keep the last */ } });
     return () => { a(); b(); };
-  }, [marketSym, fixture]);
+  }, [marketSym, fixture, sym]);
+  /* Expected move on SPY / QQQ (lib/chart/expectedMove): VIX ÷ 16 around yesterday's close. The lines only redraw when an
+     edge moves by a cent, not on every quote. */
+  const em = useMemo(() => expectedMove(sym, mktQuotes), [sym, mktQuotes]);
+  const emKey = em && toggles.or ? `${em.up.toFixed(2)}|${em.dn.toFixed(2)}` : '';
   const mkmTf = useMkm(toggles.vpci && !fixture && (!phone || marketSym), TF_MIN[tf]);
   const shownCells = useMemo(() => {
     if (!vpciOut) return [];
-    if (marketSym) return marketCells(vpciOut.cells, { quotes: mktQuotes, mkm: mkmTf ?? mkm, nh: hl.nh, nl: hl.nl });
+    const e = em ? [emCell(em)] : [];   // EM: how much of today's expected move is used (owner, 11 Dec 2026)
+    if (marketSym) return [...marketCells(vpciOut.cells, { quotes: mktQuotes, mkm: mkmTf ?? mkm, nh: hl.nh, nl: hl.nl }), ...e];
     const m = mkmCell(mkmTf ?? mkm);
-    return m ? [...vpciOut.cells, m] : vpciOut.cells;
-  }, [vpciOut, marketSym, mktQuotes, mkm, mkmTf, hl]);
+    return [...vpciOut.cells, ...(m ? [m] : []), ...e];
+  }, [vpciOut, marketSym, mktQuotes, mkm, mkmTf, hl, em]);
 
   // CTT BDRD Full V1.4 (lib/chart/bdrd): base + MTF Buy / Red dots and levels.
   const bdrdOut = useMemo<BdrdResult | null>(() => {
@@ -1300,6 +1306,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       price: x.price, color: light ? 'rgba(71,85,105,0.7)' : 'rgba(203,213,225,0.6)', lineWidth: 1, lineStyle: LineStyle.Dashed, lineVisible: true,
       axisLabelVisible: true, title: x.title, axisLabelColor: light ? '#475569' : '#64748b', axisLabelTextColor: '#ffffff',
     }));
+    /* Expected-move edges (SPY / QQQ, with OR & Period Levels on): the first profit target in SMB's VIX ÷ 16 method. */
+    if (emKey) {
+      const [up, dn] = emKey.split('|').map(Number);
+      for (const [p, title] of [[up, 'EM+'], [dn, 'EM−']] as const) linesRef.current.push(candle.createPriceLine({
+        price: p, color: light ? 'rgba(180,83,9,0.6)' : 'rgba(251,191,36,0.5)', lineWidth: 1, lineStyle: LineStyle.LargeDashed, lineVisible: true,
+        axisLabelVisible: true, title, axisLabelColor: light ? '#b45309' : '#92400e', axisLabelTextColor: '#ffffff',
+      }));
+    }
     /* Level names (OR / PM / ATR, BDRD, brief) as quiet text right of the last bar, the way the
        Pine scripts show them on TradingView — the price axis keeps only price, last value and alerts
        (owner, 30 Nov 2026: a tag per level made a wall down the axis). Same price → one name. */
@@ -1369,7 +1383,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       chart.timeScale().setVisibleLogicalRange({ from, to: n + pad });
       fitFromRef.current = from; touchedRef.current = false;
     }
-  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look, daily]);
+  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look, daily, emKey]);
 
   /* Crypto ticks in real time (owner, 1 Dec 2026: "it should be real time"): Coinbase's public
      WebSocket ticker, straight from the browser (no key, no server, no KV). Each trade updates the
