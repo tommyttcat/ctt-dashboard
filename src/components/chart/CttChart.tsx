@@ -943,6 +943,7 @@ export default function CttChart() {
       }
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[pP]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) protectRef.current(); return; }
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[tT]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) trailRef.current(); return; }
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[vV]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) window.dispatchEvent(new Event('ctt-vp-toggle')); return; }
       // ⇧] folds the top row, ⇧[ both side columns (owner, 4 Dec 2026).
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'BracketRight' && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) toggleTopRef.current(); return; }
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'BracketLeft' && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) toggleSidesRef.current(); return; }
@@ -1064,6 +1065,20 @@ export default function CttChart() {
   const toggleFavTool = (id: Tool) => setFavTools(f => { const next = f.includes(id) ? f.filter(x => x !== id) : [...f, id]; try { localStorage.setItem('ctt_chart_fav_tools', JSON.stringify(next)); } catch { /* storage off */ } return next; });
   const favToolList = TOOLS.flat().filter(t => favTools.includes(t.id));
   toggleTopRef.current = () => { if (barBetween) toggleTop(); else setFlash('This layout has no top row'); };
+  /* ⇧V: Volume Profile on / off on the active chart (owner, 13 Dec 2026). Off hides it, so its settings are kept. The key
+     handler sends 'ctt-vp-toggle' so this always sees the current chart. */
+  useEffect(() => {
+    const f = () => {
+      if (isBreadthSym(indPane.sym)) return;
+      const have = indStudies.find(x => x.id === 'vp'), def = studyById('vp');
+      if (have) {
+        setPaneStudies(indPane.id, st => st.map(x => (x.uid === have.uid ? { ...x, hidden: !x.hidden } : x)));
+        setFlash(have.hidden ? 'Volume Profile on' : 'Volume Profile off');
+      } else if (def) { setPaneStudies(indPane.id, st => [...st, newInst(def, st)]); setFlash('Volume Profile on'); }
+    };
+    window.addEventListener('ctt-vp-toggle', f);
+    return () => window.removeEventListener('ctt-vp-toggle', f);
+  });
   const tickerBox = (
     <>
         {/* Ticker, search, star and price sit tight together in one box of fixed width (owner, 2 Dec 2026: "tightened up"),
@@ -1833,7 +1848,7 @@ function Meter({ label, value, min, max, zones, word, tip }: { label: string; va
 
 /** The Help list. Keep it in step with the key handler above. */
 const HELP: [string, [string, string][]][] = [
-  ['Chart', [['Type letters', 'Find a ticker'], ['65 then ⏎', 'Change timeframe'], ['↑ ↓', 'Next ticker, from list to list'], ['⌘ ↑ ↓', 'Candles bigger / smaller'], ['← →', 'Move the chart'], ['⇧ ↑ ↓', 'Switch chart tabs'], ['/', 'Indicators'], ['Esc', 'Cancel or close']]],
+  ['Chart', [['Type letters', 'Find a ticker'], ['65 then ⏎', 'Change timeframe'], ['↑ ↓', 'Next ticker, from list to list'], ['⌘ ↑ ↓', 'Candles bigger / smaller'], ['← →', 'Move the chart'], ['⇧ ↑ ↓', 'Switch chart tabs'], ['/', 'Indicators'], ['⇧ V', 'Volume Profile on / off'], ['Esc', 'Cancel or close']]],
   ['Trade', [['⇧ B', 'Buy'], ['⇧ S', 'Sell'], ['⇧ F', 'Flatten (close the position)'], ['⇧ L', 'Limit mode on / off'], ['⇧ X then click', 'Stop order at that price'], ['⇧ P', 'Protect: Smart STP, then up by candles'], ['⇧ T', 'Trailing stop on / off (last 2 candles)'], ['⇧ Q', 'Set hotkey shares']]],
   ['Draw', [['⌥ T', 'Trend line'], ['⌥ H', 'Horizontal line'], ['⌥ V', 'Vertical line'], ['⌥ F', 'Fib retracement'], ['Delete', 'Remove the selected drawing'], ['⌘ Z / ⇧⌘ Z', 'Undo / redo']]],
   ['More', [['⌥ A', 'Alert at a price'], ['⌥ W', 'Add or remove favorite'], ['⌥ R', 'Reset all charts'], ['⌥ L', 'Log scale'], ['⌥ P', 'Percent scale'], ['⌥ I', 'Flip the scale'], ['⌥ S', 'Save a picture']]],
