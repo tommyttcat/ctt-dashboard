@@ -1575,7 +1575,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (yh != null && yl != null) bins = Math.max(4, Math.min(200, Math.round(Math.abs(yl - yh) / px)));
       }
       const out = use.length ? computeInst({ ...inst, inputs: { ...inst.inputs, bins } }, use) : null;
-      prim.set(out?.profile ? [{ kind: 'profile', bins: out.profile, poc: out.poc ?? null, vah: out.vah ?? null, val: out.val ?? null, up: `${pal.chart.candleUp}59`, down: `${pal.chart.candleDown}4d`, pocColor: pal.chart.candleUp, lineColor: light ? 'rgba(71,85,105,0.7)' : 'rgba(203,213,225,0.55)' }] : []);
+      prim.set(out?.profile ? [{ kind: 'profile', bins: out.profile, poc: out.poc ?? null, vah: out.vah ?? null, val: out.val ?? null, up: `${pal.chart.candleUp}3d`, down: `${pal.chart.candleDown}33`, pocColor: pal.chart.candleUp, lineColor: light ? 'rgba(71,85,105,0.7)' : 'rgba(203,213,225,0.55)' }] : []);
     };
     const onRange = () => { if (timer) clearTimeout(timer); timer = setTimeout(redraw, 60); };
     redraw();
