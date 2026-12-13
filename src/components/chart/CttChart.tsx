@@ -89,6 +89,7 @@ const LAYERS: [keyof Toggles, string, string][] = [
   ['vol', 'Volume', ''],
   ['bdrd', 'BDRD', 'Full V1.4 · Buy / Red dots and levels, 2-3-5-15-45-65-D-W cluster, weekly green line'],
   ['vpci', 'VPCI', 'V12.3 · coil bar colours and the RVOL · VOL · $VOL · CNF · TRD · VM · MST · RHY / CHG% · VTR · MF tables'],
+  ['amd', 'AMD', 'Untested · pre-market box (accumulation), M = stop run past it that closes back inside, D = break of the other side · intraday'],
   ['gaps', 'Gaps', 'Daily gaps on intraday charts, each chart’s own on daily and weekly · shaded until price fills them'],
 ];
 

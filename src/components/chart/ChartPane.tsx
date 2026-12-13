@@ -53,6 +53,7 @@ import { getMarketDay } from '@/lib/marketCalendar';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove, emCell } from '@/lib/chart/expectedMove';
+import { amdDays, type AmdDay } from '@/lib/chart/amd';
 import { useMkm } from './useMkm';
 import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
 import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
@@ -99,10 +100,10 @@ export const RANGES: { label: string; tf: Tf; span: number | 'ytd' | 'all' }[] =
 export type Range = (typeof RANGES)[number];
 export const COMPARE_COLORS = ['#f5b94a', '#38bdf8', '#e879f9', '#a3e635'];
 
-export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean };
+export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean; amd: boolean };
 /** Height of the desktop VPCI row under the chart (px). */
 const VPCI_STRIP_H = 38;
-export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true };
+export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true, amd: true };
 
 /* 'stop': ⇧X, the next click sets a paper stop order's price (owner, 1 Dec 2026). */
 export type Tool = 'none' | 'alert' | 'stop' | DrawKind;
@@ -661,6 +662,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
      edge moves by a cent, not on every quote. */
   const em = useMemo(() => expectedMove(sym, mktQuotes), [sym, mktQuotes]);
   const emKey = em && toggles.or ? `${em.up.toFixed(2)}|${em.dn.toFixed(2)}` : '';
+  /* AMD (lib/chart/amd, owner 13 Dec 2026): the pre-market box, the M (stop run back inside) and the D (break of the other side). */
+  const amdOut = useMemo<AmdDay[] | null>(() => {
+    if (!toggles.amd || isDaily || CRYPTO.test(sym) || !view.length) return null;
+    try { return amdDays(view, daily, etClock); } catch { return null; }
+  }, [toggles.amd, isDaily, sym, view, daily]);
   const mkmTf = useMkm(toggles.vpci && !fixture && (!phone || marketSym), TF_MIN[tf]);
   const shownCells = useMemo(() => {
     if (!vpciOut) return [];
@@ -1153,6 +1159,20 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         }
       }
 
+      // AMD: a faint box over each day's pre-market range, M at the stop run, D at the real move.
+      if (amdOut) for (const a of amdOut) {
+        const t1 = T(a.t1), t2 = T(a.t2);
+        if (timeSet.has(t1) && timeSet.has(t2)) shapes.push({ kind: 'rect', t1, t2, p1: a.hi, p2: a.lo, color: light ? 'rgba(71,85,105,0.08)' : 'rgba(148,163,184,0.08)' });
+        for (const [m, word, col] of [[a.m, 'M', '#f59e0b'], [a.d, 'D', a.d?.side === 'up' ? c.up : c.down]] as const) {
+          if (!m) continue;
+          const t = T(m.t);
+          if (!timeSet.has(t)) continue;
+          const below = word === 'M' ? m.side === 'down' : m.side === 'up';
+          topShapes.push({ kind: 'glyph', t, p: m.p, text: word, color: col, below, size: 12 });
+          addMarkTip(t, m.tip);
+        }
+      }
+
       // RMVE pane.
       let pane = toggles.vol ? 2 : 1;
       if (toggles.rmve) {
@@ -1384,7 +1404,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       chart.timeScale().setVisibleLogicalRange({ from, to: n + pad });
       fitFromRef.current = from; touchedRef.current = false;
     }
-  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look, daily, emKey]);
+  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look, daily, emKey, amdOut]);
 
   /* Crypto ticks in real time (owner, 1 Dec 2026: "it should be real time"): Coinbase's public
      WebSocket ticker, straight from the browser (no key, no server, no KV). Each trade updates the
