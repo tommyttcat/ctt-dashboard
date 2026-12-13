@@ -1558,14 +1558,23 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const r = chart.timeScale().getVisibleLogicalRange();
       if (!r) return;
       const from = Math.max(0, Math.floor(r.from)), to = Math.min(view.length - 1, Math.ceil(r.to));
-      const out = computeInst(inst, view.slice(from, to + 1));
-      prim.set(out?.profile ? [{ kind: 'profile', bins: out.profile, poc: out.poc ?? null, up: 'rgba(61,220,151,0.22)', down: 'rgba(240,86,106,0.22)', pocColor: pal.vars['--accent'] }] : []);
+      /* Range "Today" (the default since 13 Dec 2026): the last day's regular hours on a minute chart, its pre-market
+         before the open. Daily / weekly charts always use the bars on screen. */
+      let use = view.slice(from, to + 1);
+      if (String(inst.inputs?.range ?? 'Today') === 'Today' && !isDaily) {
+        const day = etClock(view[view.length - 1].t).date;
+        const of = (lo: number, hi: number) => view.filter(b => { const k = etClock(b.t); return k.date === day && k.mins >= lo && k.mins < hi; });
+        const rth = of(570, 960);
+        use = rth.length ? rth : of(240, 570);
+      }
+      const out = use.length ? computeInst(inst, use) : null;
+      prim.set(out?.profile ? [{ kind: 'profile', bins: out.profile, poc: out.poc ?? null, vah: out.vah ?? null, val: out.val ?? null, up: 'rgba(61,220,151,0.22)', down: 'rgba(240,86,106,0.22)', pocColor: pal.vars['--accent'], lineColor: light ? 'rgba(71,85,105,0.7)' : 'rgba(203,213,225,0.55)' }] : []);
     };
     const onRange = () => { if (timer) clearTimeout(timer); timer = setTimeout(redraw, 60); };
     redraw();
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
     return () => { chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange); if (timer) clearTimeout(timer); };
-  }, [studies, view, pal, chartGen]);
+  }, [studies, view, pal, chartGen, isDaily, light]);
 
   /* The trade chips + their lines, on their own layer so the levels' redraw never wipes them (primitives 'trade').
      `items` are kept so a drag can move a chip with its line. */

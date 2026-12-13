@@ -21,7 +21,9 @@ export type Shape =
   /* Level names as quiet text right of the last bar (like TradingView's Pine labels), not as tags on
      the price axis. col 0 (the day's levels) sits nearer the bars than col 1 (BDRD). */
   | { kind: 'tags'; t: number; items: { p: number; text: string; color: string; col: 0 | 1; bg?: string; above?: boolean }[] }   // above: sit just over the price (a trade line would strike through it)
-  | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number }
+  | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number;
+      /* Value area: rows outside it drawn fainter; VAH / VAL / POC as dashed lines across the whole chart, named at the left. */
+      vah?: number | null; val?: number | null; lineColor?: string }
   /* A paper position / order, drawn like TradingView's (owner, 2 Dec 2026): a solid qty box joined to a dark box
      with the P&L or "Sell stop"; the line runs either side of the tag. */
   | { kind: 'trade'; id: string; p: number; color: string; line: string; dash: number[]; qty: string; text: string; textColor: string; fill: string; pos: boolean; hover?: boolean };
@@ -160,12 +162,22 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
             if (y1 == null || y2 == null || b.vol <= 0) continue;
             const h = Math.max(1, Math.abs(y2 - y1) - 1), top = Math.min(y1, y2) + 0.5;
             const wUp = (b.upVol / maxV) * span, wAll = (b.vol / maxV) * span;
+            const outVa = s.vah != null && s.val != null && (b.lo >= s.vah - 1e-9 || b.hi <= s.val + 1e-9);
+            ctx.globalAlpha = outVa ? 0.45 : 1;
             ctx.fillStyle = s.down; ctx.fillRect(right - wAll, top, wAll - wUp, h);
             ctx.fillStyle = s.up; ctx.fillRect(right - wUp, top, wUp, h);
+            ctx.globalAlpha = 1;
           }
-          if (s.poc != null) {
-            const y = Y(s.poc);
-            if (y != null) { ctx.strokeStyle = s.pocColor; ctx.lineWidth = 1; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(right - span, y); ctx.lineTo(right, y); ctx.stroke(); ctx.setLineDash([]); }
+          const lines: [number | null | undefined, string, string][] = [[s.poc, 'POC', s.pocColor], [s.vah, 'VAH', s.lineColor ?? s.pocColor], [s.val, 'VAL', s.lineColor ?? s.pocColor]];
+          ctx.font = '9px ui-sans-serif, system-ui, -apple-system, sans-serif'; ctx.textBaseline = 'bottom';
+          for (const [p, name, col] of lines) {
+            if (p == null) continue;
+            const y0 = Y(p);
+            if (y0 == null || y0 < 0 || y0 > mediaSize.height) continue;
+            const y = Math.round(y0) + 0.5;
+            ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash(name === 'POC' ? [4, 3] : [2, 4]);
+            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(right, y); ctx.stroke(); ctx.setLineDash([]);
+            ctx.fillStyle = col; ctx.fillText(name, 4, y - 1);
           }
         } else if (s.kind === 'tags') {
           const x0 = X(s.t);

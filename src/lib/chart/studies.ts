@@ -46,6 +46,8 @@ export interface StudyOutput {
   colors?: Record<string, (string | null)[]>;
   profile?: { lo: number; hi: number; vol: number; upVol: number }[];
   poc?: number | null;
+  /** Value area (Volume Profile): the rows around the POC holding `va` of the volume. */
+  vah?: number | null; val?: number | null;
   /** Signal marks on the study's own pane (bar index, up / down, hover text). */
   marks?: { i: number; dir: 'up' | 'down'; tip: string }[];
   /** Text marks on the price chart (overlay studies): under bar i's low when `below`, else over its high. */
@@ -53,6 +55,18 @@ export interface StudyOutput {
 }
 
 type P = Record<string, number | string | boolean>;
+
+/** Value area: from the POC row, add whichever neighbour (above or below) has more volume until `frac` of the total is in. */
+export function valueArea(rows: { lo: number; hi: number; vol: number }[], pk: number, frac = 0.7): { vah: number; val: number } | null {
+  const total = rows.reduce((a, r) => a + r.vol, 0);
+  if (!(total > 0) || pk < 0 || pk >= rows.length) return null;
+  let a = pk, b = pk, got = rows[pk].vol;
+  while (got < total * frac && (a > 0 || b < rows.length - 1)) {
+    const dn = a > 0 ? rows[a - 1].vol : -1, up = b < rows.length - 1 ? rows[b + 1].vol : -1;
+    if (up >= dn) { b++; got += rows[b].vol; } else { a--; got += rows[a].vol; }
+  }
+  return { vah: rows[b].hi, val: rows[a].lo };
+}
 
 // ---- palette (muted; reads on #070b14 and on white) -----------------------------------------
 
@@ -655,8 +669,10 @@ const RAW: RawDef[] = [
     },
   },
   {
-    id: 'vp', name: 'Volume Profile (visible range)', short: 'VP', category: 'Volume', overlay: true,
-    inputs: [iInt('bins', 'Rows', 24, 1, 200)],
+    /* Today's session by default, or the bars on screen; POC plus the 70% value area (owner, 13 Dec 2026). The chart
+       picks the bars for "Today" (ChartPane); this only bins what it is given. */
+    id: 'vp', name: 'Volume Profile', short: 'VP', category: 'Volume', overlay: true,
+    inputs: [iSel('range', 'Range', ['Today', 'Visible'], 'Today'), iInt('bins', 'Rows', 40, 1, 200), iBool('va', 'Value area (70%)', true)],
     plots: [],
     compute: (bars, p) => {
       const nb = Math.min(200, int(p, 'bins', 24));
@@ -682,9 +698,10 @@ const RAW: RawDef[] = [
           profile[k].vol += share; if (up) profile[k].upVol += share;
         }
       }
-      let best = -1, poc: number | null = null;
-      for (const row of profile) if (row.vol > best) { best = row.vol; poc = (row.lo + row.hi) / 2; }
-      return { series: {}, profile, poc: best > 0 ? poc : null };
+      let best = -1, poc: number | null = null, pk = -1;
+      profile.forEach((row, k) => { if (row.vol > best) { best = row.vol; poc = (row.lo + row.hi) / 2; pk = k; } });
+      const va = bool(p, 'va', true) && best > 0 ? valueArea(profile, pk, 0.7) : null;
+      return { series: {}, profile, poc: best > 0 ? poc : null, vah: va?.vah ?? null, val: va?.val ?? null };
     },
   },
 ];
