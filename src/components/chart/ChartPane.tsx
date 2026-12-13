@@ -1568,7 +1568,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         use = rth.length ? rth : of(240, 570);
       }
       const out = use.length ? computeInst(inst, use) : null;
-      prim.set(out?.profile ? [{ kind: 'profile', bins: out.profile, poc: out.poc ?? null, vah: out.vah ?? null, val: out.val ?? null, up: 'rgba(61,220,151,0.22)', down: 'rgba(240,86,106,0.22)', pocColor: pal.vars['--accent'], lineColor: light ? 'rgba(71,85,105,0.7)' : 'rgba(203,213,225,0.55)' }] : []);
+      prim.set(out?.profile ? [{ kind: 'profile', bins: out.profile, poc: out.poc ?? null, vah: out.vah ?? null, val: out.val ?? null, up: `${pal.chart.candleUp}59`, down: `${pal.chart.candleDown}4d`, pocColor: pal.chart.candleUp, lineColor: light ? 'rgba(71,85,105,0.7)' : 'rgba(203,213,225,0.55)' }] : []);
     };
     const onRange = () => { if (timer) clearTimeout(timer); timer = setTimeout(redraw, 60); };
     redraw();
