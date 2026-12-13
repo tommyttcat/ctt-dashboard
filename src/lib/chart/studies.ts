@@ -672,7 +672,7 @@ const RAW: RawDef[] = [
     /* Today's session by default, or the bars on screen; POC plus the 70% value area (owner, 13 Dec 2026). The chart
        picks the bars for "Today" (ChartPane); this only bins what it is given. */
     id: 'vp', name: 'Volume Profile', short: 'VP', category: 'Volume', overlay: true,
-    inputs: [iSel('range', 'Range', ['Today', 'Visible'], 'Today'), iInt('bins', 'Rows', 40, 1, 200), iBool('va', 'Value area (70%)', true)],
+    inputs: [iSel('range', 'Range', ['Today', 'Visible'], 'Today'), iInt('rowPx', 'Row height (px)', 12, 4, 60), iBool('va', 'Value area (70%)', true)],   // rows the same thickness on every chart (owner, 13 Dec 2026); the chart turns px into a row count
     plots: [],
     compute: (bars, p) => {
       const nb = Math.min(200, int(p, 'bins', 24));
