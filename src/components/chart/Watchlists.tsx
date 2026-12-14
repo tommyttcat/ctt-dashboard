@@ -229,10 +229,12 @@ function MarketCard({ fixture }: { fixture: boolean }) {
     : m?.tone === 'BULLISH' ? 1 : m?.tone === 'BEARISH' ? -1 : 0;
   const tint = net > 0 ? 'var(--up)' : 'var(--down)';
   // The tiles take the same tint, a little stronger, so they sit lighter than the card, not darker (owner, 14 Dec 2026).
-  const tileBg = net ? { background: `color-mix(in srgb, ${tint} 20%, var(--raise))` } : undefined;
+  // Red a little fainter than green (owner, 14 Dec 2026: "make the red background a little lighter").
+  const cardPct = net > 0 ? 12 : 8, tilePct = net > 0 ? 20 : 14;
+  const tileBg = net ? { background: `color-mix(in srgb, ${tint} ${tilePct}%, var(--raise))` } : undefined;
   return (
     <section className="rounded-xl bg-[var(--raise)] overflow-hidden mb-2.5 px-3.5 py-3" title={`Overall: ${net > 0 ? '+' : ''}${net} (green readings minus red)`}
-      style={net ? { background: `color-mix(in srgb, ${tint} 12%, var(--raise))` } : undefined}>
+      style={net ? { background: `color-mix(in srgb, ${tint} ${cardPct}%, var(--raise))` } : undefined}>
       <div className="flex items-center gap-2.5 mb-2.5">
         <span className="w-2 h-2 rounded-full shrink-0" style={{ background: m?.tone === 'BULLISH' ? 'var(--up)' : m?.tone === 'BEARISH' ? 'var(--down)' : 'var(--warn)' }} />
         <span className="font-semibold text-[13.5px]">Market</span>
