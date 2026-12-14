@@ -228,10 +228,10 @@ export async function wbReplace(id: string, p: { limit?: number; stop?: number }
 
 /** The whole Trade panel, in the TradeStation route's shape. */
 export async function wbSnapshot(opts: { orders?: boolean } = {}) {
-  // Each call tries twice more on a 429 (0.6 s apart; owner, 14 Dec 2026: a Ctrl-1/2 flip waited ~10 s on refused reads). Orders still
-  // get theirs: their own reads retry 5 times.
+  // The panel's read never retries (tried 14 Dec 2026: the retries took Webull's 2-per-2-s reads from orders, which then waited 1.4 s);
+  // a refused read keeps what is on screen (TradePanel).
   // `orders: false` (Both mode's Webull line, which shows no orders) leaves Webull's open-orders allowance to the hotkeys.
-  const [bal, pos, ord] = await Promise.all([get('/trading/assets/balances/get', {}, 2), get('/trading/assets/positions/list', {}, 2), opts.orders === false ? [] : get('/trading/orders/open-orders/list', {}, 2)]);
+  const [bal, pos, ord] = await Promise.all([get('/trading/assets/balances/get', {}, 0), get('/trading/assets/positions/list', {}, 0), opts.orders === false ? [] : get('/trading/orders/open-orders/list', {}, 0)]);
   if (!tailMem) await acctTail().catch(() => null);
   const b = (bal ?? {}) as Row, usd = ((Array.isArray(b.account_currency_assets) ? b.account_currency_assets : []) as Row[]).find(x => x.currency === 'USD') ?? {};
   const equity = num(b.total_net_liquidation_value), today = num(b.total_day_profit_loss);

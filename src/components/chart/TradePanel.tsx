@@ -135,7 +135,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   /* Switching TS ⇄ WB (owner, 14 Dec 2026: "there's lag when I swing from TS to WB ... the display of the order"): the last read of
      each account is kept, shown the moment the tab switches back (if under 45 s old; the other account is read every 15 s), and the first read after the switch skips
      the Webull spacing queue (brokerFetch priority) instead of waiting behind the Both-mode reads. */
-  const jumpQueue = useRef(false), retryLeft = useRef(0), loadRef = useRef<() => void>(() => {});
+  const delayFirst = useRef(false), jumpQueue = useRef(false), retryLeft = useRef(0), loadRef = useRef<() => void>(() => {});
   const load = useCallback(() => {
     if (fixture) return;
     const began = Date.now(), seq = ++seqRef.current.sent;
@@ -147,8 +147,8 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       // Webull allows 2 account reads per 2 s: a refused read keeps what is on screen rather than blanking the panel.
       if (b === 'wb' && !raw.account && (dRef.current?.account || pri)) {
         console.warn('[wb] read refused', raw.error);
-        // Just switched to Webull and refused: try again in 0.7 s (up to 8 times) rather than wait for the 15 s refresh.
-        if (pri && retryLeft.current-- > 0) { jumpQueue.current = true; setTimeout(() => loadRef.current(), 700); }
+        // Just switched to Webull and refused: try again in 1.2 s (up to 4 times) rather than wait for the 15 s refresh.
+        if (pri && retryLeft.current-- > 0) { jumpQueue.current = true; setTimeout(() => loadRef.current(), 1200); }
         return;
       }
       seqRef.current.shown = seq;
@@ -180,10 +180,11 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     shownBroker.current = broker;
     seqRef.current.shown = seqRef.current.sent;
     exitLag.current = null; fills.current = null; stops.current = null; streamQ.current.clear(); sig.current = ''; dRef.current = undefined; restRef.current = null;
-    jumpQueue.current = true; retryLeft.current = 8;
+    jumpQueue.current = true; retryLeft.current = 4;
     // The saved read is drawn as it was (no fill / stop-move sounds from it: those watches start again from the fresh read).
     const kept = lastRead.current[broker];
-    if (kept) {   // however old: the fresh read (first in the queue) replaces it
+    if (kept) {   // however old: the fresh read (first in the queue, 1.5 s later so an order fired right after the flip reads first) replaces it
+      delayFirst.current = true;
       restRef.current = kept.j; dRef.current = kept.j; setD(kept.j);
       publishBroker({ orders: kept.j.orders ?? [], positions: kept.j.positions ?? [] });
       publishAcct(`${brokerLabel(kept.j)}${kept.j.acctTail ? ` ··${kept.j.acctTail}` : ''}`);
@@ -216,7 +217,13 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   }, [fixture, load, broker]);
   useEffect(() => () => { if (burst.current?.t) clearTimeout(burst.current.t); burst.current = null; if (expectT.current) clearTimeout(expectT.current); }, []);
   useEffect(() => { loadRef.current = load; }, [load]);
-  useEffect(() => { load(); return poll(load, 15_000); }, [load]);
+  useEffect(() => {
+    const later = delayFirst.current ? setTimeout(load, 1500) : null;
+    delayFirst.current = false;
+    if (!later) load();
+    const stop = poll(load, 15_000);
+    return () => { if (later) clearTimeout(later); stop(); };
+  }, [load]);
   /* Each held stock's last price, once a second, in the charts' one shared request: the positions' value and profit move with
      it (owner, 3 Dec 2026: "slow at updating"); the broker's own figures come every 15 s. */
   const [ticks, setTicks] = useState<Record<string, { p: number; at: number; tsAt?: number }>>({});
@@ -241,7 +248,10 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     if (!test && navigator.locks) void navigator.locks.request(sb === 'wb' ? 'ctt-fills-wb' : 'ctt-fills', { signal: lock.signal }, () => new Promise<void>(res => { lead = true; open(); lock.signal.addEventListener('abort', () => res()); })).catch(() => { /* this tab closed first */ });
     const open = () => {
       if (es || (document.hidden && !lead) || fails > 5 || lock.signal.aborted) return;
-      es = new EventSource(bq('/api/admin/broker/stream', sb));
+      /* Webull: the stream starts from the positions on screen (owner, 14 Dec 2026: "why is it slow?"): its own positions read on
+         every opening (each Ctrl-1/2 flip) took one of Webull's 2-per-2-s reads from the order fired right after. */
+      const held = sb === 'wb' ? (restRef.current?.positions ?? []).filter(x => x.qty).map(x => `${x.symbol}:${x.qty}:${x.avg ?? ''}`).join(',') : null;
+      es = new EventSource(bq(held != null && restRef.current?.account ? `/api/admin/broker/stream?held=${encodeURIComponent(held)}` : '/api/admin/broker/stream', sb));
       es.onopen = () => { if (sb === 'wb') wbLive.current = true; };   // the route answers 200 only once Webull accepted the subscription
       es.onmessage = e => {
         let p: LivePos;

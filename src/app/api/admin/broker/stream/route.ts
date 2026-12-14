@@ -45,7 +45,13 @@ async function webull(req: NextRequest): Promise<Response> {
     }
   } catch (e) { why = (e as Error).message.slice(0, 160); }
   if (!up) { clearTimeout(life); return new Response(why || 'no stream', { status: 502, headers: { 'Cache-Control': 'no-store' } }); }
-  const book = new WbBook(await wbHeld().catch(() => []));
+  // The panel sends the positions it shows (?held=SYM:qty:avg,...; empty = flat), so opening costs no Webull positions read
+  // (owner, 14 Dec 2026: that read on every flip crowded out the next order's). Without it, one read as before.
+  const heldQ = req.nextUrl.searchParams.get('held');
+  const start = heldQ != null
+    ? heldQ.split(',').filter(Boolean).map(t => { const [symbol, q, a] = t.split(':'); return { symbol: (symbol ?? '').toUpperCase(), qty: Number(q) || 0, avg: a ? Number(a) || null : null }; }).filter(p => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(p.symbol) && p.qty)
+    : await wbHeld().catch(() => []);
+  const book = new WbBook(start);
   const enc = new TextEncoder(), dec = new TextDecoder();
   const body = new ReadableStream<Uint8Array>({
     async start(c) {
