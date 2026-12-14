@@ -511,11 +511,11 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
           key: `a${raw?.symbol ?? ''}`, ...mine, equity: i ? null : money(a.equity, 0), p: raw ? tick(raw) : null, title: where,
           stop: raw ? orders.filter(o => o.symbol === raw.symbol) : [], onClose: raw ? () => { void closePos(raw); } : undefined,
         }));
-        // The other account: always in Both mode (a "flat" line when it holds nothing); otherwise only while it holds a position.
+        // The other account: always listed, "flat" when it holds nothing (owner, 14 Dec 2026: "this should always show both accounts").
         const sideB = wbSide && wbSide.b !== (d.broker === 'webull' ? 'wb' : 'ts') ? wbSide : null;
         const oHeld = (sideB?.pos ?? []).filter(x => x.qty);
         const oName = other === 'wb' ? 'Webull' : 'TradeStation', oKey = other;
-        if (both || oHeld.length) {
+        {
           (oHeld.length ? oHeld : [null]).forEach((x, i) => lines.push({
             key: `w${x?.symbol ?? ''}`, tag: other === 'wb' ? 'WB' : 'TS', color: other === 'wb' ? 'text-[var(--warn)]' : 'text-[var(--accent)]', equity: i ? null : sideB ? money(sideB.equity, 0) : '…',
             p: x ? tick({ symbol: x.symbol, qty: x.qty, side: x.qty < 0 ? 'short' : 'long', avg: x.avg, last: null, value: null, pl: x.pl, plPct: null, dayPl: null }) : null,

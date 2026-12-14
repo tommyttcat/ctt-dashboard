@@ -224,6 +224,13 @@ async function postHot(b: BrokerId, body: Record<string, unknown>): Promise<HotR
 }
 const joinHot = (rs: HotRes[]) => (rs.length === 1 ? rs[0].message : rs.map(r => `${BR[r.b]}: ${r.message.replace(/^WEBULL · /, '')}`).join('  ·  '));
 const TABS_KEY = 'ctt_chart_tabs_v1';
+/* Each chart tab's account as last picked (Ctrl-1/2/3 or the chips), written ONLY when picked (owner, 14 Dec 2026: "if it's on CTRL 3 it
+   needs to stay. it seems to be changing"). TABS_KEY is rewritten by every open TapeDeck window on each chart change, so after a
+   reload an older window's copy could undo a pick. */
+const PICKS_KEY = 'ctt_chart_tab_broker_v1';
+const brokerPicks = (): Record<string, unknown> => {
+  try { const v = JSON.parse(localStorage.getItem(PICKS_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
+};
 
 function checkWorkspace(raw: unknown): Workspace | null {
   try {
@@ -387,6 +394,9 @@ export default function CttChart() {
     try {
       const raw = JSON.parse(localStorage.getItem(TABS_KEY) || 'null') as { tabs?: ChartTab[]; active?: string } | null;
       const list = (raw?.tabs ?? []).flatMap(t => { const w = checkWorkspace(t?.ws); return w && typeof t.id === 'string' ? [{ id: t.id, name: String(t.name || 'Chart').slice(0, 24), ws: w, ...(isTabBroker(t.broker) ? { broker: t.broker } : {}) }] : []; });
+      // Each tab's Ctrl-1/2/3 choice from its own key (see pickBroker): it wins over the list, which any open TapeDeck window rewrites.
+      const picked = brokerPicks();
+      for (const t of list) { const v = picked[t.id]; if (isTabBroker(v)) t.broker = v; }
       if (list.length && raw?.active && list.some(t => t.id === raw.active)) { setTabs(list); setTabId(raw.active); return; }
     } catch { /* start fresh */ }
     const id = rid();
@@ -401,6 +411,7 @@ export default function CttChart() {
   useEffect(() => { if (tabId) setTabBroker(tabBroker); }, [tabId, tabBroker]);
   const pickBroker = useCallback((b: TabBroker) => {
     setTabs(ts => ts.map(t => (t.id === tabId ? { ...t, broker: b } : t))); setTabBroker(b);
+    try { localStorage.setItem(PICKS_KEY, JSON.stringify({ ...brokerPicks(), [tabId]: b })); } catch { /* storage off */ }
     // An open ⇧Q entry follows the flip (owner, 14 Dec 2026: "everything account related needs to change immediately including shift Q").
     if (qtyTypeRef.current != null) setQtyFor(b === 'both' ? 'ts' : b);
   }, [tabId]);
