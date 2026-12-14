@@ -13,6 +13,8 @@ const plSubs = new Set<() => void>();
 export const publishPl = (symbol: string, pl: number) => { pls.set(symbol, { pl, at: Date.now() }); plSubs.forEach(f => f()); };
 export const getPl = (symbol: string): number | null => { const x = pls.get(symbol); return x && Date.now() - x.at < 6000 ? x.pl : null; };
 export const subscribePl = (f: () => void) => { plSubs.add(f); return () => { plSubs.delete(f); }; };
+/** A Ctrl-1 / Ctrl-2 flip: the other account's streamed P&L must not linger on the chart's position tag (owner, 14 Dec 2026). */
+export const clearPl = () => { pls.clear(); plSubs.forEach(f => f()); };
 
 let state: BrokerState = { orders: [], positions: [] };
 const subs = new Set<(s: BrokerState) => void>();

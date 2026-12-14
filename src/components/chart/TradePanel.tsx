@@ -10,7 +10,7 @@ import { poll } from '@/lib/poll';
 import { limitFromLast, type OrderType } from '@/lib/alpaca';
 import EquityLine from './EquityLine';
 import ConnectTradeStation from './ConnectTradeStation';
-import { publishAcct, publishBroker, publishPl } from '@/lib/chart/brokerBus';
+import { clearPl, publishAcct, publishBroker, publishPl } from '@/lib/chart/brokerBus';
 import type { LivePos } from '@/lib/broker/streamParse';
 import { ExitLag, type Fill } from '@/lib/broker/exitLag';
 import { setSmartPrefs } from '@/lib/chart/smartPrefs';
@@ -181,6 +181,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     seqRef.current.shown = seqRef.current.sent;
     exitLag.current = null; fills.current = null; stops.current = null; streamQ.current.clear(); sig.current = ''; dRef.current = undefined; restRef.current = null;
     jumpQueue.current = true; retryLeft.current = 4;
+    clearPl();   // the other account's streamed P&L off the chart's position tag at once
     // The saved read is drawn as it was (no fill / stop-move sounds from it: those watches start again from the fresh read).
     const kept = lastRead.current[broker];
     if (kept) {   // however old: the fresh read (first in the queue, 1.5 s later so an order fired right after the flip reads first) replaces it
@@ -270,7 +271,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
         }
         if (f || p.gone) { load(); if (!(sb === 'wb' && wbLive.current)) kick(); }   // a stop that hit: the panel and the chart's lines catch up now, not in 15 s
         if (p.gone) return;
-        if (p.pl != null) publishPl(p.symbol, p.pl);
+        if (p.pl != null && getBroker() === sb) publishPl(p.symbol, p.pl);   // a closing stream of the other account can't paint this one
         if (p.last != null) setTicks(prev => ({ ...prev, [p.symbol]: { p: p.last as number, at: Date.now(), tsAt: Date.now() } }));
       };
       es.onerror = () => { if (sb === 'wb') wbLive.current = false; fails++; if (es?.readyState === EventSource.CLOSED || fails > 5) { es?.close(); es = null; } };
