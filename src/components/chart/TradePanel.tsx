@@ -124,11 +124,16 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       if (j.account) publishAcct(`${brokerLabel(j)}${j.acctTail ? ` ··${j.acctTail}` : ''}`);
   }, []);
   const seqRef = useRef({ sent: 0, shown: 0 }), exitLag = useRef<ExitLag | null>(null);
+  /* Switching TS ⇄ WB (owner, 14 Dec 2026: "there's lag when I swing from TS to WB ... the display of the order"): the last read of
+     each account is kept, shown the moment the tab switches back (if under 30 s old), and the first read after the switch skips
+     the Webull spacing queue (brokerFetch priority) instead of waiting behind the Both-mode reads. */
+  const lastRead = useRef<Partial<Record<BrokerId, { j: Data; at: number }>>>({}), jumpQueue = useRef(false);
   const load = useCallback(() => {
     if (fixture) return;
     const began = Date.now(), seq = ++seqRef.current.sent;
-    const b = broker;
-    brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }).then(r => r.json()).then((raw: Data) => {
+    const b = broker, pri = jumpQueue.current;
+    jumpQueue.current = false;
+    brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }, pri).then(r => r.json()).then((raw: Data) => {
       // Reads overlap after an order: an older answer arriving last must not undo a newer one.
       if (seq < seqRef.current.shown || b !== getBroker()) return;   // or the tab moved to the other broker meanwhile
       // Webull allows 2 account reads per 2 s: a refused read keeps what is on screen rather than blanking the panel.
@@ -151,6 +156,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
         };
       }
       restRef.current = j;
+      if (j.account) lastRead.current[b] = { j, at: Date.now() };
       show(j, began);
     }).catch(() => { if (b === getBroker()) setD(prev => prev ?? { configured: true, error: 'no answer' }); });
   }, [fixture, show, broker]);
@@ -161,8 +167,14 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     shownBroker.current = broker;
     seqRef.current.shown = seqRef.current.sent;
     exitLag.current = null; fills.current = null; stops.current = null; streamQ.current.clear(); sig.current = ''; dRef.current = undefined; restRef.current = null;
-    publishBroker({ orders: [], positions: [] }); publishAcct('');
-    setD(null);
+    jumpQueue.current = true;
+    // The saved read is drawn as it was (no fill / stop-move sounds from it: those watches start again from the fresh read).
+    const kept = lastRead.current[broker];
+    if (kept && Date.now() - kept.at < 30_000) {
+      restRef.current = kept.j; setD(kept.j);
+      publishBroker({ orders: kept.j.orders ?? [], positions: kept.j.positions ?? [] });
+      publishAcct(`${brokerLabel(kept.j)}${kept.j.acctTail ? ` ··${kept.j.acctTail}` : ''}`);
+    } else { publishBroker({ orders: [], positions: [] }); publishAcct(''); setD(null); }
   }, [broker]);
   useEffect(() => () => publishBroker({ orders: [], positions: [] }), []);   // panel closed: no stale lines
   /* After an order goes out, look again quickly until the account changes (owner, 9 Dec 2026: "when orders execute, it takes a
