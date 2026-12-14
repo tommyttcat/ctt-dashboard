@@ -18,7 +18,7 @@ import { subscribeTick } from '@/lib/chart/liveTicks';
 import { getQty, setQty as keepQty } from '@/lib/chart/hotQty';
 import { FillWatch, StopWatch } from '@/lib/chart/fills';
 import { armFillSound, playFill, playStopMove } from '@/lib/chart/fillSound';
-import { bq, getBroker, getTabBroker, serverBroker, serverTabBroker, subscribeBroker, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
+import { bq, brokerFetch, getBroker, getTabBroker, serverBroker, serverTabBroker, subscribeBroker, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
 
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
 type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null; pending?: boolean; closing?: boolean };   // closing: an exit filled, TradeStation's list not caught up (lib/broker/exitLag)   // pending: from the fill, before TradeStation's positions list posts it (lib/broker/tsBroker pendingLongs)
@@ -61,7 +61,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   useEffect(() => {
     if (!both || fixture) return;
     let on = true;
-    const load = () => fetch(bq('/api/admin/broker', 'wb'), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
+    const load = () => brokerFetch(bq('/api/admin/broker', 'wb'), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
       if (on && j?.account) setWbSide({ equity: j.account.equity ?? null, tail: j.acctTail ?? null, pos: (j.positions ?? []) as { symbol: string; qty: number; avg: number | null; pl: number | null }[] });
     }).catch(() => {});
     load();
@@ -128,7 +128,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     if (fixture) return;
     const began = Date.now(), seq = ++seqRef.current.sent;
     const b = broker;
-    fetch(bq('/api/admin/broker', b), { cache: 'no-store' }).then(r => r.json()).then((raw: Data) => {
+    brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }).then(r => r.json()).then((raw: Data) => {
       // Reads overlap after an order: an older answer arriving last must not undo a newer one.
       if (seq < seqRef.current.shown || b !== getBroker()) return;   // or the tab moved to the other broker meanwhile
       // Webull allows 2 account reads per 2 s: a refused read keeps what is on screen rather than blanking the panel.
@@ -261,7 +261,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     if (lock) setBusy(true);
     setNote(null);
     try {
-      const r = await fetch(bq(url, broker), { ...init, headers: { 'Content-Type': 'application/json' } });
+      const r = await brokerFetch(bq(url, broker), { ...init, headers: { 'Content-Type': 'application/json' } });
       const j = await r.json().catch(() => ({}));
       setNote(r.ok ? { ok: true, text: j.message || (j.status ? `Order placed · ${String(j.status).replace(/_/g, ' ')}` : 'Done') } : { ok: false, text: j.error || j.message || `Refused (${r.status})` });
       // Alpaca lists a new order a beat after accepting it: refresh now and again shortly.
@@ -453,34 +453,18 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
             const working = orders.filter(o => o.symbol === p.symbol);
             const here = p.symbol === sym;
             return (
-              <div key={p.symbol} className={`relative py-1.5 pl-2 border-t border-[var(--line)] first-of-type:border-t-0 ${here ? 'before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2px] before:rounded before:bg-[var(--accent)]' : ''}`}>
+              <div key={p.symbol} className={`relative py-1 pl-2 border-t border-[var(--line)] first-of-type:border-t-0 ${here ? 'before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2px] before:rounded before:bg-[var(--accent)]' : ''}`}>
                 {/* Line 1 (owner, 11 Dec 2026: "clean this up, make it look better"): ticker, a Long/Short tag with the shares, then
                     the P&L in $ and %. The charted one gets a bar on the left instead of turning the whole row purple. */}
+                {/* Lighter (owner, 14 Dec 2026: "needs to look cleaner, too bulky"): no pills or boxes. One line: ticker, side + shares
+                    @ average (value in the hover), P&L $ and %, Close. Working orders and "posting" notes get a small second line. */}
                 <div className="flex items-center gap-1.5 text-[12px] tabular-nums">
                   <button onClick={() => onPick?.(p.symbol)} title={`Chart ${p.symbol}`} className={`font-semibold text-left truncate hover:underline ${here ? 'text-[var(--accent)]' : ''}`}>{p.symbol}</button>
-                  <span className={`shrink-0 rounded px-1 text-[10px] font-semibold leading-[15px] ${(p.qty ?? 0) < 0 ? 'bg-[var(--down)]/15 text-[var(--down)]' : 'bg-[var(--up)]/15 text-[var(--up)]'}`}>{(p.qty ?? 0) < 0 ? 'S' : 'L'} {p.qty != null ? Math.abs(p.qty).toLocaleString() : '—'}</span>
+                  <span className="shrink-0 whitespace-nowrap text-[11px] text-[var(--muted)]" title={`Market value ${money(p.value != null ? Math.abs(p.value) : null, 0)}`}>
+                    <span style={{ color: (p.qty ?? 0) < 0 ? 'var(--down)' : 'var(--up)' }}>{(p.qty ?? 0) < 0 ? 'S' : 'L'} {p.qty != null ? Math.abs(p.qty).toLocaleString() : '—'}</span> @ {p.avg != null ? p.avg.toFixed(2) : '—'}
+                  </span>
                   <span className="ml-auto whitespace-nowrap font-semibold" style={{ color: tone(p.pl) }}>{signed(p.pl)}</span>
-                  <span className="w-12 text-right whitespace-nowrap text-[11px]" style={{ color: tone(p.pl) }}>{p.plPct != null ? `${p.plPct >= 0 ? '+' : ''}${p.plPct.toFixed(1)}%` : '—'}</span>
-                </div>
-                {/* Line 2: average and value, then each working order as a small tag (a stop reads "Stop 13.68"; the share count
-                    only when it differs from the position), then Close. */}
-                <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[var(--muted)] tabular-nums">
-                  <span className="whitespace-nowrap">@ {p.avg != null ? p.avg.toFixed(2) : '—'}</span>
-                  <span className="text-[var(--faint)]">·</span>
-                  <span className="whitespace-nowrap" title="Market value">{money(p.value != null ? Math.abs(p.value) : null, 0)}</span>
-                  {(p.pending || p.closing) && <span className="truncate text-[10px] text-[var(--warn)]">{p.pending ? 'filled, TS posting' : 'part sold, TS posting'}</span>}
-                  {working.map((o, i) => {
-                    const left = (o.qty ?? 0) - (o.filled ?? 0), all = left === Math.abs(p.qty ?? 0);
-                    const isStop = o.type === 'stop' || o.type === 'stop_limit';
-                    const px = o.stop ?? o.limit;
-                    const label = isStop ? 'Stop' : `${o.side === 'buy' ? 'Buy' : 'Sell'} ${o.type === 'limit' ? 'lmt' : o.type.replace('_', ' ')}`;
-                    return (
-                      <span key={o.id ?? i} title={`${o.side === 'buy' ? 'Buy' : 'Sell'} ${left} ${o.type.replace('_', ' ')}${o.stop != null ? ` ${o.stop.toFixed(2)}` : ''}${o.limit != null ? ` limit ${o.limit.toFixed(2)}` : ''}${o.status === 'pending_cancel' ? ' — stuck cancelling, holds the shares' : ''}`}
-                        className={`shrink-0 whitespace-nowrap rounded border px-1 text-[10px] leading-[15px] ${o.status === 'pending_cancel' ? 'border-[var(--down)] text-[var(--down)]' : isStop ? 'border-[var(--warn)]/50 text-[var(--warn)]' : 'border-[var(--line2)] text-[var(--text)]'}`}>
-                        {label}{all ? '' : ` ${left}`} {px != null ? px.toFixed(2) : ''}{o.status === 'pending_cancel' ? ' ⚠' : ''}
-                      </span>
-                    );
-                  })}
+                  <span className="w-11 text-right whitespace-nowrap text-[11px]" style={{ color: tone(p.pl) }}>{p.plPct != null ? `${p.plPct >= 0 ? '+' : ''}${p.plPct.toFixed(1)}%` : '—'}</span>
                   {/* Its own busy state (2 Dec 2026: closing BE greyed SOXL's Close too and read as "both tried to close"). */}
                   <button disabled={closing.has(p.symbol)} onClick={async () => {
                     /* Both mode (owner, 11 Dec 2026: "make the panel Close button flatten both"): this row is TradeStation's; Close also
@@ -498,7 +482,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
                          15 s, so a fresh Webull fill may not be in it yet; a flatten where Webull holds nothing just says so. */
                       if (!both) await send({ method: 'POST', body }, '/api/admin/broker/hotkey', false);
                       else {
-                        const one = (b: BrokerId) => fetch(bq('/api/admin/broker/hotkey', b), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
+                        const one = (b: BrokerId) => brokerFetch(bq('/api/admin/broker/hotkey', b), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
                           .then(r => r.json().then(j => ({ ok: r.ok, m: String(j.message || j.error || (r.ok ? 'Done' : `Refused (${r.status})`)) }))).catch(() => ({ ok: false, m: 'network error' }));
                         const [t, w] = await Promise.all([one(broker), one('wb')]);
                         setNote({ ok: t.ok && w.ok, text: `TS: ${t.m}  ·  WB: ${w.m.replace(/^WEBULL · /, '')}` });
@@ -509,8 +493,25 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
                     finally { setClosing(c => { const n = new Set(c); n.delete(p.symbol); return n; }); }
                   }}
                     title={`Flatten ${p.symbol} (⇧F): cancel its open orders and close the position`}
-                    className="ml-auto h-5 shrink-0 px-2 rounded-md text-[10px] font-semibold text-[var(--down)] border border-[var(--line)] hover:bg-[var(--panel)] disabled:opacity-40">{closing.has(p.symbol) ? 'Closing…' : 'Close'}</button>
+                    className="shrink-0 ml-1 px-1 rounded text-[10px] font-semibold text-[var(--down)] opacity-80 hover:opacity-100 hover:bg-[var(--panel)] disabled:opacity-40">{closing.has(p.symbol) ? 'Closing…' : 'Close'}</button>
                 </div>
+                {/* Line 2: average and value, then each working order as a small tag (a stop reads "Stop 13.68"; the share count
+                    only when it differs from the position), then Close. */}
+                {(working.length > 0 || p.pending || p.closing) && <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[10px] text-[var(--muted)] tabular-nums">
+                  {(p.pending || p.closing) && <span className="truncate text-[10px] text-[var(--warn)]">{p.pending ? 'filled, TS posting' : 'part sold, TS posting'}</span>}
+                  {working.map((o, i) => {
+                    const left = (o.qty ?? 0) - (o.filled ?? 0), all = left === Math.abs(p.qty ?? 0);
+                    const isStop = o.type === 'stop' || o.type === 'stop_limit';
+                    const px = o.stop ?? o.limit;
+                    const label = isStop ? 'Stop' : `${o.side === 'buy' ? 'Buy' : 'Sell'} ${o.type === 'limit' ? 'lmt' : o.type.replace('_', ' ')}`;
+                    return (
+                      <span key={o.id ?? i} title={`${o.side === 'buy' ? 'Buy' : 'Sell'} ${left} ${o.type.replace('_', ' ')}${o.stop != null ? ` ${o.stop.toFixed(2)}` : ''}${o.limit != null ? ` limit ${o.limit.toFixed(2)}` : ''}${o.status === 'pending_cancel' ? ' — stuck cancelling, holds the shares' : ''}`}
+                        className={`shrink-0 whitespace-nowrap ${o.status === 'pending_cancel' ? 'text-[var(--down)]' : isStop ? 'text-[var(--warn)]' : 'text-[var(--text)]'}`}>
+                        {label}{all ? '' : ` ${left}`} {px != null ? px.toFixed(2) : ''}{o.status === 'pending_cancel' ? ' ⚠' : ''}
+                      </span>
+                    );
+                  })}
+                </div>}
               </div>
             );
           })}

@@ -18,7 +18,7 @@ import { FlagIcon, FlagMenu, useFavorites } from '@/components/chart/favorites';
 import Watchlists, { CardsHarvester } from '@/components/chart/Watchlists';
 import TradePanel, { rthNow } from '@/components/chart/TradePanel';
 import { getAcct, subscribeBroker, type BrokerState } from '@/lib/chart/brokerBus';
-import { BROKER_NAME, bq, getBroker, getTabBroker, hotTargets, isTabBroker, serverTabBroker, setTabBroker, subscribeBroker as subscribeBrokerPick, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
+import { BROKER_NAME, bq, brokerFetch, getBroker, getTabBroker, hotTargets, isTabBroker, serverTabBroker, setTabBroker, subscribeBroker as subscribeBrokerPick, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
 import { getQty, setQty as keepQty } from '@/lib/chart/hotQty';
 import { planSmartStop } from '@/lib/chart/smartStop';
 import { limitFromLast } from '@/lib/alpaca';
@@ -241,7 +241,7 @@ export default function PhoneApp() {
     if (Date.now() - sentAt.current < 1000) { setFlash('Wait a second between orders'); return; }
     sentAt.current = Date.now();
     setFlash(doing);
-    const rs = await Promise.all(legs.map(({ b, body }) => fetch(bq('/api/admin/broker/hotkey', b), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const rs = await Promise.all(legs.map(({ b, body }) => brokerFetch(bq('/api/admin/broker/hotkey', b), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(r => r.json()).then(j => String(j?.message || 'Not sent')).catch(() => 'Not sent — network error').then(m => ({ b, m }))));
     setFlash(rs.length === 1 ? rs[0].m : rs.map(r => `${r.b === 'wb' ? 'WB' : 'TS'}: ${r.m.replace(/^WEBULL · /, '')}`).join(' · '));
     window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500);
@@ -249,7 +249,7 @@ export default function PhoneApp() {
   /** A broker's positions and orders: the Trades tab's copy for the one it shows (unless `fresh`), else a read. */
   const book = async (b: BrokerId, fresh: boolean): Promise<BrokerState> => {
     if (b === getBroker() && !fresh) return brk.current;
-    const j = await fetch(bq('/api/admin/broker', b), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+    const j = await brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
     return { positions: (j?.positions ?? []) as BrokerState['positions'], orders: (j?.orders ?? []) as BrokerState['orders'] };
   };
   const tagOf = (b: BrokerId) => (hotTargets().length > 1 ? `${b === 'wb' ? 'WB' : 'TS'} ` : '');

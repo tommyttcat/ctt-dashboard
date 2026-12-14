@@ -35,3 +35,37 @@ export const serverBroker = (): BrokerId => 'ts';
 export function bq(url: string, b: BrokerId = cur): string {
   return b === 'wb' ? `${url}${url.includes('?') ? '&' : '?'}b=wb` : url;
 }
+
+/* Webull orders were slow (owner, 14 Dec 2026: "orders are slow compared to TS"). Webull allows 2 position / open-order reads
+   per 2 s, and the panel's own reads right after a fill used them up, so the next order's position check got 429 and waited
+   0.7 + 1.4 + 2.1 s (one was refused outright at 07:42 ET that day). Every Webull call from the page goes through here:
+   - an order (any non-GET) goes at once, and marks Webull busy until it answers;
+   - a read waits while an order is in flight, and keeps 2 s after the last read, so one slot is always left for an order;
+   - reads of the same URL asked for while one is waiting share its answer.
+   TradeStation calls pass straight through. One browser tab only (other tabs keep their own). */
+const isWbUrl = (u: string) => /[?&]b=wb(?:&|$)/.test(u);
+let wbBusy = 0, wbReadAt = 0;
+const wbWaiting = new Map<string, Promise<Response>>();
+const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
+export function brokerFetch(url: string, init?: RequestInit): Promise<Response> {
+  if (!isWbUrl(url)) return fetch(url, init);
+  if ((init?.method ?? 'GET').toUpperCase() !== 'GET') {
+    wbBusy++;
+    return fetch(url, init).finally(() => { wbBusy--; });
+  }
+  const had = wbWaiting.get(url);
+  if (had) return had.then(r => r.clone());
+  const p = (async () => {
+    await null;   // listed in wbWaiting before anything below runs, so the entry is always removed when the read goes out
+    for (;;) {
+      const wait = wbBusy ? 200 : wbReadAt + 2000 - Date.now();
+      if (wait <= 0) break;
+      await pause(wait);
+    }
+    wbReadAt = Date.now();
+    wbWaiting.delete(url);
+    return fetch(url, init);
+  })();
+  wbWaiting.set(url, p);
+  return p.then(r => r.clone());
+}

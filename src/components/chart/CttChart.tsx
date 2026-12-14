@@ -70,7 +70,7 @@ import { FlagIcon, FlagMenu, useFavorites } from './favorites';
 import Watchlists, { CardsHarvester } from './Watchlists';
 import TodayEvents from './TodayEvents';
 import TradePanel from './TradePanel';
-import { bq, getBoth, getBroker, hotTargets, isTabBroker, setTabBroker, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
+import { bq, brokerFetch, getBoth, getBroker, hotTargets, isTabBroker, setTabBroker, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
 import ChartPane, {
   TFS, TF_MIN, tfOf, CHART_TYPES, RANGES, COMPARE_COLORS, DEFAULT_TOGGLES, PALETTE, TOOLS, createPaneBus, fmt, rid, intraday,
   IconGrid, IconSearch, IconPanel, IconSun, IconMoon, IconMagnet, IconUndo, IconRedo, IconEye, IconTrash, IconCandles,
@@ -218,7 +218,7 @@ type HotRes = { b: BrokerId; ok: boolean; message: string };
 const BR = { ts: 'TS', wb: 'WB' } as const;
 async function postHot(b: BrokerId, body: Record<string, unknown>): Promise<HotRes> {
   try {
-    const j = await fetch(bq('/api/admin/broker/hotkey', b), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+    const j = await brokerFetch(bq('/api/admin/broker/hotkey', b), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
     return { b, ok: !!j.ok, message: String(j.message || 'Not sent') };
   } catch { return { b, ok: false, message: 'Not sent — network error' }; }
 }
@@ -627,7 +627,7 @@ export default function CttChart() {
     if (fixture) { setFlash(`Sample mode · stop ${s} @ ${px.toFixed(2)} (not sent)`); return; }
     const qty = Number(getQty(winRef.current)) || 0;
     setFlash(`Stop ${s} @ ${px.toFixed(2)}…`);
-    fetch(bq('/api/admin/broker/hotkey'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: s, intent: 'stop', stop: px, price: last, qty }) })
+    brokerFetch(bq('/api/admin/broker/hotkey'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: s, intent: 'stop', stop: px, price: last, qty }) })
       .then(r => r.json()).then(j => setFlash(j.message || 'Stop not sent')).catch(() => setFlash('Stop not sent — network error'))
       .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
   }, [fixture]);
@@ -635,7 +635,7 @@ export default function CttChart() {
      the next read puts the line back where the order really is. */
   const moveOrder = useCallback((id: string, prices: { limit?: number; stop?: number }) => {
     const at = [prices.stop != null ? `stop ${prices.stop.toFixed(2)}` : '', prices.limit != null ? `limit ${prices.limit.toFixed(2)}` : ''].filter(Boolean).join(' · ');
-    const patch = (b: BrokerId, oid: string, body: { limit?: number; stop?: number }) => fetch(bq(`/api/admin/broker?id=${encodeURIComponent(oid)}`, b), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const patch = (b: BrokerId, oid: string, body: { limit?: number; stop?: number }) => brokerFetch(bq(`/api/admin/broker?id=${encodeURIComponent(oid)}`, b), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(r => r.json().then(j => (r.ok ? `moved to ${at}` : `not moved: ${j.error || 'the broker refused it'}`)), () => 'not moved — network error');
     const mine = ordRef.current.find(x => x.id === id);
     /* Both mode (owner, 11 Dec 2026: "make dragging the stop line move both stops"): the chart's lines are TradeStation's, so
@@ -643,7 +643,7 @@ export default function CttChart() {
     const alsoWb = getBoth() && prices.stop != null && !!mine && (mine.type === 'stop' || mine.type === 'stop_limit');
     setFlash(`Moving ${alsoWb ? 'both stops' : 'order'} to ${at}…`);
     const ts = patch(getBroker(), id, prices);
-    const wb: Promise<string | null> = !alsoWb ? Promise.resolve(null) : fetch(bq('/api/admin/broker', 'wb'), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null).then(j => {
+    const wb: Promise<string | null> = !alsoWb ? Promise.resolve(null) : brokerFetch(bq('/api/admin/broker', 'wb'), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null).then(j => {
       const stops = ((j?.orders ?? []) as BusOrder[]).filter(o => o.symbol === mine!.symbol && o.side === mine!.side && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel');
       if (!j) return 'could not read the account';
       if (!stops.length) return 'no stop to move';
@@ -664,7 +664,7 @@ export default function CttChart() {
     const done = () => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); };
     if (a.kind === 'cancel') {
       setFlash('Cancelling order…');
-      fetch(bq(`/api/admin/broker?id=${encodeURIComponent(a.id)}`), { method: 'DELETE' })
+      brokerFetch(bq(`/api/admin/broker?id=${encodeURIComponent(a.id)}`), { method: 'DELETE' })
         .then(r => r.json().then(j => ({ ok: r.ok, j })))
         .then(({ ok, j }) => setFlash(ok ? 'Order cancelled' : `Not cancelled: ${j.error || 'the broker refused it'}`))
         .catch(() => setFlash('Not cancelled — network error')).finally(done);
@@ -672,7 +672,7 @@ export default function CttChart() {
     }
     const body = a.kind === 'flatten' ? { symbol: s, intent: 'flatten', price: a.last } : { symbol: s, intent: a.kind, at: Math.round(a.price * 100) / 100, price: a.last };
     setFlash(a.kind === 'flatten' ? `Flattening ${s}…` : `${a.kind === 'sl' ? 'Stop loss' : 'Take profit'} ${s} @ ${a.price.toFixed(2)}…`);
-    fetch(bq('/api/admin/broker/hotkey'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    brokerFetch(bq('/api/admin/broker/hotkey'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(r => r.json()).then(j => setFlash(j.message || 'Not sent')).catch(() => setFlash('Not sent — network error')).finally(done);
   }, [fixture]);
 
@@ -795,7 +795,7 @@ export default function CttChart() {
     for (const b of targets) {
       let held = b === shown ? posRef.current.find(x => x.symbol === sym) : undefined, orders = b === shown ? ordRef.current : [];
       if ((!held || b !== shown) && !fixture) {   // just bought (the panel's copy is up to 15 s old), or the other broker: ask it
-        const fresh = await fetch(bq('/api/admin/broker', b), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+        const fresh = await brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
         held = ((fresh?.positions ?? []) as BusPos[]).find(x => x.symbol === sym);
         if (Array.isArray(fresh?.orders)) { orders = fresh.orders as BusOrder[]; if (b === shown) ordRef.current = orders; }
         if (piRef.current?.sym !== sym) { setFlash('Ticker changed — not sent'); return; }
@@ -843,7 +843,7 @@ export default function CttChart() {
     if (!trailerLeads()) { setFlash('Another TapeDeck tab runs the trailing stops — press ⇧T there'); return; }
     const notes: string[] = [];
     for (const b of targets) {
-      const fresh = await fetch(bq('/api/admin/broker', b), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+      const fresh = await brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
       const held = ((fresh?.positions ?? []) as BusPos[]).find(x => x.symbol === sym);
       if (!fresh?.account) { notes.push(`Could not read the broker${who(b)} — trailing is not on`); continue; }
       if (!held?.qty) { notes.push(`No ${sym} position${who(b)} to trail`); continue; }
