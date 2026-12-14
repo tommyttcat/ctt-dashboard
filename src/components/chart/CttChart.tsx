@@ -399,7 +399,11 @@ export default function CttChart() {
   /* The tab on screen picks the broker every order goes to (lib/chart/brokerSel). News keeps the last chart tab's. */
   const tabBroker: TabBroker = tabs.find(t => t.id === tabId)?.broker ?? 'ts';
   useEffect(() => { if (tabId) setTabBroker(tabBroker); }, [tabId, tabBroker]);
-  const pickBroker = useCallback((b: TabBroker) => { setTabs(ts => ts.map(t => (t.id === tabId ? { ...t, broker: b } : t))); setTabBroker(b); }, [tabId]);
+  const pickBroker = useCallback((b: TabBroker) => {
+    setTabs(ts => ts.map(t => (t.id === tabId ? { ...t, broker: b } : t))); setTabBroker(b);
+    // An open ⇧Q entry follows the flip (owner, 14 Dec 2026: "everything account related needs to change immediately including shift Q").
+    if (qtyTypeRef.current != null) setQtyFor(b === 'both' ? 'ts' : b);
+  }, [tabId]);
   const pickRef = useRef(pickBroker);   // the Ctrl-1 / Ctrl-2 listener sees the latest
   useEffect(() => { pickRef.current = pickBroker; }, [pickBroker]);
   /* Ctrl-1 TradeStation, Ctrl-2 Webull for this chart tab (owner, 10 Dec 2026; was ⇧1 / ⇧2 the same day). Its own listener in the

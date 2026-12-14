@@ -61,11 +61,16 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
      sign-in token; owner only, flat in users. */
   const other: BrokerId = !both && broker === 'wb' ? 'ts' : 'wb';
   type SidePos = { symbol: string; qty: number; avg: number | null; pl: number | null };
+  // Each account's last full read (the panel's own, or this side read): a Ctrl-1 / Ctrl-2 flip draws it at once (see load below).
+  const lastRead = useRef<Partial<Record<BrokerId, { j: Data; at: number }>>>({});
   const [wbSide, setWbSide] = useState<{ b: BrokerId; equity: number | null; tail: string | null; pos: SidePos[]; orders: Ord[] } | null>(null);
   useEffect(() => {
     if (fixture) return;
     let on = true;   // a read of the account the tab now shows is ignored below (sideB), so nothing needs clearing here
-    const load = () => brokerFetch(bq(other === 'wb' ? '/api/admin/broker?lite=1' : '/api/admin/broker', other), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
+    // A full read (orders too), so a flip to this account has its stop lines ready (owner, 14 Dec 2026). Both mode keeps the lite
+    // read: TradeStation is the panel there and Webull's allowance stays with the hotkeys.
+    const load = () => brokerFetch(bq(both ? '/api/admin/broker?lite=1' : '/api/admin/broker', other), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
+      if (on && j?.account && !both) lastRead.current[other] = { j: j as Data, at: Date.now() };
       if (on && j?.account) setWbSide({ b: other, equity: j.account.equity ?? null, tail: j.acctTail ?? null, pos: (j.positions ?? []) as SidePos[], orders: (j.orders ?? []) as Ord[] });
     }).catch(() => {});
     load();
@@ -73,7 +78,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     const now = () => { setTimeout(load, 2500); };   // after a hotkey order (CttChart dispatches ctt-broker-refresh)
     window.addEventListener('ctt-broker-refresh', now);
     return () => { on = false; stop(); window.removeEventListener('ctt-broker-refresh', now); };
-  }, [other, fixture]);
+  }, [other, both, fixture]);
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const [qty, setQty] = useState('');
   const [type, setType] = useState<OrderType>('limit');
@@ -129,9 +134,9 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   }, []);
   const seqRef = useRef({ sent: 0, shown: 0 }), exitLag = useRef<ExitLag | null>(null);
   /* Switching TS ⇄ WB (owner, 14 Dec 2026: "there's lag when I swing from TS to WB ... the display of the order"): the last read of
-     each account is kept, shown the moment the tab switches back (if under 30 s old), and the first read after the switch skips
+     each account is kept, shown the moment the tab switches back (if under 45 s old; the other account is read every 15 s), and the first read after the switch skips
      the Webull spacing queue (brokerFetch priority) instead of waiting behind the Both-mode reads. */
-  const lastRead = useRef<Partial<Record<BrokerId, { j: Data; at: number }>>>({}), jumpQueue = useRef(false), retryLeft = useRef(0), loadRef = useRef<() => void>(() => {});
+  const jumpQueue = useRef(false), retryLeft = useRef(0), loadRef = useRef<() => void>(() => {});
   const load = useCallback(() => {
     if (fixture) return;
     const began = Date.now(), seq = ++seqRef.current.sent;
@@ -179,7 +184,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     jumpQueue.current = true; retryLeft.current = 4;
     // The saved read is drawn as it was (no fill / stop-move sounds from it: those watches start again from the fresh read).
     const kept = lastRead.current[broker];
-    if (kept && Date.now() - kept.at < 30_000) {
+    if (kept && Date.now() - kept.at < 45_000) {
       restRef.current = kept.j; dRef.current = kept.j; setD(kept.j);
       publishBroker({ orders: kept.j.orders ?? [], positions: kept.j.positions ?? [] });
       publishAcct(`${brokerLabel(kept.j)}${kept.j.acctTail ? ` ··${kept.j.acctTail}` : ''}`);
