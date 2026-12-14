@@ -1330,9 +1330,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (emKey) {
       const [up, dn] = emKey.split('|').map(Number);
       for (const [p, title] of [[up, 'EM+'], [dn, 'EM−']] as const) linesRef.current.push(candle.createPriceLine({
-        // White and dashed (owner, 11 Dec 2026); dark grey on the light theme.
-        price: p, color: light ? 'rgba(51,65,85,0.75)' : 'rgba(255,255,255,0.7)', lineWidth: 1, lineStyle: LineStyle.Dashed, lineVisible: true,
-        axisLabelVisible: true, title, axisLabelColor: light ? '#334155' : '#e2e8f0', axisLabelTextColor: light ? '#ffffff' : '#0f172a',
+        // Dashed, softened (owner, 11 Dec 2026 white; 14 Dec: "the EM+ or − can be lightened"): a quieter grey tag and fainter line.
+        price: p, color: light ? 'rgba(51,65,85,0.45)' : 'rgba(255,255,255,0.4)', lineWidth: 1, lineStyle: LineStyle.Dashed, lineVisible: true,
+        axisLabelVisible: true, title, axisLabelColor: light ? '#94a3b8' : '#94a3b8', axisLabelTextColor: '#0f172a',
       }));
     }
     /* Level names (OR / PM / ATR, BDRD, brief) as quiet text right of the last bar, the way the
