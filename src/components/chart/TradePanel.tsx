@@ -555,7 +555,6 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
               );
             })}
           </div>
-          {both && <p className="shrink-0 text-[10px] text-[var(--faint)]">Hotkeys go to both. Ticket and orders: TradeStation only.</p>}
         </>;
       })()}
     </div>
