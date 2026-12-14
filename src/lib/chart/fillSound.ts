@@ -41,8 +41,8 @@ export function playStopMove(symbol: string, direct = false): void {
   ring(ctx, ctx.destination, 'move');
 }
 
-/** A fill is a soft thock (owner's pick of eight, 14 Dec 2026): one low rounded tap that drops in pitch, a touch lower for a sell. A moved stop
- *  keeps the wood block's single knock (the 3 Dec pick), so the two never sound alike. */
+/** A wood block (the owner's pick of six, 3 Dec 2026): two knocks, rising for a buy, falling for a sell; one for a moved stop. Each is a short low note, a
+ *  quick overtone and a tap of noise. */
 export function ring(c: AudioContext, to: AudioNode, dir: 'buy' | 'sell' | 'move'): void {
   const tone = (hz: number, t: number, vol: number, fade: number) => {
     const o = c.createOscillator(), g = c.createGain();
@@ -53,30 +53,18 @@ export function ring(c: AudioContext, to: AudioNode, dir: 'buy' | 'sell' | 'move
     o.connect(g).connect(to);
     o.start(t); o.stop(t + fade + 0.02);
   };
-  const tap = (t: number, hz = 2500, vol = 0.15, len = 0.02, q = 1) => {
-    const n = c.createBufferSource(), b = c.createBuffer(1, Math.ceil(c.sampleRate * len), c.sampleRate), d = b.getChannelData(0);
+  const tap = (t: number) => {
+    const n = c.createBufferSource(), b = c.createBuffer(1, Math.ceil(c.sampleRate * 0.02), c.sampleRate), d = b.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     n.buffer = b;
     const f = c.createBiquadFilter(), g = c.createGain();
-    f.type = 'bandpass'; f.frequency.value = hz; f.Q.value = q;
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    f.type = 'bandpass'; f.frequency.value = 2500; f.Q.value = 1;
+    g.gain.setValueAtTime(0.15, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.02);
     n.connect(f).connect(g).connect(to);
     n.start(t);
   };
-  if (dir !== 'move') {
-    const t = c.currentTime + 0.02, o = c.createOscillator(), g = c.createGain(), buy = dir === 'buy';
-    o.frequency.setValueAtTime(buy ? 320 : 240, t);
-    o.frequency.exponentialRampToValueAtTime(buy ? 180 : 130, t + 0.12);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.6, t + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
-    o.connect(g).connect(to);
-    o.start(t); o.stop(t + 0.22);
-    tap(t, 4000, 0.12, 0.015, 0.7);
-    return;
-  }
-  [659].forEach((hz, i) => {
+  (dir === 'buy' ? [523, 784] : dir === 'sell' ? [784, 523] : [659]).forEach((hz, i) => {
     const t = c.currentTime + 0.02 + i * 0.11;
     tone(hz, t, 0.4, 0.35); tone(hz * 3.9, t, 0.12, 0.09); tap(t);
   });
