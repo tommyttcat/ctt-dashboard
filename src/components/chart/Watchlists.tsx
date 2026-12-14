@@ -221,10 +221,15 @@ function MarketCard({ fixture }: { fixture: boolean }) {
     return subscribeData<string>('scoreTiles', v => { try { setSt(v ? JSON.parse(v) : null); } catch { setSt(null); } });
   }, [fixture]);
   const pos = (v: number) => `${Math.max(0, Math.min(100, v))}%`;
+  /* The overall reading from every finding on the card (owner, 14 Dec 2026: "based on all findings from the cards"): each green tile +1,
+     red −1 (a tile with a direction counts by its arrow), and up/down and highs/lows +1 / −1 by the bigger side. Net plus = light
+     green, net minus = light red, a tie stays plain. Before the tiles arrive it falls back to the TONE. */
+  const net = st ? st.tiles.reduce((n, t) => n + (t.dir ? Math.sign(t.dir) : t.color === 'green' ? 1 : t.color === 'red' ? -1 : 0), 0)
+    + Math.sign((st.adv ?? 0) - (st.dec ?? 0)) + Math.sign((st.nh ?? 0) - (st.nl ?? 0))
+    : m?.tone === 'BULLISH' ? 1 : m?.tone === 'BEARISH' ? -1 : 0;
   return (
-    /* Light red / green by the overall reading, the dot's TONE (owner, 14 Dec 2026); neutral stays plain. */
-    <section className="rounded-xl bg-[var(--raise)] overflow-hidden mb-2.5 px-3.5 py-3"
-      style={m?.tone === 'BULLISH' || m?.tone === 'BEARISH' ? { background: `color-mix(in srgb, ${m.tone === 'BULLISH' ? 'var(--up)' : 'var(--down)'} 12%, var(--raise))` } : undefined}>
+    <section className="rounded-xl bg-[var(--raise)] overflow-hidden mb-2.5 px-3.5 py-3" title={`Overall: ${net > 0 ? '+' : ''}${net} (green readings minus red)`}
+      style={net ? { background: `color-mix(in srgb, ${net > 0 ? 'var(--up)' : 'var(--down)'} 12%, var(--raise))` } : undefined}>
       <div className="flex items-center gap-2.5 mb-2.5">
         <span className="w-2 h-2 rounded-full shrink-0" style={{ background: m?.tone === 'BULLISH' ? 'var(--up)' : m?.tone === 'BEARISH' ? 'var(--down)' : 'var(--warn)' }} />
         <span className="font-semibold text-[13.5px]">Market</span>
