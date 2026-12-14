@@ -510,13 +510,12 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
         /* Both lines on one grid (owner, 14 Dec 2026: "make the spacing as equal as possible"): every item has its own column, the
            same width on both lines, one even gap between columns, no "·" separators. Numbers right-aligned; a second position gets its
            own line under the first. */
-        const row = (tag: string, color: string, tail: string | null | undefined, equity: number | null | undefined, pos: P[] | null, title: string) => {
+        const row = (tag: string, color: string, equity: number | null | undefined, pos: P[] | null, title: string) => {
           const held = (pos ?? []).filter(x => x.qty);
           const lines = held.length ? held : [null];
           return lines.map((x, i) => (
             <div key={`${tag}${x?.symbol ?? ''}`} title={title} className="col-span-full grid grid-cols-subgrid items-center rounded bg-[var(--raise)] px-1.5 py-0.5">
               <b className={color}>{i ? '' : tag}</b>
-              <span className="text-[var(--muted)]">{i || !tail ? '' : `··${tail}`}</span>
               <span className="text-right">{i ? '' : pos ? money(equity, 0) : '…'}</span>
               {x ? <>
                 <span className="font-semibold">{x.symbol}</span>
@@ -528,9 +527,9 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
           ));
         };
         return <>
-          <div className="shrink-0 grid grid-cols-[repeat(7,auto)_1fr] gap-x-2.5 gap-y-1 overflow-hidden text-[12px] text-[var(--text)] tabular-nums whitespace-nowrap">
-            {row('TS', 'text-[var(--accent)]', d.acctTail, d.account?.equity, (d.positions ?? []) as P[], 'TradeStation. The account, ticket and chart lines below are TradeStation\'s.')}
-            {row('WB', 'text-[var(--warn)]', wbSide?.tail, wbSide?.equity, wbSide ? wbSide.pos : null, 'Webull, read every 15 s.')}
+          <div className="shrink-0 grid grid-cols-[repeat(6,auto)_1fr] gap-x-2.5 gap-y-1 overflow-hidden text-[12px] text-[var(--text)] tabular-nums whitespace-nowrap">
+            {row('TS', 'text-[var(--accent)]', d.account?.equity, (d.positions ?? []) as P[], 'TradeStation. The account, ticket and chart lines below are TradeStation\'s.')}
+            {row('WB', 'text-[var(--warn)]', wbSide?.equity, wbSide ? wbSide.pos : null, 'Webull, read every 15 s.')}
           </div>
           <p className="shrink-0 text-[10px] text-[var(--faint)]">Hotkeys go to both. Above: TradeStation only.</p>
         </>;
