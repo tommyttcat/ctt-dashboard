@@ -519,16 +519,16 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
               <span className="text-[var(--muted)]">{i || !tail ? '' : `··${tail}`}</span>
               <span className="text-right">{i ? '' : pos ? money(equity, 0) : '…'}</span>
               {x ? <>
-                <b>{x.symbol}</b>
+                <span className="font-semibold">{x.symbol}</span>
                 <span className="text-right">{x.qty! > 0 ? 'L' : 'S'} {Math.abs(x.qty!)}</span>
-                <span className="text-right text-[var(--muted)]">{x.avg != null ? `@ ${x.avg.toFixed(2)}` : ''}</span>
-                <span className={`text-right ${x.pl == null ? '' : x.pl >= 0 ? 'text-[var(--up)]' : 'text-[var(--down)]'}`}>{x.pl != null ? money(x.pl) : ''}</span>
+                <span className="text-right">{x.avg != null ? `@ ${x.avg.toFixed(2)}` : ''}</span>
+                <span className={`text-right font-semibold ${x.pl == null ? '' : x.pl >= 0 ? 'text-[var(--up)]' : 'text-[var(--down)]'}`}>{x.pl != null ? money(x.pl) : ''}</span>
               </> : <span className="col-span-4 text-[var(--muted)]">{pos ? 'flat' : ''}</span>}
             </div>
           ));
         };
         return <>
-          <div className="shrink-0 grid grid-cols-[repeat(7,auto)_1fr] gap-x-2.5 gap-y-1 overflow-hidden text-[11px] tabular-nums whitespace-nowrap">
+          <div className="shrink-0 grid grid-cols-[repeat(7,auto)_1fr] gap-x-2.5 gap-y-1 overflow-hidden text-[12px] text-[var(--text)] tabular-nums whitespace-nowrap">
             {row('TS', 'text-[var(--accent)]', d.acctTail, d.account?.equity, (d.positions ?? []) as P[], 'TradeStation. The account, ticket and chart lines below are TradeStation\'s.')}
             {row('WB', 'text-[var(--warn)]', wbSide?.tail, wbSide?.equity, wbSide ? wbSide.pos : null, 'Webull, read every 15 s.')}
           </div>
