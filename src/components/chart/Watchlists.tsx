@@ -222,7 +222,9 @@ function MarketCard({ fixture }: { fixture: boolean }) {
   }, [fixture]);
   const pos = (v: number) => `${Math.max(0, Math.min(100, v))}%`;
   return (
-    <section className="rounded-xl bg-[var(--raise)] overflow-hidden mb-2.5 px-3.5 py-3">
+    /* Light red / green by the overall reading, the dot's TONE (owner, 14 Dec 2026); neutral stays plain. */
+    <section className="rounded-xl bg-[var(--raise)] overflow-hidden mb-2.5 px-3.5 py-3"
+      style={m?.tone === 'BULLISH' || m?.tone === 'BEARISH' ? { background: `color-mix(in srgb, ${m.tone === 'BULLISH' ? 'var(--up)' : 'var(--down)'} 12%, var(--raise))` } : undefined}>
       <div className="flex items-center gap-2.5 mb-2.5">
         <span className="w-2 h-2 rounded-full shrink-0" style={{ background: m?.tone === 'BULLISH' ? 'var(--up)' : m?.tone === 'BEARISH' ? 'var(--down)' : 'var(--warn)' }} />
         <span className="font-semibold text-[13.5px]">Market</span>
