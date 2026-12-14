@@ -508,7 +508,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
           }));
         }
         return <>
-          <div className={`shrink-0 grid ${ask ? 'grid-cols-[repeat(7,auto)_1fr]' : 'grid-cols-[repeat(8,auto)_1fr]'} gap-x-2 gap-y-1 overflow-x-auto text-[12px] text-[var(--text)] tabular-nums whitespace-nowrap`}>
+          <div className={`shrink-0 grid ${ask ? 'grid-cols-[repeat(7,auto)_1fr]' : 'grid-cols-[repeat(8,auto)_1fr]'} gap-x-1.5 gap-y-1 overflow-x-auto text-[12px] text-[var(--text)] tabular-nums whitespace-nowrap`}>
             {lines.map(l => {
               const p = l.p, here = p?.symbol === sym, busyK = l.tag === 'WB' && both ? `wb:${p?.symbol}` : p?.symbol ?? '';
               const st = l.stop.find(o => o.type === 'stop' || o.type === 'stop_limit') ?? l.stop[0];
@@ -525,8 +525,9 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
                       title={l.stop.map(o => `${o.side === 'buy' ? 'Buy' : 'Sell'} ${(o.qty ?? 0) - (o.filled ?? 0)} ${o.type.replace('_', ' ')}${o.stop != null ? ` ${o.stop.toFixed(2)}` : ''}${o.limit != null ? ` limit ${o.limit.toFixed(2)}` : ''}${o.status === 'pending_cancel' ? ' — stuck cancelling, holds the shares' : ''}`).join('\n') || undefined}>
                       {p.pending || p.closing ? 'posting' : st ? `${st.type === 'stop' || st.type === 'stop_limit' ? '' : st.side === 'buy' ? 'Buy ' : 'Sell '}${(st.stop ?? st.limit)?.toFixed(2) ?? ''}${l.stop.length > 1 ? ` +${l.stop.length - 1}` : ''}${st.status === 'pending_cancel' ? ' ⚠' : ''}` : ''}
                     </span>
-                    {l.onClose ? <button disabled={closing.has(busyK)} onClick={l.onClose} title={`Flatten ${p.symbol} (⇧F): cancel its open orders and close the position`}
-                      className="px-1 rounded text-[11px] text-[var(--down)] opacity-80 hover:opacity-100 hover:bg-[var(--panel)] disabled:opacity-40">{closing.has(busyK) ? 'Closing…' : 'Close'}</button> : <span />}
+                    {l.onClose ? <button disabled={closing.has(busyK)} onClick={l.onClose} title={`Close ${p.symbol} (⇧F): cancel its open orders and flatten the position`} aria-label={`Close ${p.symbol}`}
+                      // A × like the open-orders row (owner, 14 Dec 2026): the word "Close" pushed past the panel's edge.
+                      className="px-1 rounded text-[var(--down)] opacity-80 hover:opacity-100 hover:bg-[var(--panel)] disabled:opacity-40">{closing.has(busyK) ? '…' : '×'}</button> : <span />}
                   </> : <span className="col-span-6 text-[var(--muted)]">{l.equity === '…' ? '' : 'flat'}</span>}
                 </div>
               );
