@@ -945,7 +945,6 @@ export default function CttChart() {
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[tT]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) trailRef.current(); return; }
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[vV]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) window.dispatchEvent(new Event('ctt-vp-toggle')); return; }
       // ⇧] folds the top row, ⇧[ both side columns (owner, 4 Dec 2026).
-      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'BracketRight' && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) toggleTopRef.current(); return; }
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'BracketLeft' && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) toggleSidesRef.current(); return; }
       if (e.shiftKey && /^[bsfBSF]$/.test(e.key) && !tfTypeRef.current) {
         e.preventDefault();
@@ -1052,19 +1051,15 @@ export default function CttChart() {
      (owner, 2 Dec 2026). On phones it stays in the header. */
   const barUp = narrow;
   const barBetween = !barUp && topN(grid) > 0;
-  /* The top row (alerts + ATHI) folds away (owner, 4 Dec 2026: "make this collapsable with a hot key"): ▴ on the toolbar or ⇧] (⇧[ does the side columns). Folded, its charts stay loaded but hidden, so unfolding is instant. Remembered in this browser. */
-  const [topHidden, setTopHidden] = useState(false);
-  useEffect(() => { try { setTopHidden(localStorage.getItem('ctt_chart_top_hidden') === '1'); } catch { /* storage off */ } }, []);
-  const toggleTop = useCallback(() => setTopHidden(h => { try { localStorage.setItem('ctt_chart_top_hidden', h ? '0' : '1'); } catch { /* storage off */ } return !h; }), []);
-  const folded = topHidden && barBetween;
-  const toggleTopRef = useRef<() => void>(() => {});
+  /* No longer folds (owner, 14 Dec 2026: "it needs to stay at all times"): the ▴ button and ⇧] are gone, and a fold saved in this
+     browser is ignored. */
+  const folded = false;
   /* Favorite drawing tools (owner, 4 Dec 2026: "make a favorites bar here", like TradingView's): ☆ on a rail tool stars it, and the
      starred ones sit on the toolbar by ▴ as one-click buttons. Remembered in this browser; Trend, Horizontal and Rectangle to start. */
   const [favTools, setFavTools] = useState<Tool[]>(['trend', 'h', 'rect']);
   useEffect(() => { try { const v = JSON.parse(localStorage.getItem('ctt_chart_fav_tools') || 'null'); if (Array.isArray(v)) setFavTools(v.filter((x: Tool) => TOOLS.flat().some(t => t.id === x))); } catch { /* none */ } }, []);
   const toggleFavTool = (id: Tool) => setFavTools(f => { const next = f.includes(id) ? f.filter(x => x !== id) : [...f, id]; try { localStorage.setItem('ctt_chart_fav_tools', JSON.stringify(next)); } catch { /* storage off */ } return next; });
   const favToolList = TOOLS.flat().filter(t => favTools.includes(t.id));
-  toggleTopRef.current = () => { if (barBetween) toggleTop(); else setFlash('This layout has no top row'); };
   /* ⇧V: Volume Profile on / off on the active chart (owner, 13 Dec 2026). Off hides it, so its settings are kept. The key
      handler sends 'ctt-vp-toggle' so this always sees the current chart. */
   useEffect(() => {
@@ -1272,12 +1267,6 @@ export default function CttChart() {
           <div className="flex items-center gap-0.5 shrink-0 pl-2 border-l border-[var(--line)]" aria-label="Favorite drawing tools">
             {favToolList.map(t => <RailBtn key={t.id} active={tool === t.id} label={`${t.label}  ·  favorite (☆ in the left rail to change)`} onClick={() => setTool(tool === t.id ? 'none' : t.id)}>{t.icon}</RailBtn>)}
           </div>
-        )}
-        {barBetween && (
-          <button onClick={toggleTop} title={topHidden ? 'Show the top row  ·  ⇧]' : 'Hide the top row  ·  ⇧]'} aria-label={topHidden ? 'Show the top row' : 'Hide the top row'}
-            className="w-8 h-8 shrink-0 grid place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)] text-[12px]">
-            {topHidden ? '▾' : '▴'}
-          </button>
         )}
     </>
   );
