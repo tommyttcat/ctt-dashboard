@@ -67,10 +67,9 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   useEffect(() => {
     if (fixture) return;
     let on = true;   // a read of the account the tab now shows is ignored below (sideB), so nothing needs clearing here
-    // A full read (orders too), so a flip to this account has its stop lines ready (owner, 14 Dec 2026). Both mode keeps the lite
-    // read: TradeStation is the panel there and Webull's allowance stays with the hotkeys.
-    const load = () => brokerFetch(bq(both ? '/api/admin/broker?lite=1' : '/api/admin/broker', other), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
-      if (on && j?.account && !both) lastRead.current[other] = { j: j as Data, at: Date.now() };
+    // A full read (orders too), so the row shows its stop and a flip to this account has its stop lines ready (owner, 14 Dec 2026).
+    const load = () => brokerFetch(bq('/api/admin/broker', other), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
+      if (on && j?.account) lastRead.current[other] = { j: j as Data, at: Date.now() };
       if (on && j?.account) setWbSide({ b: other, equity: j.account.equity ?? null, tail: j.acctTail ?? null, pos: (j.positions ?? []) as SidePos[], orders: (j.orders ?? []) as Ord[] });
     }).catch(() => {});
     load();
@@ -503,7 +502,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
         if (both || oHeld.length) {
           (oHeld.length ? oHeld : [null]).forEach((x, i) => lines.push({
             key: `w${x?.symbol ?? ''}`, tag: other === 'wb' ? 'WB' : 'TS', color: other === 'wb' ? 'text-[var(--warn)]' : 'text-[var(--accent)]', equity: i ? null : sideB ? money(sideB.equity, 0) : '…',
-            p: x ? { symbol: x.symbol, qty: x.qty, side: x.qty < 0 ? 'short' : 'long', avg: x.avg, last: null, value: null, pl: x.pl, plPct: null, dayPl: null } : null,
+            p: x ? tick({ symbol: x.symbol, qty: x.qty, side: x.qty < 0 ? 'short' : 'long', avg: x.avg, last: null, value: null, pl: x.pl, plPct: null, dayPl: null }) : null,
             title: `${oName}, read every 15 s. Close here flattens ${oName} only.`, stop: x ? (sideB?.orders ?? []).filter(o => o.symbol === x.symbol) : [],
             onClose: x ? () => {
               void (async () => {
@@ -520,19 +519,19 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
           }));
         }
         return <>
-          <div className={`shrink-0 grid ${ask ? 'grid-cols-[repeat(7,auto)_1fr]' : 'grid-cols-[repeat(8,auto)_1fr]'} gap-x-1.5 gap-y-1 overflow-x-auto text-[12px] text-[var(--text)] tabular-nums whitespace-nowrap`}>
+          <div className={`shrink-0 grid ${ask ? 'grid-cols-[repeat(7,auto)_1fr]' : 'grid-cols-[repeat(8,auto)_1fr]'} gap-x-1.5 gap-y-1 overflow-x-auto text-[12px] font-normal text-[var(--text)] tabular-nums whitespace-nowrap`}>
             {lines.map(l => {
               const p = l.p, busyK = l.key.startsWith('w') ? `${other}:${p?.symbol}` : p?.symbol ?? '';
               const st = l.stop.find(o => o.type === 'stop' || o.type === 'stop_limit') ?? l.stop[0];
               return (
                 <div key={l.key} title={l.title} className="col-span-full grid grid-cols-subgrid items-center rounded bg-[var(--raise)] px-1.5 py-0.5">
-                  <span className={`font-medium ${l.color}`}>{l.equity != null ? l.tag : ''}</span>
-                  {!ask && <span className="text-right">{l.equity ?? ''}</span>}
+                  <span className={l.color}>{l.equity != null ? l.tag : ''}</span>
+                  {!ask && <span>{l.equity ?? ''}</span>}
                   {p ? <>
                     <button onClick={() => onPick?.(p.symbol)} title={`Chart ${p.symbol}`} className="text-left hover:underline">{p.symbol}</button>
-                    <span className="text-right" title={p.value != null ? `Market value ${money(Math.abs(p.value), 0)}` : undefined}>{(p.qty ?? 0) < 0 ? 'S' : 'L'} {Math.abs(p.qty ?? 0).toLocaleString()}</span>
-                    <span className="text-right">{p.avg != null ? `@ ${p.avg.toFixed(2)}` : ''}</span>
-                    <span className="text-right" style={{ color: tone(p.pl) }} title={p.plPct != null ? `${p.plPct >= 0 ? '+' : ''}${p.plPct.toFixed(1)}%` : undefined}>{p.pl != null ? money(p.pl) : ''}</span>
+                    <span title={p.value != null ? `Market value ${money(Math.abs(p.value), 0)}` : undefined}>{(p.qty ?? 0) < 0 ? 'S' : 'L'} {Math.abs(p.qty ?? 0).toLocaleString()}</span>
+                    <span>{p.avg != null ? `@ ${p.avg.toFixed(2)}` : ''}</span>
+                    <span style={{ color: tone(p.pl) }} title={p.plPct != null ? `${p.plPct >= 0 ? '+' : ''}${p.plPct.toFixed(1)}%` : undefined}>{p.pl != null ? money(p.pl) : ''}</span>
                     <span /* one colour like the Both lines (owner, 14 Dec 2026): only the tag and P&L are coloured; a stop being cancelled still shows red */ className={st?.status === 'pending_cancel' && !(p.pending || p.closing) ? 'text-[var(--down)]' : ''}
                       title={l.stop.map(o => `${o.side === 'buy' ? 'Buy' : 'Sell'} ${(o.qty ?? 0) - (o.filled ?? 0)} ${o.type.replace('_', ' ')}${o.stop != null ? ` ${o.stop.toFixed(2)}` : ''}${o.limit != null ? ` limit ${o.limit.toFixed(2)}` : ''}${o.status === 'pending_cancel' ? ' — stuck cancelling, holds the shares' : ''}`).join('\n') || undefined}>
                       {p.pending || p.closing ? 'posting' : st ? `${st.type === 'stop' || st.type === 'stop_limit' ? '' : st.side === 'buy' ? 'Buy ' : 'Sell '}${(st.stop ?? st.limit)?.toFixed(2) ?? ''}${l.stop.length > 1 ? ` +${l.stop.length - 1}` : ''}${st.status === 'pending_cancel' ? ' ⚠' : ''}` : ''}

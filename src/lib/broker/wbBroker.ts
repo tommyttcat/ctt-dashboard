@@ -19,6 +19,7 @@
  * Rate limits (Webull): balance, positions, open orders 2 calls / 2 s each; place / replace / cancel 600 / min.
  */
 
+import { kv } from '@vercel/kv';
 import { randomUUID } from 'crypto';
 import { getMarketSession } from '@/lib/indicators/marketScorecard';
 import { limitFromLast, toAlpacaOrder, type OrderInput, type OrderSide } from '@/lib/alpaca';
@@ -122,10 +123,26 @@ let acctMem: string | null = null;
 /** Orders, cancels and the reads an order needs try again on a 429 (every 0.6 s, up to 5 times); the panel's 15-second read does not. */
 const RETRY = 5;   // × 0.6 s (lib/webull webullTrade): an order waits at most 3 s for a free read
 /** The trading account: WEBULL_TRADE_ACCOUNT_ID, else the key's Individual Margin account. Not secret, but never written to logs. */
+/* Kept in KV too (owner, 14 Dec 2026: "webull is still slow"): every fresh server instance used to ask Webull's accounts list first,
+   and Webull rate-limits that list hard — after a deploy several instances asked at once and a stop waited 3 s, then was refused
+   (09:07:53). Now one lookup ever, shared by an instance's concurrent calls; a fresh instance reads it from KV (one KV read per
+   instance start, flat in users). */
+const ACCT_KEY = 'wb_trade_acct_v1';
+let acctP: Promise<string> | null = null;
 export async function wbAccount(): Promise<string> {
   const env = (process.env.WEBULL_TRADE_ACCOUNT_ID || '').trim();
   if (env) return env;
   if (acctMem) return acctMem;
+  acctP ??= (async () => {
+    const kept = await kv.get<{ id: string; tail: string | null }>(ACCT_KEY).catch(() => null);
+    if (kept?.id) { tailMem ??= kept.tail; return (acctMem = kept.id); }
+    const id = await lookupAccount();
+    await kv.set(ACCT_KEY, { id, tail: tailMem }).catch(() => {});
+    return id;
+  })().finally(() => { acctP = null; });
+  return acctP;
+}
+async function lookupAccount(): Promise<string> {
   const r = await webullTrade<Row[] | { data?: Row[] }>('GET', '/trading/accounts/list', {}, undefined, {}, 8000, RETRY);
   if (!r.ok) throw new Error(wbError(r));
   const list = (Array.isArray(r.data) ? r.data : (r.data?.data ?? [])) as Row[];
