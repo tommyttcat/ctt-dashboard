@@ -369,8 +369,9 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
   /* Colour-coded like Top Movers (owner, 1 Dec 2026): each row tinted by the name's scan checklist colour
      (whichever card scores it), with clickable colour counts in the header. */
   const [only, setOnly] = useState<Tier | null>(null);
-  /* The watchlists' columns and sorting (owner, 1 Dec 2026); the card's own order (best grade first) by default. */
-  const [sort, setSort] = useState<Sort>(null);
+  /* The watchlists' columns and sorting (owner, 1 Dec 2026). Chg% high to low by default (owner, 14 Dec 2026); a third click on a
+     column gives the card's own order (best grade first). */
+  const [sort, setSort] = useState<Sort>({ key: 'chg', dir: -1 });
   const cycleSort = (key: SortKey) => setSort(cur => { const first: 1 | -1 = key === 'ticker' ? 1 : -1; return !cur || cur.key !== key ? { key, dir: first } : cur.dir === first ? { key, dir: (first * -1) as 1 | -1 } : null; });
   // Outside regular hours Ext% shows and plain Vol drops ($Vol stays), so the row still fits the column.
   const COLS = phone ? (showExt ? PHONE_COLS_EXT : PHONE_COLS_RTH) : showExt ? 'grid-cols-[22px_minmax(34px,1fr)_22px_46px_44px_42px_42px_34px]' : 'grid-cols-[22px_minmax(34px,1fr)_22px_46px_44px_40px_42px_34px]';
@@ -490,9 +491,9 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
   const showExt = session !== 'Open';
   const ROW_COLS = phone ? (showExt ? PHONE_COLS_EXT : PHONE_COLS_RTH) : showExt ? ROW_COLS_EXT : ROW_COLS_RTH;
   const [opened, setOpened] = useState<Set<string>>(new Set());   // every list starts collapsed (owner, 1 Dec 2026)
-  /* Default order (owner, 1 Dec 2026): highest dollar volume first — except Top Movers, which opens
-     like the dashboard card: biggest % gainers on top; its Losers list opens with the heaviest red first. */
-  const defaultSort = (label: string): Sort => (label === 'Top Movers' || label === 'Top Movers · ETF' ? { key: 'chg', dir: -1 } : label === 'Top Movers · Losers' ? { key: 'chg', dir: 1 } : { key: 'dvol', dir: -1 });
+  /* Default order (owner, 14 Dec 2026: "default sorting should be CHG% hi to low"; was highest dollar volume first): biggest %
+     gainers on top in every list — except Top Movers · Losers, which opens with the heaviest red first. */
+  const defaultSort = (label: string): Sort => (label === 'Top Movers · Losers' ? { key: 'chg', dir: 1 } : { key: 'chg', dir: -1 });
   const [sorts, setSorts] = useState<Record<string, Sort>>({});
   /* Colour filter per list (owner, 1 Dec 2026): click the green / yellow / red count in a list's header
      to show only those rows; click it again for all. Remembered in this browser. */
