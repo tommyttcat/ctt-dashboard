@@ -427,7 +427,9 @@ export default function CttChart() {
       e.preventDefault(); e.stopPropagation();
       if (e.repeat) return;
       pickRef.current(b);
-      setFlash(b === 'both' ? 'TS+WB' : b === 'ts' ? 'TS' : 'WB');   // brief (owner, 14 Dec 2026)
+      // Brief, with this window's ⇧Q hotkey shares for the account (owner, 14 Dec 2026: "show TS - (and the number of shares)").
+      const q = (x: BrokerId) => Number(getQty(winRef.current, x) || 0).toLocaleString();
+      setFlash(b === 'both' ? `TS+WB - ${q('ts')} / ${q('wb')}` : `${b === 'ts' ? 'TS' : 'WB'} - ${q(b)}`);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
