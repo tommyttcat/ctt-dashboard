@@ -228,7 +228,8 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   /* Each held stock's last price, once a second, in the charts' one shared request: the positions' value and profit move with
      it (owner, 3 Dec 2026: "slow at updating"); the broker's own figures come every 15 s. */
   const [ticks, setTicks] = useState<Record<string, { p: number; at: number; tsAt?: number }>>({});
-  const heldKey = (d?.positions ?? []).map(p => p.symbol).filter(s => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s)).sort().join(',');
+  // The other account's tickers too (its rows' value and P&L move with the price; owner, 14 Dec 2026).
+  const heldKey = [...new Set([...(d?.positions ?? []).map(p => p.symbol), ...(wbSide?.pos ?? []).filter(x => x.qty).map(x => x.symbol)])].filter(s => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s)).sort().join(',');
   useEffect(() => {
     if (fixture || !heldKey) return;
     const offs = heldKey.split(',').map(s => subscribeTick(s, t => setTicks(prev => (prev[s]?.tsAt && Date.now() - prev[s].tsAt! < 6_000 ? prev : prev[s]?.p === t.p && Date.now() - prev[s].at < 5_000 ? prev : { ...prev, [s]: { p: t.p, at: Date.now() } }))));
@@ -238,7 +239,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
      is held or an order is waiting (its fill rings at once); the ticks above carry on if it drops. Out of sight it stays open in
      one tab only (a browser lock), so a stop filling behind another tab still rings. */
   const waiting = (d?.orders?.length ?? 0) > 0;
-  const want = !!heldKey || waiting || expecting;
+  const want = (d?.positions ?? []).length > 0 || waiting || expecting;   // this account's own positions (heldKey also has the other's)
   useEffect(() => {
     // TradeStation's position stream, or Webull's order events made into the same messages (api/admin/broker/stream?b=wb).
     const sb: 'ts' | 'wb' | null = d?.broker === 'tradestation' ? 'ts' : d?.broker === 'webull' ? 'wb' : null;
@@ -535,7 +536,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
           }));
         }
         return <>
-          <div className={`shrink-0 grid ${ask ? 'grid-cols-[repeat(6,auto)]' : 'grid-cols-[repeat(7,auto)]'} justify-between gap-x-1.5 gap-y-1 overflow-x-auto text-[12px] font-light text-[var(--text)] tabular-nums whitespace-nowrap`}>
+          <div className={`shrink-0 grid ${ask ? 'grid-cols-[repeat(7,auto)]' : 'grid-cols-[repeat(8,auto)]'} justify-between gap-x-1.5 gap-y-1 overflow-x-auto text-[11px] font-light text-[var(--text)] tabular-nums whitespace-nowrap`}>
             {lines.map(l => {
               const p = l.p, busyK = l.key.startsWith('w') ? `${other}:${p?.symbol}` : p?.symbol ?? '';
               return (
@@ -546,11 +547,13 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
                     <button onClick={() => onPick?.(p.symbol)} title={`Chart ${p.symbol}`} className="text-left hover:underline">{p.symbol}</button>
                     <span title={p.value != null ? `Market value ${money(Math.abs(p.value), 0)}` : undefined}>{(p.qty ?? 0) < 0 ? 'S' : 'L'} {Math.abs(p.qty ?? 0).toLocaleString()}</span>
                     <span>{p.avg != null ? `@ ${p.avg.toFixed(2)}` : ''}</span>
+                    {/* The position's dollar value at the live price (owner, 14 Dec 2026: "this needs to show $ amount of position"). */}
+                    <span>{(() => { const v = p.value ?? (p.avg != null && p.qty ? p.avg * p.qty : null); return v != null ? money(Math.abs(v), 0) : ''; })()}</span>
                     <span style={{ color: tone(p.pl) }} title={p.plPct != null ? `${p.plPct >= 0 ? '+' : ''}${p.plPct.toFixed(1)}%` : undefined}>{p.pl != null ? money(p.pl) : ''}</span>
                     {l.onClose ? <button disabled={closing.has(busyK)} onClick={l.onClose} title={`Close ${p.symbol} (⇧F): cancel its open orders and flatten the position`} aria-label={`Close ${p.symbol}`}
                       // A × like the open-orders row (owner, 14 Dec 2026): the word "Close" pushed past the panel's edge.
                       className="px-1 rounded text-[var(--down)] opacity-80 hover:opacity-100 hover:bg-[var(--panel)] disabled:opacity-40">{closing.has(busyK) ? '…' : '×'}</button> : <span />}
-                  </> : <span className="col-span-5 text-[var(--muted)]">{l.equity === '…' ? '' : 'flat'}</span>}
+                  </> : <span className="col-span-6 text-[var(--muted)]">{l.equity === '…' ? '' : 'flat'}</span>}
                 </div>
               );
             })}
