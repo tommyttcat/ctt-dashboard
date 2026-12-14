@@ -26,15 +26,18 @@ export function expectedMove(sym: string, quotes: Record<string, Q> | null | und
   return { pc, vix, pct, pts, up: pc + pts, dn: pc - pts, now: s.price, used: (s.price - pc) / pts };
 }
 
-/** The VPCI row's EM cell: how much of today's expected move is used, signed by direction. */
+/** The VPCI row's EM cell: dollars of room left to the expected-move line price is heading for, or how far past it
+ *  (owner, 14 Dec 2026: "needs to be more intuitive"; it was the % of the move used, e.g. ↑57%). */
 export function emCell(em: ExpectedMove): { key: string; table: 'metrics'; text: string; tone: Tone; tip: string } {
-  const a = Math.abs(em.used), up = em.used >= 0;
-  const tone: Tone = a >= 1 ? (up ? 'brightUp' : 'brightDown') : a >= 0.75 ? (up ? 'up' : 'down') : 'neutral';
+  const a = Math.abs(em.used), up = em.used >= 0, arrow = up ? '↑' : '↓', edge = up ? em.up : em.dn, name = up ? 'EM+' : 'EM−';
+  const gap = Math.abs(edge - em.now), past = a >= 1;
+  const tone: Tone = past ? (up ? 'brightUp' : 'brightDown') : a >= 0.75 ? (up ? 'up' : 'down') : 'neutral';
+  const text = past ? `${arrow} past ${up ? '+' : '−'}${gap.toFixed(2)}` : `${arrow} ${gap.toFixed(2)} left`;
   return {
-    key: 'EM', table: 'metrics', text: `${up ? '↑' : '↓'}${Math.round(a * 100)}%`, tone,
-    tip: `Expected move used: ${Math.round(a * 100)}% of today's ±${em.pct.toFixed(2)}% (±${em.pts.toFixed(2)})\n`
-      + `VIX ${em.vix.toFixed(2)} ÷ 16 around yesterday's close ${em.pc.toFixed(2)} → EM+ ${em.up.toFixed(2)} · EM− ${em.dn.toFixed(2)}\n`
-      + `100% = at the edge. A typical day uses about 75%; past the edge, a new entry that way bets on an above-average day.\n`
-      + `SMB's test (not ours): closes inside ~81% of days; days that touch an edge close beyond it ~60%.`,
+    key: 'EM', table: 'metrics', text, tone,
+    tip: (past ? `Past the expected-move ${up ? 'top' : 'bottom'} (${name} ${edge.toFixed(2)}) by ${gap.toFixed(2)}: an above-average day.\n`
+      : `${gap.toFixed(2)} more ${up ? 'up' : 'down'} to the expected-move ${up ? 'top' : 'bottom'} (${name} ${edge.toFixed(2)}).\n`)
+      + `Used ${Math.round(a * 100)}% of today's ±${em.pct.toFixed(2)}% (±${em.pts.toFixed(2)}): VIX ${em.vix.toFixed(2)} ÷ 16 around yesterday's close ${em.pc.toFixed(2)}.\n`
+      + `A typical day uses about 75%. SMB's test (not ours): closes inside ~81% of days; days that touch an edge close beyond it ~60%.`,
   };
 }
