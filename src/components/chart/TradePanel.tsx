@@ -147,7 +147,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       // Webull allows 2 account reads per 2 s: a refused read keeps what is on screen rather than blanking the panel.
       if (b === 'wb' && !raw.account && (dRef.current?.account || pri)) {
         console.warn('[wb] read refused', raw.error);
-        // Just switched to Webull and refused: try again in 0.7 s (up to 4 times) rather than wait for the 15 s refresh.
+        // Just switched to Webull and refused: try again in 0.7 s (up to 8 times) rather than wait for the 15 s refresh.
         if (pri && retryLeft.current-- > 0) { jumpQueue.current = true; setTimeout(() => loadRef.current(), 700); }
         return;
       }
@@ -180,10 +180,10 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     shownBroker.current = broker;
     seqRef.current.shown = seqRef.current.sent;
     exitLag.current = null; fills.current = null; stops.current = null; streamQ.current.clear(); sig.current = ''; dRef.current = undefined; restRef.current = null;
-    jumpQueue.current = true; retryLeft.current = 4;
+    jumpQueue.current = true; retryLeft.current = 8;
     // The saved read is drawn as it was (no fill / stop-move sounds from it: those watches start again from the fresh read).
     const kept = lastRead.current[broker];
-    if (kept && Date.now() - kept.at < 45_000) {
+    if (kept) {   // however old: the fresh read (first in the queue) replaces it
       restRef.current = kept.j; dRef.current = kept.j; setD(kept.j);
       publishBroker({ orders: kept.j.orders ?? [], positions: kept.j.positions ?? [] });
       publishAcct(`${brokerLabel(kept.j)}${kept.j.acctTail ? ` ··${kept.j.acctTail}` : ''}`);
@@ -524,10 +524,9 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
           }));
         }
         return <>
-          <div className={`shrink-0 grid ${ask ? 'grid-cols-[repeat(7,auto)_1fr]' : 'grid-cols-[repeat(8,auto)_1fr]'} gap-x-1.5 gap-y-1 overflow-x-auto text-[12px] font-light text-[var(--text)] tabular-nums whitespace-nowrap`}>
+          <div className={`shrink-0 grid ${ask ? 'grid-cols-[repeat(6,auto)_1fr]' : 'grid-cols-[repeat(7,auto)_1fr]'} gap-x-1.5 gap-y-1 overflow-x-auto text-[12px] font-light text-[var(--text)] tabular-nums whitespace-nowrap`}>
             {lines.map(l => {
               const p = l.p, busyK = l.key.startsWith('w') ? `${other}:${p?.symbol}` : p?.symbol ?? '';
-              const st = l.stop.find(o => o.type === 'stop' || o.type === 'stop_limit') ?? l.stop[0];
               return (
                 <div key={l.key} title={l.title} className="col-span-full grid grid-cols-subgrid items-center rounded bg-[var(--raise)] px-1.5 py-0.5">
                   <span className={l.color}>{l.equity != null ? l.tag : ''}</span>
@@ -537,14 +536,10 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
                     <span title={p.value != null ? `Market value ${money(Math.abs(p.value), 0)}` : undefined}>{(p.qty ?? 0) < 0 ? 'S' : 'L'} {Math.abs(p.qty ?? 0).toLocaleString()}</span>
                     <span>{p.avg != null ? `@ ${p.avg.toFixed(2)}` : ''}</span>
                     <span style={{ color: tone(p.pl) }} title={p.plPct != null ? `${p.plPct >= 0 ? '+' : ''}${p.plPct.toFixed(1)}%` : undefined}>{p.pl != null ? money(p.pl) : ''}</span>
-                    <span /* one colour like the Both lines (owner, 14 Dec 2026): only the tag and P&L are coloured; a stop being cancelled still shows red */ className={st?.status === 'pending_cancel' && !(p.pending || p.closing) ? 'text-[var(--down)]' : ''}
-                      title={l.stop.map(o => `${o.side === 'buy' ? 'Buy' : 'Sell'} ${(o.qty ?? 0) - (o.filled ?? 0)} ${o.type.replace('_', ' ')}${o.stop != null ? ` ${o.stop.toFixed(2)}` : ''}${o.limit != null ? ` limit ${o.limit.toFixed(2)}` : ''}${o.status === 'pending_cancel' ? ' — stuck cancelling, holds the shares' : ''}`).join('\n') || undefined}>
-                      {p.pending || p.closing ? 'posting' : st ? `${st.type === 'stop' || st.type === 'stop_limit' ? '' : st.side === 'buy' ? 'Buy ' : 'Sell '}${(st.stop ?? st.limit)?.toFixed(2) ?? ''}${l.stop.length > 1 ? ` +${l.stop.length - 1}` : ''}${st.status === 'pending_cancel' ? ' ⚠' : ''}` : ''}
-                    </span>
                     {l.onClose ? <button disabled={closing.has(busyK)} onClick={l.onClose} title={`Close ${p.symbol} (⇧F): cancel its open orders and flatten the position`} aria-label={`Close ${p.symbol}`}
                       // A × like the open-orders row (owner, 14 Dec 2026): the word "Close" pushed past the panel's edge.
                       className="px-1 rounded text-[var(--down)] opacity-80 hover:opacity-100 hover:bg-[var(--panel)] disabled:opacity-40">{closing.has(busyK) ? '…' : '×'}</button> : <span />}
-                  </> : <span className="col-span-6 text-[var(--muted)]">{l.equity === '…' ? '' : 'flat'}</span>}
+                  </> : <span className="col-span-5 text-[var(--muted)]">{l.equity === '…' ? '' : 'flat'}</span>}
                 </div>
               );
             })}
