@@ -515,13 +515,13 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
           const lines = held.length ? held : [null];
           return lines.map((x, i) => (
             <div key={`${tag}${x?.symbol ?? ''}`} title={title} className="col-span-full grid grid-cols-subgrid items-center rounded bg-[var(--raise)] px-1.5 py-0.5">
-              <b className={color}>{i ? '' : tag}</b>
+              <span className={`font-medium ${color}`}>{i ? '' : tag}</span>
               <span className="text-right">{i ? '' : pos ? money(equity, 0) : '…'}</span>
               {x ? <>
-                <span className="font-semibold">{x.symbol}</span>
+                <span>{x.symbol}</span>
                 <span className="text-right">{x.qty! > 0 ? 'L' : 'S'} {Math.abs(x.qty!)}</span>
                 <span className="text-right">{x.avg != null ? `@ ${x.avg.toFixed(2)}` : ''}</span>
-                <span className={`text-right font-semibold ${x.pl == null ? '' : x.pl >= 0 ? 'text-[var(--up)]' : 'text-[var(--down)]'}`}>{x.pl != null ? money(x.pl) : ''}</span>
+                <span className={`text-right ${x.pl == null ? '' : x.pl >= 0 ? 'text-[var(--up)]' : 'text-[var(--down)]'}`}>{x.pl != null ? money(x.pl) : ''}</span>
               </> : <span className="col-span-4 text-[var(--muted)]">{pos ? 'flat' : ''}</span>}
             </div>
           ));
