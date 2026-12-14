@@ -61,7 +61,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   useEffect(() => {
     if (!both || fixture) return;
     let on = true;
-    const load = () => brokerFetch(bq('/api/admin/broker', 'wb'), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
+    const load = () => brokerFetch(bq('/api/admin/broker?lite=1', 'wb'), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
       if (on && j?.account) setWbSide({ equity: j.account.equity ?? null, tail: j.acctTail ?? null, pos: (j.positions ?? []) as { symbol: string; qty: number; avg: number | null; pl: number | null }[] });
     }).catch(() => {});
     load();

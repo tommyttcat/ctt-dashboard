@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
   if (!(await admin())) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
   if (onWebull(req)) {
     if (!wbConfigured()) return NextResponse.json({ configured: false, broker: 'webull' }, { headers: NO_STORE });
-    try { return NextResponse.json({ ...(await wbSnapshot()), build: buildId() }, { headers: NO_STORE }); } catch (e) { return wbErr(e); }
+    try { return NextResponse.json({ ...(await wbSnapshot({ orders: req.nextUrl.searchParams.get('lite') !== '1' })), build: buildId() }, { headers: NO_STORE }); } catch (e) { return wbErr(e); }
   }
   if (tsConfigured()) {
     try { return NextResponse.json({ ...(await tsSnapshot()), build: buildId() }, { headers: NO_STORE }); } catch (e) { return tsError(e); }

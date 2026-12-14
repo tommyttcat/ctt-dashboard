@@ -156,7 +156,7 @@ export async function webullTrade<T = unknown>(
     try {
       const res = await fetch(`https://${HOST}${uri}${qs ? `?${qs}` : ''}`, { method, headers: h, body: bodyText, signal: controller.signal, cache: 'no-store' });
       const text = await res.text();
-      if (res.status === 429 && attempt < retries) { console.warn('[wb/trade] 429, retry', attempt + 1, uri); await new Promise(r => setTimeout(r, 700 * (attempt + 1))); continue; }
+      if (res.status === 429 && attempt < retries) { console.warn('[wb/trade] 429, retry', attempt + 1, uri); await new Promise(r => setTimeout(r, 600)); continue; }   // Webull's window is 2 s: look again every 0.6 s rather than 0.7 + 1.4 + 2.1 s (owner, 14 Dec 2026: "webull is still slow")
       let data: T | null = null;
       try { data = text ? (JSON.parse(text) as T) : null; } catch { /* not JSON */ }
       if (!res.ok) console.error('[wb/trade]', res.status, uri, text.slice(0, 300));

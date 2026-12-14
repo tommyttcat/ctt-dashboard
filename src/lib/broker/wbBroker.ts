@@ -119,8 +119,8 @@ export function wbError(r: { status: number; data: unknown; text: string }): str
 
 const EQUITY = { category: 'US_EQUITY' };
 let acctMem: string | null = null;
-/** Orders, cancels and the reads an order needs try again on a 429 (0.7 s, 1.4 s, 2.1 s); the panel's 15-second read does not. */
-const RETRY = 3;
+/** Orders, cancels and the reads an order needs try again on a 429 (every 0.6 s, up to 5 times); the panel's 15-second read does not. */
+const RETRY = 5;   // × 0.6 s (lib/webull webullTrade): an order waits at most 3 s for a free read
 /** The trading account: WEBULL_TRADE_ACCOUNT_ID, else the key's Individual Margin account. Not secret, but never written to logs. */
 export async function wbAccount(): Promise<string> {
   const env = (process.env.WEBULL_TRADE_ACCOUNT_ID || '').trim();
@@ -210,9 +210,10 @@ export async function wbReplace(id: string, p: { limit?: number; stop?: number }
 }
 
 /** The whole Trade panel, in the TradeStation route's shape. */
-export async function wbSnapshot() {
+export async function wbSnapshot(opts: { orders?: boolean } = {}) {
   // The panel's read never retries: a refused read keeps what is on screen (TradePanel), and retries would crowd out orders.
-  const [bal, pos, ord] = await Promise.all([get('/trading/assets/balances/get', {}, 0), get('/trading/assets/positions/list', {}, 0), get('/trading/orders/open-orders/list', {}, 0)]);
+  // `orders: false` (Both mode's Webull line, which shows no orders) leaves Webull's open-orders allowance to the hotkeys.
+  const [bal, pos, ord] = await Promise.all([get('/trading/assets/balances/get', {}, 0), get('/trading/assets/positions/list', {}, 0), opts.orders === false ? [] : get('/trading/orders/open-orders/list', {}, 0)]);
   if (!tailMem) await acctTail().catch(() => null);
   const b = (bal ?? {}) as Row, usd = ((Array.isArray(b.account_currency_assets) ? b.account_currency_assets : []) as Row[]).find(x => x.currency === 'USD') ?? {};
   const equity = num(b.total_net_liquidation_value), today = num(b.total_day_profit_loss);
@@ -299,7 +300,9 @@ export async function wbHotkey(b: Row): Promise<{ ok: boolean; message: string }
       const sl = exit === 'sl' ? at : exits.find(o => o.type === 'stop' || o.type === 'stop_limit')?.stop ?? null;
       const tp = exit === 'tp' ? at : exits.find(o => o.type === 'limit')?.limit ?? null;
       await cancelAll(working2, sym);
-      const left = Math.abs((await wbPosition(sym)).qty);
+      /* Re-read the position only when an order was cancelled (a stop may have filled meanwhile). With none, the read above is
+         a moment old: a second one inside Webull's 2-reads-per-2-s window was what made the first stop after a buy wait (14 Dec 2026). */
+      const left = working2.length ? Math.abs((await wbPosition(sym)).qty) : Math.abs(held);
       if (!left) return no(`The ${sym} position closed while its orders were being replaced`);
       // A take profit + stop loss pair on a position already held: STOP_PROFIT + STOP_LOSS under one combo id, no MASTER (Webull's rule).
       const slO = sl != null ? wbOrder(sym, exitWb, left, { type: 'stop', stop: sl, tif: 'GTC' }, tp != null ? 'STOP_LOSS' : 'NORMAL') : null;
