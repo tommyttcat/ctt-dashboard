@@ -31,11 +31,14 @@ export function expectedMove(sym: string, quotes: Record<string, Q> | null | und
 export function emCell(em: ExpectedMove): { key: string; table: 'metrics'; text: string; tone: Tone; tip: string } {
   const a = Math.abs(em.used), up = em.used >= 0, arrow = up ? '↑' : '↓', edge = up ? em.up : em.dn, name = up ? 'EM+' : 'EM−';
   const gap = Math.abs(edge - em.now), past = a >= 1;
-  const tone: Tone = past ? (up ? 'brightUp' : 'brightDown') : a >= 0.75 ? (up ? 'up' : 'down') : 'neutral';
-  const text = past ? `${arrow} past ${up ? '+' : '−'}${gap.toFixed(2)}` : `${arrow} ${gap.toFixed(2)} left`;
+  /* TARGET once price is within a tenth of the move of the line, or past it: SMB's spot for partials (owner, 14 Dec 2026:
+     "make it show TARGET when it's a good partial"). */
+  const target = a >= 0.9;
+  const tone: Tone = target ? (up ? 'brightUp' : 'brightDown') : a >= 0.75 ? (up ? 'up' : 'down') : 'neutral';
+  const text = target ? `${arrow} TARGET` : `${arrow} ${gap.toFixed(2)} left`;
   return {
     key: 'EM', table: 'metrics', text, tone,
-    tip: (past ? `Past the expected-move ${up ? 'top' : 'bottom'} (${name} ${edge.toFixed(2)}) by ${gap.toFixed(2)}: an above-average day.\n`
+    tip: (target ? `TARGET: a good spot to take partials ${up ? 'on longs' : 'on shorts'}. Not a level to fade.\n` : '') + (past ? `Past the expected-move ${up ? 'top' : 'bottom'} (${name} ${edge.toFixed(2)}) by ${gap.toFixed(2)}: an above-average day.\n`
       : `${gap.toFixed(2)} more ${up ? 'up' : 'down'} to the expected-move ${up ? 'top' : 'bottom'} (${name} ${edge.toFixed(2)}).\n`)
       + `Used ${Math.round(a * 100)}% of today's ±${em.pct.toFixed(2)}% (±${em.pts.toFixed(2)}): VIX ${em.vix.toFixed(2)} ÷ 16 around yesterday's close ${em.pc.toFixed(2)}.\n`
       + `A typical day uses about 75%. SMB's test (not ours): closes inside ~81% of days; days that touch an edge close beyond it ~60%.`,
