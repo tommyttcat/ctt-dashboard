@@ -427,7 +427,7 @@ export default function CttChart() {
       e.preventDefault(); e.stopPropagation();
       if (e.repeat) return;
       pickRef.current(b);
-      setFlash(b === 'both' ? 'This tab trades BOTH: ⇧B ⇧S ⇧F ⇧P ⇧T go to TradeStation and Webull' : `This tab trades ${b === 'ts' ? 'TradeStation (TS)' : 'Webull (WB)'}`);
+      setFlash(b === 'both' ? 'TS+WB' : b === 'ts' ? 'TS' : 'WB');   // brief (owner, 14 Dec 2026)
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
