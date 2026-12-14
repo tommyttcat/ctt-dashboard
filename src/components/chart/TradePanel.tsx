@@ -524,7 +524,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
           }));
         }
         return <>
-          <div className={`shrink-0 grid ${ask ? 'grid-cols-[repeat(6,auto)_1fr]' : 'grid-cols-[repeat(7,auto)_1fr]'} gap-x-1.5 gap-y-1 overflow-x-auto text-[12px] font-light text-[var(--text)] tabular-nums whitespace-nowrap`}>
+          <div className={`shrink-0 grid ${ask ? 'grid-cols-[repeat(6,auto)]' : 'grid-cols-[repeat(7,auto)]'} justify-between gap-x-1.5 gap-y-1 overflow-x-auto text-[12px] font-light text-[var(--text)] tabular-nums whitespace-nowrap`}>
             {lines.map(l => {
               const p = l.p, busyK = l.key.startsWith('w') ? `${other}:${p?.symbol}` : p?.symbol ?? '';
               return (
