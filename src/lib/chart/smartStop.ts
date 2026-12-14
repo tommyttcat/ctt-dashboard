@@ -2,7 +2,7 @@
  * capture"). Pure rules, no requests.
  *
  * 1. Levels on the losing side of the price: BDRD support / resistance, opening range, yesterday's and pre-market highs and
- *    lows, today's low / high, VWAP, the last swing on this chart, and the daily 10 / 21 / 50 averages. Close ones are one zone.
+ *    lows (both edges: a broken ORH / PDH / PMH under a long counts, 14 Dec 2026), today's low / high, VWAP, the last swing on this chart, and the daily 10 / 21 / 50 averages. Close ones are one zone.
  * 2. The stop goes BUFFER past the far edge of the nearest zone that fits: 0.20 of a normal day's range (daily ATR), 0.25 before
  *    10:00 and outside regular hours. It must be past normal noise (`min`) and within `max`; no zone fits → no stop, and it says so.
  *    A tight range comes first of all (owner, 3 Dec 2026, two SOXL 3m charts: "I would put this stop under this range", "below the
@@ -176,6 +176,21 @@ export function planSmartStop(x: {
   return { ok: true, r, kind, be, where };
 }
 
+/** The key levels a candle stop must not sit just in front of, and how close counts, in daily ATRs (owner, 14 Dec 2026). */
+export const KEY_LEVEL = /^(ORH|ORL|PDH|PDL|PMH|PML)$/, KEY_NEAR = 0.1;
+/** A candle stop (tight range, VWAP, last few candles) with a key level just past it: a dip that tests the level would take the
+ *  stop first, so the stop moves past the level too (each next key level within KEY_NEAR of the last, in turn). Untested. */
+export function pastKey(raw: number, side: StopSide, below: StopLevel[], atrD: number): { edge: number; names: string[] } {
+  const s = side === 'long' ? 1 : -1, names: string[] = [];
+  let edge = raw;
+  for (const l of below) {
+    if (!KEY_LEVEL.test(l.name)) continue;
+    const gap = s * (edge - l.p);
+    if (gap >= 0 && gap <= KEY_NEAR * atrD) { edge = l.p; if (!names.includes(l.name)) names.push(l.name); }
+  }
+  return { edge, names };
+}
+
 /** In this chart's own candles (14-bar ATR); RANGE_BACK in candles. */
 export const RANGE_TALL = 0.6, RANGE_WICK = 0.15, RANGE_PAD = 0.05, RANGE_BACK = 12;
 
@@ -191,18 +206,21 @@ export function smartStop(input: { side: StopSide; last: number; atrD: number | 
 
   const below = levels.filter(l => Number.isFinite(l.p) && l.p > 0 && s * (last - l.p) > 0).sort((a, b) => s * (b.p - a.p));   // nearest first
   if (tight && kind === 'intraday' && atrC) {
-    const stop = dodgeRound(stopTick((tight.two ?? tight.edge) - s * Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01), s), side), dist = s * (last - stop);
-    if (stop > 0 && dist >= last * 0.001 && dist <= max) return { ok: true, side, stop, names: [tight.two != null ? 'the last 2 candles' : `the ${tight.n}-candle range`], zone: [tick(tight.lo), tick(tight.hi)], dist, pct: (dist / last) * 100, atrs: dist / atrD, past: (RANGE_PAD * atrC) / atrD };
+    const k = pastKey(tight.two ?? tight.edge, side, below, atrD);
+    const stop = dodgeRound(stopTick(k.edge - s * Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01), s), side), dist = s * (last - stop);
+    if (stop > 0 && dist >= last * 0.001 && dist <= max) return { ok: true, side, stop, names: [tight.two != null ? 'the last 2 candles' : `the ${tight.n}-candle range`, ...k.names], zone: [tick(Math.min(tight.lo, k.edge)), tick(Math.max(tight.hi, k.edge))], dist, pct: (dist / last) * 100, atrs: dist / atrD, past: (RANGE_PAD * atrC) / atrD };
   }
   const vw = kind === 'intraday' ? below.find(l => l.name === 'VWAP') : undefined;
   if (vw) {
-    const stop = dodgeRound(stopTick(vw.p - s * Math.max(VWAP_BUFFER * atrD, last < 1 ? 0.0005 : 0.01), s), side), dist = s * (last - stop);
-    if (stop > 0 && dist >= min && dist <= VWAP_FAR * atrD) return { ok: true, side, stop, names: ['VWAP'], zone: [tick(vw.p), tick(vw.p)], dist, pct: (dist / last) * 100, atrs: dist / atrD, past: VWAP_BUFFER };
+    const k = pastKey(vw.p, side, below, atrD);
+    const stop = dodgeRound(stopTick(k.edge - s * Math.max(VWAP_BUFFER * atrD, last < 1 ? 0.0005 : 0.01), s), side), dist = s * (last - stop);
+    if (stop > 0 && dist >= min && dist <= VWAP_FAR * atrD) return { ok: true, side, stop, names: ['VWAP', ...k.names], zone: [tick(Math.min(vw.p, k.edge)), tick(Math.max(vw.p, k.edge))], dist, pct: (dist / last) * 100, atrs: dist / atrD, past: VWAP_BUFFER };
   }
   if (recent && kind === 'intraday' && atrC) {
-    const stop = dodgeRound(stopTick(recent.edge - s * Math.max(RANGE_PAD * atrC, 0.01), s), side), dist = s * (last - stop);
+    const k = pastKey(recent.edge, side, below, atrD);
+    const stop = dodgeRound(stopTick(k.edge - s * Math.max(RANGE_PAD * atrC, 0.01), s), side), dist = s * (last - stop);
     // A stock running far past its usual day still gets one: up to three of this chart's candles away.
-    if (stop > 0 && dist >= last * 0.001 && dist <= Math.max(max, 3 * atrC)) return { ok: true, side, stop, names: [`the last ${recent.n} candles`], zone: [tick(recent.edge), tick(recent.edge)], dist, pct: (dist / last) * 100, atrs: dist / atrD, past: (RANGE_PAD * atrC) / atrD };
+    if (stop > 0 && dist >= last * 0.001 && dist <= Math.max(max, 3 * atrC)) return { ok: true, side, stop, names: [`the last ${recent.n} candles`, ...k.names], zone: [tick(Math.min(recent.edge, k.edge)), tick(Math.max(recent.edge, k.edge))], dist, pct: (dist / last) * 100, atrs: dist / atrD, past: (RANGE_PAD * atrC) / atrD };
   }
   if (min > max) return no('this chart swings too much for a stop within one day’s range');
   const zones: { lo: number; hi: number; names: string[]; w: number }[] = [];
@@ -255,9 +273,11 @@ export function collectLevels(side: StopSide, x: {
   add(swing(x.view, x.intraday ? 12 : 10, side), x.intraday ? `swing ${long ? 'low' : 'high'}` : `10-bar ${long ? 'low' : 'high'}`, 1);
   if (x.intraday && x.today) {
     const t = x.today;
-    add(long ? t.orl : t.orh, long ? 'opening range low' : 'opening range high', 2);
-    add(long ? t.pdl : t.pdh, long ? 'yesterday’s low' : 'yesterday’s high', 2);
-    add(long ? t.pml : t.pmh, long ? 'pre-market low' : 'pre-market high', 1);
+    /* Both edges of each (owner, 14 Dec 2026: "ORH PDH etc should be in the logic too"): above a broken ORH / PDH / PMH that
+       high is the support under a long, and below a broken low it is the lid over a short. Only the losing side is used. */
+    add(t.orl, 'ORL', 2); add(t.orh, 'ORH', 2);
+    add(t.pdl, 'PDL', 2); add(t.pdh, 'PDH', 2);
+    add(t.pml, 'PML', 1); add(t.pmh, 'PMH', 1);
     add(t.pdc, 'yesterday’s close', 1);
     add(todayVwap(x.view), 'VWAP', 1.5);
     const day = x.view.length ? etClock(x.view[x.view.length - 1].t).date : '', d = x.view.filter(b => etClock(b.t).date === day);

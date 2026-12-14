@@ -112,3 +112,25 @@ assert.equal(offRound(44.61, 'long'), 44.61); assert.equal(offRound(2.49, 'long'
 // Never a round price, under a dollar too.
 for (let c = 5; c < 500; c++) for (const side of ['long', 'short'] as const) { const v = Math.round(dodgeRound(c / 100, side) * 100); assert.ok(v % 5 !== 0, `${side} ${c} ${v}`); }
 console.log('smart stop: ok');
+
+// ---- 14 Dec 2026: ORH / PDH etc. in the logic ----
+{
+  const { collectLevels, pastKey, smartStop: ss } = await import('../src/lib/chart/smartStop.ts');
+  const day = Date.UTC(2026, 11, 14, 15, 0) / 1000;
+  const view = Array.from({ length: 30 }, (_, i) => ({ t: day + i * 60, o: 36, h: 36.1, l: 35.9, c: 36, v: 1000 }));
+  const today = { orh: 35.8, orl: 35.2, pmh: 35.6, pml: 35.0, pdh: 35.7, pdl: 34.5, pdc: 35.3, rthOpen: 35.4, atr: 1 } as never;
+  const longLv = collectLevels('long', { view, daily: [], intraday: true, today, bdrd: [] }).map(l => l.name);
+  for (const n of ['ORH', 'ORL', 'PDH', 'PDL', 'PMH', 'PML']) assert.ok(longLv.includes(n), `long sees ${n}`);
+  // A candle stop at 35.85 with ORH 35.80 and PDH 35.72 just under it (ATR 1, near = 0.10): goes past both.
+  const below = [{ p: 35.8, name: 'ORH', w: 2 }, { p: 35.72, name: 'PDH', w: 2 }, { p: 35.2, name: 'ORL', w: 2 }];
+  const k = pastKey(35.85, 'long', below, 1);
+  assert.equal(k.edge, 35.72); assert.deepEqual(k.names, ['ORH', 'PDH']);
+  // Nothing near: unchanged.
+  assert.deepEqual(pastKey(36.2, 'long', below, 1), { edge: 36.2, names: [] });
+  // Short, mirrored: PDL 40.25 just over a 40.2 candle stop.
+  assert.deepEqual(pastKey(40.2, 'short', [{ p: 40.25, name: 'PDL', w: 2 }], 1), { edge: 40.25, names: ['PDL'] });
+  // Through smartStop: last 4 candles' low 35.85 → stop past PDH 35.72, named.
+  const r = ss({ side: 'long', last: 36.3, atrD: 1, atrC: 0.1, kind: 'intraday', levels: below, recent: { edge: 35.85, n: 4 } });
+  assert.ok(r.ok && r.stop < 35.72 && r.names.includes('PDH'), JSON.stringify(r));
+  console.log('smart stop key levels: ok', r.ok && r.stop, r.ok && r.names.join(' + '));
+}
