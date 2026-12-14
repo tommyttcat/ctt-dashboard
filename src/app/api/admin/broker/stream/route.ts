@@ -11,7 +11,7 @@ import { account, openStream, tsConfigured } from '@/lib/broker/tradestation';
 import { JsonObjects, PositionNames, slimPosition } from '@/lib/broker/streamParse';
 import { wbAccount, wbConfigured, wbHeld } from '@/lib/broker/wbBroker';
 import { WbBook, orderEvent } from '@/lib/broker/wbEvents';
-import { webullEventsHeaders } from '@/lib/webull';
+import { webullEventsSubscribe } from '@/lib/webull';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -30,14 +30,15 @@ async function webull(req: NextRequest): Promise<Response> {
   const ctl = new AbortController();
   req.signal.addEventListener('abort', () => ctl.abort());
   const life = setTimeout(() => ctl.abort(), LIFE_MS);
-  let up: Response | null = null, why = '';
+  let up: { body: ReadableStream<Uint8Array> } | null = null, why = '';
   try {
     const accounts = [await wbAccount()];
     for (let i = 0; i < 4 && !ctl.signal.aborted; i++) {
       const body = JSON.stringify({ subscribeType: 1, timestamp: Date.now(), accounts });
-      const r = await fetch('https://events-api.webull.com/subscribe/sse', { method: 'POST', headers: webullEventsHeaders(body), body, signal: ctl.signal, cache: 'no-store' });
-      if (r.ok && r.body) { up = r; break; }
-      why = `${r.status} ${(await r.text().catch(() => '')).slice(0, 160)}`;
+      // HTTP/2 only (lib/webull webullEventsSubscribe): a plain fetch got 464 on every try 10-14 Dec 2026.
+      const r = await webullEventsSubscribe(body, ctl.signal);
+      if (r.status === 200 && r.body) { up = { body: r.body }; console.log('[wb/stream] subscribed'); break; }
+      why = `${r.status} ${r.text.slice(0, 160)}`;
       console.warn('[wb/stream] subscribe', why);
       if (r.status !== 429) break;
       await new Promise(res => setTimeout(res, 1500 * (i + 1)));   // the last subscription is still closing

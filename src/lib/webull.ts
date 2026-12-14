@@ -16,6 +16,7 @@
 // futures do not and are not wrapped here.
 
 import { createHash, createHmac, randomUUID } from 'crypto';
+import { connect as h2connect } from 'http2';
 
 const HOST = 'api.webull.com';
 const VERSION = 'v3';
@@ -126,6 +127,48 @@ export function webullEventsHeaders(bodyText: string): Record<string, string> {
   const stringToSign = pyQuote(`${sorted}&${createHash('sha256').update(bodyText).digest('hex')}`);
   const signature = createHmac('sha256', `${appSecret}&`).update(stringToSign).digest('base64');
   return { ...signHeaders, 'x-signature': signature, 'X-Request-Id': randomUUID(), 'Content-Type': 'application/json', Accept: 'text/event-stream', 'User-Agent': 'ctt-dashboard' };
+}
+
+/* The trade-events subscription over HTTP/2 (owner, 14 Dec 2026: "build the live stream"). events-api.webull.com only takes HTTP/2:
+   Webull's own SDK opens it with httpx http2=True, and a plain fetch (HTTP/1.1) got the load balancer's 464 "incompatible protocol"
+   on every try since 10 Dec. Node's fetch can't speak HTTP/2, so this uses node:http2. Same signed headers and JSON body as before.
+   Resolves once Webull answers: status, and on 200 the event stream as a web ReadableStream. Aborting `signal` closes it all. */
+export function webullEventsSubscribe(bodyText: string, signal: AbortSignal, timeoutMs = 10_000): Promise<{ status: number; body: ReadableStream<Uint8Array> | null; text: string }> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const session = h2connect('https://events-api.webull.com');
+    const done = (e?: Error) => { try { session.close(); } catch { /* closed */ } if (e && !settled) { settled = true; reject(e); } };
+    session.on('error', e => done(e));
+    const h = Object.fromEntries(Object.entries(webullEventsHeaders(bodyText)).map(([k, v]) => [k.toLowerCase(), v]));
+    const req = session.request({ ':method': 'POST', ':path': '/subscribe/sse', ...h });
+    const timer = setTimeout(() => { if (!settled) { req.close(); done(new Error('Webull events: no answer in time')); } }, timeoutMs);
+    const onAbort = () => { req.close(); done(); };
+    if (signal.aborted) { clearTimeout(timer); onAbort(); reject(new Error('aborted')); return; }
+    signal.addEventListener('abort', onAbort, { once: true });
+    req.on('error', e => { clearTimeout(timer); done(e); });
+    req.on('response', head => {
+      clearTimeout(timer);
+      const status = Number(head[':status'] ?? 0);
+      if (status !== 200) {
+        let t = '';
+        req.setEncoding('utf8');
+        req.on('data', (c: string) => { if (t.length < 400) t += c; });
+        req.on('end', () => { settled = true; done(); resolve({ status, body: null, text: t }); });
+        return;
+      }
+      settled = true;
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          req.on('data', (chunk: Buffer) => { try { c.enqueue(new Uint8Array(chunk)); } catch { /* reader gone */ } });
+          req.on('end', () => { try { c.close(); } catch { /* closed */ } done(); });
+          req.on('close', () => { try { c.close(); } catch { /* closed */ } done(); });
+        },
+        cancel() { req.close(); done(); },
+      });
+      resolve({ status, body, text: '' });
+    });
+    req.end(bodyText);
+  });
 }
 
 export async function webullGet<T = any>(uri: string, query: Record<string, string>, timeoutMs = 8000): Promise<T> {
