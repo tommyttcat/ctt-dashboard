@@ -547,8 +547,8 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
                     <button onClick={() => onPick?.(p.symbol)} title={`Chart ${p.symbol}`} className="text-left hover:underline">{p.symbol}</button>
                     <span title={p.value != null ? `Market value ${money(Math.abs(p.value), 0)}` : undefined}>{(p.qty ?? 0) < 0 ? 'S' : 'L'} {Math.abs(p.qty ?? 0).toLocaleString()}</span>
                     <span>{p.avg != null ? `@ ${p.avg.toFixed(2)}` : ''}</span>
-                    {/* The position's dollar value at the live price (owner, 14 Dec 2026: "this needs to show $ amount of position"). */}
-                    <span>{(() => { const v = p.value ?? (p.avg != null && p.qty ? p.avg * p.qty : null); return v != null ? money(Math.abs(v), 0) : ''; })()}</span>
+                    {/* The position's dollar value at the live price, in orange (owner, 14 Dec 2026: "this needs to show $ amount of position", "make that amount orange"). */}
+                    <span className="text-[var(--warn)]">{(() => { const v = p.value ?? (p.avg != null && p.qty ? p.avg * p.qty : null); return v != null ? money(Math.abs(v), 0) : ''; })()}</span>
                     <span style={{ color: tone(p.pl) }} title={p.plPct != null ? `${p.plPct >= 0 ? '+' : ''}${p.plPct.toFixed(1)}%` : undefined}>{p.pl != null ? money(p.pl) : ''}</span>
                     {l.onClose ? <button disabled={closing.has(busyK)} onClick={l.onClose} title={`Close ${p.symbol} (⇧F): cancel its open orders and flatten the position`} aria-label={`Close ${p.symbol}`}
                       // A × like the open-orders row (owner, 14 Dec 2026): the word "Close" pushed past the panel's edge.
