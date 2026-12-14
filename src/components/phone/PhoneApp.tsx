@@ -249,7 +249,7 @@ export default function PhoneApp() {
   /** A broker's positions and orders: the Trades tab's copy for the one it shows (unless `fresh`), else a read. */
   const book = async (b: BrokerId, fresh: boolean): Promise<BrokerState> => {
     if (b === getBroker() && !fresh) return brk.current;
-    const j = await brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+    const j = await brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }, true).then(x => (x.ok ? x.json() : null)).catch(() => null);
     return { positions: (j?.positions ?? []) as BrokerState['positions'], orders: (j?.orders ?? []) as BrokerState['orders'] };
   };
   const tagOf = (b: BrokerId) => (hotTargets().length > 1 ? `${b === 'wb' ? 'WB' : 'TS'} ` : '');

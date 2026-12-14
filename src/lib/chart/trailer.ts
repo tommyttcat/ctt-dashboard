@@ -42,7 +42,7 @@ const refresh = () => { window.dispatchEvent(new Event('ctt-broker-refresh')); s
 async function one(t: Trail): Promise<void> {
   const now = Date.now();
   const [snapR, barR] = await Promise.all([
-    brokerFetch(bq('/api/admin/broker', t.b ?? 'ts'), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null),
+    brokerFetch(bq('/api/admin/broker', t.b ?? 'ts'), { cache: 'no-store' }, true).then(r => (r.ok ? r.json() : null)).catch(() => null),
     fetch(`/api/admin/chart/bars?s=${encodeURIComponent(t.s)}&tf=${t.tf}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null),
   ]);
   const k = tk(t), who = t.b === 'wb' ? `${t.s} (WB)` : t.s;

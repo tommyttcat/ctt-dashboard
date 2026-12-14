@@ -42,16 +42,26 @@ export function bq(url: string, b: BrokerId = cur): string {
    - an order (any non-GET) goes at once, and marks Webull busy until it answers;
    - a read waits while an order is in flight, and keeps 2 s after the last read, so one slot is always left for an order;
    - reads of the same URL asked for while one is waiting share its answer.
+   - `priority` (the read just before an order: ⇧P, the phone's buttons, a trailing step) skips the 2 s spacing — it waits only for
+     an order already in flight (owner, 14 Dec 2026: "still slow": ⇧P in Both mode sat up to 2 s in this queue before sending);
+   - an order counts as a read when it answers (its server side read the account), so the panel's next read waits 2 s after it.
    TradeStation calls pass straight through. One browser tab only (other tabs keep their own). */
 const isWbUrl = (u: string) => /[?&]b=wb(?:&|$)/.test(u);
 let wbBusy = 0, wbReadAt = 0;
 const wbWaiting = new Map<string, Promise<Response>>();
 const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
-export function brokerFetch(url: string, init?: RequestInit): Promise<Response> {
+export function brokerFetch(url: string, init?: RequestInit, priority = false): Promise<Response> {
   if (!isWbUrl(url)) return fetch(url, init);
   if ((init?.method ?? 'GET').toUpperCase() !== 'GET') {
     wbBusy++;
-    return fetch(url, init).finally(() => { wbBusy--; });
+    return fetch(url, init).finally(() => { wbBusy--; wbReadAt = Date.now(); });
+  }
+  if (priority) {
+    return (async () => {
+      while (wbBusy) await pause(150);
+      wbReadAt = Date.now();
+      return fetch(url, init);
+    })();
   }
   const had = wbWaiting.get(url);
   if (had) return had.then(r => r.clone());

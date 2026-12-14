@@ -795,7 +795,7 @@ export default function CttChart() {
     for (const b of targets) {
       let held = b === shown ? posRef.current.find(x => x.symbol === sym) : undefined, orders = b === shown ? ordRef.current : [];
       if ((!held || b !== shown) && !fixture) {   // just bought (the panel's copy is up to 15 s old), or the other broker: ask it
-        const fresh = await brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+        const fresh = await brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }, true).then(x => (x.ok ? x.json() : null)).catch(() => null);
         held = ((fresh?.positions ?? []) as BusPos[]).find(x => x.symbol === sym);
         if (Array.isArray(fresh?.orders)) { orders = fresh.orders as BusOrder[]; if (b === shown) ordRef.current = orders; }
         if (piRef.current?.sym !== sym) { setFlash('Ticker changed — not sent'); return; }

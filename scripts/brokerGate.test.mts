@@ -30,3 +30,22 @@ assert.ok(reads[1].at >= order.at + 600, 'no read while the order is out');
 await new Promise(r => setTimeout(r, 2100)); await brokerFetch(R);
 assert.equal(calls.filter(x => x.url === R).length, 3, 'a later read goes out again');
 console.log('brokerGate ok');
+// A priority read (just before an order) skips the 2 s spacing, but still waits for an order in flight.
+{
+  calls.length = 0;
+  await brokerFetch(R);                                   // a normal read now
+  const o2 = brokerFetch(H, { method: 'POST', body: '{}' });
+  const pr = brokerFetch(R, undefined, true);             // asked while the order is out
+  await Promise.all([o2, pr]);
+  const at = (m: string, i = 0) => calls.filter(x => x.method === m)[i].at;
+  const prAt = calls.filter(x => x.method === 'GET')[1].at, postAt = at('POST');
+  assert.ok(prAt >= postAt + 590, 'priority read waits for the order');
+  assert.ok(prAt - calls.filter(x => x.method === 'GET')[0].at < 1500, 'but not the 2 s spacing');
+  // After an order answers, a normal read waits 2 s from then.
+  const o3Done = brokerFetch(H, { method: 'POST', body: '{}' }).then(() => Date.now() - t0);
+  const doneAt = await o3Done;
+  await brokerFetch(R + '&y=1');
+  const last = calls[calls.length - 1];
+  assert.ok(last.at - doneAt >= 1990, 'normal read 2 s after the order answered');
+  console.log('brokerGate priority ok');
+}

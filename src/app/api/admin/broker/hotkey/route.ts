@@ -34,7 +34,9 @@ export async function POST(req: NextRequest) {
   const b = await req.json().catch(() => ({}));
   // ?b=wb — the tab is on Webull (owner, 10 Dec 2026). Real money; lib/broker/wbBroker.
   if (req.nextUrl.searchParams.get('b') === 'wb') {
+    const t0 = Date.now();
     const r = await wbHotkey(b ?? {});
+    console.log('[wb/time]', String(b?.intent ?? ''), String(b?.symbol ?? ''), `${Date.now() - t0} ms`, r.ok ? 'sent' : 'refused');   // owner, 14 Dec 2026: "webull is still slow"
     if (r.ok && b?.smart) await logSmartStop(b, 'webull');
     return out(r.message, r.ok, r.ok ? 200 : 409);
   }
