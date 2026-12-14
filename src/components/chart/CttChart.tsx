@@ -409,7 +409,9 @@ export default function CttChart() {
   /* The tab on screen picks the broker every order goes to (lib/chart/brokerSel). News keeps the last chart tab's. */
   const tabBroker: TabBroker = tabs.find(t => t.id === tabId)?.broker ?? 'ts';
   useEffect(() => { if (tabId) setTabBroker(tabBroker); }, [tabId, tabBroker]);
+  const [flipN, setFlipN] = useState(0);   // each pick restarts the minute below, even the same account again
   const pickBroker = useCallback((b: TabBroker) => {
+    setFlipN(n => n + 1);
     setTabs(ts => ts.map(t => (t.id === tabId ? { ...t, broker: b } : t))); setTabBroker(b);
     try { localStorage.setItem(PICKS_KEY, JSON.stringify({ ...brokerPicks(), [tabId]: b })); } catch { /* storage off */ }
     // An open ⇧Q entry follows the flip (owner, 14 Dec 2026: "everything account related needs to change immediately including shift Q").
@@ -417,6 +419,17 @@ export default function CttChart() {
   }, [tabId]);
   const pickRef = useRef(pickBroker);   // the Ctrl-1 / Ctrl-2 listener sees the latest
   useEffect(() => { pickRef.current = pickBroker; }, [pickBroker]);
+  /* TS+WB is home (owner, 14 Dec 2026: "if a minute goes by and it's on ctrl 1 or 2, change it to CTRL 3"): a tab on one account goes
+     back to both 60 s after the flip; each Ctrl-1 / Ctrl-2 starts the minute again. */
+  useEffect(() => {
+    if (!tabId || tabBroker === 'both') return;
+    const t = setTimeout(() => {
+      pickRef.current('both');
+      const q = (x: BrokerId) => Number(getQty(winRef.current, x) || 0).toLocaleString();
+      setFlash(`TS+WB - ${q('ts')} / ${q('wb')}`);
+    }, 60_000);
+    return () => clearTimeout(t);
+  }, [tabId, tabBroker, flipN]);
   /* Ctrl-1 TradeStation, Ctrl-2 Webull for this chart tab (owner, 10 Dec 2026; was ⇧1 / ⇧2 the same day). Its own listener in the
      capture phase, ahead of every other key handler on the page, from any box; by key position (e.code). Also Ctrl + numpad 1/2. */
   useEffect(() => {
