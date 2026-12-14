@@ -55,21 +55,25 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   /* The broker this tab trades (lib/chart/brokerSel). A switch starts the panel over: nothing of one account may show on the other. */
   const broker = useSyncExternalStore(subscribeBroker, getBroker, serverBroker);
   const tabB = useSyncExternalStore(subscribeBroker, getTabBroker, serverTabBroker), both = tabB === 'both';
-  /* Both mode: the panel is TradeStation's; Webull's positions show on one line under the header, read every 15 s (paused while the
-     tab is hidden). Cost: one Webull account read per 15 s while a Both tab is open; no KV; owner only. */
-  const [wbSide, setWbSide] = useState<{ equity: number | null; tail: string | null; pos: { symbol: string; qty: number; avg: number | null; pl: number | null }[] } | null>(null);
+  /* The other account's positions, listed under this one's whichever account the tab shows (owner, 14 Dec 2026: "if both accounts
+     have trades they need to be listed at all times"; before, only Both mode read Webull). Read every 15 s, paused while the tab is
+     hidden. Cost: one read of the other account per 15 s per open TapeDeck tab (Webull's skips open orders); no KV beyond the
+     sign-in token; owner only, flat in users. */
+  const other: BrokerId = !both && broker === 'wb' ? 'ts' : 'wb';
+  type SidePos = { symbol: string; qty: number; avg: number | null; pl: number | null };
+  const [wbSide, setWbSide] = useState<{ b: BrokerId; equity: number | null; tail: string | null; pos: SidePos[]; orders: Ord[] } | null>(null);
   useEffect(() => {
-    if (!both || fixture) return;
-    let on = true;
-    const load = () => brokerFetch(bq('/api/admin/broker?lite=1', 'wb'), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
-      if (on && j?.account) setWbSide({ equity: j.account.equity ?? null, tail: j.acctTail ?? null, pos: (j.positions ?? []) as { symbol: string; qty: number; avg: number | null; pl: number | null }[] });
+    if (fixture) return;
+    let on = true;   // a read of the account the tab now shows is ignored below (sideB), so nothing needs clearing here
+    const load = () => brokerFetch(bq(other === 'wb' ? '/api/admin/broker?lite=1' : '/api/admin/broker', other), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
+      if (on && j?.account) setWbSide({ b: other, equity: j.account.equity ?? null, tail: j.acctTail ?? null, pos: (j.positions ?? []) as SidePos[], orders: (j.orders ?? []) as Ord[] });
     }).catch(() => {});
     load();
     const stop = poll(load, 15_000);
     const now = () => { setTimeout(load, 2500); };   // after a hotkey order (CttChart dispatches ctt-broker-refresh)
     window.addEventListener('ctt-broker-refresh', now);
     return () => { on = false; stop(); window.removeEventListener('ctt-broker-refresh', now); };
-  }, [both, fixture]);
+  }, [other, fixture]);
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const [qty, setQty] = useState('');
   const [type, setType] = useState<OrderType>('limit');
@@ -333,7 +337,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     const here = p.symbol === sym;
                     /* Both mode (owner, 11 Dec 2026: "make the panel Close button flatten both"): this row is TradeStation's; Close also
                        flattens Webull's position in the same ticker, when it has one. */
-                    const wbPos = both ? wbSide?.pos.find(x => x.symbol === p.symbol && x.qty) : undefined;
+                    const wbPos = both && wbSide?.b === 'wb' ? wbSide.pos.find(x => x.symbol === p.symbol && x.qty) : undefined;
                     if (ask && !(await ask(`Close ${p.symbol}${wbPos ? ' at both' : ''}?`, [
                       [wbPos ? 'TS shares' : 'Shares', `${Math.abs(p.qty ?? 0)} ${(p.qty ?? 0) < 0 ? 'short' : 'long'}`],
                       ...(wbPos ? [['WB shares', `${Math.abs(wbPos.qty)} ${wbPos.qty < 0 ? 'short' : 'long'}`] as [string, string]] : both ? [['WB shares', 'none seen yet (Webull is read every 15 s); flattens whatever it holds'] as [string, string]] : []),
@@ -487,22 +491,25 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
           key: `a${raw?.symbol ?? ''}`, ...mine, equity: i ? null : money(a.equity, 0), p: raw ? tick(raw) : null, title: where,
           stop: raw ? orders.filter(o => o.symbol === raw.symbol) : [], onClose: raw ? () => { void closePos(raw); } : undefined,
         }));
-        if (both) {
-          const wbHeld = (wbSide?.pos ?? []).filter(x => x.qty);
-          (wbHeld.length ? wbHeld : [null]).forEach((x, i) => lines.push({
-            key: `w${x?.symbol ?? ''}`, tag: 'WB', color: 'text-[var(--warn)]', equity: i ? null : wbSide ? money(wbSide.equity, 0) : '…',
+        // The other account: always in Both mode (a "flat" line when it holds nothing); otherwise only while it holds a position.
+        const sideB = wbSide && wbSide.b !== (d.broker === 'webull' ? 'wb' : 'ts') ? wbSide : null;
+        const oHeld = (sideB?.pos ?? []).filter(x => x.qty);
+        const oName = other === 'wb' ? 'Webull' : 'TradeStation', oKey = other;
+        if (both || oHeld.length) {
+          (oHeld.length ? oHeld : [null]).forEach((x, i) => lines.push({
+            key: `w${x?.symbol ?? ''}`, tag: other === 'wb' ? 'WB' : 'TS', color: other === 'wb' ? 'text-[var(--warn)]' : 'text-[var(--accent)]', equity: i ? null : sideB ? money(sideB.equity, 0) : '…',
             p: x ? { symbol: x.symbol, qty: x.qty, side: x.qty < 0 ? 'short' : 'long', avg: x.avg, last: null, value: null, pl: x.pl, plPct: null, dayPl: null } : null,
-            title: 'Webull, read every 15 s. Close here flattens Webull only.', stop: [],
+            title: `${oName}, read every 15 s. Close here flattens ${oName} only.`, stop: x ? (sideB?.orders ?? []).filter(o => o.symbol === x.symbol) : [],
             onClose: x ? () => {
               void (async () => {
-                if (ask && !(await ask(`Close ${x.symbol} at Webull?`, [['Shares', `${Math.abs(x.qty)} ${x.qty < 0 ? 'short' : 'long'}`], ['Profit or loss', signed(x.pl)], ['Also', 'cancels its open orders'], ['Account', 'Webull LIVE']], 'Close it', true))) return;
-                setClosing(c => new Set(c).add(`wb:${x.symbol}`));
+                if (ask && !(await ask(`Close ${x.symbol} at ${oName}?`, [['Shares', `${Math.abs(x.qty)} ${x.qty < 0 ? 'short' : 'long'}`], ['Profit or loss', signed(x.pl)], ['Also', 'cancels its open orders'], ['Account', `${oName} LIVE`]], 'Close it', true))) return;
+                setClosing(c => new Set(c).add(`${oKey}:${x.symbol}`));
                 try {
-                  const r = await brokerFetch(bq('/api/admin/broker/hotkey', 'wb'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: x.symbol, intent: 'flatten', price: x.symbol === sym ? last : null }) });
+                  const r = await brokerFetch(bq('/api/admin/broker/hotkey', other), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: x.symbol, intent: 'flatten', price: x.symbol === sym ? last : null }) });
                   const j = await r.json().catch(() => ({}));
-                  setNote({ ok: r.ok, text: `WB: ${String(j.message || j.error || (r.ok ? 'Done' : `Refused (${r.status})`)).replace(/^WEBULL · /, '')}` });
+                  setNote({ ok: r.ok, text: `${other === 'wb' ? 'WB' : 'TS'}: ${String(j.message || j.error || (r.ok ? 'Done' : `Refused (${r.status})`)).replace(/^WEBULL · /, '')}` });
                   window.dispatchEvent(new Event('ctt-broker-refresh'));
-                } finally { setClosing(c => { const n = new Set(c); n.delete(`wb:${x.symbol}`); return n; }); }
+                } finally { setClosing(c => { const n = new Set(c); n.delete(`${oKey}:${x.symbol}`); return n; }); }
               })();
             } : undefined,
           }));
@@ -510,18 +517,18 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
         return <>
           <div className={`shrink-0 grid ${ask ? 'grid-cols-[repeat(7,auto)_1fr]' : 'grid-cols-[repeat(8,auto)_1fr]'} gap-x-1.5 gap-y-1 overflow-x-auto text-[12px] text-[var(--text)] tabular-nums whitespace-nowrap`}>
             {lines.map(l => {
-              const p = l.p, here = p?.symbol === sym, busyK = l.tag === 'WB' && both ? `wb:${p?.symbol}` : p?.symbol ?? '';
+              const p = l.p, busyK = l.key.startsWith('w') ? `${other}:${p?.symbol}` : p?.symbol ?? '';
               const st = l.stop.find(o => o.type === 'stop' || o.type === 'stop_limit') ?? l.stop[0];
               return (
                 <div key={l.key} title={l.title} className="col-span-full grid grid-cols-subgrid items-center rounded bg-[var(--raise)] px-1.5 py-0.5">
                   <span className={`font-medium ${l.color}`}>{l.equity != null ? l.tag : ''}</span>
                   {!ask && <span className="text-right">{l.equity ?? ''}</span>}
                   {p ? <>
-                    <button onClick={() => onPick?.(p.symbol)} title={`Chart ${p.symbol}`} className={`text-left hover:underline ${here ? 'text-[var(--accent)]' : ''}`}>{p.symbol}</button>
+                    <button onClick={() => onPick?.(p.symbol)} title={`Chart ${p.symbol}`} className="text-left hover:underline">{p.symbol}</button>
                     <span className="text-right" title={p.value != null ? `Market value ${money(Math.abs(p.value), 0)}` : undefined}>{(p.qty ?? 0) < 0 ? 'S' : 'L'} {Math.abs(p.qty ?? 0).toLocaleString()}</span>
                     <span className="text-right">{p.avg != null ? `@ ${p.avg.toFixed(2)}` : ''}</span>
                     <span className="text-right" style={{ color: tone(p.pl) }} title={p.plPct != null ? `${p.plPct >= 0 ? '+' : ''}${p.plPct.toFixed(1)}%` : undefined}>{p.pl != null ? money(p.pl) : ''}</span>
-                    <span className={p.pending || p.closing ? 'text-[var(--warn)]' : st?.status === 'pending_cancel' ? 'text-[var(--down)]' : st && (st.type === 'stop' || st.type === 'stop_limit') ? 'text-[var(--warn)]' : 'text-[var(--muted)]'}
+                    <span /* one colour like the Both lines (owner, 14 Dec 2026): only the tag and P&L are coloured; a stop being cancelled still shows red */ className={st?.status === 'pending_cancel' && !(p.pending || p.closing) ? 'text-[var(--down)]' : ''}
                       title={l.stop.map(o => `${o.side === 'buy' ? 'Buy' : 'Sell'} ${(o.qty ?? 0) - (o.filled ?? 0)} ${o.type.replace('_', ' ')}${o.stop != null ? ` ${o.stop.toFixed(2)}` : ''}${o.limit != null ? ` limit ${o.limit.toFixed(2)}` : ''}${o.status === 'pending_cancel' ? ' — stuck cancelling, holds the shares' : ''}`).join('\n') || undefined}>
                       {p.pending || p.closing ? 'posting' : st ? `${st.type === 'stop' || st.type === 'stop_limit' ? '' : st.side === 'buy' ? 'Buy ' : 'Sell '}${(st.stop ?? st.limit)?.toFixed(2) ?? ''}${l.stop.length > 1 ? ` +${l.stop.length - 1}` : ''}${st.status === 'pending_cancel' ? ' ⚠' : ''}` : ''}
                     </span>
