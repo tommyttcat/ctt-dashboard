@@ -127,7 +127,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   /* Switching TS ⇄ WB (owner, 14 Dec 2026: "there's lag when I swing from TS to WB ... the display of the order"): the last read of
      each account is kept, shown the moment the tab switches back (if under 30 s old), and the first read after the switch skips
      the Webull spacing queue (brokerFetch priority) instead of waiting behind the Both-mode reads. */
-  const lastRead = useRef<Partial<Record<BrokerId, { j: Data; at: number }>>>({}), jumpQueue = useRef(false);
+  const lastRead = useRef<Partial<Record<BrokerId, { j: Data; at: number }>>>({}), jumpQueue = useRef(false), retryLeft = useRef(0), loadRef = useRef<() => void>(() => {});
   const load = useCallback(() => {
     if (fixture) return;
     const began = Date.now(), seq = ++seqRef.current.sent;
@@ -137,7 +137,12 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       // Reads overlap after an order: an older answer arriving last must not undo a newer one.
       if (seq < seqRef.current.shown || b !== getBroker()) return;   // or the tab moved to the other broker meanwhile
       // Webull allows 2 account reads per 2 s: a refused read keeps what is on screen rather than blanking the panel.
-      if (b === 'wb' && !raw.account && dRef.current?.account) { console.warn('[wb] read refused', raw.error); return; }
+      if (b === 'wb' && !raw.account && (dRef.current?.account || pri)) {
+        console.warn('[wb] read refused', raw.error);
+        // Just switched to Webull and refused: try again in 0.7 s (up to 4 times) rather than wait for the 15 s refresh.
+        if (pri && retryLeft.current-- > 0) { jumpQueue.current = true; setTimeout(() => loadRef.current(), 700); }
+        return;
+      }
       seqRef.current.shown = seq;
       let j = raw;
       if (raw.account && raw.positions) {
@@ -167,11 +172,11 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     shownBroker.current = broker;
     seqRef.current.shown = seqRef.current.sent;
     exitLag.current = null; fills.current = null; stops.current = null; streamQ.current.clear(); sig.current = ''; dRef.current = undefined; restRef.current = null;
-    jumpQueue.current = true;
+    jumpQueue.current = true; retryLeft.current = 4;
     // The saved read is drawn as it was (no fill / stop-move sounds from it: those watches start again from the fresh read).
     const kept = lastRead.current[broker];
     if (kept && Date.now() - kept.at < 30_000) {
-      restRef.current = kept.j; setD(kept.j);
+      restRef.current = kept.j; dRef.current = kept.j; setD(kept.j);
       publishBroker({ orders: kept.j.orders ?? [], positions: kept.j.positions ?? [] });
       publishAcct(`${brokerLabel(kept.j)}${kept.j.acctTail ? ` ··${kept.j.acctTail}` : ''}`);
     } else { publishBroker({ orders: [], positions: [] }); publishAcct(''); setD(null); }
@@ -199,6 +204,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     next();
   }, [fixture, load, broker]);
   useEffect(() => () => { if (burst.current?.t) clearTimeout(burst.current.t); burst.current = null; if (expectT.current) clearTimeout(expectT.current); }, []);
+  useEffect(() => { loadRef.current = load; }, [load]);
   useEffect(() => { load(); return poll(load, 15_000); }, [load]);
   /* Each held stock's last price, once a second, in the charts' one shared request: the positions' value and profit move with
      it (owner, 3 Dec 2026: "slow at updating"); the broker's own figures come every 15 s. */
