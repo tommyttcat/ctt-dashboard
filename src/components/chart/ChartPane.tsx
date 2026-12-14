@@ -52,7 +52,7 @@ import { RESAMPLED, resampleIntraday, bucketStart, clockText, secondsLeft } from
 import { getMarketDay } from '@/lib/marketCalendar';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
-import { EM_SYMS, expectedMove, emCell } from '@/lib/chart/expectedMove';
+import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { amdDays, type AmdDay } from '@/lib/chart/amd';
 import { useMkm } from './useMkm';
 import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
@@ -670,11 +670,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const mkmTf = useMkm(toggles.vpci && !fixture && (!phone || marketSym), TF_MIN[tf]);
   const shownCells = useMemo(() => {
     if (!vpciOut) return [];
-    const e = em ? [emCell(em)] : [];   // EM: how much of today's expected move is used (owner, 11 Dec 2026)
-    if (marketSym) return [...marketCells(vpciOut.cells, { quotes: mktQuotes, mkm: mkmTf ?? mkm, nh: hl.nh, nl: hl.nl }), ...e];
+    // No EM cell (owner, 14 Dec 2026: "maybe just have the lines on the chart"); the EM+ / EM− lines stay.
+    if (marketSym) return marketCells(vpciOut.cells, { quotes: mktQuotes, mkm: mkmTf ?? mkm, nh: hl.nh, nl: hl.nl });
     const m = mkmCell(mkmTf ?? mkm);
-    return [...vpciOut.cells, ...(m ? [m] : []), ...e];
-  }, [vpciOut, marketSym, mktQuotes, mkm, mkmTf, hl, em]);
+    return [...vpciOut.cells, ...(m ? [m] : [])];
+  }, [vpciOut, marketSym, mktQuotes, mkm, mkmTf, hl]);
 
   // CTT BDRD Full V1.4 (lib/chart/bdrd): base + MTF Buy / Red dots and levels.
   const bdrdOut = useMemo<BdrdResult | null>(() => {
