@@ -172,8 +172,30 @@ async function get(uri: string, q: Row = {}, retries = RETRY): Promise<unknown> 
 /** Every stock position now (one read, retried on 429): the trade-events stream's starting book. */
 export async function wbHeld() { return wbPositions(await get('/trading/assets/positions/list')); }
 export async function wbPosition(sym: string): Promise<{ qty: number; avg: number | null }> {
-  const p = wbPositions(await get('/trading/assets/positions/list')).find(x => x.symbol === sym);
+  const all = wbPositions(await get('/trading/assets/positions/list'));
+  keepPositions(all);
+  const p = all.find(x => x.symbol === sym);
   return { qty: p?.qty ?? 0, avg: p?.avg ?? null };
+}
+/* The last positions any read saw, in KV (owner, 14 Dec 2026: "just fix it"). A BUY needs the position only to stop it from buying
+   more than a short: when Webull refuses the read (its 2-per-2-s limit, shared with every panel read), the buy goes out on this
+   instead of waiting 0.6 s per retry. Short, or nothing under a minute old → the full read with retries, as before. */
+const POS_KEY = 'wb_positions_v1';
+function keepPositions(all: { symbol: string; qty: number }[]) {
+  void kv.set(POS_KEY, { at: Date.now(), pos: all.map(p => ({ symbol: p.symbol, qty: p.qty })) }, { ex: 3600 }).catch(() => {});
+}
+async function wbPositionForBuy(sym: string): Promise<{ qty: number; avg: number | null }> {
+  try {
+    const all = wbPositions(await get('/trading/assets/positions/list', {}, 0));
+    keepPositions(all);
+    const p = all.find(x => x.symbol === sym);
+    return { qty: p?.qty ?? 0, avg: p?.avg ?? null };
+  } catch {
+    const kept = await kv.get<{ at: number; pos: { symbol: string; qty: number }[] }>(POS_KEY).catch(() => null);
+    const q = kept && Date.now() - kept.at < 60_000 ? kept.pos.find(x => x.symbol === sym)?.qty ?? 0 : null;
+    if (q != null && q >= 0) { console.log('[wb/time] buy', sym, 'position from the last read', `${Math.round((Date.now() - kept!.at) / 1000)} s old`); return { qty: q, avg: null }; }
+    return wbPosition(sym);
+  }
 }
 async function openOrders(sym?: string): Promise<TsOrder[]> {
   const list = wbOrders(await get('/trading/orders/open-orders/list'));
@@ -238,7 +260,7 @@ export async function wbSnapshot(opts: { orders?: boolean } = {}) {
   return {
     configured: true, broker: 'webull', env: 'live', paper: false, maxOrderUsd: maxUsd(), acctTail: tailMem,
     account: { equity, lastEquity: equity != null && today != null ? equity - today : null, cash: num(b.total_cash_balance), buyingPower: num(usd.day_buying_power ?? usd.buying_power), status: null, blocked: false },
-    positions: wbPositions(pos), orders: wbOrders(ord), fills: [],
+    positions: (() => { const all = wbPositions(pos); keepPositions(all); return all; })(), orders: wbOrders(ord), fills: [],
   };
 }
 
@@ -270,7 +292,7 @@ export async function wbHotkey(b: Row): Promise<{ ok: boolean; message: string }
   try {
     const last = Number(b.price);
     const marketClose = intent === 'flatten' && rth;
-    const [ref, pos, working] = await Promise.all([marketClose ? null : lastPrice(sym), wbPosition(sym), intent === 'flatten' ? openOrders(sym) : null]);
+    const [ref, pos, working] = await Promise.all([marketClose ? null : lastPrice(sym), intent === 'buy' ? wbPositionForBuy(sym) : wbPosition(sym), intent === 'flatten' ? openOrders(sym) : null]);
     if (!marketClose) {
       if (!(Number.isFinite(last) && last > 0)) return no(`No chart price for ${sym} — not sent`);
       if (!ref) return no(`Couldn't confirm ${sym}'s price with Webull — not sent`);
