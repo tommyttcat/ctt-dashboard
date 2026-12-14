@@ -195,6 +195,9 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
      Up to 6 extra reads over 8 s per order, stopping at the first change; the position stream also opens for 20 s (expecting). */
   const [expecting, setExpecting] = useState(false);
   const expectT = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /* Webull's order-events stream is open (owner, 14 Dec 2026: "cut them"): fills and cancels arrive by themselves, so an order needs
+     one read (its new order line; Webull sends no event for a placed order), not a burst. Webull refused the burst's reads (2 / 2 s). */
+  const wbLive = useRef(false);
   const kick = useCallback(() => {
     if (fixture) return;
     setExpecting(true);
@@ -202,7 +205,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     expectT.current = setTimeout(() => setExpecting(false), 20_000);
     if (burst.current) { burst.current.until = Date.now() + 8_000; return; }   // already looking: just look a little longer
     const b = burst.current = { base: sig.current, until: Date.now() + 8_000, t: null as ReturnType<typeof setTimeout> | null };
-    const gaps = broker === 'wb' ? [2500, 2500, 3000] : [400, 600, 1000, 1500, 2000, 2500];   // Webull: 2 reads / 2 s
+    const gaps = broker === 'wb' ? (wbLive.current ? [1200] : [2500, 2500, 3000]) : [400, 600, 1000, 1500, 2000, 2500];   // Webull: 2 reads / 2 s
     let i = 0;
     const next = () => {
       if (burst.current !== b) return;
@@ -239,6 +242,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     const open = () => {
       if (es || (document.hidden && !lead) || fails > 5 || lock.signal.aborted) return;
       es = new EventSource(bq('/api/admin/broker/stream', sb));
+      es.onopen = () => { if (sb === 'wb') wbLive.current = true; };   // the route answers 200 only once Webull accepted the subscription
       es.onmessage = e => {
         let p: LivePos;
         try { p = JSON.parse(e.data as string); } catch { return; }
@@ -254,14 +258,14 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
           if (sq !== base && had?.qty !== sq) { streamQ.current.set(p.symbol, { qty: sq, base, avg: p.avg ?? had?.avg ?? null, at: Date.now() }); show(rest, Date.now()); }
           else if (sq === base && had) { streamQ.current.delete(p.symbol); show(rest, Date.now()); }
         }
-        if (f || p.gone) { load(); kick(); }   // a stop that hit: the panel and the chart's lines catch up now, not in 15 s
+        if (f || p.gone) { load(); if (!(sb === 'wb' && wbLive.current)) kick(); }   // a stop that hit: the panel and the chart's lines catch up now, not in 15 s
         if (p.gone) return;
         if (p.pl != null) publishPl(p.symbol, p.pl);
         if (p.last != null) setTicks(prev => ({ ...prev, [p.symbol]: { p: p.last as number, at: Date.now(), tsAt: Date.now() } }));
       };
-      es.onerror = () => { fails++; if (es?.readyState === EventSource.CLOSED || fails > 5) { es?.close(); es = null; } };
+      es.onerror = () => { if (sb === 'wb') wbLive.current = false; fails++; if (es?.readyState === EventSource.CLOSED || fails > 5) { es?.close(); es = null; } };
     };
-    const close = () => { es?.close(); es = null; };
+    const close = () => { es?.close(); es = null; if (sb === 'wb') wbLive.current = false; };
     const vis = () => { if (document.hidden) { if (!lead) close(); } else { fails = 0; open(); } };
     open();
     document.addEventListener('visibilitychange', vis);
@@ -274,10 +278,11 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   /* ⇧L limit mode (ctt_trade_limit), flipped by CttChart's hotkey or the chip below. */
   const [limitMode, setLimitMode] = useState(() => typeof window !== 'undefined' && localStorage.getItem('ctt_trade_limit') === '1');
   useEffect(() => {
-    const on = (e: Event) => { load(); if ((e as CustomEvent).detail !== 'prefs') kick(); setLimitMode(localStorage.getItem('ctt_trade_limit') === '1'); bumpQty(x => x + 1); };
+    // An order on Webull with its stream open: skip the read at the same moment (it collided with the order's own reads); kick's 1.2 s read draws it.
+    const on = (e: Event) => { const order = (e as CustomEvent).detail !== 'prefs'; if (!(order && broker === 'wb' && wbLive.current)) load(); if (order) kick(); setLimitMode(localStorage.getItem('ctt_trade_limit') === '1'); bumpQty(x => x + 1); };
     window.addEventListener('ctt-broker-refresh', on);
     return () => window.removeEventListener('ctt-broker-refresh', on);
-  }, [load, kick]);
+  }, [load, kick, broker]);
 
 
   useEffect(() => { if (wantSide) setSide(wantSide.side); }, [wantSide]);
