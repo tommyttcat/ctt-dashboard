@@ -1027,6 +1027,21 @@ export default function CttChart() {
     const up = (ev: PointerEvent) => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); keepTradeH(at(ev)); };
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
   };
+  /* Not dragged to a height (tradeH null): the panel never gets shorter in this session (owner, 14 Dec 2026: "this window slides when
+     flipping, should stay the same"). A Ctrl-1/2/3 flip changes what it holds for a moment (Loading, the TS+WB note, fewer rows) and
+     the column above jumped with it; it keeps the tallest height it has had, up to 85% of the column. */
+  const [tradeMin, setTradeMin] = useState(0);
+  useEffect(() => {
+    const host = ticketHost;
+    if (!host || tradeH != null || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      const cap = (host.parentElement?.getBoundingClientRect().height ?? window.innerHeight) * 0.85, h = Math.round(Math.min(cap, host.scrollHeight));
+      setTradeMin(m => (h > m + 1 ? h : m));
+    });
+    ro.observe(host);
+    for (const c of Array.from(host.children)) ro.observe(c);
+    return () => ro.disconnect();
+  }, [ticketHost, tradeH]);
   const drawings = pi?.drawings ?? [];
   const bz = rpi?.bdrdCluster?.some(r => r.role !== 'off') ? bdrdZones(rpi.bdrdCluster, rpi.bdrdBase ?? [], rpi.tf, rpi.last, rpi.today?.atr ?? null) : null;
   const bLevels = pi?.bLevels ?? [];
@@ -1477,7 +1492,7 @@ export default function CttChart() {
         {panelOpen && (
           <DockAside side="left" pinned={dockPin.right} onPin={() => setDockPin(p => ({ ...p, right: !p.right }))} widthCls="md:w-[340px]"
             className="md:order-1 border-t md:border-t-0 md:border-r border-[var(--line)]"
-            footer={<div ref={setTicketHost} style={tradeH != null ? { height: tradeH } : undefined} className="flex shrink-0 flex-col bg-[var(--panel)] text-[12px] leading-[1.55] empty:hidden md:max-h-[85%]" />}>
+            footer={<div ref={setTicketHost} style={tradeH != null ? { height: tradeH } : tradeMin ? { minHeight: tradeMin } : undefined} className="flex shrink-0 flex-col bg-[var(--panel)] text-[12px] leading-[1.55] empty:hidden md:max-h-[85%]" />}>
             {/* In the ATHI-on-top layouts these are tabs in the top row instead (owner, 2 Dec 2026). */}
             {topN(grid) !== 1 && <TodayEvents current={rSym} onPick={go} fixture={fixture} />}
             <Section title={<><span className={`text-[15px] tracking-normal ${theme === 'light' ? 'text-[var(--text)]' : 'text-white'}`}>{rSym}</span> today</>} clear>
