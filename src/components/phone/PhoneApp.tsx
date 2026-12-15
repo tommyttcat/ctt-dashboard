@@ -157,6 +157,7 @@ export default function PhoneApp() {
   const sq = squeeze(fl, pi?.volToday ?? null);
   const up = pi?.chg == null || pi.chg >= 0;
   const [tipKey, setTipKey] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);   // Scans · RS · Float · news: folded until tapped
   useEffect(() => { setTipKey(null); }, [sym, tab]);
   // QQQ: VPCI's Market Mobile (owner, 3 Dec 2026). SPY / QQQ add EM, how much of the expected move is used (owner, 11 Dec 2026).
   const vpciKeys = useMemo(() => { const k = isMarketSym(sym) ? MARKET_MOBILE : VPCI_KEYS; return EM_SYMS.has(sym.toUpperCase()) ? [...k, 'EM'] : k; }, [sym]);
@@ -414,7 +415,11 @@ export default function PhoneApp() {
                   ); })}
                 </div>
                 {tip && <p className="whitespace-pre-line bg-[var(--raise)] px-3 pb-2 text-[11px] leading-[1.5] text-[var(--muted)]">{tip.tip}</p>}
-                <div className="space-y-1 px-3 py-2 text-[13px]">
+                <button onClick={() => setMoreOpen(o => !o)} aria-expanded={moreOpen}
+                  className="flex w-full items-center justify-between px-3 py-1.5 text-[12px] text-[var(--muted)]">
+                  <span>Scans · RS · Float · News</span><span>{moreOpen ? '▾' : '▸'}</span>
+                </button>
+                {moreOpen && <div className="space-y-1 px-3 pb-2 text-[13px]">
                   <Line k="Scans" v={!pi?.ctx ? 'Loading…' : pi.ctx.hits.length === 0 ? 'Not on any list today' : pi.ctx.hits.map(h => `${h.label}${h.tier ? ` ${h.tier}` : ''} ${h.checks.filter(c => c[1]).length}/${h.checks.length}`).join(' · ')}
                     color={pi?.ctx?.hits[0]?.tier === 'green' ? 'var(--up)' : pi?.ctx?.hits[0]?.tier === 'yellow' ? 'var(--warn)' : undefined} />
                   <Line k="RS · Stage" v={<>{pi?.ctx?.rs ?? '—'} · <span style={{ color: pi?.stage ? stageHex(pi.stage.label) : undefined }}>{pi?.stage?.short || '—'}</span></>} />
@@ -423,7 +428,7 @@ export default function PhoneApp() {
                   {head && (head.url
                     ? <a href={head.url} target="_blank" rel="noopener noreferrer" className="block border-t border-[var(--line)] pt-1.5 text-[12px] leading-[1.4] line-clamp-2"><span className="text-[var(--muted)]">{ago(head.publishedUtc)} · </span>{head.title}</a>
                     : <p className="border-t border-[var(--line)] pt-1.5 text-[12px] leading-[1.4] line-clamp-2"><span className="text-[var(--muted)]">{ago(head.publishedUtc)} · </span>{head.title}</p>)}
-                </div>
+                </div>}
                 <div className="sticky bottom-0 flex items-center gap-1.5 bg-[var(--bg)] px-3 pb-1.5 pt-1">
                   {tradeOpen ? <>
                     <button onClick={() => pickBroker(tabB === 'ts' ? 'wb' : tabB === 'wb' ? 'both' : 'ts')} aria-label={`Trading at ${both ? 'TradeStation and Webull' : BROKER_NAME[broker]} — tap to switch`} title="TS → WB → TS+WB"
