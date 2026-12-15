@@ -38,3 +38,19 @@ assert.equal(n.length, 2); assert.match(closeBreakAdvice(n[1]), /up.*SOXL/);
 n = run([['SOXL', 31, Date.parse('2026-07-15T19:54:58Z')], ['SOXL', 30.6, Date.parse('2026-07-15T19:56:01Z')]]);
 assert.equal(n.length, 1);
 console.log('closeBreak: all pass');
+
+// Chart marks from Webull's 1-minute bars, 14-15 Dec 2026.
+import { readFileSync } from 'node:fs';
+import { closeBreakMarks } from '../src/lib/chart/closeBreak';
+const F = '/Users/thomas/.claude/projects/-Users-thomas-Documents-CTT/60181d52-fe50-4dee-a6ac-110222f81d29/tool-results/mcp-692266a4-1bf8-4c62-80cf-f468e318a0bb-get_stock_bars-1797368514715-3ycs1r.txt';
+let raw: { result: { symbol: string; result: { time: string; open: string; close: string }[] }[] } | null = null;
+try { raw = JSON.parse(readFileSync(F, 'utf8')); } catch { console.log('  (Webull sample not on this machine: skipped)'); }
+if (raw) {
+  for (const r of raw.result) {
+    const bars = r.result.map(x => ({ t: Date.parse(x.time.replace('+0000', 'Z')), o: +x.open, c: +x.close })).sort((a, b) => a.t - b.t);
+    const t0 = performance.now(), marks = closeBreakMarks(bars);
+    console.log(`  ${r.symbol}: ${bars.length} bars in ${(performance.now() - t0).toFixed(1)} ms ->`, marks.map(m => `${new Date(m.t).toISOString().slice(0, 16)} ${m.pct.toFixed(2)}% follow ${m.follow?.toFixed(2)}%`).join(' | '));
+    assert.ok(marks.some(m => new Date(m.t).toISOString().startsWith('2026-12-15T20:55')));
+  }
+}
+console.log('closeBreak marks: pass');

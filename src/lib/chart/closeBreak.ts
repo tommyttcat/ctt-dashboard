@@ -13,9 +13,9 @@ export const CLOSE_BREAK = { syms: ['SOXL', 'SOXS'] as const, minPct: 0.5, openA
 export interface CloseBreakNote { s: string; pct: number; from: number; to: number; at: number }
 
 /** ET calendar date and seconds since ET midnight. */
+const ET_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 export function etClock(ms: number): { day: string; sec: number } {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
-    .formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  const p = Object.fromEntries(ET_FMT.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
   return { day: `${p.year}-${p.month}-${p.day}`, sec: (+p.hour % 24) * 3600 + +p.minute * 60 + +p.second };
 }
 
@@ -42,4 +42,32 @@ export function stepCloseBreak(st: CloseBreakState, s: string, p: number, ms: nu
 export function closeBreakAdvice(n: CloseBreakNote): string {
   const soxlDown = n.s === 'SOXL' ? n.pct < 0 : n.pct > 0;
   return soxlDown ? 'Follow it down to 3:59 ET: SOXS, or sell SOXL' : 'Follow it up to 3:59 ET: SOXL, or sell SOXS';
+}
+
+/** The 3:55 ET minute on past days, for the chart marker (owner, 15 Dec 2026: "mark the 1:55 break on the chart too"). From
+ *  1-minute bars (t = bar start, ms): the 3:55 minute's move, and following it from the 3:56 open to the 3:59 close. */
+export interface CloseBreakMark { t: number; pct: number; follow: number | null; tip: string }
+export function closeBreakMarks(m1: { t: number; o: number; c: number }[], minPct = CLOSE_BREAK.minPct): CloseBreakMark[] {
+  const days = new Map<string, Map<number, { t: number; o: number; c: number }>>();
+  for (const b of m1) {
+    const { day, sec } = etClock(b.t), m = Math.floor(sec / 60);
+    if (m < 955 || m > 959) continue;
+    let d = days.get(day);
+    if (!d) { d = new Map(); days.set(day, d); }
+    d.set(m, b);
+  }
+  const out: CloseBreakMark[] = [];
+  for (const d of days.values()) {
+    const b = d.get(955);
+    if (!b || !(b.o > 0)) continue;
+    const pct = (b.c / b.o - 1) * 100;
+    if (Math.abs(pct) < minPct) continue;
+    const a = d.get(956), z = d.get(959);
+    const follow = a && z && a.o > 0 ? (pct > 0 ? 1 : -1) * (z.c / a.o - 1) * 100 : null;
+    const f = (x: number) => `${x > 0 ? '+' : ''}${x.toFixed(1)}%`;
+    out.push({ t: b.t, pct, follow, tip: `1:55 break (the 3:55 ET minute, 1:55 Mountain): ${f(pct)}`
+      + (follow == null ? '' : `\nFollowing it 3:56 → 3:59: ${f(follow)}`)
+      + `\n2026: following it was right 73%, +0.55% a trade (flat 2022-25); the next day reversed 12 of 18 moves of 1%+ · untested live` });
+  }
+  return out;
 }

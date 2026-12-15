@@ -55,6 +55,7 @@ import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { amdDays, type AmdDay } from '@/lib/chart/amd';
 import { bounceAreas, toThreeMin, type BounceArea } from '@/lib/chart/bounce';
+import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
 import { useMkm } from './useMkm';
 import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
 import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
@@ -69,6 +70,7 @@ import { getTrails, serverTrails, subscribeTrails } from '@/lib/chart/trailer';
    anchored at 9:30 ET (lib/chart/resample). */
 export type Tf = '1m' | '3m' | '5m' | '15m' | '45m' | '65m' | 'D' | 'W';
 export const TFS: Tf[] = ['1m', '3m', '5m', '15m', '45m', '65m', 'D', 'W'];   // 1m back 11 Dec 2026 (owner: "add 1 minute chart")
+const CLOSE_SYM = /^SOX[LS]$/;   // the 1:55 break was tested on SOXL / SOXS only
 export const TF_MIN: Record<Tf, number> = { '1m': 1, '3m': 3, '5m': 5, '15m': 15, '45m': 45, '65m': 65, D: 0, W: 0 };
 /** A stored timeframe the chart no longer offers → the nearest one it does. */
 export const tfOf = (t: unknown): Tf | null => (TFS.includes(t as Tf) ? (t as Tf) : t === '1h' ? '65m' : null);
@@ -101,10 +103,10 @@ export const RANGES: { label: string; tf: Tf; span: number | 'ytd' | 'all' }[] =
 export type Range = (typeof RANGES)[number];
 export const COMPARE_COLORS = ['#f5b94a', '#38bdf8', '#e879f9', '#a3e635'];
 
-export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean; amd: boolean; bounce: boolean };
+export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean; amd: boolean; bounce: boolean; closeBreak: boolean };
 /** Height of the desktop VPCI row under the chart (px). */
 const VPCI_STRIP_H = 38;
-export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true, amd: true, bounce: true };
+export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true, amd: true, bounce: true, closeBreak: true };
 
 /* 'stop': ⇧X, the next click sets a paper stop order's price (owner, 1 Dec 2026). */
 export type Tool = 'none' | 'alert' | 'stop' | DrawKind;
@@ -510,7 +512,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const [m5, setM5] = useState<Bar[]>([]);
   useEffect(() => {
     setM1([]); setM5([]);
-    if (!toggles.bdrd && !toggles.vpci) return;
+    if (!toggles.bdrd && !toggles.vpci && !(toggles.closeBreak && CLOSE_SYM.test(sym))) return;
     let stale = false;
     const load = () => {
       for (const [t, set] of [['1m', setM1], ['5m', setM5]] as const) {
@@ -523,7 +525,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     load();
     const stop = active && !fixture ? poll(load, pollMs.marketHours(60_000, 600_000)) : () => {};
     return () => { stale = true; stop(); };
-  }, [sym, tf, toggles.bdrd, toggles.vpci, active, fixture, bus]);
+  }, [sym, tf, toggles.bdrd, toggles.vpci, toggles.closeBreak, active, fixture, bus]);
 
   // Poll: the active pane at the old cadence, the others once a minute (Webull's 60/min is shared).
   useEffect(() => {
@@ -677,6 +679,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!src.length) return null;
     try { return bounceAreas(src, etClock); } catch { return null; }
   }, [toggles.bounce, isDaily, sym, view, tf, m1]);
+  /* 1:55 break (lib/chart/closeBreak, owner 15 Dec 2026): the 3:55 ET minute moving 0.5%+ on SOXL / SOXS, from the minute bars. */
+  const closeOut = useMemo<CloseBreakMark[] | null>(() => {
+    if (!toggles.closeBreak || isDaily || !CLOSE_SYM.test(sym)) return null;
+    const src = tf === '1m' ? view : m1;
+    return src.length ? closeBreakMarks(src) : null;
+  }, [toggles.closeBreak, isDaily, sym, view, tf, m1]);
   const mkmTf = useMkm(toggles.vpci && !fixture && (!phone || marketSym), TF_MIN[tf]);
   const shownCells = useMemo(() => {
     if (!vpciOut) return [];
@@ -1204,6 +1212,15 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         }
       }
 
+      // 1:55 break: "1:55" over the bar holding the 3:55 ET minute when it rose, under it when it fell.
+      if (closeOut) for (const m of closeOut) {
+        const t = snap(m.t), bar = timeSet.has(t) ? shown.find(b => b.t === t) : undefined;
+        if (!bar) continue;
+        const up = m.pct > 0;
+        topShapes.push({ kind: 'glyph', t, p: up ? bar.h : bar.l, text: '1:55', color: up ? c.up : c.down, below: !up, size: 10 });
+        addMarkTip(t, m.tip);
+      }
+
       // RMVE pane.
       let pane = toggles.vol ? 2 : 1;
       if (toggles.rmve) {
@@ -1435,7 +1452,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       chart.timeScale().setVisibleLogicalRange({ from, to: n + pad });
       fitFromRef.current = from; touchedRef.current = false;
     }
-  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look, daily, emKey, amdOut, bounceOut]);
+  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look, daily, emKey, amdOut, bounceOut, closeOut]);
 
   /* Crypto ticks in real time (owner, 1 Dec 2026: "it should be real time"): Coinbase's public
      WebSocket ticker, straight from the browser (no key, no server, no KV). Each trade updates the
