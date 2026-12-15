@@ -70,7 +70,7 @@ import { FlagIcon, FlagMenu, useFavorites } from './favorites';
 import Watchlists, { CardsHarvester } from './Watchlists';
 import TodayEvents from './TodayEvents';
 import TradePanel from './TradePanel';
-import { bq, brokerFetch, getBoth, getBroker, hotTargets, isTabBroker, setTabBroker, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
+import { bq, brokerFetch, getBoth, getBroker, hotTargets, isTabBroker, readAccount, setTabBroker, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
 import ChartPane, {
   TFS, TF_MIN, tfOf, CHART_TYPES, RANGES, COMPARE_COLORS, DEFAULT_TOGGLES, PALETTE, TOOLS, createPaneBus, fmt, rid, intraday,
   IconGrid, IconSearch, IconPanel, IconSun, IconMoon, IconMagnet, IconUndo, IconRedo, IconEye, IconTrash, IconCandles,
@@ -674,7 +674,7 @@ export default function CttChart() {
     const alsoWb = getBoth() && prices.stop != null && !!mine && (mine.type === 'stop' || mine.type === 'stop_limit');
     setFlash(`Moving ${alsoWb ? 'both stops' : 'order'} to ${at}…`);
     const ts = patch(getBroker(), id, prices);
-    const wb: Promise<string | null> = !alsoWb ? Promise.resolve(null) : brokerFetch(bq('/api/admin/broker', 'wb'), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null).then(j => {
+    const wb: Promise<string | null> = !alsoWb ? Promise.resolve(null) : readAccount<{ orders?: BusOrder[] }>('wb').then(j => {
       const stops = ((j?.orders ?? []) as BusOrder[]).filter(o => o.symbol === mine!.symbol && o.side === mine!.side && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel');
       if (!j) return 'could not read the account';
       if (!stops.length) return 'no stop to move';
@@ -822,12 +822,18 @@ export default function CttChart() {
        (owner, 10 Dec 2026: "the stops should be sent when shift P is pressed"). The panel's broker reads from the panel's copy. */
     const targets = hotTargets(), both = targets.length > 1, shown = getBroker();
     type Leg = { b: BrokerId; held: BusPos | undefined; orders: BusOrder[] };
-    const legs: Leg[] = [];
-    for (const b of targets) {
+    const legs: Leg[] = [], unread: BrokerId[] = [];
+    // Both brokers are read at once (each retries a busy answer), so Webull's leg doesn't wait behind TradeStation's.
+    const reads = await Promise.all(targets.map(b => {
+      const mineHeld = b === shown ? posRef.current.find(x => x.symbol === sym) : undefined;
+      return (mineHeld && b === shown) || fixture ? Promise.resolve(undefined) : readAccount<{ positions?: BusPos[]; orders?: BusOrder[] }>(b);
+    }));
+    for (const [i, b] of targets.entries()) {
       let held = b === shown ? posRef.current.find(x => x.symbol === sym) : undefined, orders = b === shown ? ordRef.current : [];
-      if ((!held || b !== shown) && !fixture) {   // just bought (the panel's copy is up to 15 s old), or the other broker: ask it
-        const fresh = await brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }, true).then(x => (x.ok ? x.json() : null)).catch(() => null);
-        held = ((fresh?.positions ?? []) as BusPos[]).find(x => x.symbol === sym);
+      const fresh = reads[i];
+      if (fresh === null) { unread.push(b); continue; }   // couldn't read it (Webull busy): say so, never "no position"
+      if (fresh) {   // just bought (the panel's copy is up to 15 s old), or the other broker
+        held = (fresh.positions ?? []).find(x => x.symbol === sym);
         if (Array.isArray(fresh?.orders)) { orders = fresh.orders as BusOrder[]; if (b === shown) ordRef.current = orders; }
         if (piRef.current?.sym !== sym) { setFlash('Ticker changed — not sent'); return; }
       }
@@ -843,9 +849,9 @@ export default function CttChart() {
     });
     const tag = (b: BrokerId) => (both ? `${BR[b]}: ` : '');
     const go = plans.filter(x => x.qty && x.plan.ok);
-    const notes = plans.filter(x => !x.qty || !x.plan.ok).map(x => (!x.plan.ok
+    const notes = [...unread.map(b => `${BR[b]}: couldn't read the account (busy) — NOT sent, press ⇧P again`), ...plans.filter(x => !x.qty || !x.plan.ok).map(x => (!x.plan.ok
       ? `${tag(x.b)}${x.plan.already ? `${sym} ${x.plan.why}` : `No Smart STP for ${sym}: ${x.plan.why}`}`
-      : `${tag(x.b)}No ${sym} position. A Smart STP would go at ${x.plan.where}`));
+      : `${tag(x.b)}No ${sym} position. A Smart STP would go at ${x.plan.where}`))];
     if (!go.length) { setFlash(notes.join('  ·  ')); return; }
     if (fixture) { setFlash(`Sample mode · stop ${sym} at ${go.map(x => `${tag(x.b)}${x.plan.ok ? x.plan.where : ''}`).join(' · ')} (not sent)`); return; }
     if (Date.now() - hotLock.current < 1000) { setFlash('Wait a second between hotkey orders'); return; }
@@ -874,8 +880,8 @@ export default function CttChart() {
     if (!trailerLeads()) { setFlash('Another TapeDeck tab runs the trailing stops — press ⇧T there'); return; }
     const notes: string[] = [];
     for (const b of targets) {
-      const fresh = await brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null);
-      const held = ((fresh?.positions ?? []) as BusPos[]).find(x => x.symbol === sym);
+      const fresh = await readAccount<{ account?: unknown; env?: string; positions?: BusPos[] }>(b);
+      const held = (fresh?.positions ?? []).find(x => x.symbol === sym);
       if (!fresh?.account) { notes.push(`Could not read the broker${who(b)} — trailing is not on`); continue; }
       if (!held?.qty) { notes.push(`No ${sym} position${who(b)} to trail`); continue; }
       startTrail({ s: sym, tf, min, side: held.qty < 0 ? 'short' : 'long', env: fresh.env ?? '', since: Date.now(), b });
