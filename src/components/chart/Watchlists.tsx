@@ -835,26 +835,31 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     onSections(next, [...seq, ...(favOrder ?? []).filter(y => !seq.includes(y))]);
     setSorts(prev => ({ ...prev, [FAV]: null }));
   };
-  const placeSection = (name: string, before: string) => {
-    if (!onSections || name === before) return;
-    const moving = secs.find(x => x.name === name), rest = secs.filter(x => x.name !== name);
-    const at = rest.findIndex(x => x.name === before);
-    if (!moving || at < 0) return;
-    rest.splice(at, 0, moving);
-    onSections(rest);
+  /** A section dropped anywhere on section `target` (header or rows): moving up lands above it, moving down below it. */
+  const placeSection = (name: string, target: string) => {
+    if (!onSections || name === target) return;
+    const from = secs.findIndex(x => x.name === name), to = secs.findIndex(x => x.name === target);
+    if (from < 0 || to < 0) return;
+    const next = [...secs];
+    const [moving] = next.splice(from, 1);
+    next.splice(to, 0, moving);
+    onSections(next);
   };
   const over = (key: string) => (e: React.DragEvent) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; if (dropAt !== key) setDropAt(key); };
   /** A drop target: a stock row (key row:T), a section header (sec:NAME) or a group's empty space. */
   const dropProps = (name: string, shown: string[]) => (canEditSecs ? {
-    onDragOver: (e: React.DragEvent) => { if (dragT) over(name ? `sec:${name}` : 'loose')(e); },
-    onDrop: (e: React.DragEvent) => { e.preventDefault(); if (dragT) placeStock(dragT, name, null, shown); endDrag(); },
+    onDragOver: (e: React.DragEvent) => { if (dragT) over(name ? `sec:${name}` : 'loose')(e); else if (dragSec && name && dragSec !== name) over(`sec:${name}`)(e); },
+    onDragEnter: (e: React.DragEvent) => { if (dragT) over(name ? `sec:${name}` : 'loose')(e); else if (dragSec && name && dragSec !== name) over(`sec:${name}`)(e); },
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); if (dragT) placeStock(dragT, name, null, shown); else if (dragSec && name) placeSection(dragSec, name); endDrag(); },
   } : {});
   const rowDrop = (t: string, name: string, shown: string[]) => (canEditSecs ? {
     onDragOver: (e: React.DragEvent) => { if (dragT) over(`row:${t}`)(e); },
-    onDrop: (e: React.DragEvent) => { e.preventDefault(); e.stopPropagation(); if (dragT) placeStock(dragT, name, t, shown); endDrag(); },
+    onDragEnter: (e: React.DragEvent) => { if (dragT) over(`row:${t}`)(e); },
+    onDrop: (e: React.DragEvent) => { if (!dragT) return; e.preventDefault(); e.stopPropagation(); placeStock(dragT, name, t, shown); endDrag(); },   // a section's drop goes on to its section
   } : {});
   const headDrop = (name: string, shown: string[]) => (canEditSecs ? {
-    onDragOver: (e: React.DragEvent) => { if (dragT || dragSec) over(`sec:${name}`)(e); },
+    onDragOver: (e: React.DragEvent) => { if (dragT || (dragSec && dragSec !== name)) over(`sec:${name}`)(e); },
+    onDragEnter: (e: React.DragEvent) => { if (dragT || (dragSec && dragSec !== name)) over(`sec:${name}`)(e); },
     onDrop: (e: React.DragEvent) => { e.preventDefault(); e.stopPropagation(); if (dragSec) placeSection(dragSec, name); else if (dragT) placeStock(dragT, name, null, shown); endDrag(); },
   } : {});
   const dragProps = (t: string) => (canEditSecs ? {
@@ -883,7 +888,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     const inSec = new Map<string, string>();
     for (const x of secs) for (const t of x.tickers) inSec.set(t, x.name);
     const loose = list.filter(t => !inSec.has(t));
-    const ring = (k: string) => (dragT && dropAt === k ? 'rounded-md outline outline-1 -outline-offset-1 outline-[var(--accent)]' : '');
+    const ring = (k: string) => ((dragT || dragSec) && dropAt === k ? 'rounded-md outline outline-1 -outline-offset-1 outline-[var(--accent)]' : '');
     return (
       <>
         <div {...dropProps('', list)} className={ring('loose')}>
@@ -897,7 +902,6 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
               <div {...headDrop(x.name, list)} draggable={canEditSecs && secEdit?.was !== x.name}
                 onDragStart={canEditSecs ? e => { e.dataTransfer.setData('text/plain', x.name); e.dataTransfer.effectAllowed = 'move'; setDragSec(x.name); } : undefined}
                 onDragEnd={canEditSecs ? endDrag : undefined}
-                style={dragSec && dropAt === `sec:${x.name}` ? { boxShadow: LINE } : undefined}
                 className={`group/sec flex items-center gap-1.5 px-3 h-7 text-[10px] uppercase tracking-[0.1em] text-[var(--faint)] select-none ${canEditSecs ? 'cursor-grab active:cursor-grabbing' : ''} ${dragSec === x.name ? 'opacity-40' : ''}`}>
                 {secEdit?.was === x.name ? secInput : (
                   <button onClick={() => toggleSec(x.name)} onDoubleClick={canEditSecs ? () => setSecEdit({ was: x.name, name: x.name }) : undefined}
