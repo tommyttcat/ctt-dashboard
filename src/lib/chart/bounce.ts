@@ -12,6 +12,12 @@
  * (the stop) or the session ends. "Normal" volume is the average of up to 20 earlier bars of the same session, leaving out
  * the first 15 minutes (the open's volume would make every later bar look quiet).
  *
+ * B2 — a bounce off the bounce (owner, 15 Dec 2026: "so what about a bounce off of a bounce"): after the area, price leaves it
+ * (a close `leavePct`% over its top), comes back to within `touchPct`% of the top or into it without closing under the low,
+ * then the first up bar on `trig2Vol`× volume within `window` bars of the last touch. Touches count from `gap` bars after the
+ * last B / B2 (the base right after a B is not a retest), and price must leave again before the next B2. On 15 Dec every retest held (4 of 4) but paid less than the first bounce (+0.9–2% against +2.8–5%), and came on
+ * quieter volume (0.7–1.3×), hence the lower bar (0.9×).
+ *
  * Bars are intraday with `t` in ms; `clock` turns ms into the ET date and minutes after midnight. Regular hours only.
  */
 export interface BounceBar { t: number; o: number; h: number; l: number; c: number; v: number }
@@ -23,9 +29,11 @@ export interface BounceArea {
   /** Closed under the low later in the session. */
   broken: boolean;
   tip: string;
+  /** B2: each bounce off this area after price had left it. */
+  retests: { t: number; touch: number; x: number; tip: string }[];
 }
-export interface BounceOpts { look: number; flushVol: number; trigVol: number; window: number; minAvgBars: number }
-export const BOUNCE_DEFAULTS: BounceOpts = { look: 10, flushVol: 1.3, trigVol: 1.3, window: 8, minAvgBars: 4 };
+export interface BounceOpts { look: number; flushVol: number; trigVol: number; window: number; minAvgBars: number; trig2Vol: number; leavePct: number; touchPct: number; gap: number }
+export const BOUNCE_DEFAULTS: BounceOpts = { look: 10, flushVol: 1.3, trigVol: 1.3, window: 8, minAvgBars: 4, trig2Vol: 0.9, leavePct: 0.5, touchPct: 0.3, gap: 3 };
 
 const RTH_START = 570, RTH_END = 960, SKIP_OPEN = 15;
 
@@ -70,10 +78,27 @@ export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: st
       for (let j = lowAt; j < trig; j++) baseClose = Math.min(baseClose, rows[j].b.c);
       let end = n - 1, broken = false;
       for (let j = trig + 1; j < n; j++) if (rows[j].b.c < low) { end = j; broken = true; break; }
+      const top = Math.max(low, baseClose), retests: BounceArea['retests'] = [];
+      // B2: left the area, came back to it (first touch .. last touch), then an up bar on volume after the first touch.
+      let left = false, first = -1, lastTouch = -1, touchLow = Infinity, n2 = 0, lastSig = trig;
+      const line = top * (1 + opts.touchPct / 100);
+      for (let j = trig + 1; j < (broken ? end : n); j++) {
+        const r = rows[j].b;
+        if (!left) { if (r.c >= top * (1 + opts.leavePct / 100)) left = true; continue; }   // a close away from it, not a wick
+        if (r.l <= line && j - lastSig >= opts.gap) { if (first < 0) first = j; lastTouch = j; touchLow = Math.min(touchLow, r.l); }   // not the base right after a B / B2
+        if (first < 0) continue;
+        if (j - lastTouch > opts.window) { first = -1; lastTouch = -1; touchLow = Infinity; continue; }   // drifted off without a turn
+        if (j > first && r.c > r.o && r.c > rows[j - 1].b.c && x(j) >= opts.trig2Vol) {
+          n2++;
+          retests.push({ t: r.t, touch: touchLow, x: x(j), tip: `B2 — bounce off the bounce area (${low.toFixed(2)}–${top.toFixed(2)}), retest ${n2}: came back to ${touchLow.toFixed(2)} and held`
+            + `\nThen an up bar on ${x(j).toFixed(1)}× volume · stop under ${low.toFixed(2)}${n2 >= 2 ? ' · later touches paid less on 15 Dec' : ''} · untested` });
+          left = false; first = -1; lastTouch = -1; touchLow = Infinity; lastSig = j;
+        }
+      }
       const under = ((vwap[lowAt] - low) / vwap[lowAt]) * 100;
       const quick = trig === lowAt + 1;
       out.push({
-        t1: rows[i].b.t, tTrig: rows[trig].b.t, t2: rows[end].b.t, lo: low, hi: Math.max(low, baseClose),
+        t1: rows[i].b.t, tTrig: rows[trig].b.t, t2: rows[end].b.t, lo: low, hi: top, retests,
         flushX, trigX: x(trig), underVwapPct: under, broken,
         tip: `B — bounce: flushed to ${low.toFixed(2)} on ${flushX.toFixed(1)}× volume, ${under.toFixed(1)}% under VWAP, breaking the ${opts.look}-bar low`
           + `\n${quick ? 'Turned the very next bar' : `Held ${trig - lowAt - 1} bar${trig - lowAt - 1 === 1 ? '' : 's'} without a new low`}, then an up bar on ${x(trig).toFixed(1)}× volume`
