@@ -1792,6 +1792,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       }
       return best;
     };
+    /* Phone (owner, 15 Dec 2026: "stops should be doble click on the phone"): one touch on an order line slides the chart like
+       anywhere else; a quick tap on it arms the line, and a second touch within 400 ms picks it up to drag. */
+    let otapDown: { id: string; cx: number; cy: number; at: number } | null = null;
+    let otapArmed: { id: string; at: number } | null = null;
     const orderAt = (y: number) => {
       const c = candleRef.current;
       if (!c) return null;
@@ -1876,7 +1880,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (placed.current.length >= TOOL_POINTS[t]) { const pts = placed.current; placed.current = []; setPlacing(0); finish(t, pts); }
         return;
       }
-      const ord = moveOrder ? orderAt(at.y) : null;
+      let ord = moveOrder ? orderAt(at.y) : null;
+      if (ord && phone) {
+        const id = ord.o?.id ?? '', armed = otapArmed && otapArmed.id === id && Date.now() - otapArmed.at < 400;
+        otapArmed = null;
+        if (!armed) { otapDown = { id, cx: e.clientX, cy: e.clientY, at: Date.now() }; ord = null; }   // first touch: the chart slides
+      }
       if (ord) {
         e.stopPropagation(); e.preventDefault();
         odrag = { line: ord, startPrice: ord.price, cur: ord.price, moved: false };
@@ -2015,7 +2024,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       el.style.cursor = hit ? (hit.handle >= 0 ? 'grab' : 'move') : '';
     };
 
-    const onUp = () => {
+    const onUp = (e?: PointerEvent) => {
+      if (otapDown) {   // a short, still touch on an order line arms it for the second touch (phone)
+        const td = otapDown; otapDown = null;
+        if (e && Date.now() - td.at < 300 && Math.hypot(e.clientX - td.cx, e.clientY - td.cy) < 10) otapArmed = { id: td.id, at: Date.now() };
+      }
       if (atap) { const ta = atap; atap = null; if (Date.now() - ta.at < 450) setAlertMenu({ id: ta.a.id, x: ta.x, y: ta.y, price: ta.a.price, w: el.clientWidth }); }
       if (P.axis) { P.axis = false; keepScale(); }
       const locked = !!P.lock;

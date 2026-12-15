@@ -6,7 +6,7 @@
  *   Chart   one chart (VPCI Day Trader Mobile), scans, RS, stage, newest headline, Qty · Buy · Sell · Stop · Flatten sent from here (no RMVE)
  *   Trades  account, positions, ticket, orders (everything asks first: ./confirm)
  *   Alerts  Sum Alerts, Econ Events, Earnings, Large Orders, price alerts
- * Every screen stays mounted, so going back keeps its place and the chart is ready. Order lines can't be dragged here.
+ * Every screen stays mounted, so going back keeps its place and the chart is ready. Order lines move with a double-tap and drag (confirm sheet first).
  * Cost: one chart's polling, and the dashboard cards without the twelve scan tables. Nothing new is fetched. */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
