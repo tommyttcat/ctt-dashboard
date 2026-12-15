@@ -156,13 +156,10 @@ export default function PhoneApp() {
   const fl = useFloat(ready ? sym : '', fixture);
   const sq = squeeze(fl, pi?.volToday ?? null);
   const up = pi?.chg == null || pi.chg >= 0;
-  const [tipKey, setTipKey] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);   // Scans · RS · Float · news: folded until tapped
-  useEffect(() => { setTipKey(null); }, [sym, tab]);
   // QQQ: VPCI's Market Mobile (owner, 3 Dec 2026). SPY / QQQ add EM, how much of the expected move is used (owner, 11 Dec 2026).
   const vpciKeys = useMemo(() => { const k = isMarketSym(sym) ? MARKET_MOBILE : VPCI_KEYS; return EM_SYMS.has(sym.toUpperCase()) ? [...k, 'EM'] : k; }, [sym]);
   const cells = useMemo(() => vpciKeys.flatMap(k => pi?.vpci?.find(c => c.key === k) ?? []), [pi?.vpci, vpciKeys]);
-  const tip = cells.find(c => c.key === tipKey);
 
   // The next / previous stock, in the order the lists show them (both list screens stay mounted, so it is read off the page).
   const root = useRef<HTMLDivElement>(null);
@@ -438,13 +435,12 @@ export default function PhoneApp() {
               <div className={`shrink-0 max-h-[46%] ${scroll} border-t border-[var(--line)]`}>
                 <div className="grid justify-between gap-x-0.5 bg-[var(--raise)] px-1 pt-1.5 pb-1 text-center tabular-nums" style={{ gridTemplateColumns: `repeat(${vpciKeys.length}, auto)` }}>   {/* columns sized to their text, so a ninth (EM on QQQ) still fits */}
                   {vpciKeys.map(k => { const c = cells.find(x => x.key === k); return (
-                    <button key={k} onClick={() => setTipKey(t => (t === k ? null : k))} className={`min-w-0 rounded ${tipKey === k ? 'bg-[var(--panel)]' : ''}`}>
+                    <div key={k} className="min-w-0">   {/* no tap explainer (owner, 15 Dec 2026: "I dont need to see that data") */}
                       <div className="text-[9px] uppercase tracking-[0.04em] text-[var(--muted)]">{k}</div>
                       <div className="truncate text-[12px] font-light" style={{ color: c ? VPCI_TONE_COLOR[c.tone] : 'var(--faint)' }}>{c?.text ?? '—'}</div>
-                    </button>
+                    </div>
                   ); })}
                 </div>
-                {tip && <p className="whitespace-pre-line bg-[var(--raise)] px-3 pb-2 text-[11px] leading-[1.5] text-[var(--muted)]">{tip.tip}</p>}
                 <button onClick={() => setMoreOpen(o => !o)} aria-expanded={moreOpen}
                   className="flex w-full items-center justify-between px-3 py-1.5 text-[12px] text-[var(--muted)]">
                   <span>Scans · RS · Float · News</span><span>{moreOpen ? '▾' : '▸'}</span>
