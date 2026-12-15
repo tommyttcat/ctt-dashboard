@@ -20,7 +20,7 @@ import TradePanel, { rthNow } from '@/components/chart/TradePanel';
 import { getAcct, subscribeBroker, type BrokerState } from '@/lib/chart/brokerBus';
 import { BROKER_NAME, bq, brokerFetch, getBroker, getTabBroker, hotTargets, isTabBroker, readAccount, serverTabBroker, setTabBroker, subscribeBroker as subscribeBrokerPick, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
 import { getQty, setQty as keepQty } from '@/lib/chart/hotQty';
-import { planSmartStop } from '@/lib/chart/smartStop';
+import { matchStops, planSmartStop } from '@/lib/chart/smartStop';
 import { limitFromLast } from '@/lib/alpaca';
 import { ListingsBody } from '@/components/chart/NewListings';
 import EconBody from '@/components/chart/EconPane';
@@ -310,15 +310,19 @@ export default function PhoneApp() {
     if (!p || p.last == null || !p.smart) { setFlash(`${s} chart still loading`); return; }
     const two = hotTargets().length > 1, notes: string[] = [];
     const legs: { b: BrokerId; q: number; had: number | null; avg: number | null; plan: Extract<ReturnType<typeof planSmartStop>, { ok: true }> }[] = [];
+    let all: { b: BrokerId; name: string; qty: number; had: number | null; avg: number | null; plan: ReturnType<typeof planSmartStop> }[] = [];
     for (const b of hotTargets()) {
       let bk = await book(b, false), pos = bk.positions.find(x => x.symbol === s);
       if (!pos?.qty && !fixture && b === getBroker()) { bk = await book(b, true); pos = bk.positions.find(x => x.symbol === s); }   // just bought: the Trades tab's copy is up to 15 s old
       const q = fixture ? 100 : pos?.qty ?? 0, side = q < 0 ? 'short' as const : 'long' as const;
       const had = q ? bk.orders.find(o => o.symbol === s && o.side === (side === 'long' ? 'sell' : 'buy') && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel')?.stop ?? null : null;
-      const plan = planSmartStop({ smart: p.smart, side, last: p.last, avg: pos?.avg, had });
+      all.push({ b, name: b === 'wb' ? 'WB' : 'TS', qty: q, had, avg: pos?.avg ?? null, plan: planSmartStop({ smart: p.smart, side, last: p.last, avg: pos?.avg, had }) });
+    }
+    if (two) all = matchStops(all, p.last);   // one account without a stop takes the other's (owner, 15 Dec 2026)
+    for (const { b, qty: q, had, avg, plan } of all) {
       if (!plan.ok) { notes.push(`${tagOf(b)}${plan.already ? `${s} ${plan.why}` : `No stop for ${s}: ${plan.why}`}`); continue; }
       if (!q) { notes.push(`${tagOf(b)}No ${s} position. A stop would go at ${plan.where}`); continue; }
-      legs.push({ b, q, had, avg: pos?.avg ?? null, plan });
+      legs.push({ b, q, had, avg, plan });
     }
     if (!legs.length) { setFlash(notes.join(' · ')); return; }
     const fmt = (v: number) => (v < 1 ? v.toFixed(4) : v.toFixed(2));

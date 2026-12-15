@@ -49,7 +49,7 @@ import { getSmartPrefs } from '@/lib/chart/smartPrefs';
 import { playStopMove } from '@/lib/chart/fillSound';
 import { getQty, setQty } from '@/lib/chart/hotQty';
 import { watchForKill } from '@/lib/chart/crashReport';
-import { planSmartStop } from '@/lib/chart/smartStop';
+import { matchStops, planSmartStop } from '@/lib/chart/smartStop';
 import { getTrails, inHours, runTrailer, startTrail, stopTrail, trailKey, trailerLeads } from '@/lib/chart/trailer';
 import type { RmveBar } from '@/lib/chart/indicators';
 import { regimeColor, regimeWord } from '@/lib/chart/regime';
@@ -851,8 +851,9 @@ export default function CttChart() {
       /* A stop is already working: ⇧P moves it by candles — under the last 2, then the last 1, then the one forming — and never back (owner, 3 Dec 2026).
          The first stop of a trade goes by the kind of trade (owner, 5 Dec 2026, SMB video). Both in lib/chart/smartStop planSmartStop. */
       const had = qty ? orders.find(o => o.symbol === sym && o.side === (side === 'long' ? 'sell' : 'buy') && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel')?.stop ?? null : null;
-      return { b, qty, had, avg: held?.avg ?? null, plan: planSmartStop({ smart: p.smart!, side, last: p.last!, avg: held?.avg, had }) };
+      return { b, name: BR[b], qty, had, avg: held?.avg ?? null, plan: planSmartStop({ smart: p.smart!, side, last: p.last!, avg: held?.avg, had }) };
     });
+    if (both) plans.splice(0, plans.length, ...matchStops(plans, p.last));   // one account without a stop takes the other's
     const tag = (b: BrokerId) => (both ? `${BR[b]}: ` : '');
     const go = plans.filter(x => x.qty && x.plan.ok);
     const notes = [...unread.map(b => `${BR[b]}: couldn't read the account (busy) — NOT sent, press ⇧P again`), ...plans.filter(x => !x.qty || !x.plan.ok).map(x => (!x.plan.ok

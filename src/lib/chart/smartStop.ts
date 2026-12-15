@@ -296,3 +296,20 @@ export function smartStops(x: { view: Bar[]; daily: Bar[]; kind: keyof typeof ST
   const steps = (side: StopSide) => (x.kind === 'intraday' ? withForming(candleStops(x.view.slice(0, -1), atrC, side, x.last ?? 0), x.view[x.view.length - 1], atrC, side, x.last ?? 0) : []);
   return { long: of('long'), short: of('short'), steps: { long: steps('long'), short: steps('short') } };
 }
+
+/** Both accounts (owner, 15 Dec 2026: "if theres a stop set on one account and not the other, when the new one is set should
+ *  match the other"): an account holding the ticker with no stop gets the other account's stop, where this press leaves it
+ *  (its new candle stop, or where it already is), instead of a first Smart STP of its own. Only on the right side of the last
+ *  price; otherwise its own plan stands. */
+export function matchStops<T extends { name: string; qty: number; had: number | null; plan: StopPlan }>(legs: T[], last: number): T[] {
+  return legs.map(l => {
+    if (!l.qty || l.had != null) return l;
+    const o = legs.find(x => x !== l && x.qty && Math.sign(x.qty) === Math.sign(l.qty) && x.had != null);
+    if (!o) return l;
+    const side: StopSide = l.qty > 0 ? 'long' : 'short';
+    const at = o.plan.ok ? o.plan.r.stop : o.had!;
+    if (side === 'long' ? at >= last : at <= last) return l;
+    const r: SmartStop = { ok: true, side, stop: at, names: [`${o.name}'s stop`], zone: [at, at], dist: Math.abs(last - at), pct: (Math.abs(last - at) / last) * 100, atrs: 0, past: 0 };
+    return { ...l, plan: { ok: true, r, kind: null, be: null, where: `${at < 1 ? at.toFixed(4) : at.toFixed(2)} (matches ${o.name}'s stop)` } };
+  });
+}
