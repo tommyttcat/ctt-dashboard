@@ -123,7 +123,7 @@ export default function PhoneApp() {
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), 3500); return () => clearTimeout(t); }, [flash]);
 
   // ---- favorites and the coloured lists (the same ones as the big chart)
-  const { favorites: favs, flags, toggleFav, setFlag, sections: favSections, order: favOrder } = useFavorites(ready, fixture, setFlash);
+  const { favorites: favs, flags, toggleFav, setFlag, sections: favSections, order: favOrder, looseAfter: favLoose } = useFavorites(ready, fixture, setFlash);
   const [flagOpen, setFlagOpen] = useState(false);
   useEffect(() => { setFlagOpen(false); }, [sym, tab]);
 
@@ -352,7 +352,7 @@ export default function PhoneApp() {
         <div className="relative min-h-0 flex-1">
           {/* Market, Movers and Favorites are one list component, so the swipe order runs through both. */}
           <div className={`absolute inset-0 ${scroll} ${tab === 'market' || tab === 'favs' || tab === 'movers' ? '' : 'invisible pointer-events-none'}`}>
-            <Watchlists phone show={tab === 'movers' || tab === 'favs' ? tab : 'market'} current={sym} onPick={go} fixture={fixture} favorites={favs} onRemoveFav={toggleFav} flags={flags} onUnflag={setFlag} sections={favSections} order={favOrder} />
+            <Watchlists phone show={tab === 'movers' || tab === 'favs' ? tab : 'market'} current={sym} onPick={go} fixture={fixture} favorites={favs} onRemoveFav={toggleFav} flags={flags} onUnflag={setFlag} sections={favSections} order={favOrder} looseAfter={favLoose} />
           </div>
 
           {/* ---- Chart ---- */}

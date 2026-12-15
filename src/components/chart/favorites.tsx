@@ -15,6 +15,8 @@ export function useFavorites(ready: boolean, fixture: boolean, onError: (msg: st
   const [flags, setFlags] = useState<Flags>({});
   const [sections, setSecs] = useState<FavSection[]>([]);   // Favorites' named sections (owner, 15 Dec 2026)
   const [order, setOrd] = useState<string[]>([]);   // the stocks' dragged order, [] = never dragged
+  const [looseAfter, setLoose] = useState<string | null>(null);   // the section the no-section stocks sit under; null = on top
+  const loose = useRef<string | null>(null);
   const fav = useRef<string[]>([]), flg = useRef<Flags>({}), secs = useRef<FavSection[]>([]), ord = useRef<string[]>([]), loaded = useRef(false);
   const err = useRef(onError);
   useEffect(() => { err.current = onError; });
@@ -25,7 +27,7 @@ export function useFavorites(ready: boolean, fixture: boolean, onError: (msg: st
     if (fixture) { show(['NVDA', 'AAPL', 'TSLA'], { NVDA: 'red', MU: 'blue' }); secs.current = [{ name: 'Chips', tickers: ['NVDA'] }]; setSecs(secs.current); return; }
     let on = true;
     fetch(URL, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null))
-      .then(j => { if (on && Array.isArray(j?.tickers)) { loaded.current = true; show(j.tickers, j.flags ?? {}); secs.current = Array.isArray(j.sections) ? j.sections : []; setSecs(secs.current); ord.current = Array.isArray(j.order) ? j.order : []; setOrd(ord.current); } }).catch(() => {});
+      .then(j => { if (on && Array.isArray(j?.tickers)) { loaded.current = true; show(j.tickers, j.flags ?? {}); secs.current = Array.isArray(j.sections) ? j.sections : []; setSecs(secs.current); ord.current = Array.isArray(j.order) ? j.order : []; setOrd(ord.current); loose.current = typeof j.looseAfter === 'string' ? j.looseAfter : null; setLoose(loose.current); } }).catch(() => {});
     return () => { on = false; };
   }, [ready, fixture, show]);
 
@@ -49,15 +51,19 @@ export function useFavorites(ready: boolean, fixture: boolean, onError: (msg: st
     put({ flag: { t, color } }, () => show(fav.current, withFlag(flg.current, t, old)));
   }, [put, show]);
   /** The whole section list, in order; stocks on neither Favorites nor a colour list are dropped from it. Sample mode keeps it on screen only. */
-  const saveSections = useCallback((next: FavSection[], nextOrder?: string[]) => {
+  /** `nextLoose`: undefined keeps where the no-section stocks sit, null puts them on top, a name under that section. */
+  const saveSections = useCallback((next: FavSection[], nextOrder?: string[], nextLoose?: string | null) => {
     if (!loaded.current) { err.current('Favorites are still loading'); return; }
     const keep = (t: string) => fav.current.includes(t) || !!flg.current[t];
+    const oldLoose = loose.current;
+    if (nextLoose !== undefined) { loose.current = nextLoose; setLoose(nextLoose); }
     const old = secs.current, oldOrd = ord.current, clean = next.map(x => ({ name: x.name, tickers: x.tickers.filter(keep) }));
     secs.current = clean; setSecs(clean);
     if (nextOrder) { ord.current = nextOrder.filter(keep); setOrd(ord.current); }
-    put(nextOrder ? { sections: clean, order: ord.current } : { sections: clean }, () => { secs.current = old; setSecs(old); ord.current = oldOrd; setOrd(oldOrd); });
+    put({ sections: clean, ...(nextOrder ? { order: ord.current } : {}), ...(nextLoose !== undefined ? { looseAfter: nextLoose } : {}) },
+      () => { secs.current = old; setSecs(old); ord.current = oldOrd; setOrd(oldOrd); loose.current = oldLoose; setLoose(oldLoose); });
   }, [put]);
-  return { favorites, flags, toggleFav, setFlag, sections, order, saveSections };
+  return { favorites, flags, toggleFav, setFlag, sections, order, looseAfter, saveSections };
 }
 
 export const FlagIcon = ({ f, size = 10 }: { f: Flag; size?: number }) => (

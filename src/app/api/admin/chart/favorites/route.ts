@@ -3,6 +3,7 @@
 // GET → { tickers, flags, sections }     PUT { tickers } → saves Favorites (the whole list, in order)
 //                              PUT { sections: [{ name, tickers }], order? } → Favorites' named sections, and the stocks'
 //                              dragged order (one list of tickers, every Favorites / colour list follows it) (owner, 15 Dec 2026)
+//                              PUT { looseAfter } → the section the no-section stocks sit under (null = above every section)
 //                              PUT { flag: { t, color } } → that stock's colour, null = none (lib/chart/flags)
 // Each PUT keeps the other half as stored, so a page opened before the colours existed can't erase them.
 //
@@ -50,8 +51,8 @@ async function admin() {
 }
 
 async function stored() {
-  const v = await kv.get<{ tickers?: unknown; flags?: unknown; sections?: unknown; order?: unknown }>(KEY);
-  return { tickers: Array.isArray(v?.tickers) ? (v!.tickers as string[]) : [], flags: cleanFlags(v?.flags), sections: cleanSections(v?.sections) ?? [], order: cleanOrder(v?.order) ?? [] };
+  const v = await kv.get<{ tickers?: unknown; flags?: unknown; sections?: unknown; order?: unknown; looseAfter?: unknown }>(KEY);
+  return { tickers: Array.isArray(v?.tickers) ? (v!.tickers as string[]) : [], flags: cleanFlags(v?.flags), sections: cleanSections(v?.sections) ?? [], order: cleanOrder(v?.order) ?? [], looseAfter: typeof v?.looseAfter === 'string' ? v.looseAfter.slice(0, 24) : null };
 }
 
 export async function GET() {
@@ -62,7 +63,7 @@ export async function GET() {
 export async function PUT(req: NextRequest) {
   if (!(await admin())) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
   const bad = (error: string) => NextResponse.json({ error }, { status: 400, headers: NO_STORE });
-  const body = await req.json().catch(() => null) as { tickers?: unknown; flag?: { t?: unknown; color?: unknown }; sections?: unknown; order?: unknown } | null;
+  const body = await req.json().catch(() => null) as { tickers?: unknown; flag?: { t?: unknown; color?: unknown }; sections?: unknown; order?: unknown; looseAfter?: unknown } | null;
   if (!body) return bad('list looks wrong');
   let tickers: string[] | null = null;
   if (body.tickers !== undefined) {
@@ -76,11 +77,14 @@ export async function PUT(req: NextRequest) {
   if (body.sections !== undefined && !sections) return bad('sections look wrong');
   const order = body.order !== undefined ? cleanOrder(body.order) : null;
   if (body.order !== undefined && !order) return bad('order looks wrong');
-  if (!tickers && t == null && !sections && !order) return bad('nothing to save');
+  const looseSet = body.looseAfter !== undefined;
+  if (looseSet && body.looseAfter !== null && typeof body.looseAfter !== 'string') return bad('looseAfter looks wrong');
+  const looseAfter = looseSet ? (body.looseAfter === null ? null : String(body.looseAfter).slice(0, 24)) : undefined;
+  if (!tickers && t == null && !sections && !order && !looseSet) return bad('nothing to save');
   const cur = await stored();
   const flags = t != null ? withFlag(cur.flags, t, isFlag(color) ? color : null) : cur.flags;
   if (Object.keys(flags).length > MAX) return bad('too many flagged');
-  const next = { tickers: tickers ?? cur.tickers, flags, sections: sections ?? cur.sections, order: order ?? cur.order };
+  const next = { tickers: tickers ?? cur.tickers, flags, sections: sections ?? cur.sections, order: order ?? cur.order, looseAfter: looseAfter !== undefined ? looseAfter : cur.looseAfter };
   await kv.set(KEY, { ...next, at: Date.now() });
   return NextResponse.json(next, { headers: NO_STORE });
 }

@@ -92,6 +92,7 @@ const PHONE_ORDER = ['Top Movers', '$Vol Summary', 'Setups Summary', 'Oversold B
 const isLeaders = (label: string) => label.startsWith('Liquid Leaders');
 const isScan = (label: string) => SCAN_ORDER.some(k => label === k);
 const FAV = 'Favorites';
+const LOOSE = '\u0000loose';   // Favorites' no-section stocks, as a block among the sections
 
 /* Ext% (extended hours) only outside regular hours (owner, 1 Dec 2026: "make it dynamic"). */
 const ROW_COLS_EXT = 'grid-cols-[8px_minmax(38px,1fr)_22px_46px_44px_42px_42px_34px]';   // no plain Vol outside regular hours ($Vol stays): with CNF it overflowed   // CNF after the ticker (owner, 1 Dec 2026)
@@ -514,7 +515,7 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
 /* `phone` (the phone app, owner 2 Dec 2026): Favorites and the dashboard's cards (no scan tables, no Liquid Leaders), in three screens picked by `show`
    ('market' = dots, Market, Sectors; 'favs' = Favorites, always open; 'movers' = Top Catalysts, then PHONE_ORDER). Both stay mounted, so the swipe order
    runs through all of them. Lists start open; pop-ups open on a tap of the star or grade. */
-export default function Watchlists({ onPick: pickChart, fixture, favorites, onRemoveFav, flags, onUnflag, sections, order: favOrder, onSections, phone = false, show = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; flags: Flags; onUnflag: (t: string, f: Flag) => void; sections?: FavSection[]; order?: string[]; onSections?: (s: FavSection[], order?: string[]) => void; phone?: boolean; show?: 'market' | 'favs' | 'movers' | null }) {
+export default function Watchlists({ onPick: pickChart, fixture, favorites, onRemoveFav, flags, onUnflag, sections, order: favOrder, looseAfter, onSections, phone = false, show = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; flags: Flags; onUnflag: (t: string, f: Flag) => void; sections?: FavSection[]; order?: string[]; looseAfter?: string | null; onSections?: (s: FavSection[], order?: string[], looseAfter?: string | null) => void; phone?: boolean; show?: 'market' | 'favs' | 'movers' | null }) {
   /* The list only drives the chart, never follows it (owner, 9 Dec 2026: "it should only display the chart if selected in the list,
      not selected in the list if you select the chart"): the highlighted row is the one last clicked here (or stepped to with ↑ / ↓),
      not the ticker on the active chart, so clicking a chart neither highlights nor scrolls anything in this column. */
@@ -835,22 +836,30 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     onSections(next, [...seq, ...(favOrder ?? []).filter(y => !seq.includes(y))]);
     setSorts(prev => ({ ...prev, [FAV]: null }));
   };
-  /** A section dropped anywhere on section `target` (header or rows): moving up lands above it, moving down below it. */
-  const placeSection = (name: string, target: string) => {
+  /* The blocks in order: each section, and the no-section stocks (LOOSE) as a block of their own that moves like one (owner,
+     15 Dec 2026: with one section it could not go above them). */
+  const blocks = useMemo(() => {
+    const names = secs.map(x => x.name), at = looseAfter && names.includes(looseAfter) ? names.indexOf(looseAfter) + 1 : 0;
+    const b = [...names]; b.splice(at, 0, LOOSE);
+    return b;
+  }, [secs, looseAfter]);
+  /** A block dropped anywhere on block `target` (header or rows): moving up lands above it, moving down below it. */
+  const placeBlock = (name: string, target: string) => {
     if (!onSections || name === target) return;
-    const from = secs.findIndex(x => x.name === name), to = secs.findIndex(x => x.name === target);
+    const from = blocks.indexOf(name), to = blocks.indexOf(target);
     if (from < 0 || to < 0) return;
-    const next = [...secs];
-    const [moving] = next.splice(from, 1);
-    next.splice(to, 0, moving);
-    onSections(next);
+    const next = [...blocks];
+    next.splice(from, 1);
+    next.splice(to, 0, name);
+    const lp = next.indexOf(LOOSE);
+    onSections(next.filter(b => b !== LOOSE).map(n => secs.find(x => x.name === n)!), undefined, lp === 0 ? null : next[lp - 1]);
   };
   const over = (key: string) => (e: React.DragEvent) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; if (dropAt !== key) setDropAt(key); };
   /** A drop target: a stock row (key row:T), a section header (sec:NAME) or a group's empty space. */
   const dropProps = (name: string, shown: string[]) => (canEditSecs ? {
-    onDragOver: (e: React.DragEvent) => { if (dragT) over(name ? `sec:${name}` : 'loose')(e); else if (dragSec && name && dragSec !== name) over(`sec:${name}`)(e); },
-    onDragEnter: (e: React.DragEvent) => { if (dragT) over(name ? `sec:${name}` : 'loose')(e); else if (dragSec && name && dragSec !== name) over(`sec:${name}`)(e); },
-    onDrop: (e: React.DragEvent) => { e.preventDefault(); if (dragT) placeStock(dragT, name, null, shown); else if (dragSec && name) placeSection(dragSec, name); endDrag(); },
+    onDragOver: (e: React.DragEvent) => { if (dragT || (dragSec && dragSec !== (name || LOOSE))) over(name ? `sec:${name}` : 'loose')(e); },
+    onDragEnter: (e: React.DragEvent) => { if (dragT || (dragSec && dragSec !== (name || LOOSE))) over(name ? `sec:${name}` : 'loose')(e); },
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); if (dragT) placeStock(dragT, name, null, shown); else if (dragSec) placeBlock(dragSec, name || LOOSE); endDrag(); },
   } : {});
   const rowDrop = (t: string, name: string, shown: string[]) => (canEditSecs ? {
     onDragOver: (e: React.DragEvent) => { if (dragT) over(`row:${t}`)(e); },
@@ -858,9 +867,9 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     onDrop: (e: React.DragEvent) => { if (!dragT) return; e.preventDefault(); e.stopPropagation(); placeStock(dragT, name, t, shown); endDrag(); },   // a section's drop goes on to its section
   } : {});
   const headDrop = (name: string, shown: string[]) => (canEditSecs ? {
-    onDragOver: (e: React.DragEvent) => { if (dragT || (dragSec && dragSec !== name)) over(`sec:${name}`)(e); },
-    onDragEnter: (e: React.DragEvent) => { if (dragT || (dragSec && dragSec !== name)) over(`sec:${name}`)(e); },
-    onDrop: (e: React.DragEvent) => { e.preventDefault(); e.stopPropagation(); if (dragSec) placeSection(dragSec, name); else if (dragT) placeStock(dragT, name, null, shown); endDrag(); },
+    onDragOver: (e: React.DragEvent) => { if (dragT || (dragSec && dragSec !== (name || LOOSE))) over(name ? `sec:${name}` : 'loose')(e); },
+    onDragEnter: (e: React.DragEvent) => { if (dragT || (dragSec && dragSec !== (name || LOOSE))) over(name ? `sec:${name}` : 'loose')(e); },
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); e.stopPropagation(); if (dragSec) placeBlock(dragSec, name || LOOSE); else if (dragT) placeStock(dragT, name, null, shown); endDrag(); },
   } : {});
   const dragProps = (t: string) => (canEditSecs ? {
     draggable: true,
@@ -874,7 +883,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     if (!e || !onSections) return;
     const name = e.name.trim().slice(0, 24);
     if (!name || name === e.was || secs.some(x => x.name.toUpperCase() === name.toUpperCase() && x.name !== e.was)) return;
-    onSections(e.was == null ? [...secs, { name, tickers: [] }] : secs.map(x => (x.name === e.was ? { ...x, name } : x)));
+    onSections(e.was == null ? [...secs, { name, tickers: [] }] : secs.map(x => (x.name === e.was ? { ...x, name } : x)), undefined, e.was != null && e.was === looseAfter ? name : undefined);
   };
   const secInput = secEdit && (
     <input autoFocus value={secEdit.name} maxLength={24} placeholder="Section name" aria-label="Section name"
@@ -887,37 +896,52 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     if (l.label !== FAV || (!secs.length && !secEdit)) return list.map(render);
     const inSec = new Map<string, string>();
     for (const x of secs) for (const t of x.tickers) inSec.set(t, x.name);
-    const loose = list.filter(t => !inSec.has(t));
     const ring = (k: string) => ((dragT || dragSec) && dropAt === k ? 'rounded-md outline outline-1 -outline-offset-1 outline-[var(--accent)]' : '');
+    /** A block's header: drag it to move the block; click folds it. The no-section block's has no rename / delete. */
+    const head = (id: string, label: string, count: number, closed: boolean) => {
+      const real = id !== LOOSE;
+      return (
+        <div {...headDrop(real ? id : '', list)} draggable={canEditSecs && secEdit?.was !== id}
+          onDragStart={canEditSecs ? e => { e.dataTransfer.setData('text/plain', label); e.dataTransfer.effectAllowed = 'move'; setDragSec(id); } : undefined}
+          onDragEnd={canEditSecs ? endDrag : undefined}
+          className={`group/sec flex items-center gap-1.5 px-3 h-7 text-[10px] uppercase tracking-[0.1em] text-[var(--faint)] select-none ${canEditSecs ? 'cursor-grab active:cursor-grabbing' : ''} ${dragSec === id ? 'opacity-40' : ''}`}>
+          {real && secEdit?.was === id ? secInput : (
+            <button onClick={() => toggleSec(id)} onDoubleClick={canEditSecs && real ? () => setSecEdit({ was: id, name: id }) : undefined}
+              title={closed ? 'Show this section' : 'Fold this section'} className="flex items-center gap-1.5 hover:text-[var(--muted)]">
+              <span className={`inline-block transition-transform ${closed ? '' : 'rotate-90'}`}>›</span>
+              <span>{label}</span>
+              <span className="normal-case tracking-normal opacity-70">{count}</span>
+            </button>
+          )}
+          {canEditSecs && real && secEdit?.was !== id && (
+            <span className="ml-auto flex items-center gap-2.5 opacity-0 group-hover/sec:opacity-100">
+              <button title="Rename this section" aria-label={`Rename ${id}`} onClick={() => setSecEdit({ was: id, name: id })} className="hover:text-[var(--text)]">✎</button>
+              <button title="Delete this section (its stocks stay in Favorites)" aria-label={`Delete ${id}`} className="text-[13px] leading-none hover:text-[var(--down)]"
+                onClick={() => { const i = blocks.indexOf(id), prev = blocks[i - 1]; onSections?.(secs.filter(y => y.name !== id), undefined, id === looseAfter ? (prev && prev !== LOOSE ? prev : null) : undefined); }}>×</button>
+            </span>
+          )}
+        </div>
+      );
+    };
     return (
       <>
-        <div {...dropProps('', list)} className={ring('loose')}>
-          {loose.map(render)}
-          {dragT && !loose.length && <p className="px-3.5 text-[10px] leading-[24px] text-[var(--faint)]">Drop here for no section</p>}
-        </div>
-        {secs.map(x => {
-          const rows = list.filter(t => inSec.get(t) === x.name), closed = secClosed.has(x.name);
-          return (
-            <div key={x.name} {...dropProps(x.name, list)} className={ring(`sec:${x.name}`)}>
-              <div {...headDrop(x.name, list)} draggable={canEditSecs && secEdit?.was !== x.name}
-                onDragStart={canEditSecs ? e => { e.dataTransfer.setData('text/plain', x.name); e.dataTransfer.effectAllowed = 'move'; setDragSec(x.name); } : undefined}
-                onDragEnd={canEditSecs ? endDrag : undefined}
-                className={`group/sec flex items-center gap-1.5 px-3 h-7 text-[10px] uppercase tracking-[0.1em] text-[var(--faint)] select-none ${canEditSecs ? 'cursor-grab active:cursor-grabbing' : ''} ${dragSec === x.name ? 'opacity-40' : ''}`}>
-                {secEdit?.was === x.name ? secInput : (
-                  <button onClick={() => toggleSec(x.name)} onDoubleClick={canEditSecs ? () => setSecEdit({ was: x.name, name: x.name }) : undefined}
-                    title={closed ? 'Show this section' : 'Fold this section'} className="flex items-center gap-1.5 hover:text-[var(--muted)]">
-                    <span className={`inline-block transition-transform ${closed ? '' : 'rotate-90'}`}>›</span>
-                    <span>{x.name}</span>
-                    <span className="normal-case tracking-normal opacity-70">{rows.length}</span>
-                  </button>
-                )}
-                {canEditSecs && secEdit?.was !== x.name && (
-                  <span className="ml-auto flex items-center gap-2.5 opacity-0 group-hover/sec:opacity-100">
-                    <button title="Rename this section" aria-label={`Rename ${x.name}`} onClick={() => setSecEdit({ was: x.name, name: x.name })} className="hover:text-[var(--text)]">✎</button>
-                    <button title="Delete this section (its stocks stay in Favorites)" aria-label={`Delete ${x.name}`} onClick={() => onSections?.(secs.filter(y => y.name !== x.name))} className="text-[13px] leading-none hover:text-[var(--down)]">×</button>
-                  </span>
-                )}
+        {blocks.map((b, bi) => {
+          if (b === LOOSE) {
+            const rows = list.filter(t => !inSec.has(t)), closed = bi > 0 && secClosed.has(LOOSE);
+            if (bi > 0 && !rows.length && !dragT) return null;
+            return (
+              <div key={LOOSE} {...dropProps('', list)} className={ring('loose')}>
+                {/* Under a section, the no-section stocks get a header so they don't read as that section's. */}
+                {bi > 0 && rows.length > 0 && head(LOOSE, 'Other', rows.length, closed)}
+                {!closed && rows.map(render)}
+                {dragT && !rows.length && <p className="px-3.5 text-[10px] leading-[24px] text-[var(--faint)]">Drop here for no section</p>}
               </div>
+            );
+          }
+          const rows = list.filter(t => inSec.get(t) === b), closed = secClosed.has(b);
+          return (
+            <div key={b} {...dropProps(b, list)} className={ring(`sec:${b}`)}>
+              {head(b, b, rows.length, closed)}
               {!closed && rows.map(render)}
               {!closed && !rows.length && <p className="px-3.5 text-[10px] leading-[22px] text-[var(--faint)]">{canEditSecs ? 'Drag stocks here.' : 'Empty.'}</p>}
             </div>
