@@ -405,6 +405,9 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
     return () => { on = false; stop(); };
   }, [fixture]);
   useEffect(() => { onTickers((items ?? []).map(i => i.ticker)); }, [items, onTickers]);
+  /* Under 1M shares traded today is left off (owner, 15 Dec 2026). A name with no volume yet stays until its quote arrives. */
+  const liquid = (t: string) => { const v = metric(t, 'vol'); return v == null || v >= 1_000_000; };
+  const rows = (items ?? []).filter(c => liquid(c.ticker));
   const time = runAt ? new Date(runAt).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }) : '';
   return (
     <section className="rounded-xl bg-[var(--raise)] overflow-hidden mb-2.5">
@@ -413,13 +416,13 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
         <span className="font-semibold text-[13px]">Top Catalysts</span>
         <span className="ml-auto text-[10px] text-[var(--faint)]">{time ? `${time} ET` : ''}</span>
         <span className="flex items-center gap-1.5 text-[11px] tabular-nums opacity-75">
-          {SHOWN_TIERS.map(k => { const n = (items ?? []).filter(c => tierOf(c.ticker) === k).length; return n > 0 && (
+          {SHOWN_TIERS.map(k => { const n = rows.filter(c => tierOf(c.ticker) === k).length; return n > 0 && (
             <span key={k} role="button" title={only === k ? 'Show every row' : `Show only ${k}`}
               onClick={e => { e.stopPropagation(); setOnly(o => (o === k ? null : k)); if (!open) setOpen(true); }}
               style={{ color: CC[k], opacity: only && only !== k ? 0.35 : 1 }}
               className={`px-1 -mx-0.5 rounded hover:bg-white/10 cursor-pointer ${only === k ? 'underline underline-offset-2 font-semibold' : ''}`}>{n}</span>
           ); })}
-          <span className="text-[var(--faint)]">/ {items?.length ?? ''}</span>
+          <span className="text-[var(--faint)]">/ {items ? rows.length : ''}</span>
         </span>
         <span className={`text-[10px] text-[var(--faint)] transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
       </button>
@@ -436,12 +439,12 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
                 </button>
               ))}
             </div>
-            {(sort ? [...items].sort((a, b) => {
+            {(sort ? [...rows].sort((a, b) => {
               const va = sort.key === 'ticker' ? a.ticker : sort.key === 'chg' ? (quotes[a.ticker]?.pct ?? a.chg) : metric(a.ticker, sort.key);
               const vb = sort.key === 'ticker' ? b.ticker : sort.key === 'chg' ? (quotes[b.ticker]?.pct ?? b.chg) : metric(b.ticker, sort.key);
               if (va == null || vb == null) return va == null ? (vb == null ? 0 : 1) : -1;
               return (typeof va === 'string' ? va.localeCompare(vb as string) : (va as number) - (vb as number)) * sort.dir;
-            }) : items).filter(c => !only || tierOf(c.ticker) === only).map(c => {
+            }) : rows).filter(c => !only || tierOf(c.ticker) === only).map(c => {
               const q = quotes[c.ticker], tier = tierOf(c.ticker);
               const chg = q?.pct ?? c.chg;
               const on = c.ticker === current;
