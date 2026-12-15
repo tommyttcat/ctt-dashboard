@@ -266,9 +266,9 @@ const RAW: RawDef[] = [
   // -- Trend --
   {
     id: 'vwap', name: 'Volume Weighted Average Price', short: 'VWAP', category: 'Trend', overlay: true,
-    inputs: [iSrc('hlc3'), iBool('bands', 'Show bands', true), iFlt('mult1', 'Band 1 multiplier', 1, 0.5, 0), iFlt('mult2', 'Band 2 multiplier', 2, 0.5, 0)],
+    inputs: [iSrc('hlc3'), iBool('bands', 'Show bands', false), iFlt('mult1', 'Band 1 multiplier', 1, 0.5, 0), iFlt('mult2', 'Band 2 multiplier', 2, 0.5, 0)],
     plots: [
-      { key: 'vwap', label: 'VWAP', kind: 'line', color: 'rgba(255,255,255,0.5)' },   // white at 50% (owner, 2 Dec 2026); drawn dark on the light theme
+      { key: 'vwap', label: 'VWAP', kind: 'line', color: '#ffffff' },   // solid white, no bands by default (owner, 15 Dec 2026: 50% white was too faint to see); drawn dark on the light theme
       { key: 'up1', label: 'Upper 1', kind: 'line', color: C.teal, width: 1 },
       { key: 'lo1', label: 'Lower 1', kind: 'line', color: C.teal, width: 1 },
       { key: 'up2', label: 'Upper 2', kind: 'line', color: C.slate, width: 1 },
@@ -277,7 +277,7 @@ const RAW: RawDef[] = [
     fills: [{ a: 'up1', b: 'lo1', color: 'rgba(47,158,143,0.08)' }],
     compute: (bars, p) => {
       const src = source(bars, srcIn(p, 'src', 'hlc3'));
-      const showBands = bool(p, 'bands', true), m1 = flt(p, 'mult1', 1), m2 = flt(p, 'mult2', 2);
+      const showBands = bool(p, 'bands', false), m1 = flt(p, 'mult1', 1), m2 = flt(p, 'mult2', 2);
       const n = bars.length;
       const vw = nulls(n), up1 = nulls(n), lo1 = nulls(n), up2 = nulls(n), lo2 = nulls(n);
       let day = '', sPV = 0, sV = 0, sPV2 = 0;
