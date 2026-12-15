@@ -2,7 +2,7 @@
 // POST { symbol, intent: 'buy' | 'sell' | 'flatten', qty, limit?: boolean }:
 //   buy / sell — qty shares (sell shorts when flat): at market, or with `limit` (⇧L mode) a marketable limit off
 //                the LAST price — the chart's own last trade, sent by the page as `price` — buys at last + offset,
-//                sells at last − offset, offset 0.05% of price, min 1¢ (lib/alpaca limitFromLast; owner, 1 Dec 2026).
+//                sells at last − offset, offset 0.2% of price on buys / 0.05% on sells, min 1¢ (lib/alpaca limitFromLast; owner, 1 Dec 2026).
 //   flatten — cancels the symbol's open orders, then closes the position at market.
 // Outside regular hours every order is a DAY extended-hours LIMIT priced the same way, the only kind Alpaca takes then.
 // Admin cookie + same origin; fires at once (the owner's choice: no confirm). Alpaca calls only, no KV.

@@ -442,7 +442,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
             onChange={e => { const v = e.target.value.replace(/[^0-9]/g, ''); keepQty(win, v.slice(0, 6)); bumpQty(x => x + 1); }}
             className="h-7 w-16 rounded-md bg-[var(--raise)] border border-[var(--line)] px-2 text-right text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" /></label>
         <button onClick={() => { const v = !limitMode; setLimitMode(v); try { localStorage.setItem('ctt_trade_limit', v ? '1' : '0'); } catch { /* storage off */ } }}
-          title="⇧L — limit mode: ⇧B / ⇧S send limits at the last price ± 0.05% (min 1¢: buys above, sells below) instead of market orders. Outside regular hours they are always limits priced that way."
+          title="⇧L — limit mode: ⇧B / ⇧S send limits from the last price (buys up to 0.2% above, sells 0.05% below, min 1¢) instead of market orders. Outside regular hours they are always limits priced that way."
           className={`h-6 px-1.5 rounded-md text-[10px] font-semibold tracking-[0.06em] ${limitMode ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--faint)]'}`}>{limitMode ? 'LMT' : 'MKT'}</button>
       </div>}
       {/* Open orders, every symbol: last, under the hotkeys (owner, 2 Dec 2026). Takes any spare room, so the slider moves the

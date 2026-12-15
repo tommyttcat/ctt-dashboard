@@ -306,6 +306,7 @@ export default function CttChart() {
   const [coInfo, setCoInfo] = useState<{ s: string; shares: number | null; mcap: number | null; sector?: string | null; industry?: string | null } | null>(null);
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [selRaw, setSel] = useState(-1);   // the row ↑ / ↓ picked; -1 = the typed text (owner, 15 Dec 2026)
   const [recent, setRecent] = useState<string[]>([]);
   const [toggles, setToggles] = useState<Toggles>(DEFAULT_TOGGLES);
   const [layersOpen, setLayersOpen] = useState(false);
@@ -968,7 +969,7 @@ export default function CttChart() {
         const on = localStorage.getItem('ctt_trade_limit') !== '1';
         localStorage.setItem('ctt_trade_limit', on ? '1' : '0');
         window.dispatchEvent(new CustomEvent('ctt-broker-refresh', { detail: 'prefs' }));
-        setFlash(on ? 'Limit mode ON — ⇧B / ⇧S send limits at last ± 0.05%' : 'Limit mode OFF — ⇧B / ⇧S send market orders');
+        setFlash(on ? 'Limit mode ON — ⇧B buys up to last + 0.2%, ⇧S sells down to last − 0.05%' : 'Limit mode OFF — ⇧B / ⇧S send market orders');
         return;
       }
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[pP]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) protectRef.current(); return; }
@@ -1066,7 +1067,6 @@ export default function CttChart() {
   /* Tickers and company names as you type (owner, 15 Dec 2026), from api/admin/chart/search after a 150 ms pause; the typed text
      stays first so Enter goes where it always did. Names seen are kept, so recent tickers show theirs too. */
   const [found, setFound] = useState<{ q: string; list: string[] }>({ q: '', list: [] });
-  const [selRaw, setSel] = useState(-1);   // the row ↑ / ↓ picked; -1 = the typed text (owner, 15 Dec 2026)
   const [names, setNames] = useState<Record<string, string>>({});
   useEffect(() => {
     const q = query.trim();
