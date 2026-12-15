@@ -812,7 +812,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
   const [dragT, setDragT] = useState<string | null>(null);
   const [dropAt, setDropAt] = useState<string | null>(null);   // the section under the drag; '' = no section
   const [secEdit, setSecEdit] = useState<{ was: string | null; name: string } | null>(null);   // was null = a new section
-  const canEditSecs = !phone && !!onSections && favTab === 'main';
+  const canEditSecs = !phone && !!onSections;   // on ★ and every colour list (owner, 15 Dec 2026: works from the green list)
   const moveTo = (t: string, name: string) => {
     if (!onSections) return;
     const next = secs.map(x => ({ ...x, tickers: x.tickers.filter(y => y !== t) }));
@@ -843,9 +843,9 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
       onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') saveSecName(); if (e.key === 'Escape') setSecEdit(null); }}
       className="h-5 w-40 rounded border border-[var(--line2)] bg-[var(--panel)] px-1.5 text-[11px] normal-case tracking-normal text-[var(--text)] outline-none focus:border-[var(--accent)]" />
   );
-  /** Favorites' rows grouped by section (the main list only); any other list as it is. */
+  /** Favorites' rows (★ or a colour list) grouped by section; any other list as it is. */
   const groupRows = (l: CardList, list: string[], render: (t: string) => React.ReactNode) => {
-    if (l.label !== FAV || favTab !== 'main' || (!secs.length && !secEdit)) return list.map(render);
+    if (l.label !== FAV || (!secs.length && !secEdit)) return list.map(render);
     const inSec = new Map<string, string>();
     for (const x of secs) for (const t of x.tickers) inSec.set(t, x.name);
     const loose = list.filter(t => !inSec.has(t));

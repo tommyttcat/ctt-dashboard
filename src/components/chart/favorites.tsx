@@ -47,10 +47,10 @@ export function useFavorites(ready: boolean, fixture: boolean, onError: (msg: st
     show(fav.current, withFlag(flg.current, t, color));
     put({ flag: { t, color } }, () => show(fav.current, withFlag(flg.current, t, old)));
   }, [put, show]);
-  /** The whole section list, in order; stocks no longer in Favorites are dropped from it. Sample mode keeps it on screen only. */
+  /** The whole section list, in order; stocks on neither Favorites nor a colour list are dropped from it. Sample mode keeps it on screen only. */
   const saveSections = useCallback((next: FavSection[]) => {
     if (!loaded.current) { err.current('Favorites are still loading'); return; }
-    const old = secs.current, clean = next.map(x => ({ name: x.name, tickers: x.tickers.filter(t => fav.current.includes(t)) }));
+    const old = secs.current, clean = next.map(x => ({ name: x.name, tickers: x.tickers.filter(t => fav.current.includes(t) || !!flg.current[t]) }));
     secs.current = clean; setSecs(clean);
     put({ sections: clean }, () => { secs.current = old; setSecs(old); });
   }, [put]);
