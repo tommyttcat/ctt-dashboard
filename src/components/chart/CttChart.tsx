@@ -90,6 +90,7 @@ const LAYERS: [keyof Toggles, string, string][] = [
   ['bdrd', 'BDRD', 'Full V1.4 · Buy / Red dots and levels, 2-3-5-15-45-65-D-W cluster, weekly green line'],
   ['vpci', 'VPCI', 'V12.3 · coil bar colours and the RVOL · VOL · $VOL · CNF · TRD · VM · MST · RHY / CHG% · VTR · MF tables'],
   ['amd', 'AMD', 'Untested · pre-market box (accumulation), M = stop run past it that closes back inside, D = break of the other side · intraday'],
+  ['bounce', 'Bounce areas', 'Untested · from one day of SOXL / SOXS: a flush under the 30-min low on 1.3× volume below VWAP, then the first up bar on 1.3× volume (B); green band = flush low to base, stop under it · 1–15 min'],
   ['gaps', 'Gaps', 'Daily gaps on intraday charts, each chart’s own on daily and weekly · shaded until price fills them'],
 ];
 
@@ -498,26 +499,31 @@ export default function CttChart() {
   const indStudies = indPane.studies ?? studies, indToggles = { ...DEFAULT_TOGGLES, ...(indPane.toggles ?? toggles) },   // charts saved before a layer existed (gaps, 4 Dec 2026) have no setting for it
     indLook = indPane.look ?? NO_LOOK;
   const setOwn = (id: string, f: (p: PaneSpec) => Own) => setWs(w => ({ ...w, panes: w.panes.map(p => (p.id === id ? { ...p, ...f(p) } : p)) }));
-  /* Phone sync (owner, 4 Dec 2026: "Yes, sync them"): when a chart's indicators, their colours or the CTT layers change,
-     that chart's set goes to api/admin/chart/phone-setup for the phone. Only real edits count: switching tabs, loading a
-     layout or changing ticker don't, and a burst of edits within 2 s is one save. */
-  const phoneSig = useRef<Map<string, string> | null>(null);
+  /* Phone sync (owner, 4 Dec 2026: "Yes, sync them"; 15 Dec 2026: "make the indicators match on the phone that TD has"): every
+     chart in every tab sends its indicators, colours and CTT layers with its ticker and timeframe to api/admin/chart/phone-setup,
+     and the phone uses the set of the chart showing the same ticker. Sent 20 s after the last change, and only when the sets
+     differ from the last send (kept in this browser, so a reload or a second window sends nothing new). */
   const phoneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    if (fixture || !ready) return;
-    const set = (p: PaneSpec) => ({ studies: p.studies ?? studies, toggles: p.toggles ?? toggles, look: p.look ?? NO_LOOK });
-    const now = new Map(ws.panes.filter(p => !isBreadthSym(p.sym)).map(p => [p.id, JSON.stringify(set(p))]));
-    const prev = phoneSig.current;
-    phoneSig.current = now;
-    const changed = prev && ws.panes.find(p => prev.has(p.id) && now.has(p.id) && prev.get(p.id) !== now.get(p.id));
-    if (!changed) return;
-    const body = JSON.stringify(set(changed));
+    if (fixture || !ready || !tabId) return;
+    const seen = new Set<string>(), sets: { sym: string; tf: string; studies: StudyInst[]; toggles: Toggles; look: Looks }[] = [];
+    const all = [ws, ...tabs.filter(t => t.id !== tabId).map(t => t.ws)];   // the tab on screen first: its chart wins a tie
+    for (const w of all) for (const p of w.panes) {
+      if (isBreadthSym(p.sym) || seen.has(`${p.sym}|${p.tf}`) || sets.length >= 12) continue;
+      seen.add(`${p.sym}|${p.tf}`);
+      sets.push({ sym: p.sym, tf: p.tf, studies: p.studies ?? studies, toggles: { ...DEFAULT_TOGGLES, ...(p.toggles ?? toggles) }, look: p.look ?? NO_LOOK });
+    }
+    if (!sets.length) return;
+    const body = JSON.stringify({ sets });
+    let last = '';
+    try { last = localStorage.getItem('ctt_phone_sent_v2') || ''; } catch { /* storage off */ }
     if (phoneTimer.current) clearTimeout(phoneTimer.current);
+    if (body === last) return;
     phoneTimer.current = setTimeout(() => {
       fetch('/api/admin/chart/phone-setup', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body })
-        .then(r => { if (!r.ok) console.warn('[phone-setup] not saved', r.status); }).catch(() => {});
-    }, 2000);
-  }, [ws, studies, toggles, fixture, ready]);
+        .then(r => { if (r.ok) { try { localStorage.setItem('ctt_phone_sent_v2', body); } catch { /* storage off */ } } else console.warn('[phone-setup] not saved', r.status); }).catch(() => {});
+    }, 20_000);
+  }, [ws, tabs, tabId, studies, toggles, fixture, ready]);
   const setPaneStudies = (id: string, v: React.SetStateAction<StudyInst[]>) => setOwn(id, p => { const cur = p.studies ?? studies; return { studies: typeof v === 'function' ? v(cur) : v }; });
   const pi = info && info.id === activePane.id ? info : null;   // the active pane's report
   const rpi = info && info.id === rPane.id ? info : null;   // the right column's chart's report

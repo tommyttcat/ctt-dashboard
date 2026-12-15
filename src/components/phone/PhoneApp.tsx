@@ -50,7 +50,7 @@ const TABS: [Tab, string, React.ReactNode][] = [
 const TFS: Tf[] = ['3m', '5m', '15m', '45m', '65m', 'D', 'W'];
 /* VPCI's Day Trader Mobile profile (CTT_VPCI_V12.3.pine): the same signals as Day Trader, these readings only. */
 const VPCI_KEYS = ['CHG%', 'VTR', 'RVOL', '$VOL', 'CNF', 'MST', 'RHY'];
-const TOGGLES: Toggles = { clouds: true, or: true, rmve: false, rmv: false, brief: false, vol: true, bdrd: true, vpci: true, gaps: true, amd: true };
+const TOGGLES: Toggles = { clouds: true, or: true, rmve: false, rmv: false, brief: false, vol: true, bdrd: true, vpci: true, gaps: true, amd: true, bounce: true };
 /* The indicators on the owner's desktop SOXL 3m chart (owner, 4 Dec 2026: "the indicators on soxl I want on the cell"): the
    phone's set until the desktop saves one (api/admin/chart/phone-setup). */
 const PHONE_STUDIES: StudyInst[] = [
@@ -87,17 +87,27 @@ export default function PhoneApp() {
   const setTradeOpen = useCallback((v: boolean) => { setTradeOpenRaw(v); save('ctt_phone_trade_open', v ? '1' : '0'); }, []);
   /* The chart's indicators, synced from the desktop (api/admin/chart/phone-setup; owner, 4 Dec 2026). Read when the app opens
      and each time it comes back to the front; until something is saved, the built-in SOXL set. */
-  const [setup, setSetup] = useState<{ studies: StudyInst[]; look: Looks; toggles: Toggles }>({ studies: PHONE_STUDIES, look: PHONE_LOOK, toggles: TOGGLES });
+  type Setup = { sym: string; tf: string; studies: StudyInst[]; look: Looks; toggles: Toggles };
+  const [sets, setSets] = useState<Setup[]>([]);
   useEffect(() => {
     if (!ready || fixture) return;
     const load = () => fetch('/api/admin/chart/phone-setup', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
-      if (j && Array.isArray(j.studies) && j.toggles && typeof j.toggles === 'object') setSetup({ studies: j.studies, look: j.look ?? {}, toggles: { ...TOGGLES, ...j.toggles } });
+      const raw: Record<string, unknown>[] = Array.isArray(j?.sets) ? j.sets : j && Array.isArray(j.studies) ? [j] : [];
+      const ok = raw.filter(x => Array.isArray(x.studies) && x.toggles && typeof x.toggles === 'object')
+        .map(x => ({ sym: String(x.sym ?? ''), tf: String(x.tf ?? ''), studies: x.studies as StudyInst[], look: (x.look ?? {}) as Looks, toggles: { ...TOGGLES, ...(x.toggles as Partial<Toggles>) } }));
+      if (ok.length) setSets(ok);
     }).catch(() => {});
     load();
     const vis = () => { if (document.visibilityState === 'visible') load(); };
     document.addEventListener('visibilitychange', vis);
     return () => document.removeEventListener('visibilitychange', vis);
   }, [ready, fixture]);
+  /* The desktop chart showing this ticker (same timeframe first); else one on this timeframe; else the first; else the built-in set. */
+  const setup = useMemo(() => {
+    const u = sym.toUpperCase();
+    return sets.find(x => x.sym === u && x.tf === tf) ?? sets.find(x => x.sym === u) ?? sets.find(x => x.tf === tf) ?? sets[0]
+      ?? { studies: PHONE_STUDIES, look: PHONE_LOOK, toggles: TOGGLES };
+  }, [sets, sym, tf]);
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     setFixture(process.env.NODE_ENV === 'development' && q.get('fixture') === '1');
