@@ -54,7 +54,7 @@ import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { amdDays, type AmdDay } from '@/lib/chart/amd';
-import { bounceAreas, type BounceArea } from '@/lib/chart/bounce';
+import { bounceAreas, toThreeMin, type BounceArea } from '@/lib/chart/bounce';
 import { useMkm } from './useMkm';
 import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
 import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
@@ -668,11 +668,15 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!toggles.amd || isDaily || CRYPTO.test(sym) || !view.length) return null;
     try { return amdDays(view, daily, etClock); } catch { return null; }
   }, [toggles.amd, isDaily, sym, view, daily]);
-  /* Bounce areas (lib/chart/bounce, owner 15 Dec 2026): flush under an earlier low, then the first up bar on volume. 1–15 min charts. */
+  /* Bounce areas (lib/chart/bounce, owner 15 Dec 2026): flush under an earlier low, then the first up bar on volume. Always found
+     on 3-minute bars (the rules were worked out there; on 5m / 15m bars the flush and the turn fall in one bar, owner: "should be on
+     5 and 15"), from the minute bars on the other charts, and drawn on whichever 1–15 min chart is showing. */
   const bounceOut = useMemo<BounceArea[] | null>(() => {
     if (!toggles.bounce || isDaily || CRYPTO.test(sym) || !view.length || TF_MIN[tf] > 15) return null;
-    try { return bounceAreas(view, etClock); } catch { return null; }
-  }, [toggles.bounce, isDaily, sym, view, tf]);
+    const src = tf === '3m' ? view : toThreeMin(tf === '1m' ? view : m1);
+    if (!src.length) return null;
+    try { return bounceAreas(src, etClock); } catch { return null; }
+  }, [toggles.bounce, isDaily, sym, view, tf, m1]);
   const mkmTf = useMkm(toggles.vpci && !fixture && (!phone || marketSym), TF_MIN[tf]);
   const shownCells = useMemo(() => {
     if (!vpciOut) return [];
@@ -1180,10 +1184,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       }
 
       // Bounce areas: a faint green band from the flush low to the base's lowest close, B under the trigger bar.
+      // Each 3-minute time lands on the chart bar holding it; the B on the bar where the 3-minute trigger bar closed.
+      const snap = (ms: number) => T(Math.floor(ms / (TF_MIN[tf] * 60_000)) * TF_MIN[tf] * 60_000);
       if (bounceOut) for (const a of bounceOut) {
-        const t1 = T(a.t1), t2 = T(a.t2), tt = T(a.tTrig);
+        const t1 = snap(a.t1), t2 = snap(a.t2 + 120_000), tt = snap(a.tTrig + 120_000);
         if (timeSet.has(t1) && timeSet.has(t2)) {
-          const band = light ? 'rgba(14,159,110,0.10)' : 'rgba(61,220,151,0.09)', edge = light ? 'rgba(14,159,110,0.45)' : 'rgba(61,220,151,0.4)';
+          const band = light ? 'rgba(14,159,110,0.06)' : 'rgba(61,220,151,0.05)', edge = light ? 'rgba(14,159,110,0.28)' : 'rgba(61,220,151,0.25)';   // lighter (owner, 15 Dec 2026)
           shapes.push({ kind: 'rect', t1, t2, p1: a.hi, p2: a.lo, color: band });
           topShapes.push({ kind: 'seg', t1, p1: a.lo, t2, p2: a.lo, color: edge, width: 1 });
         }

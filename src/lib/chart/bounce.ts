@@ -84,3 +84,15 @@ export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: st
   }
   return out;
 }
+
+/** Minute bars rolled into 3-minute bars (the rules were worked out on 3-minute bars; 5m / 15m charts show the same areas). */
+export function toThreeMin<T extends BounceBar>(bars: T[]): BounceBar[] {
+  const out: BounceBar[] = [];
+  let cur: BounceBar | null = null, key = -1;
+  for (const b of bars) {
+    const k = Math.floor(b.t / 180_000);
+    if (k !== key || !cur) { cur = { t: k * 180_000, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }; out.push(cur); key = k; }
+    else { cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; cur.v += b.v; }
+  }
+  return out;
+}
