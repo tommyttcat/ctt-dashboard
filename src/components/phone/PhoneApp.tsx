@@ -35,6 +35,7 @@ import { stageHex } from '@/lib/indicators/stage';
 import { VPCI_TONE_COLOR } from '@/lib/chart/vpci';
 import type { AlertStore } from '@/lib/chart/drawings';
 import { AlertToasts, useAlertFiring } from '@/components/chart/AlertToasts';
+import { CloseBreakToast, useCloseBreak } from '@/components/chart/CloseBreak';
 import { useFloat } from '@/components/chart/useFloat';
 import { squeeze, fmtShares } from '@/lib/chart/squeeze';
 import type { StreetItem } from '@/lib/news/street';
@@ -142,6 +143,7 @@ export default function PhoneApp() {
 
   // ---- price alerts
   const [alerts, setAlerts] = useState<AlertStore>({ alerts: [], fired: [] });
+  const closeBreak = useCloseBreak(fixture, ready);   // 3:55 ET SOXL / SOXS heads-up (lib/chart/closeBreak)
   const alertHits = useAlertFiring(alerts, setAlerts, fixture, ready);   // pop-up + bell while the app is open (lib/chart/alertWatch)
   useEffect(() => {
     if (!ready || fixture) return;
@@ -384,6 +386,7 @@ export default function PhoneApp() {
     <div ref={root} className="ctt-chart ctt-phone fixed inset-0 flex flex-col bg-[var(--bg)] text-[var(--text)] font-sans antialiased" style={{ ...(pal.vars as React.CSSProperties), paddingTop: full ? 0 : 'env(safe-area-inset-top)' }}
       onClickCapture={e => { const r = (e.target as HTMLElement).closest<HTMLElement>('[data-wl-row]'); if (r) at.current = { list: r.dataset.wlList ?? '', t: r.dataset.wlRow! }; }}>
       <AlertToasts hits={alertHits.hits} dismiss={alertHits.dismiss} onPick={go} phone />
+      <CloseBreakToast note={closeBreak.note} dismiss={closeBreak.dismiss} onPick={go} phone />
       <style>{`
         .ctt-phone{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
         .ctt-phone [data-wl-row]{height:40px;font-size:12.5px}
