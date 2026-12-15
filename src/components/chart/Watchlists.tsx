@@ -317,37 +317,38 @@ const FIXTURE_HEAT: Heat[] = [
   { sector: 'Financials', avgChg: 0.3, count: 4 }, { sector: 'Health Care', avgChg: -0.6, count: 5 }, { sector: 'Energy', avgChg: -1.8, count: 3 },
 ];
 
-/** Sector Performance + Sector Concentration (one card): each sector's average move today as a bar,
- *  and how many of today's movers sit in it. A click charts the sector's SPDR fund. */
-function SectorsCard({ onPick, current, fixture }: { onPick: (s: string) => void; current: string; fixture: boolean }) {
+/** Sectors (owner, 15 Dec 2026: all 11, not just the ones today's movers sit in; one stock read Materials -10.4%): each sector's
+ *  SPDR fund's live move as the bar and %, best first, and how many of today's movers sit in it. A click charts the fund. */
+function SectorsCard({ onPick, current, fixture, quotes }: { onPick: (s: string) => void; current: string; fixture: boolean; quotes: Record<string, Quote> }) {
   const [heat, setHeat] = useState<Heat[] | null>(fixture ? FIXTURE_HEAT : null);
   const [open, setOpen] = useState(true);
   useEffect(() => { if (fixture) { setHeat(FIXTURE_HEAT); return; } return subscribeData<Heat[]>('sectors', setHeat); }, [fixture]);
   useEffect(() => { setOpen(localStorage.getItem('ctt_chart_sectors_open') !== '0'); }, []);
-  const max = Math.max(0.5, ...(heat ?? []).map(h => Math.abs(h.avgChg)));
+  const rows = Object.entries(SECTOR_ETF).map(([sector, etf]) => ({ sector, etf, chg: quotes[etf]?.pct ?? null, count: heat?.find(h => h.sector === sector)?.count ?? 0 }))
+    .sort((a, b) => (a.chg == null ? (b.chg == null ? 0 : 1) : b.chg == null ? -1 : b.chg - a.chg));
+  const max = Math.max(0.5, ...rows.map(r => Math.abs(r.chg ?? 0)));
   return (
     <section className="rounded-xl bg-[var(--raise)] overflow-hidden mb-2.5">
       <button onClick={() => { setOpen(o => { localStorage.setItem('ctt_chart_sectors_open', o ? '0' : '1'); return !o; }); }} className="w-full flex items-center gap-2.5 px-3.5 h-10 text-left">
         <span className="w-2 h-2 rounded-full shrink-0 bg-[#fbbf24]" />
         <span className="font-semibold text-[13px]">Sectors</span>
-        <span className="ml-auto text-[10px] text-[var(--faint)]">avg move · movers</span>
+        <span className="ml-auto text-[10px] text-[var(--faint)]">fund move · movers</span>
         <span className={`text-[10px] text-[var(--faint)] transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
       </button>
       {open && (
         <div className="pb-2">
-          {!heat?.length ? <p className="px-3.5 pb-1 text-[var(--muted)]">Builds from today&apos;s movers once they load.</p> : heat.map(h => {
-            const etf = SECTOR_ETF[h.sector];
-            const w = (Math.abs(h.avgChg) / max) * 50;
+          {rows.map(r => {
+            const w = r.chg == null ? 0 : (Math.abs(r.chg) / max) * 50, up = (r.chg ?? 0) >= 0;
             return (
-              <button key={h.sector} onClick={() => etf && onPick(etf)} title={etf ? `Chart ${etf}` : undefined}
-                className={`w-full grid grid-cols-[1fr_72px_44px_22px] items-center gap-2 px-3.5 h-[28px] text-left tabular-nums ${etf === current ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--panel)]'}`}>
-                <span className="truncate text-[12px]">{h.sector}</span>
+              <button key={r.sector} onClick={() => onPick(r.etf)} title={`Chart ${r.etf}`}
+                className={`w-full grid grid-cols-[1fr_72px_44px_22px] items-center gap-2 px-3.5 h-[28px] text-left tabular-nums ${r.etf === current ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--panel)]'}`}>
+                <span className="truncate text-[12px]">{r.sector} <span className="text-[10px] text-[var(--faint)]">{r.etf}</span></span>
                 <span className="relative h-1.5">
                   <span className="absolute left-1/2 top-0 bottom-0 w-px bg-[var(--line2)]" />
-                  <span className="absolute top-0 bottom-0 rounded-full" style={{ background: h.avgChg >= 0 ? 'var(--up)' : 'var(--down)', width: `${w}%`, left: h.avgChg >= 0 ? '50%' : `${50 - w}%` }} />
+                  {r.chg != null && <span className="absolute top-0 bottom-0 rounded-full" style={{ background: up ? 'var(--up)' : 'var(--down)', width: `${w}%`, left: up ? '50%' : `${50 - w}%` }} />}
                 </span>
-                <span className="text-right text-[12px] font-medium" style={{ color: h.avgChg >= 0 ? 'var(--up)' : 'var(--down)' }}>{h.avgChg >= 0 ? '+' : ''}{h.avgChg.toFixed(1)}%</span>
-                <span className="text-right text-[11px] text-[var(--faint)]">{h.count}</span>
+                <span className="text-right text-[12px] font-medium" style={{ color: r.chg == null ? 'var(--faint)' : up ? 'var(--up)' : 'var(--down)' }}>{r.chg == null ? '—' : `${up ? '+' : ''}${r.chg.toFixed(1)}%`}</span>
+                <span className="text-right text-[11px] text-[var(--faint)]">{r.count || ''}</span>
               </button>
             );
           })}
@@ -631,7 +632,8 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
      afterwards so the URL (edge-cache key) only changes when the set does. */
   const newLog = useSyncExternalStore(subscribeListings, getListings, getServerListings).log;
   const symKey = useMemo(() => {
-    const first = shown.filter(l => opened.has(openKey(l.label)) || l.label === FAV).flatMap(l => l.tickers);
+    // The Sectors card's 11 SPDR funds always get a quote (owner, 15 Dec 2026).
+    const first = [...Object.values(SECTOR_ETF), ...shown.filter(l => opened.has(openKey(l.label)) || l.label === FAV).flatMap(l => l.tickers)];
     const newNames = [...new Set(newLog.flatMap(a => a.tickers))].slice(0, 30);   // the newest, so the New listings tab has their %
     return Array.from(new Set([...first, ...newNames, ...catTickers, ...shown.flatMap(l => l.tickers)])).slice(0, 100).sort().join(',');
   }, [shown, catTickers, opened, newLog]);
@@ -907,7 +909,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
       <div ref={topRef} className={phone && show !== 'market' ? 'hidden' : phone ? 'px-2 pt-3' : `px-3 pt-3 pb-px bg-[var(--panel)] ${stuck ? 'sticky top-0 z-[9] shadow-[0_8px_12px_-8px_rgba(0,0,0,0.55)]' : ''}`}>
         <BenchmarkDots fixture={fixture} onPick={onPick} />
         <MarketCard fixture={fixture} />
-        <SectorsCard onPick={onPick} current={current} fixture={fixture} />
+        <SectorsCard onPick={onPick} current={current} fixture={fixture} quotes={quotes} />
       </div>
       {/* The Watchlists heading and Favorites sit above Top Catalysts (owner, 1 Dec 2026). */}
       {!phone && favList}
