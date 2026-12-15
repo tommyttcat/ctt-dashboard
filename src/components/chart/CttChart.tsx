@@ -361,7 +361,7 @@ export default function CttChart() {
   const alertHits = useAlertFiring(alerts, setAlerts, fixture, ready);   // pop-up + bell the moment a price alert trades (lib/chart/alertWatch)
   /* Favorites watchlist (owner, 30 Nov 2026): ⌥W or the star adds / removes the charted ticker; the flag beside it puts it
      on a coloured list (2 Dec). Loaded once the page knows whether it is in sample mode. */
-  const { favorites, flags, toggleFav, setFlag, sections: favSections, saveSections } = useFavorites(ready, fixture, setFlash);
+  const { favorites, flags, toggleFav, setFlag, sections: favSections, order: favOrder, saveSections } = useFavorites(ready, fixture, setFlash);
   const favRef = useRef<string[]>([]);
   favRef.current = favorites;
   const [flagOpen, setFlagOpen] = useState(false);
@@ -1401,7 +1401,7 @@ export default function CttChart() {
         {watchOpen && (
           <DockAside side="right" pinned={dockPin.left} onPin={() => setDockPin(p => ({ ...p, left: !p.left }))} widthCls="w-[380px]"
             className="hidden md:block md:order-3 border-l border-[var(--line)]">
-            <Watchlists current={sym} onPick={go} fixture={fixture} favorites={favorites} onRemoveFav={toggleFav} flags={flags} onUnflag={setFlag} sections={favSections} onSections={saveSections} />
+            <Watchlists current={sym} onPick={go} fixture={fixture} favorites={favorites} onRemoveFav={toggleFav} flags={flags} onUnflag={setFlag} sections={favSections} order={favOrder} onSections={saveSections} />
           </DockAside>
         )}
 

@@ -14,7 +14,8 @@ export function useFavorites(ready: boolean, fixture: boolean, onError: (msg: st
   const [favorites, setFavorites] = useState<string[]>([]);
   const [flags, setFlags] = useState<Flags>({});
   const [sections, setSecs] = useState<FavSection[]>([]);   // Favorites' named sections (owner, 15 Dec 2026)
-  const fav = useRef<string[]>([]), flg = useRef<Flags>({}), secs = useRef<FavSection[]>([]), loaded = useRef(false);
+  const [order, setOrd] = useState<string[]>([]);   // the stocks' dragged order, [] = never dragged
+  const fav = useRef<string[]>([]), flg = useRef<Flags>({}), secs = useRef<FavSection[]>([]), ord = useRef<string[]>([]), loaded = useRef(false);
   const err = useRef(onError);
   useEffect(() => { err.current = onError; });
   const show = useCallback((f: string[], g: Flags) => { fav.current = f; flg.current = g; setFavorites(f); setFlags(g); }, []);
@@ -24,7 +25,7 @@ export function useFavorites(ready: boolean, fixture: boolean, onError: (msg: st
     if (fixture) { show(['NVDA', 'AAPL', 'TSLA'], { NVDA: 'red', MU: 'blue' }); secs.current = [{ name: 'Chips', tickers: ['NVDA'] }]; setSecs(secs.current); return; }
     let on = true;
     fetch(URL, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null))
-      .then(j => { if (on && Array.isArray(j?.tickers)) { loaded.current = true; show(j.tickers, j.flags ?? {}); secs.current = Array.isArray(j.sections) ? j.sections : []; setSecs(secs.current); } }).catch(() => {});
+      .then(j => { if (on && Array.isArray(j?.tickers)) { loaded.current = true; show(j.tickers, j.flags ?? {}); secs.current = Array.isArray(j.sections) ? j.sections : []; setSecs(secs.current); ord.current = Array.isArray(j.order) ? j.order : []; setOrd(ord.current); } }).catch(() => {});
     return () => { on = false; };
   }, [ready, fixture, show]);
 
@@ -48,13 +49,15 @@ export function useFavorites(ready: boolean, fixture: boolean, onError: (msg: st
     put({ flag: { t, color } }, () => show(fav.current, withFlag(flg.current, t, old)));
   }, [put, show]);
   /** The whole section list, in order; stocks on neither Favorites nor a colour list are dropped from it. Sample mode keeps it on screen only. */
-  const saveSections = useCallback((next: FavSection[]) => {
+  const saveSections = useCallback((next: FavSection[], nextOrder?: string[]) => {
     if (!loaded.current) { err.current('Favorites are still loading'); return; }
-    const old = secs.current, clean = next.map(x => ({ name: x.name, tickers: x.tickers.filter(t => fav.current.includes(t) || !!flg.current[t]) }));
+    const keep = (t: string) => fav.current.includes(t) || !!flg.current[t];
+    const old = secs.current, oldOrd = ord.current, clean = next.map(x => ({ name: x.name, tickers: x.tickers.filter(keep) }));
     secs.current = clean; setSecs(clean);
-    put({ sections: clean }, () => { secs.current = old; setSecs(old); });
+    if (nextOrder) { ord.current = nextOrder.filter(keep); setOrd(ord.current); }
+    put(nextOrder ? { sections: clean, order: ord.current } : { sections: clean }, () => { secs.current = old; setSecs(old); ord.current = oldOrd; setOrd(oldOrd); });
   }, [put]);
-  return { favorites, flags, toggleFav, setFlag, sections, saveSections };
+  return { favorites, flags, toggleFav, setFlag, sections, order, saveSections };
 }
 
 export const FlagIcon = ({ f, size = 10 }: { f: Flag; size?: number }) => (

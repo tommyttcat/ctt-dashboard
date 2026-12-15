@@ -514,7 +514,7 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
 /* `phone` (the phone app, owner 2 Dec 2026): Favorites and the dashboard's cards (no scan tables, no Liquid Leaders), in three screens picked by `show`
    ('market' = dots, Market, Sectors; 'favs' = Favorites, always open; 'movers' = Top Catalysts, then PHONE_ORDER). Both stay mounted, so the swipe order
    runs through all of them. Lists start open; pop-ups open on a tap of the star or grade. */
-export default function Watchlists({ onPick: pickChart, fixture, favorites, onRemoveFav, flags, onUnflag, sections, onSections, phone = false, show = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; flags: Flags; onUnflag: (t: string, f: Flag) => void; sections?: FavSection[]; onSections?: (s: FavSection[]) => void; phone?: boolean; show?: 'market' | 'favs' | 'movers' | null }) {
+export default function Watchlists({ onPick: pickChart, fixture, favorites, onRemoveFav, flags, onUnflag, sections, order: favOrder, onSections, phone = false, show = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; flags: Flags; onUnflag: (t: string, f: Flag) => void; sections?: FavSection[]; order?: string[]; onSections?: (s: FavSection[], order?: string[]) => void; phone?: boolean; show?: 'market' | 'favs' | 'movers' | null }) {
   /* The list only drives the chart, never follows it (owner, 9 Dec 2026: "it should only display the chart if selected in the list,
      not selected in the list if you select the chart"): the highlighted row is the one last clicked here (or stepped to with ↑ / ↓),
      not the ticker on the active chart, so clicking a chart neither highlights nor scrolls anything in this column. */
@@ -531,7 +531,8 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
   const [opened, setOpened] = useState<Set<string>>(new Set());   // every list starts collapsed (owner, 1 Dec 2026)
   /* Default order (owner, 14 Dec 2026: "default sorting should be CHG% hi to low"; was highest dollar volume first): biggest %
      gainers on top in every list — except Top Movers · Losers, which opens with the heaviest red first. */
-  const defaultSort = (label: string): Sort => (label === 'Top Movers · Losers' ? { key: 'chg', dir: 1 } : { key: 'chg', dir: -1 });
+  // Favorites keep the dragged order once there is one (owner, 15 Dec 2026); a column click still sorts.
+  const defaultSort = (label: string): Sort => (label === FAV && favOrder?.length ? null : label === 'Top Movers · Losers' ? { key: 'chg', dir: 1 } : { key: 'chg', dir: -1 });
   const [sorts, setSorts] = useState<Record<string, Sort>>({});
   /* Colour filter per list (owner, 1 Dec 2026): click the green / yellow / red count in a list's header
      to show only those rows; click it again for all. Remembered in this browser. */
@@ -601,6 +602,10 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     const picked = only ? l.tickers.filter(t => l.tiers[t] === only) : l.tickers;
     const base = picked.length ? picked : l.tickers;   // a colour with no rows left shows them all
     const so = l.label in sorts ? sorts[l.label] : defaultSort(l.label);
+    if (!so && l.label === FAV && favOrder?.length) {   // the dragged order; names not placed yet keep the list's order, after them
+      const rank = new Map(favOrder.map((t, i) => [t, i]));
+      return [...base].sort((a, b) => (rank.get(a) ?? 1e6) - (rank.get(b) ?? 1e6));
+    }
     if (!so) return base;
     const val = (t: string): number | string | null => {
       if (so.key === 'ticker') return t;
@@ -809,17 +814,55 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     try { localStorage.setItem('ctt_chart_fav_sec_closed', JSON.stringify([...next])); } catch { /* storage off */ }
     return next;
   });
-  const [dragT, setDragT] = useState<string | null>(null);
-  const [dropAt, setDropAt] = useState<string | null>(null);   // the section under the drag; '' = no section
+  const [dragT, setDragT] = useState<string | null>(null);     // a stock being dragged
+  const [dragSec, setDragSec] = useState<string | null>(null); // a section being dragged (by its header)
+  const [dropAt, setDropAt] = useState<string | null>(null);   // under the drag: 'row:T', 'sec:NAME' or 'loose'
   const [secEdit, setSecEdit] = useState<{ was: string | null; name: string } | null>(null);   // was null = a new section
   const canEditSecs = !phone && !!onSections;   // on ★ and every colour list (owner, 15 Dec 2026: works from the green list)
-  const moveTo = (t: string, name: string) => {
-    if (!onSections) return;
+  const endDrag = () => { setDragT(null); setDragSec(null); setDropAt(null); };
+  /** A stock dropped: into section `name` ('' = none), before stock `before` (or at the section's end). The order starts from the
+   *  rows as shown, so the list switches to the dragged order and nothing else moves. */
+  const placeStock = (t: string, name: string, before: string | null, shown: string[]) => {
+    if (!onSections || t === before) return;
     const next = secs.map(x => ({ ...x, tickers: x.tickers.filter(y => y !== t) }));
     const i = name ? next.findIndex(x => x.name === name) : -1;
     if (i >= 0) next[i] = { ...next[i], tickers: [...next[i].tickers, t] };
-    onSections(next);
+    const secOf = new Map<string, string>(); for (const x of next) for (const y of x.tickers) secOf.set(y, x.name);
+    const seq = shown.filter(y => y !== t);
+    let at = before ? seq.indexOf(before) : -1;
+    if (at < 0) { const lastIn = seq.reduce((k, y, j) => ((secOf.get(y) ?? '') === name ? j : k), -1); at = lastIn < 0 ? seq.length : lastIn + 1; }
+    seq.splice(at, 0, t);
+    onSections(next, [...seq, ...(favOrder ?? []).filter(y => !seq.includes(y))]);
+    setSorts(prev => ({ ...prev, [FAV]: null }));
   };
+  const placeSection = (name: string, before: string) => {
+    if (!onSections || name === before) return;
+    const moving = secs.find(x => x.name === name), rest = secs.filter(x => x.name !== name);
+    const at = rest.findIndex(x => x.name === before);
+    if (!moving || at < 0) return;
+    rest.splice(at, 0, moving);
+    onSections(rest);
+  };
+  const over = (key: string) => (e: React.DragEvent) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; if (dropAt !== key) setDropAt(key); };
+  /** A drop target: a stock row (key row:T), a section header (sec:NAME) or a group's empty space. */
+  const dropProps = (name: string, shown: string[]) => (canEditSecs ? {
+    onDragOver: (e: React.DragEvent) => { if (dragT) over(name ? `sec:${name}` : 'loose')(e); },
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); if (dragT) placeStock(dragT, name, null, shown); endDrag(); },
+  } : {});
+  const rowDrop = (t: string, name: string, shown: string[]) => (canEditSecs ? {
+    onDragOver: (e: React.DragEvent) => { if (dragT) over(`row:${t}`)(e); },
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); e.stopPropagation(); if (dragT) placeStock(dragT, name, t, shown); endDrag(); },
+  } : {});
+  const headDrop = (name: string, shown: string[]) => (canEditSecs ? {
+    onDragOver: (e: React.DragEvent) => { if (dragT || dragSec) over(`sec:${name}`)(e); },
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); e.stopPropagation(); if (dragSec) placeSection(dragSec, name); else if (dragT) placeStock(dragT, name, null, shown); endDrag(); },
+  } : {});
+  const dragProps = (t: string) => (canEditSecs ? {
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => { e.dataTransfer.setData('text/plain', t); e.dataTransfer.effectAllowed = 'move'; setDragT(t); },
+    onDragEnd: endDrag,
+  } : {});
+  const LINE = 'inset 0 2px 0 var(--accent)';   // where the drop lands: above this row / section
   const saveSecName = () => {
     const e = secEdit;
     setSecEdit(null);
@@ -828,15 +871,6 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     if (!name || name === e.was || secs.some(x => x.name.toUpperCase() === name.toUpperCase() && x.name !== e.was)) return;
     onSections(e.was == null ? [...secs, { name, tickers: [] }] : secs.map(x => (x.name === e.was ? { ...x, name } : x)));
   };
-  const dropProps = (name: string) => (canEditSecs ? {
-    onDragOver: (e: React.DragEvent) => { if (!dragT) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (dropAt !== name) setDropAt(name); },
-    onDrop: (e: React.DragEvent) => { e.preventDefault(); if (dragT) moveTo(dragT, name); setDragT(null); setDropAt(null); },
-  } : {});
-  const dragProps = (t: string) => (canEditSecs ? {
-    draggable: true,
-    onDragStart: (e: React.DragEvent) => { e.dataTransfer.setData('text/plain', t); e.dataTransfer.effectAllowed = 'move'; setDragT(t); },
-    onDragEnd: () => { setDragT(null); setDropAt(null); },
-  } : {});
   const secInput = secEdit && (
     <input autoFocus value={secEdit.name} maxLength={24} placeholder="Section name" aria-label="Section name"
       onChange={e => setSecEdit({ ...secEdit, name: e.target.value })} onBlur={saveSecName}
@@ -849,18 +883,22 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     const inSec = new Map<string, string>();
     for (const x of secs) for (const t of x.tickers) inSec.set(t, x.name);
     const loose = list.filter(t => !inSec.has(t));
-    const ring = (n: string) => (dragT && dropAt === n ? 'rounded-md outline outline-1 -outline-offset-1 outline-[var(--accent)]' : '');
+    const ring = (k: string) => (dragT && dropAt === k ? 'rounded-md outline outline-1 -outline-offset-1 outline-[var(--accent)]' : '');
     return (
       <>
-        <div {...dropProps('')} className={ring('')}>
+        <div {...dropProps('', list)} className={ring('loose')}>
           {loose.map(render)}
           {dragT && !loose.length && <p className="px-3.5 text-[10px] leading-[24px] text-[var(--faint)]">Drop here for no section</p>}
         </div>
         {secs.map(x => {
           const rows = list.filter(t => inSec.get(t) === x.name), closed = secClosed.has(x.name);
           return (
-            <div key={x.name} {...dropProps(x.name)} className={ring(x.name)}>
-              <div className="group/sec flex items-center gap-1.5 px-3 h-7 text-[10px] uppercase tracking-[0.1em] text-[var(--faint)] select-none">
+            <div key={x.name} {...dropProps(x.name, list)} className={ring(`sec:${x.name}`)}>
+              <div {...headDrop(x.name, list)} draggable={canEditSecs && secEdit?.was !== x.name}
+                onDragStart={canEditSecs ? e => { e.dataTransfer.setData('text/plain', x.name); e.dataTransfer.effectAllowed = 'move'; setDragSec(x.name); } : undefined}
+                onDragEnd={canEditSecs ? endDrag : undefined}
+                style={dragSec && dropAt === `sec:${x.name}` ? { boxShadow: LINE } : undefined}
+                className={`group/sec flex items-center gap-1.5 px-3 h-7 text-[10px] uppercase tracking-[0.1em] text-[var(--faint)] select-none ${canEditSecs ? 'cursor-grab active:cursor-grabbing' : ''} ${dragSec === x.name ? 'opacity-40' : ''}`}>
                 {secEdit?.was === x.name ? secInput : (
                   <button onClick={() => toggleSec(x.name)} onDoubleClick={canEditSecs ? () => setSecEdit({ was: x.name, name: x.name }) : undefined}
                     title={closed ? 'Show this section' : 'Fold this section'} className="flex items-center gap-1.5 hover:text-[var(--muted)]">
@@ -886,10 +924,12 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     );
   };
 
+  const favSecOf = new Map<string, string>(); for (const x of secs) for (const t of x.tickers) favSecOf.set(t, x.name);
   const renderList = (l: CardList, li: number) => {
             const groupHead = isScan(l.label) && (li === 0 || !isScan(shown[li - 1].label));
             const key = openKey(l.label);
             const open = opened.has(key) || (phone && l.label === FAV);
+            const favRows = l.label === FAV ? ordered(l) : [];   // Favorites' rows in the order shown, for a drop
             return (
               <React.Fragment key={l.label}>
               {/* The Watchlists heading sits over Favorites, which renders above Top Catalysts (owner, 1 Dec 2026). */}
@@ -967,7 +1007,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                       })}
                     </div>
                     {l.label === FAV && l.tickers.length === 0 && <p className="px-3.5 py-2 text-[11px] text-[var(--muted)]">{favTab === 'main' ? (phone ? 'Empty. The ☆ on the Chart adds the stock.' : 'Empty. ⌥W or the ☆ by the ticker adds the charted one.') : `Empty. ${phone ? 'Tap the ☆ on the Chart' : 'Click the flag by the ticker'}, then ${favTab}.`}</p>}
-                    {groupRows(l, ordered(l), t => {
+                    {groupRows(l, l.label === FAV ? favRows : ordered(l), t => {
                       const q = quotes[t];
                       const on = t === current;
                       const tier = l.tiers[t];
@@ -983,9 +1023,9 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                         }>{cell}</InfoDot>
                       ) : cell);
                       return (
-                        <button key={t} data-wl-row={t} data-wl-list={l.label} onClick={ev => { onPick(t); favSel.current = l.label === FAV ? t : null; atRow.current = { list: l.label, t }; ev.currentTarget.blur(); }} {...(l.label === FAV ? dragProps(t) : {})}
+                        <button key={t} data-wl-row={t} data-wl-list={l.label} onClick={ev => { onPick(t); favSel.current = l.label === FAV ? t : null; atRow.current = { list: l.label, t }; ev.currentTarget.blur(); }} {...(l.label === FAV ? { ...dragProps(t), ...rowDrop(t, favSecOf.get(t) ?? '', favRows) } : {})}
                           onContextMenu={phone ? undefined : ev => { ev.preventDefault(); openFlags(t, ev.clientX, ev.clientY); }}
-                          style={{ background: on ? 'var(--accent-soft)' : tier && tier !== 'red' ? TINT[tier] : undefined }}
+                          style={{ background: on ? 'var(--accent-soft)' : tier && tier !== 'red' ? TINT[tier] : undefined, ...(l.label === FAV && dragT && dropAt === `row:${t}` ? { boxShadow: LINE } : {}), ...(dragT === t && l.label === FAV ? { opacity: 0.4 } : {}) }}
                           className={`group/row relative w-full grid ${ROW_COLS} items-center gap-1.5 px-3 h-[26px] text-left outline-none text-[11px] tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
                           {phone ? (flags[t] && <span className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2"><FlagIcon f={flags[t]} size={8} /></span>) : (
                             <span role="button" aria-label={`Coloured lists for ${t}`} title="Coloured lists (or right-click the row)"

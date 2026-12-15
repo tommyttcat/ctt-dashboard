@@ -1,7 +1,8 @@
 // app/api/admin/chart/favorites/route.ts — the owner's Favorites watchlist on the CTT chart. Admin cookie only.
 //
 // GET → { tickers, flags, sections }     PUT { tickers } → saves Favorites (the whole list, in order)
-//                              PUT { sections: [{ name, tickers }] } → Favorites' named sections (owner, 15 Dec 2026)
+//                              PUT { sections: [{ name, tickers }], order? } → Favorites' named sections, and the stocks'
+//                              dragged order (one list of tickers, every Favorites / colour list follows it) (owner, 15 Dec 2026)
 //                              PUT { flag: { t, color } } → that stock's colour, null = none (lib/chart/flags)
 // Each PUT keeps the other half as stored, so a page opened before the colours existed can't erase them.
 //
@@ -37,6 +38,11 @@ function cleanSections(v: unknown): Section[] | null {
   }
   return out;
 }
+/** The dragged order: valid tickers, each once, at most 2 x MAX; null when malformed. */
+function cleanOrder(v: unknown): string[] | null {
+  if (!Array.isArray(v) || v.length > 2 * MAX) return null;
+  return Array.from(new Set(v.map(t => String(t).trim().toUpperCase()))).filter(t => TICKER.test(t));
+}
 
 async function admin() {
   const session = await verifySession((await cookies()).get(SESSION_COOKIE)?.value);
@@ -44,8 +50,8 @@ async function admin() {
 }
 
 async function stored() {
-  const v = await kv.get<{ tickers?: unknown; flags?: unknown; sections?: unknown }>(KEY);
-  return { tickers: Array.isArray(v?.tickers) ? (v!.tickers as string[]) : [], flags: cleanFlags(v?.flags), sections: cleanSections(v?.sections) ?? [] };
+  const v = await kv.get<{ tickers?: unknown; flags?: unknown; sections?: unknown; order?: unknown }>(KEY);
+  return { tickers: Array.isArray(v?.tickers) ? (v!.tickers as string[]) : [], flags: cleanFlags(v?.flags), sections: cleanSections(v?.sections) ?? [], order: cleanOrder(v?.order) ?? [] };
 }
 
 export async function GET() {
@@ -56,7 +62,7 @@ export async function GET() {
 export async function PUT(req: NextRequest) {
   if (!(await admin())) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
   const bad = (error: string) => NextResponse.json({ error }, { status: 400, headers: NO_STORE });
-  const body = await req.json().catch(() => null) as { tickers?: unknown; flag?: { t?: unknown; color?: unknown }; sections?: unknown } | null;
+  const body = await req.json().catch(() => null) as { tickers?: unknown; flag?: { t?: unknown; color?: unknown }; sections?: unknown; order?: unknown } | null;
   if (!body) return bad('list looks wrong');
   let tickers: string[] | null = null;
   if (body.tickers !== undefined) {
@@ -68,11 +74,13 @@ export async function PUT(req: NextRequest) {
   if (t != null && (!TICKER.test(t) || (color !== null && !isFlag(color)))) return bad('flag looks wrong');
   const sections = body.sections !== undefined ? cleanSections(body.sections) : null;
   if (body.sections !== undefined && !sections) return bad('sections look wrong');
-  if (!tickers && t == null && !sections) return bad('nothing to save');
+  const order = body.order !== undefined ? cleanOrder(body.order) : null;
+  if (body.order !== undefined && !order) return bad('order looks wrong');
+  if (!tickers && t == null && !sections && !order) return bad('nothing to save');
   const cur = await stored();
   const flags = t != null ? withFlag(cur.flags, t, isFlag(color) ? color : null) : cur.flags;
   if (Object.keys(flags).length > MAX) return bad('too many flagged');
-  const next = { tickers: tickers ?? cur.tickers, flags, sections: sections ?? cur.sections };
+  const next = { tickers: tickers ?? cur.tickers, flags, sections: sections ?? cur.sections, order: order ?? cur.order };
   await kv.set(KEY, { ...next, at: Date.now() });
   return NextResponse.json(next, { headers: NO_STORE });
 }
