@@ -21,7 +21,7 @@ import { CardsHarvestCtx, subscribeCards, subscribeData, type CardList, type Tie
 import { poll, pollMs } from '@/lib/poll';
 import { getListings, getServerListings, publishListingQuotes, subscribeListings } from '@/lib/chart/newListings';
 import InfoDot from '@/components/InfoDot';
-import { FlagIcon, FlagMenu, FlagRow } from './favorites';
+import { FlagIcon, FlagMenu, FlagRow, type FavSection } from './favorites';
 import { flagName, isFlag, type Flag, type Flags } from '@/lib/chart/flags';
 import BenchmarkDots from './BenchmarkDots';
 import { paceOf, etMinuteNow } from '@/lib/scans/checklist';
@@ -514,7 +514,7 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
 /* `phone` (the phone app, owner 2 Dec 2026): Favorites and the dashboard's cards (no scan tables, no Liquid Leaders), in three screens picked by `show`
    ('market' = dots, Market, Sectors; 'favs' = Favorites, always open; 'movers' = Top Catalysts, then PHONE_ORDER). Both stay mounted, so the swipe order
    runs through all of them. Lists start open; pop-ups open on a tap of the star or grade. */
-export default function Watchlists({ onPick: pickChart, fixture, favorites, onRemoveFav, flags, onUnflag, phone = false, show = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; flags: Flags; onUnflag: (t: string, f: Flag) => void; phone?: boolean; show?: 'market' | 'favs' | 'movers' | null }) {
+export default function Watchlists({ onPick: pickChart, fixture, favorites, onRemoveFav, flags, onUnflag, sections, onSections, phone = false, show = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; flags: Flags; onUnflag: (t: string, f: Flag) => void; sections?: FavSection[]; onSections?: (s: FavSection[]) => void; phone?: boolean; show?: 'market' | 'favs' | 'movers' | null }) {
   /* The list only drives the chart, never follows it (owner, 9 Dec 2026: "it should only display the chart if selected in the list,
      not selected in the list if you select the chart"): the highlighted row is the one last clicked here (or stepped to with ↑ / ↓),
      not the ticker on the active chart, so clicking a chart neither highlights nor scrolls anything in this column. */
@@ -764,6 +764,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
       const row = rows[i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
       const t = row.dataset.wlRow!;
       atRow.current = { list: row.dataset.wlList ?? '', t };
+      favSel.current = row.dataset.wlList === FAV ? t : null;
       row.scrollIntoView({ block: 'nearest' });
       if (t !== current) onPick(t);
     };
@@ -771,9 +772,119 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     return () => window.removeEventListener('keydown', onKey);
   }, [current, onPick, rowFor]);
 
+  /* Delete (the Mac's delete key is Backspace) takes the highlighted Favorites row off the list shown (owner, 15 Dec 2026). Only
+     while the last click (or ↑ / ↓) was on a Favorites row: a click anywhere else ends it, so a selected drawing or the typed
+     share count still get the key. Caught before the chart's own Delete. Desktop only. */
+  const favSel = useRef<string | null>(null);
+  useEffect(() => {
+    if (phone) return;
+    const down = (e: PointerEvent) => { if (!rootRef.current?.contains(e.target as Node)) favSel.current = null; };
+    const key = (e: KeyboardEvent) => {
+      const t = favSel.current, el = e.target as HTMLElement | null;
+      if (!t || (e.key !== 'Delete' && e.key !== 'Backspace') || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName ?? '') || el?.isContentEditable) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      favSel.current = null;
+      if (favTab === 'main') { if (favorites.includes(t)) onRemoveFav(t); }
+      else if (flags[t] === favTab) onUnflag(t, favTab);
+    };
+    document.addEventListener('pointerdown', down, true);
+    window.addEventListener('keydown', key, true);
+    return () => { document.removeEventListener('pointerdown', down, true); window.removeEventListener('keydown', key, true); };
+  }, [phone, favTab, favorites, flags, onRemoveFav, onUnflag]);
+
   /* The column stays where it was scrolled (owner, 9 Dec 2026: "this needs to stay for what's displayed. When I click on a chart,
      it resets the view"): it used to scroll to the charted ticker whenever it changed, so a click on another chart pane jumped
      the list. Only ↑ / ↓ (above) brings its row into view. */
+
+  /* Favorites' sections (owner, 15 Dec 2026, like TradingView's): named, collapsible groups. A stock is dragged into one (drag
+     only, desktop); "+ Section" in the list adds one; the header's ✎ (or a double-click) renames, × deletes it and its stocks
+     go back above the sections. Rows keep the list's sort inside each section. Saved with Favorites (KV), so every device sees
+     them; which are folded is this browser's. The phone shows them, without editing. */
+  const secs = useMemo(() => sections ?? [], [sections]);
+  const [secClosed, setSecClosed] = useState<Set<string>>(() => new Set());
+  useEffect(() => { try { setSecClosed(new Set(JSON.parse(localStorage.getItem('ctt_chart_fav_sec_closed') || '[]'))); } catch { /* none */ } }, []);
+  const toggleSec = (n: string) => setSecClosed(prev => {
+    const next = new Set(prev);
+    if (next.has(n)) next.delete(n); else next.add(n);
+    try { localStorage.setItem('ctt_chart_fav_sec_closed', JSON.stringify([...next])); } catch { /* storage off */ }
+    return next;
+  });
+  const [dragT, setDragT] = useState<string | null>(null);
+  const [dropAt, setDropAt] = useState<string | null>(null);   // the section under the drag; '' = no section
+  const [secEdit, setSecEdit] = useState<{ was: string | null; name: string } | null>(null);   // was null = a new section
+  const canEditSecs = !phone && !!onSections && favTab === 'main';
+  const moveTo = (t: string, name: string) => {
+    if (!onSections) return;
+    const next = secs.map(x => ({ ...x, tickers: x.tickers.filter(y => y !== t) }));
+    const i = name ? next.findIndex(x => x.name === name) : -1;
+    if (i >= 0) next[i] = { ...next[i], tickers: [...next[i].tickers, t] };
+    onSections(next);
+  };
+  const saveSecName = () => {
+    const e = secEdit;
+    setSecEdit(null);
+    if (!e || !onSections) return;
+    const name = e.name.trim().slice(0, 24);
+    if (!name || name === e.was || secs.some(x => x.name.toUpperCase() === name.toUpperCase() && x.name !== e.was)) return;
+    onSections(e.was == null ? [...secs, { name, tickers: [] }] : secs.map(x => (x.name === e.was ? { ...x, name } : x)));
+  };
+  const dropProps = (name: string) => (canEditSecs ? {
+    onDragOver: (e: React.DragEvent) => { if (!dragT) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (dropAt !== name) setDropAt(name); },
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); if (dragT) moveTo(dragT, name); setDragT(null); setDropAt(null); },
+  } : {});
+  const dragProps = (t: string) => (canEditSecs ? {
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => { e.dataTransfer.setData('text/plain', t); e.dataTransfer.effectAllowed = 'move'; setDragT(t); },
+    onDragEnd: () => { setDragT(null); setDropAt(null); },
+  } : {});
+  const secInput = secEdit && (
+    <input autoFocus value={secEdit.name} maxLength={24} placeholder="Section name" aria-label="Section name"
+      onChange={e => setSecEdit({ ...secEdit, name: e.target.value })} onBlur={saveSecName}
+      onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') saveSecName(); if (e.key === 'Escape') setSecEdit(null); }}
+      className="h-5 w-40 rounded border border-[var(--line2)] bg-[var(--panel)] px-1.5 text-[11px] normal-case tracking-normal text-[var(--text)] outline-none focus:border-[var(--accent)]" />
+  );
+  /** Favorites' rows grouped by section (the main list only); any other list as it is. */
+  const groupRows = (l: CardList, list: string[], render: (t: string) => React.ReactNode) => {
+    if (l.label !== FAV || favTab !== 'main' || (!secs.length && !secEdit)) return list.map(render);
+    const inSec = new Map<string, string>();
+    for (const x of secs) for (const t of x.tickers) inSec.set(t, x.name);
+    const loose = list.filter(t => !inSec.has(t));
+    const ring = (n: string) => (dragT && dropAt === n ? 'rounded-md outline outline-1 -outline-offset-1 outline-[var(--accent)]' : '');
+    return (
+      <>
+        <div {...dropProps('')} className={ring('')}>
+          {loose.map(render)}
+          {dragT && !loose.length && <p className="px-3.5 text-[10px] leading-[24px] text-[var(--faint)]">Drop here for no section</p>}
+        </div>
+        {secs.map(x => {
+          const rows = list.filter(t => inSec.get(t) === x.name), closed = secClosed.has(x.name);
+          return (
+            <div key={x.name} {...dropProps(x.name)} className={ring(x.name)}>
+              <div className="group/sec flex items-center gap-1.5 px-3 h-7 text-[10px] uppercase tracking-[0.1em] text-[var(--faint)] select-none">
+                {secEdit?.was === x.name ? secInput : (
+                  <button onClick={() => toggleSec(x.name)} onDoubleClick={canEditSecs ? () => setSecEdit({ was: x.name, name: x.name }) : undefined}
+                    title={closed ? 'Show this section' : 'Fold this section'} className="flex items-center gap-1.5 hover:text-[var(--muted)]">
+                    <span className={`inline-block transition-transform ${closed ? '' : 'rotate-90'}`}>›</span>
+                    <span>{x.name}</span>
+                    <span className="normal-case tracking-normal opacity-70">{rows.length}</span>
+                  </button>
+                )}
+                {canEditSecs && secEdit?.was !== x.name && (
+                  <span className="ml-auto flex items-center gap-2.5 opacity-0 group-hover/sec:opacity-100">
+                    <button title="Rename this section" aria-label={`Rename ${x.name}`} onClick={() => setSecEdit({ was: x.name, name: x.name })} className="hover:text-[var(--text)]">✎</button>
+                    <button title="Delete this section (its stocks stay in Favorites)" aria-label={`Delete ${x.name}`} onClick={() => onSections?.(secs.filter(y => y.name !== x.name))} className="text-[13px] leading-none hover:text-[var(--down)]">×</button>
+                  </span>
+                )}
+              </div>
+              {!closed && rows.map(render)}
+              {!closed && !rows.length && <p className="px-3.5 text-[10px] leading-[22px] text-[var(--faint)]">{canEditSecs ? 'Drag stocks here.' : 'Empty.'}</p>}
+            </div>
+          );
+        })}
+        {secEdit?.was === null && <div className="flex items-center px-3 h-7">{secInput}</div>}
+      </>
+    );
+  };
 
   const renderList = (l: CardList, li: number) => {
             const groupHead = isScan(l.label) && (li === 0 || !isScan(shown[li - 1].label));
@@ -836,9 +947,11 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                 {open && (
                   <div className="pb-2">
                     {l.label === FAV && (
-                      <div className="px-3 pt-2 pb-1.5">
+                      <div className="flex items-center px-3 pt-2 pb-1.5">
                         <FlagRow big={phone} on={k => k === favTab} onStar={() => pickFav('main')} onFlag={pickFav}
                           labels={k => (k === 'main' ? `Favorites (${favorites.length})` : `${flagName(k)} list (${Object.values(flags).filter(f => f === k).length})`)} />
+                        {canEditSecs && <button onClick={() => setSecEdit({ was: null, name: '' })} title="Add a section to Favorites, then drag stocks into it"
+                          className="ml-auto text-[10px] text-[var(--faint)] hover:text-[var(--text)]">+ Section</button>}
                       </div>
                     )}
                     <div className={`grid ${ROW_COLS} items-center gap-1.5 px-3 h-6 text-[9px] uppercase tracking-[0.08em] text-[var(--faint)] select-none`}>
@@ -854,7 +967,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                       })}
                     </div>
                     {l.label === FAV && l.tickers.length === 0 && <p className="px-3.5 py-2 text-[11px] text-[var(--muted)]">{favTab === 'main' ? (phone ? 'Empty. The ☆ on the Chart adds the stock.' : 'Empty. ⌥W or the ☆ by the ticker adds the charted one.') : `Empty. ${phone ? 'Tap the ☆ on the Chart' : 'Click the flag by the ticker'}, then ${favTab}.`}</p>}
-                    {ordered(l).map(t => {
+                    {groupRows(l, ordered(l), t => {
                       const q = quotes[t];
                       const on = t === current;
                       const tier = l.tiers[t];
@@ -870,7 +983,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                         }>{cell}</InfoDot>
                       ) : cell);
                       return (
-                        <button key={t} data-wl-row={t} data-wl-list={l.label} onClick={ev => { onPick(t); ev.currentTarget.blur(); }}
+                        <button key={t} data-wl-row={t} data-wl-list={l.label} onClick={ev => { onPick(t); favSel.current = l.label === FAV ? t : null; atRow.current = { list: l.label, t }; ev.currentTarget.blur(); }} {...(l.label === FAV ? dragProps(t) : {})}
                           onContextMenu={phone ? undefined : ev => { ev.preventDefault(); openFlags(t, ev.clientX, ev.clientY); }}
                           style={{ background: on ? 'var(--accent-soft)' : tier && tier !== 'red' ? TINT[tier] : undefined }}
                           className={`group/row relative w-full grid ${ROW_COLS} items-center gap-1.5 px-3 h-[26px] text-left outline-none text-[11px] tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
