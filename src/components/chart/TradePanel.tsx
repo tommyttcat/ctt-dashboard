@@ -322,10 +322,10 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     <h3 title={live ? `${broker === 'wb' ? 'Webull' : 'TradeStation'} live account: real money` : 'Simulated money'} className="mb-1 flex shrink-0 items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">
       Trade<span title={both ? 'Hotkeys go to TradeStation AND Webull: real money at both' : `${where}${d?.acctTail ? ` ··${d.acctTail}` : ''}`} className={`whitespace-nowrap text-[9px] tracking-[0.08em] ${live ? 'rounded bg-[var(--down)] px-1 leading-[14px] text-white' : ''}`}>{live ? short : `· ${short}`}{!both && d?.acctTail ? ` ··${d.acctTail}` : ''}</span>
       {onBroker && !fixture && (
-        <span className="ml-auto flex overflow-hidden rounded border border-[var(--line)] normal-case tracking-normal" title="This chart tab's broker. Each tab keeps its own.">
+        <span className={`ml-auto flex normal-case tracking-normal ${ask ? 'gap-2' : 'overflow-hidden rounded border border-[var(--line)]'}`} title="This chart tab's broker. Each tab keeps its own.">
           {(bothOk ? ['ts', 'wb', 'both'] as const : ['ts', 'wb'] as const).map(b => (
             <button key={b} onClick={() => onBroker(b)} title={b === 'ts' ? 'TradeStation · Ctrl-1' : b === 'wb' ? 'Webull · Ctrl-2' : 'Both: ⇧B ⇧S ⇧F ⇧P ⇧T go to TradeStation AND Webull, each with its own ⇧Q shares · Ctrl-3'}
-              className={`${ask ? 'w-16 py-1.5 text-[12px]' : 'px-1.5 py-px text-[10px]'} font-medium ${tabB === b ? (b === 'both' ? 'bg-[var(--down)] text-white' : 'bg-[var(--accent)] text-white') : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
+              className={`${ask ? `w-16 py-1.5 text-[12px] rounded-md border ${tabB === b ? 'border-transparent' : 'border-[var(--line2)] bg-[var(--raise)]'}` : 'px-1.5 py-px text-[10px]'} font-medium ${tabB === b ? (b === 'both' ? 'bg-[var(--down)] text-white' : 'bg-[var(--accent)] text-white') : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
               {b === 'ts' ? 'TS' : b === 'wb' ? 'WB' : 'TS+WB'}
             </button>
           ))}
