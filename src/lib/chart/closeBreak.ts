@@ -67,7 +67,7 @@ export function closeBreakMarks(m1: { t: number; o: number; c: number }[], minPc
     const f = (x: number) => `${x > 0 ? '+' : ''}${x.toFixed(1)}%`;
     out.push({ t: b.t, pct, follow, tip: `1:55 break (the 3:55 ET minute, 1:55 Mountain): ${f(pct)}`
       + (follow == null ? '' : `\nFollowing it 3:56 → 3:59: ${f(follow)}`)
-      + `\n2026: following it was right 73%, +0.55% a trade (flat 2022-25); the next day reversed 12 of 18 moves of 1%+ · untested live` });
+      + `\n2026: following it was right 73%, +0.55% a trade (flat 2022-25); the next day reversed 11 of 18 moves of 1%+ · untested live` });
   }
   return out;
 }

@@ -91,7 +91,7 @@ const LAYERS: [keyof Toggles, string, string][] = [
   ['bdrd', 'BDRD', 'Full V1.4 · Buy / Red dots and levels, 2-3-5-15-45-65-D-W cluster, weekly green line'],
   ['vpci', 'VPCI', 'V12.3 · coil bar colours and the RVOL · VOL · $VOL · CNF · TRD · VM · MST · RHY / CHG% · VTR · MF tables'],
   ['amd', 'AMD', 'Untested · pre-market box (accumulation), M = stop run past it that closes back inside, D = break of the other side · intraday'],
-  ['closeBreak', '1:55 break', 'SOXL / SOXS only · the 3:55 ET minute (1:55 Mountain) moving 0.5%+: "1:55" over the bar when it rose, under it when it fell. 2026: following it to 3:59 was right 73%, +0.55% a trade; flat 2022-25; the next day reversed 12 of 18 moves of 1%+ · untested live'],
+  ['closeBreak', '1:55 break', 'SOXL / SOXS only · the 3:55 ET minute (1:55 Mountain) moving 0.5%+: "1:55" over the bar when it rose, under it when it fell. 2026: following it to 3:59 was right 73%, +0.55% a trade; flat 2022-25; the next day reversed 11 of 18 moves of 1%+ · untested live'],
   ['bounce', 'Bounce areas', 'Untested · from one day of SOXL / SOXS: a flush under the 30-min low on 1.3× volume below VWAP, then the first up bar on 1.3× volume (B); green band = flush low to base, stop under it; B2 = price left the band, came back to it and turned up on 0.9× volume (retests paid less on 15 Dec) · found on 3-min bars, shown on 1, 3, 5 and 15 min'],
   ['gaps', 'Gaps', 'Daily gaps on intraday charts, each chart’s own on daily and weekly · shaded until price fills them'],
 ];
