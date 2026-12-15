@@ -1197,10 +1197,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           const bar = shown.find(b => b.t === tt);
           if (bar) { topShapes.push({ kind: 'glyph', t: tt, p: bar.l, text: 'B', color: c.up, below: true, size: 12 }); addMarkTip(tt, a.tip); }
         }
-        // B2: a bounce off the same area after price had left it (owner, 15 Dec 2026).
+        // B2: a bounce off the same area after price had left it, amber so it reads apart from B (owner, 15 Dec 2026).
         for (const r of a.retests) {
           const t2b = snap(r.t + 120_000), bar = timeSet.has(t2b) ? shown.find(b => b.t === t2b) : undefined;
-          if (bar) { topShapes.push({ kind: 'glyph', t: t2b, p: bar.l, text: 'B2', color: c.up, below: true, size: 11 }); addMarkTip(t2b, r.tip); }
+          if (bar) { topShapes.push({ kind: 'glyph', t: t2b, p: bar.l, text: 'B2', color: light ? '#b7791f' : '#e8b931', below: true, size: 11 }); addMarkTip(t2b, r.tip); }
         }
       }
 
