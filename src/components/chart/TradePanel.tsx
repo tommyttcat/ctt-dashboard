@@ -325,7 +325,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
         <span className="ml-auto flex overflow-hidden rounded border border-[var(--line)] normal-case tracking-normal" title="This chart tab's broker. Each tab keeps its own.">
           {(bothOk ? ['ts', 'wb', 'both'] as const : ['ts', 'wb'] as const).map(b => (
             <button key={b} onClick={() => onBroker(b)} title={b === 'ts' ? 'TradeStation · Ctrl-1' : b === 'wb' ? 'Webull · Ctrl-2' : 'Both: ⇧B ⇧S ⇧F ⇧P ⇧T go to TradeStation AND Webull, each with its own ⇧Q shares · Ctrl-3'}
-              className={`px-1.5 py-px text-[10px] font-medium ${tabB === b ? (b === 'both' ? 'bg-[var(--down)] text-white' : 'bg-[var(--accent)] text-white') : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
+              className={`${ask ? 'w-16 py-1.5 text-[12px]' : 'px-1.5 py-px text-[10px]'} font-medium ${tabB === b ? (b === 'both' ? 'bg-[var(--down)] text-white' : 'bg-[var(--accent)] text-white') : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
               {b === 'ts' ? 'TS' : b === 'wb' ? 'WB' : 'TS+WB'}
             </button>
           ))}
