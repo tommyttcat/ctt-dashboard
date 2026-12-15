@@ -1063,7 +1063,27 @@ export default function CttChart() {
   const meta = pi?.meta ?? null;
   const chg = pi?.chg ?? null;
   const up = chg == null || chg >= 0;
-  const matches = (query ? [query, ...recent.filter(r => r.startsWith(query) && r !== query)] : recent).slice(0, 8);
+  /* Tickers and company names as you type (owner, 15 Dec 2026), from api/admin/chart/search after a 150 ms pause; the typed text
+     stays first so Enter goes where it always did. Names seen are kept, so recent tickers show theirs too. */
+  const [found, setFound] = useState<{ q: string; list: string[] }>({ q: '', list: [] });
+  const [names, setNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const q = query.trim();
+    if (!searchOpen || !q || fixture) return;
+    let on = true;
+    const t = setTimeout(() => {
+      fetch(`/api/admin/chart/search?q=${encodeURIComponent(q)}`).then(r => (r.ok ? r.json() : null)).then((j: { results?: { s: string; name: string | null }[] } | null) => {
+        if (!on || !j?.results) return;
+        setFound({ q, list: j.results.map(x => x.s) });
+        setNames(prev => { const next = { ...prev }; for (const x of j.results!) if (x.name) next[x.s] = x.name; return next; });
+      }).catch(() => {});
+    }, 150);
+    return () => { on = false; clearTimeout(t); };
+  }, [query, searchOpen, fixture]);
+  const hits = query && found.q === query.trim() ? found.list : [];
+  // A company name typed (no ticker starts with it): the list is the companies, and Enter takes the first.
+  const nameOnly = hits.length > 0 && !hits.some(h => h.startsWith(query.trim()));
+  const matches = (nameOnly ? hits : query ? [query, ...recent.filter(r => r.startsWith(query) && r !== query), ...hits].filter((x, i, a) => a.indexOf(x) === i) : recent).slice(0, 10);
   const shown = narrow ? [activePane] : ws.panes;
   const multi = shown.length > 1;
   const grid: Grid = narrow ? '1' : ws.grid;
@@ -1147,10 +1167,11 @@ export default function CttChart() {
           {searchOpen && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setSearchOpen(false)} />
-              <div className="absolute left-0 top-[calc(100%+6px)] z-50 w-[280px] rounded-xl border border-[var(--line2)] bg-[var(--panel)] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)] overflow-hidden">
-                <form onSubmit={e => { e.preventDefault(); go(query || matches[0] || ''); }} className="flex items-center gap-2 px-3 border-b border-[var(--line)]">
+              <div className="absolute left-0 top-[calc(100%+6px)] z-50 w-[340px] rounded-xl border border-[var(--line2)] bg-[var(--panel)] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)] overflow-hidden">
+                <form onSubmit={e => { e.preventDefault(); go(nameOnly ? hits[0] : query || matches[0] || ''); }} className="flex items-center gap-2 px-3 border-b border-[var(--line)]">
                   <span className="text-[var(--faint)]"><IconSearch /></span>
-                  <input ref={searchRef} value={query} onChange={e => setQuery(e.target.value.toUpperCase())} placeholder="Ticker"
+                  <input ref={searchRef} value={query} onChange={e => setQuery(e.target.value.toUpperCase())} placeholder="Ticker or company"
+                    onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setSearchOpen(false); } }}
                     autoCapitalize="characters" autoCorrect="off" spellCheck={false}
                     className="flex-1 bg-transparent py-3 text-[14px] font-semibold tracking-wide outline-none placeholder:text-[var(--faint)] placeholder:font-normal" />
                   <kbd className="text-[10px] text-[var(--faint)]">↵</kbd>
@@ -1159,8 +1180,10 @@ export default function CttChart() {
                   <div className="px-3 pt-1 pb-1 text-[10px] uppercase tracking-[0.14em] text-[var(--faint)]">{query ? 'Go to' : 'Recent'}</div>
                   {matches.length === 0 && <div className="px-3 py-2 text-[12px] text-[var(--muted)]">Type a ticker and press Enter.</div>}
                   {matches.map(m => (
-                    <button key={m} onClick={() => go(m)} className="w-full text-left px-3 py-1.5 text-[13px] font-medium hover:bg-[var(--raise)] flex items-center justify-between">
-                      <span>{m}</span>{m === sym && <span className="text-[10px] text-[var(--faint)]">showing</span>}
+                    <button key={m} onClick={() => go(m)} className="w-full text-left px-3 py-1.5 text-[13px] font-medium hover:bg-[var(--raise)] flex items-center gap-2.5">
+                      <span className="w-[54px] shrink-0">{m}</span>
+                      <span className="min-w-0 flex-1 truncate text-[11px] font-normal text-[var(--muted)]">{names[m] ?? ''}</span>
+                      {m === sym && <span className="shrink-0 text-[10px] text-[var(--faint)]">showing</span>}
                     </button>
                   ))}
                   <button onClick={() => { setSearchOpen(false); setDrawer(true); }} className="w-full text-left px-3 py-2 mt-1 border-t border-[var(--line)] text-[12px] text-[var(--accent)] hover:bg-[var(--raise)] flex items-center gap-2">
