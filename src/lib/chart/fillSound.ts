@@ -1,4 +1,4 @@
-/* lib/chart/fillSound.ts — the sound when an order fills: two knocks on a wood block, up for a buy, down for a sell. Made in the browser, no file.
+/* lib/chart/fillSound.ts — the sound when an order fills: two soft boops, up for a buy, down for a sell. Made in the browser, no file.
  * A browser allows sound only after a click, tap or key on the page, so the first one wakes it (armFillSound). With TapeDeck open in
  * two tabs only the first to notice plays it. */
 
@@ -26,7 +26,7 @@ export function playFill(dir: 'buy' | 'sell'): boolean {
   return true;
 }
 
-/** One knock: a stop moved. `direct`: the broker has just confirmed a move made here, so it plays at once; the panel's next read of the
+/** One boop: a stop moved. `direct`: the broker has just confirmed a move made here, so it plays at once; the panel's next read of the
  *  same move (or another open tab's) stays quiet. */
 export function playStopMove(symbol: string, direct = false): void {
   try { if (sessionStorage.getItem('ctt_squawk_skip')) return; } catch { /* storage off */ }
@@ -41,36 +41,22 @@ export function playStopMove(symbol: string, direct = false): void {
   ring(ctx, ctx.destination, 'move');
 }
 
-/** A wood block (the owner's pick of six, 3 Dec 2026): two knocks, rising for a buy, falling for a sell; one for a moved stop. Each is a short low note, a
- *  quick overtone and a tap of noise. */
+/** "Boop" (the owner's pick of 42, 14 Dec 2026; it replaced the 3 Dec wood block): round, low, soft sine notes, each sliding down
+ *  15% into its pitch. Two rising for a buy, two falling for a sell, one for a moved stop. */
 export function ring(c: AudioContext, to: AudioNode, dir: 'buy' | 'sell' | 'move'): void {
-  const tone = (hz: number, t: number, vol: number, fade: number) => {
-    const o = c.createOscillator(), g = c.createGain();
-    o.frequency.value = hz;
+  (dir === 'buy' ? [330, 440] : dir === 'sell' ? [440, 330] : [392]).forEach((hz, i) => {
+    const t = c.currentTime + 0.02 + i * 0.1, o = c.createOscillator(), g = c.createGain();
+    o.frequency.setValueAtTime(hz * 1.15, t);
+    o.frequency.exponentialRampToValueAtTime(hz, t + 0.04);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + fade);
+    g.gain.exponentialRampToValueAtTime(0.45, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
     o.connect(g).connect(to);
-    o.start(t); o.stop(t + fade + 0.02);
-  };
-  const tap = (t: number) => {
-    const n = c.createBufferSource(), b = c.createBuffer(1, Math.ceil(c.sampleRate * 0.02), c.sampleRate), d = b.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    n.buffer = b;
-    const f = c.createBiquadFilter(), g = c.createGain();
-    f.type = 'bandpass'; f.frequency.value = 2500; f.Q.value = 1;
-    g.gain.setValueAtTime(0.15, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.02);
-    n.connect(f).connect(g).connect(to);
-    n.start(t);
-  };
-  (dir === 'buy' ? [523, 784] : dir === 'sell' ? [784, 523] : [659]).forEach((hz, i) => {
-    const t = c.currentTime + 0.02 + i * 0.11;
-    tone(hz, t, 0.4, 0.35); tone(hz * 3.9, t, 0.12, 0.09); tap(t);
+    o.start(t); o.stop(t + 0.18);
   });
 }
 
-/** A price alert hit (owner, 10 Dec 2026: "price alerts like TV"): a bright three-note bell, clearly not an order's wood block. With TapeDeck
+/** A price alert hit (owner, 10 Dec 2026: "price alerts like TV"): a bright three-note bell, clearly not an order's boop. With TapeDeck
  *  open in two tabs of one browser only the first to see the alert plays it. False when the browser has not allowed sound yet. */
 export function playAlert(id: string): boolean {
   try { if (sessionStorage.getItem('ctt_squawk_skip')) return false; } catch { /* storage off */ }
