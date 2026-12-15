@@ -1795,7 +1795,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const orderAt = (y: number) => {
       const c = candleRef.current;
       if (!c) return null;
-      let best: (typeof brokerLines.current)[number] | null = null, bd = 6;
+      let best: (typeof brokerLines.current)[number] | null = null, bd = phone ? 14 : 6;   // a finger needs more room than a mouse
       for (const bl of brokerLines.current) {
         if (!bl.o) continue;
         const yy = c.priceToCoordinate(bl.price);

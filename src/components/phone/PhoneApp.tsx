@@ -18,7 +18,7 @@ import { FlagIcon, FlagMenu, useFavorites } from '@/components/chart/favorites';
 import Watchlists, { CardsHarvester } from '@/components/chart/Watchlists';
 import TradePanel, { rthNow } from '@/components/chart/TradePanel';
 import { getAcct, subscribeBroker, type BrokerState } from '@/lib/chart/brokerBus';
-import { BROKER_NAME, bq, brokerFetch, getBroker, getTabBroker, hotTargets, isTabBroker, serverTabBroker, setTabBroker, subscribeBroker as subscribeBrokerPick, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
+import { BROKER_NAME, bq, brokerFetch, getBroker, getTabBroker, hotTargets, isTabBroker, readAccount, serverTabBroker, setTabBroker, subscribeBroker as subscribeBrokerPick, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
 import { getQty, setQty as keepQty } from '@/lib/chart/hotQty';
 import { planSmartStop } from '@/lib/chart/smartStop';
 import { limitFromLast } from '@/lib/alpaca';
@@ -331,6 +331,36 @@ export default function PhoneApp() {
       return { b: x.b, body: { symbol: s, intent: 'sl', at: r.stop, price: now.last, smart: { side: r.side, names: kind ? [`${kind}: ${r.names.join(' + ')}`] : r.names, atrs: r.atrs, pct: r.pct, tf: p.tf, avg: x.avg, qty: x.q } } };
     }), `Stop ${s}…`);
   };
+  /* A dragged order line (owner, 15 Dec 2026: "how do I move the stop on the phone? it doesnt drag"): the big chart's drag, plus
+     a confirm sheet. The lines are the shown broker's; in TS+WB a moved stop also moves Webull's stop on that ticker and side. */
+  const moveOrder = useCallback(async (id: string, prices: { limit?: number; stop?: number }) => {
+    const refresh = () => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); };
+    const b = getBroker(), mine = brk.current.orders.find(x => x.id === id);
+    const at = [prices.stop != null ? `stop ${prices.stop.toFixed(2)}` : '', prices.limit != null ? `limit ${prices.limit.toFixed(2)}` : ''].filter(Boolean).join(' · ');
+    const isStop = !!mine && (mine.type === 'stop' || mine.type === 'stop_limit');
+    const alsoWb = hotTargets().length > 1 && b !== 'wb' && prices.stop != null && isStop;
+    const was = mine ? (isStop ? mine.stop : mine.limit) : null;
+    if (!(await ask(`Move ${isStop ? 'stop' : 'order'}${mine ? ` ${mine.symbol}` : ''} to ${(prices.stop ?? prices.limit)!.toFixed(2)}?`, [
+      ...(mine ? [['Order', `${mine.side === 'buy' ? 'Buy' : 'Sell'} ${mine.qty} ${mine.type.replace('_', ' ')}${was != null ? ` at ${was.toFixed(2)}` : ''}`] as [string, string]] : []),
+      ['Moves to', at],
+      ['Account', fixture ? 'Sample' : alsoWb ? 'TradeStation AND Webull (both LIVE)' : acctOf(b)],
+    ], 'Move', false))) { refresh(); return; }   // not moved: the next read puts the line back
+    if (fixture) { setFlash(`Sample mode · move to ${at} (not sent)`); return; }
+    const patch = (to: BrokerId, oid: string, body: { limit?: number; stop?: number }) => brokerFetch(bq(`/api/admin/broker?id=${encodeURIComponent(oid)}`, to), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(r => r.json().then(j => (r.ok ? 'moved' : `not moved: ${j.error || 'the broker refused it'}`)), () => 'not moved — network error');
+    setFlash(`Moving ${alsoWb ? 'both stops' : 'order'} to ${at}…`);
+    const one = patch(b, id, prices);
+    const wb: Promise<string | null> = !alsoWb ? Promise.resolve(null) : readAccount<{ orders?: BrokerState['orders'] }>('wb').then(j => {
+      if (!j) return "couldn't read the account (busy) — NOT moved";
+      const stops = (j.orders ?? []).filter(o => o.symbol === mine!.symbol && o.side === mine!.side && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel');
+      if (!stops.length) return 'no stop to move';
+      return Promise.all(stops.map(o => patch('wb', o.id, o.type === 'stop_limit' && o.limit != null && o.stop != null
+        ? { stop: prices.stop, limit: Math.round((o.limit + prices.stop! - o.stop) * 100) / 100 } : { stop: prices.stop }))).then(rs => rs.join(', '));
+    });
+    const [t, w] = await Promise.all([one, wb]);
+    setFlash(w == null ? (t === 'moved' ? `Moved to ${at}` : t.charAt(0).toUpperCase() + t.slice(1)) : `TS: ${t} · WB: ${w}`);
+    refresh();
+  }, [fixture]);
   const [alertTab, setAlertTab] = useState<(typeof ALERT_TABS)[number][0]>('sum');
 
   const screen = (t: Tab) => `absolute inset-0 ${tab === t ? '' : 'invisible pointer-events-none'}`;
@@ -402,7 +432,7 @@ export default function PhoneApp() {
                 toggles={setup.toggles} studies={setup.studies} look={setup.look} setStudies={noop} onEditStudy={noop} onOpenIndicators={noop}
                 chartType="candles" scaleMode="normal" autoScale ext magnet={false} drawHidden={false} tool="none" setTool={noop}
                 pal={pal} light={theme === 'light'} fixture={fixture} alerts={alerts} addAlert={addAlertFor} delAlert={delAlert} brief={null}
-                compares={NONE} setCompares={noop} bus={bus} syncCross={false} />
+                compares={NONE} setCompares={noop} bus={bus} syncCross={false} moveOrder={moveOrder} />
             </div>
             {!full && (
               <div className={`shrink-0 max-h-[46%] ${scroll} border-t border-[var(--line)]`}>
