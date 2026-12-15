@@ -15,12 +15,13 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import { CardsHarvestCtx, subscribeCards, subscribeData, type CardList, type Tier } from '@/lib/cardsBus';
 import { poll, pollMs } from '@/lib/poll';
 import { getListings, getServerListings, publishListingQuotes, subscribeListings } from '@/lib/chart/newListings';
 import InfoDot from '@/components/InfoDot';
-import { FlagIcon, FlagRow } from './favorites';
+import { FlagIcon, FlagMenu, FlagRow } from './favorites';
 import { flagName, isFlag, type Flag, type Flags } from '@/lib/chart/flags';
 import BenchmarkDots from './BenchmarkDots';
 import { paceOf, etMinuteNow } from '@/lib/scans/checklist';
@@ -514,6 +515,16 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
   const [favTab, setFavTab] = useState<Flag | 'main'>('main');
   useEffect(() => { const v = localStorage.getItem('ctt_chart_wl_fav'); if (isFlag(v)) setFavTab(v); }, []);
   const pickFav = (k: Flag | 'main') => { setFavTab(k); localStorage.setItem('ctt_chart_wl_fav', k); };
+  /* Any row onto a coloured list without charting it first (owner, 14 Dec 2026): right-click the row, or click the flag
+     spot at its left edge. Desktop only; the phone keeps the ☆ on its Chart. */
+  const [flagAt, setFlagAt] = useState<{ t: string; x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!flagAt) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setFlagAt(null); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [flagAt]);
+  const openFlags = (t: string, x: number, y: number) => setFlagAt({ t, x: Math.max(8, Math.min(x, window.innerWidth - 250)), y: Math.max(8, Math.min(y + 6, window.innerHeight - 60)) });
   const mine = useMemo(() => (favTab === 'main' ? favorites : Object.keys(flags).filter(t => flags[t] === favTab)), [favTab, favorites, flags]);
   const [moverTab, setMoverTab] = useState('Top Movers');
   useEffect(() => { const v = localStorage.getItem('ctt_chart_wl_mover'); if (v && isMover(v)) setMoverTab(v); }, []);
@@ -834,9 +845,16 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                       ) : cell);
                       return (
                         <button key={t} data-wl-row={t} data-wl-list={l.label} onClick={ev => { onPick(t); ev.currentTarget.blur(); }}
+                          onContextMenu={phone ? undefined : ev => { ev.preventDefault(); openFlags(t, ev.clientX, ev.clientY); }}
                           style={{ background: on ? 'var(--accent-soft)' : tier && tier !== 'red' ? TINT[tier] : undefined }}
                           className={`group/row relative w-full grid ${ROW_COLS} items-center gap-1.5 px-3 h-[26px] text-left outline-none text-[11px] tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
-                          {flags[t] && <span className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2"><FlagIcon f={flags[t]} size={phone ? 8 : 7} /></span>}
+                          {phone ? (flags[t] && <span className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2"><FlagIcon f={flags[t]} size={8} /></span>) : (
+                            <span role="button" aria-label={`Coloured lists for ${t}`} title="Coloured lists (or right-click the row)"
+                              onClick={e => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); openFlags(t, r.left, r.bottom); }}
+                              className={`absolute left-0 top-0 grid h-full w-3 place-items-center ${flags[t] ? '' : 'opacity-0 group-hover/row:opacity-50 hover:!opacity-100'}`}>
+                              {flags[t] ? <FlagIcon f={flags[t]} size={7} /> : <svg width={7} height={7} viewBox="0 0 10 10" fill="none" stroke="var(--muted)" strokeWidth={1.5} aria-hidden="true" className="block"><path d="M1 1h8L6.5 5 9 9H1z" /></svg>}
+                            </span>
+                          )}
                           {l.label === FAV ? (
                             /* Favorites: the dot turns into a remove × while the row is hovered (owner, 1 Dec 2026). */
                             starHover(<span className="relative w-2 h-3 grid place-items-center">
@@ -900,6 +918,13 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
         </div>
       </div>
       {phone && favList}
+      {flagAt && createPortal(<>
+        <div className="fixed inset-0 z-[60]" onClick={() => setFlagAt(null)} onContextMenu={e => { e.preventDefault(); setFlagAt(null); }} />
+        <div className="fixed z-[61]" style={{ left: flagAt.x, top: flagAt.y }}>
+          <div className="mb-1 inline-block rounded-md border border-[var(--line2)] bg-[var(--panel)] px-2 py-0.5 text-[11px] font-medium">{flagAt.t}</div>
+          <FlagMenu sym={flagAt.t} favorites={favorites} flags={flags} toggleFav={onRemoveFav} setFlag={onUnflag} onClose={() => setFlagAt(null)} />
+        </div>
+      </>, document.body)}
     </div>
   );
 }
