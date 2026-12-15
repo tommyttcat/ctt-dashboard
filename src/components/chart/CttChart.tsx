@@ -1018,7 +1018,7 @@ export default function CttChart() {
         setTfType('');
         return;
       }
-      if (/^[a-zA-Z]$/.test(e.key)) { setQuery(e.key.toUpperCase()); setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 0); e.preventDefault(); }
+      if (/^[a-zA-Z]$/.test(e.key)) { setQuery(e.key.toUpperCase()); setSel(-1); setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 0); e.preventDefault(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -1066,6 +1066,7 @@ export default function CttChart() {
   /* Tickers and company names as you type (owner, 15 Dec 2026), from api/admin/chart/search after a 150 ms pause; the typed text
      stays first so Enter goes where it always did. Names seen are kept, so recent tickers show theirs too. */
   const [found, setFound] = useState<{ q: string; list: string[] }>({ q: '', list: [] });
+  const [selRaw, setSel] = useState(-1);   // the row ↑ / ↓ picked; -1 = the typed text (owner, 15 Dec 2026)
   const [names, setNames] = useState<Record<string, string>>({});
   useEffect(() => {
     const q = query.trim();
@@ -1084,6 +1085,7 @@ export default function CttChart() {
   // A company name typed (no ticker starts with it): the list is the companies, and Enter takes the first.
   const nameOnly = hits.length > 0 && !hits.some(h => h.startsWith(query.trim()));
   const matches = (nameOnly ? hits : query ? [query, ...recent.filter(r => r.startsWith(query) && r !== query), ...hits].filter((x, i, a) => a.indexOf(x) === i) : recent).slice(0, 10);
+  const sel = selRaw < matches.length ? selRaw : -1;
   const shown = narrow ? [activePane] : ws.panes;
   const multi = shown.length > 1;
   const grid: Grid = narrow ? '1' : ws.grid;
@@ -1145,7 +1147,7 @@ export default function CttChart() {
             so a longer ticker or price still never shifts the timeframes, tools or market strip (1 Dec: "static"). */}
         <div className="w-[288px] shrink-0 flex items-center gap-1.5">
         <div className="relative flex items-center shrink-0">
-          <button onClick={() => { setSearchOpen(true); setQuery(''); setTimeout(() => searchRef.current?.focus(), 0); }}
+          <button onClick={() => { setSearchOpen(true); setQuery(''); setSel(-1); setTimeout(() => searchRef.current?.focus(), 0); }}
             className="group flex items-baseline gap-1.5 rounded-lg px-1 py-1 hover:bg-[var(--raise)] transition-colors">
             <span className="text-[19px] font-semibold tracking-[-0.01em] whitespace-nowrap">{sym}</span>
             <span className="text-[var(--faint)] group-hover:text-[var(--muted)]"><IconSearch /></span>
@@ -1168,10 +1170,16 @@ export default function CttChart() {
             <>
               <div className="fixed inset-0 z-40" onClick={() => setSearchOpen(false)} />
               <div className="absolute left-0 top-[calc(100%+6px)] z-50 w-[340px] rounded-xl border border-[var(--line2)] bg-[var(--panel)] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)] overflow-hidden">
-                <form onSubmit={e => { e.preventDefault(); go(nameOnly ? hits[0] : query || matches[0] || ''); }} className="flex items-center gap-2 px-3 border-b border-[var(--line)]">
+                <form onSubmit={e => { e.preventDefault(); go(sel >= 0 ? matches[sel] : nameOnly ? hits[0] : query || matches[0] || ''); }} className="flex items-center gap-2 px-3 border-b border-[var(--line)]">
                   <span className="text-[var(--faint)]"><IconSearch /></span>
-                  <input ref={searchRef} value={query} onChange={e => setQuery(e.target.value.toUpperCase())} placeholder="Ticker or company"
-                    onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setSearchOpen(false); } }}
+                  <input ref={searchRef} value={query} onChange={e => { setQuery(e.target.value.toUpperCase()); setSel(-1); }} placeholder="Ticker or company"
+                    onKeyDown={e => {
+                      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setSearchOpen(false); }
+                      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                        e.preventDefault(); e.stopPropagation();
+                        setSel(Math.max(-1, Math.min(matches.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1))));
+                      }
+                    }}
                     autoCapitalize="characters" autoCorrect="off" spellCheck={false}
                     className="flex-1 bg-transparent py-3 text-[14px] font-semibold tracking-wide outline-none placeholder:text-[var(--faint)] placeholder:font-normal" />
                   <kbd className="text-[10px] text-[var(--faint)]">↵</kbd>
@@ -1179,8 +1187,8 @@ export default function CttChart() {
                 <div className="py-1.5">
                   <div className="px-3 pt-1 pb-1 text-[10px] uppercase tracking-[0.14em] text-[var(--faint)]">{query ? 'Go to' : 'Recent'}</div>
                   {matches.length === 0 && <div className="px-3 py-2 text-[12px] text-[var(--muted)]">Type a ticker and press Enter.</div>}
-                  {matches.map(m => (
-                    <button key={m} onClick={() => go(m)} className="w-full text-left px-3 py-1.5 text-[13px] font-medium hover:bg-[var(--raise)] flex items-center gap-2.5">
+                  {matches.map((m, i) => (
+                    <button key={m} onClick={() => go(m)} onMouseEnter={() => setSel(i)} className={`w-full text-left px-3 py-1.5 text-[13px] font-medium flex items-center gap-2.5 ${i === sel ? 'bg-[var(--raise)]' : ''}`}>
                       <span className="w-[54px] shrink-0">{m}</span>
                       <span className="min-w-0 flex-1 truncate text-[11px] font-normal text-[var(--muted)]">{names[m] ?? ''}</span>
                       {m === sym && <span className="shrink-0 text-[10px] text-[var(--faint)]">showing</span>}
