@@ -311,9 +311,9 @@ const SECTOR_ETF: Record<string, string> = {
   'Communication Services': 'XLC', 'Consumer Discretionary': 'XLY', 'Consumer Staples': 'XLP',
   'Real Estate': 'XLRE', Utilities: 'XLU', Materials: 'XLB',
 };
-type Heat = { sector: string; avgChg: number; count: number };
+type Heat = { sector: string; avgChg: number; count: number; tickers?: string[] };
 const FIXTURE_HEAT: Heat[] = [
-  { sector: 'Technology', avgChg: 2.4, count: 14 }, { sector: 'Industrials', avgChg: 1.1, count: 6 },
+  { sector: 'Technology', avgChg: 2.4, count: 3, tickers: ['NVDA', 'MU', 'AVGO'] }, { sector: 'Industrials', avgChg: 1.1, count: 6 },
   { sector: 'Financials', avgChg: 0.3, count: 4 }, { sector: 'Health Care', avgChg: -0.6, count: 5 }, { sector: 'Energy', avgChg: -1.8, count: 3 },
 ];
 
@@ -324,7 +324,8 @@ function SectorsCard({ onPick, current, fixture, quotes }: { onPick: (s: string)
   const [open, setOpen] = useState(true);
   useEffect(() => { if (fixture) { setHeat(FIXTURE_HEAT); return; } return subscribeData<Heat[]>('sectors', setHeat); }, [fixture]);
   useEffect(() => { setOpen(localStorage.getItem('ctt_chart_sectors_open') !== '0'); }, []);
-  const rows = Object.entries(SECTOR_ETF).map(([sector, etf]) => ({ sector, etf, chg: quotes[etf]?.pct ?? null, count: heat?.find(h => h.sector === sector)?.count ?? 0 }))
+  const [sel, setSel] = useState<string | null>(null);   // the sector whose movers are open (owner, 15 Dec 2026)
+  const rows = Object.entries(SECTOR_ETF).map(([sector, etf]) => { const h = heat?.find(x => x.sector === sector); return { sector, etf, chg: quotes[etf]?.pct ?? null, count: h?.count ?? 0, tickers: h?.tickers ?? [] }; })
     .sort((a, b) => (a.chg == null ? (b.chg == null ? 0 : 1) : b.chg == null ? -1 : b.chg - a.chg));
   const max = Math.max(0.5, ...rows.map(r => Math.abs(r.chg ?? 0)));
   return (
@@ -338,11 +339,18 @@ function SectorsCard({ onPick, current, fixture, quotes }: { onPick: (s: string)
       {open && (
         <div className="pb-2">
           {rows.map(r => {
-            const w = r.chg == null ? 0 : (Math.abs(r.chg) / max) * 50, up = (r.chg ?? 0) >= 0;
+            const w = r.chg == null ? 0 : (Math.abs(r.chg) / max) * 50, up = (r.chg ?? 0) >= 0, isOpen = sel === r.sector;
+            const movers = isOpen ? [...r.tickers].sort((a, b) => (quotes[b]?.pct ?? -1e9) - (quotes[a]?.pct ?? -1e9)) : [];
             return (
-              <button key={r.sector} onClick={() => onPick(r.etf)} title={`Chart ${r.etf}`}
+              <div key={r.sector}>
+              {/* A click opens the sector's movers; the fund's ticker charts the fund. */}
+              <button onClick={() => setSel(o => (o === r.sector ? null : r.sector))} title={r.count ? `${isOpen ? 'Hide' : 'Show'} the ${r.count} mover${r.count === 1 ? '' : 's'} in ${r.sector}` : `No movers in ${r.sector} today`}
                 className={`w-full grid grid-cols-[1fr_72px_44px_22px] items-center gap-2 px-3.5 h-[28px] text-left tabular-nums ${r.etf === current ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--panel)]'}`}>
-                <span className="truncate text-[12px]">{r.sector} <span className="text-[10px] text-[var(--faint)]">{r.etf}</span></span>
+                <span className="truncate text-[12px]">
+                  <span className={`inline-block w-2.5 text-[9px] text-[var(--faint)] transition-transform ${isOpen ? 'rotate-90' : ''}`}>{r.count ? '›' : ''}</span>
+                  {r.sector}{' '}
+                  <span role="button" onClick={e => { e.stopPropagation(); onPick(r.etf); }} title={`Chart ${r.etf}`} className="text-[10px] text-[var(--faint)] hover:text-[var(--accent)] hover:underline">{r.etf}</span>
+                </span>
                 <span className="relative h-1.5">
                   <span className="absolute left-1/2 top-0 bottom-0 w-px bg-[var(--line2)]" />
                   {r.chg != null && <span className="absolute top-0 bottom-0 rounded-full" style={{ background: up ? 'var(--up)' : 'var(--down)', width: `${w}%`, left: up ? '50%' : `${50 - w}%` }} />}
@@ -350,6 +358,19 @@ function SectorsCard({ onPick, current, fixture, quotes }: { onPick: (s: string)
                 <span className="text-right text-[12px] font-medium" style={{ color: r.chg == null ? 'var(--faint)' : up ? 'var(--up)' : 'var(--down)' }}>{r.chg == null ? '—' : `${up ? '+' : ''}${r.chg.toFixed(1)}%`}</span>
                 <span className="text-right text-[11px] text-[var(--faint)]">{r.count || ''}</span>
               </button>
+              {isOpen && (movers.length ? movers.map(t => {
+                const q = quotes[t], tu = (q?.pct ?? 0) >= 0;
+                return (
+                  <button key={t} onClick={() => onPick(t)} title={`Chart ${t}`}
+                    className={`w-full grid grid-cols-[1fr_72px_44px_22px] items-center gap-2 pl-7 pr-3.5 h-[24px] text-left tabular-nums ${t === current ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--panel)]'}`}>
+                    <span className="truncate text-[12px] font-medium">{t}</span>
+                    <span className="text-right text-[11px] text-[var(--muted)]">{q?.price ? q.price.toFixed(2) : ''}</span>
+                    <span className="text-right text-[12px]" style={{ color: q ? (tu ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>{q ? `${tu ? '+' : ''}${q.pct.toFixed(1)}%` : '—'}</span>
+                    <span />
+                  </button>
+                );
+              }) : <p className="pl-7 pr-3.5 pb-1 text-[11px] text-[var(--faint)]">No movers in this sector today.</p>)}
+              </div>
             );
           })}
         </div>

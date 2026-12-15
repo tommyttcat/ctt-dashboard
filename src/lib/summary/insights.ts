@@ -98,7 +98,7 @@ export interface MacroInsights {
   /** Setups Summary pool plus 10/21 — the names Early Movers checks live. */
   earlyPool?: any[];
   repeatPivots?: Record<string, { count: number; events: { date: string; price: number; vol: number; rvol: number; score: number }[] }>;
-  sectorHeat?: { sector: string; avgChg: number; count: number }[];
+  sectorHeat?: { sector: string; avgChg: number; count: number; tickers: string[] }[];
   econEvents?: EconEvent[];
   earningsEvents?: EarningsEvent[];
   etfMoversPara?: string;

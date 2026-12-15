@@ -163,22 +163,24 @@ export const isEtfSector = (sec: string | null | undefined): boolean => {
   return false;
 };
 
-export interface SectorHeat { sector: string; avgChg: number; count: number }
+/** tickers: the movers in the sector, for TapeDeck's Sectors card to open (owner, 15 Dec 2026). */
+export interface SectorHeat { sector: string; avgChg: number; count: number; tickers: string[] }
 
 export function industryHeat(
   rows: any[],
   chg: (row: any) => number = (r) => Number(r?.change ?? r?.changePct) || 0,
 ): SectorHeat[] {
-  const agg: Record<string, { sum: number; count: number }> = {};
+  const agg: Record<string, { sum: number; count: number; tickers: string[] }> = {};
   (rows ?? []).forEach((s) => {
     const canon = toCanonicalSector(s?.sector, s?.ticker);
     const sec = s?.sector && s.sector !== '—' && canon !== 'Other' && !isEtfSector(s.sector) ? canon : null;
     if (!sec) return;
-    if (!agg[sec]) agg[sec] = { sum: 0, count: 0 };
+    if (!agg[sec]) agg[sec] = { sum: 0, count: 0, tickers: [] };
     agg[sec].sum += chg(s);
     agg[sec].count += 1;
+    if (s?.ticker) agg[sec].tickers.push(String(s.ticker).toUpperCase());
   });
   return Object.entries(agg)
-    .map(([sector, v]) => ({ sector, avgChg: v.sum / v.count, count: v.count }))
+    .map(([sector, v]) => ({ sector, avgChg: v.sum / v.count, count: v.count, tickers: v.tickers }))
     .sort((a, b) => b.avgChg - a.avgChg);
 }
