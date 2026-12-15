@@ -1288,9 +1288,9 @@ export default function CttChart() {
           </button>
           {tabs.map(t => (
             <div key={t.id} onDoubleClick={() => renameTab(t.id)} title="Double-click to rename"
-              className={`group w-[108px] shrink-0 flex items-center h-8 rounded-lg text-[12px] font-medium transition-colors ${t.id === tabId && !dash ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
-              {/* Every tab the same size, the active one included (owner, 1 Dec 2026): the dot's space and
-                  the close button's are always kept. */}
+              className={`group min-w-[108px] max-w-[220px] shrink-0 flex items-center h-8 rounded-lg text-[12px] font-medium transition-colors ${t.id === tabId && !dash ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
+              {/* At least 108 px, wider to fit the name beside its account badge (owner, 15 Dec 2026: "T." next to TS+WB), at most 220;
+                  the dot's space and the close button's are always kept, so a tab doesn't change size when picked. */}
               <button onClick={() => switchTab(t.id)} className="flex-1 min-w-0 outline-none flex items-center gap-1.5 pl-3 pr-1 h-full">
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${t.id === tabId && !dash ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />
                 <span className="truncate">{t.name}</span>
