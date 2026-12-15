@@ -16,6 +16,8 @@ import type { StudyInst } from '@/components/chart/studiesUi';
 import type { Looks } from '@/lib/chart/look';
 import { FlagIcon, FlagMenu, useFavorites } from '@/components/chart/favorites';
 import Watchlists, { CardsHarvester } from '@/components/chart/Watchlists';
+import BreadthPane from '@/components/chart/BreadthPane';
+import PhoneNews from './PhoneNews';
 import TradePanel, { rthNow } from '@/components/chart/TradePanel';
 import { getAcct, subscribeBroker, type BrokerState } from '@/lib/chart/brokerBus';
 import { BROKER_NAME, bq, brokerFetch, getBroker, getTabBroker, hotTargets, isTabBroker, readAccount, serverTabBroker, setTabBroker, subscribeBroker as subscribeBrokerPick, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
@@ -38,12 +40,13 @@ import { squeeze, fmtShares } from '@/lib/chart/squeeze';
 import type { StreetItem } from '@/lib/news/street';
 import { ConfirmHost, ask } from './confirm';
 
-type Tab = 'market' | 'favs' | 'movers' | 'chart' | 'trades' | 'alerts';
+type Tab = 'market' | 'favs' | 'movers' | 'chart' | 'news' | 'trades' | 'alerts';
 const TABS: [Tab, string, React.ReactNode][] = [
   ['market', 'Market', <path key="a" d="M3 12h4l3-8 4 16 3-8h4" />],
   ['movers', 'Movers', <path key="b" d="M4 17l6-6 4 4 6-8M15 7h5v5" />],
   ['favs', 'Favorites', <path key="f" d="M12 4l2.5 5.1 5.6.8-4 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4-4 5.6-.8z" />],
   ['chart', 'Chart', <path key="c" d="M7 4v3m0 8v5M5 7h4v8H5zM17 3v4m0 6v6M15 7h4v6h-4z" />],
+  ['news', 'News', <path key="n" d="M5 5h11v14H6a1 1 0 01-1-1zM16 9h3v9a1 1 0 01-1 1h-2M8 9h5M8 12h5M8 15h3" />],
   ['trades', 'Trades', <path key="d" d="M4 8h16v11H4zM9 8V5h6v3M4 13h16" />],
   ['alerts', 'Alerts', <path key="e" d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20h4" />],
 ];
@@ -394,6 +397,12 @@ export default function PhoneApp() {
         <div className="relative min-h-0 flex-1">
           {/* Market, Movers and Favorites are one list component, so the swipe order runs through both. */}
           <div className={`absolute inset-0 ${scroll} ${tab === 'market' || tab === 'favs' || tab === 'movers' ? '' : 'invisible pointer-events-none'}`}>
+            {/* ATHI / ATLO with BRD Mom on top of Market (owner, 15 Dec 2026). Mounted only while Market shows, so it polls only then. */}
+            {tab === 'market' && (
+              <div className="flex h-[240px] flex-col border-b border-[var(--line)]">
+                <BreadthPane id="phone-athi" sym="ATHI" tf="5m" active multi={false} onActivate={noop} pal={pal} fixture={fixture} phone />
+              </div>
+            )}
             <Watchlists phone show={tab === 'movers' || tab === 'favs' ? tab : 'market'} current={sym} onPick={go} fixture={fixture} favorites={favs} onRemoveFav={toggleFav} flags={flags} onUnflag={setFlag} sections={favSections} order={favOrder} looseAfter={favLoose} />
           </div>
 
@@ -487,6 +496,11 @@ export default function PhoneApp() {
                 </div>
               </div>
             )}
+          </div>
+
+          {/* ---- News ---- */}
+          <div className={`${screen('news')} ${scroll}`}>
+            <PhoneNews sym={sym} active={tab === 'news'} fixture={fixture} onPick={go} />
           </div>
 
           {/* ---- Trades ---- */}

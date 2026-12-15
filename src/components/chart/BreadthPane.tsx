@@ -49,9 +49,11 @@ function fixtureSamples(d: string): Sample[] {
 interface Props {
   id: string; sym: string; tf: Tf; active: boolean; multi: boolean;
   onActivate: (id: string) => void; pal: Pal; fixture: boolean;
+  /** The phone's Market tab: the legend wraps, and an up/down swipe scrolls the page instead of the chart. */
+  phone?: boolean;
 }
 
-const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym, tf, active, multi, onActivate, pal, fixture }, ref) {
+const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym, tf, active, multi, onActivate, pal, fixture, phone = false }, ref) {
   const boxRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const sRef = useRef<{ hi: ISeriesApi<'Line'>; lo: ISeriesApi<'Line'>; mom: ISeriesApi<'Histogram'>; sig: ISeriesApi<'Line'>; dots: ISeriesMarkersPluginApi<Time> } | null>(null);
@@ -108,6 +110,7 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
       grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
       rightPriceScale: { borderColor: c.border }, timeScale: { borderColor: c.border, rightOffset: 8, barSpacing: 7, timeVisible: true },
       crosshair: { vertLine: { color: c.cross, labelBackgroundColor: c.crossLabel }, horzLine: { color: c.cross, labelBackgroundColor: c.crossLabel } },
+      ...(phone ? { handleScroll: { vertTouchDrag: false } } : {}),
     });
     const hi = chart.addSeries(LineSeries, { color: c.candleUp, lineWidth: 2, priceLineVisible: false, title: 'ATHI' });
     const lo = chart.addSeries(LineSeries, { color: c.candleDown, lineWidth: 2, priceLineVisible: false, title: 'ATLO' });
@@ -130,7 +133,7 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
     chartRef.current = chart; sRef.current = { hi, lo, mom, sig, dots };
     if (process.env.NODE_ENV === 'development') ((window as unknown as { __cttCharts?: Record<string, IChartApi> }).__cttCharts ??= {})[`breadth-${id}`] = chart;   // dev-only, for checks
     return () => { chart.unsubscribeCrosshairMove(onMove); wm?.detach(); axis.stop(); chart.remove(); chartRef.current = null; sRef.current = null; };
-  }, [pal, sym, tf]);
+  }, [pal, sym, tf, phone]);
 
   useEffect(() => {
     const s = sRef.current;
@@ -217,7 +220,7 @@ const BreadthPane = forwardRef<PaneHandle, Props>(function BreadthPane({ id, sym
       )}
       <div className="relative flex-1 min-h-0">
         <div className="absolute left-3 top-2.5 z-10 pointer-events-none select-none text-[11px] leading-[1.6] tabular-nums">
-          <div className="flex items-center gap-3 text-[var(--muted)]">
+          <div className={`flex items-center text-[var(--muted)] ${phone ? 'flex-wrap gap-x-2 pr-14' : 'gap-3'}`}>
             <span className="font-semibold text-[var(--text)]">ATHI / ATLO</span>
             <span>{tf}</span>
             {hb && <>
