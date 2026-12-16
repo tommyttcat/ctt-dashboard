@@ -911,7 +911,14 @@ export default function CttChart() {
       // Ctrl-1 / Ctrl-2 (broker) work from any box: Ctrl + a digit types nothing, and focus often stays in a box after a click.
       const brokerKey = e.ctrlKey && !e.shiftKey && !e.metaKey && !e.altKey && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3');
       if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && !pass && !chartKey && !brokerKey) return;
-      // ⇧Q share entry: while it is open only digits, ⌫, ⏎ and Esc count, so a stray ⇧B can't fire mid-typing.
+      /* ⇧Q share entry: digits, ⌫, ⏎ and Esc type into it. A trading hotkey (⇧B ⇧S ⇧F ⇧L ⇧X ⇧P ⇧T ⇧[ ⇧]) is never swallowed
+         (owner, 16 Dec 2026: the open entry blocked buying and stops — "that cant happen"): it saves what was typed, closes the
+         entry and goes through at once. */
+      if (qtyTypeRef.current != null && !brokerKey && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (/^[bsflxptBSFLXPT]$/.test(e.key) || e.code === 'BracketLeft' || e.code === 'BracketRight')) {
+        const v = qtyTypeRef.current, b = qtyForRef.current;
+        if (v) { setQty(winRef.current, v, b); window.dispatchEvent(new CustomEvent('ctt-broker-refresh', { detail: 'prefs' })); }
+        qtyTypeRef.current = null; setQtyType(null);
+      }
       if (qtyTypeRef.current != null && !brokerKey) {
         e.preventDefault();
         if (/^[0-9]$/.test(e.key)) setQtyType(v => ((v ?? '') + e.key).replace(/^0+/, '').slice(0, 6));
