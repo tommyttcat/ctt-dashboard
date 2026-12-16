@@ -23,6 +23,12 @@
  * `swing` (daily / weekly charts, owner 15 Dec 2026: "daily and weekly too"): the same rules on the chart's own bars as one
  * run, with no sessions: VWAP becomes the volume-weighted price of the last 20 bars and "normal" volume the last 20 bars.
  * Never tested on daily or weekly bars.
+ *
+ * The open (owner, 16 Dec 2026: "isnt this a bounce?" — a flush and turn in the first 10 minutes): given `openVol`, the first
+ * 30 minutes can mark too. Before 10:00 ET a flush only has to make a new low of the session (from the third bar on), and
+ * volume is judged against the same minutes on recent days (`openVolProfile`, from 5-minute bars) instead of earlier bars of
+ * the day, which do not exist yet, and only has to match them (`openVol` 1.0×: opening bars ran 0.6–1.4× of those minutes on
+ * 15–16 Dec, so 1.3× would almost never fire). Never tested.
  */
 export interface BounceBar { t: number; o: number; h: number; l: number; c: number; v: number }
 export interface BounceArea {
@@ -36,12 +42,13 @@ export interface BounceArea {
   /** B2: each bounce off this area after price had left it. */
   retests: { t: number; touch: number; x: number; tip: string }[];
 }
-export interface BounceOpts { look: number; flushVol: number; trigVol: number; window: number; minAvgBars: number; trig2Vol: number; leavePct: number; touchPct: number; gap: number }
-export const BOUNCE_DEFAULTS: BounceOpts = { look: 10, flushVol: 1.3, trigVol: 1.3, window: 8, minAvgBars: 4, trig2Vol: 0.9, leavePct: 0.5, touchPct: 0.3, gap: 3 };
+export interface BounceOpts { look: number; flushVol: number; trigVol: number; window: number; minAvgBars: number; trig2Vol: number; leavePct: number; touchPct: number; gap: number; openVol: number }
+export const BOUNCE_DEFAULTS: BounceOpts = { look: 10, flushVol: 1.3, trigVol: 1.3, window: 8, minAvgBars: 4, trig2Vol: 0.9, leavePct: 0.5, touchPct: 0.3, gap: 3, openVol: 1.0 };
 
-const RTH_START = 570, RTH_END = 960, SKIP_OPEN = 15;
+const RTH_START = 570, RTH_END = 960, SKIP_OPEN = 15, OPEN_END = 600, OPEN_MIN_BARS = 2;
 
-export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: string; mins: number }, opts: BounceOpts = BOUNCE_DEFAULTS, swing = false): BounceArea[] {
+export type OpenVol = (date: string, mins: number) => number | null;
+export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: string; mins: number }, opts: BounceOpts = BOUNCE_DEFAULTS, swing = false, openVol?: OpenVol): BounceArea[] {
   const days = new Map<string, { b: BounceBar; mins: number }[]>();
   if (swing) days.set('all', bars.map(b => ({ b, mins: RTH_END })));
   else for (const b of bars) {
@@ -52,7 +59,8 @@ export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: st
     d.push({ b, mins: k.mins });
   }
   const out: BounceArea[] = [];
-  for (const rows of days.values()) {
+  const early = !swing && !!openVol;
+  for (const [date, rows] of days) {
     const n = rows.length;
     const vwap: number[] = [], avg: (number | null)[] = [];
     let pv = 0, vv = 0;
@@ -65,19 +73,22 @@ export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: st
       for (let j = i - 1; j >= 0 && prior.length < 20; j--) if (rows[j].mins >= RTH_START + SKIP_OPEN) prior.push(rows[j].b.v);
       avg.push(prior.length >= opts.minAvgBars ? prior.reduce((a, x) => a + x, 0) / prior.length : null);
     }
-    const x = (i: number) => (avg[i] ? rows[i].b.v / avg[i]! : 0);
-    let i = opts.look;
+    const isOpen = (i: number) => early && rows[i].mins < OPEN_END;
+    const openX = rows.map(r => { if (!early || r.mins >= OPEN_END) return 0; const e = openVol!(date, r.mins); return e ? r.b.v / e : 0; });
+    const x = (i: number) => (isOpen(i) ? openX[i] : avg[i] ? rows[i].b.v / avg[i]! : 0);
+    let i = early ? OPEN_MIN_BARS : opts.look;
     while (i < n) {
       const b = rows[i].b;
       let prevLow = Infinity;
-      for (let j = i - opts.look; j < i; j++) prevLow = Math.min(prevLow, rows[j].b.l);
-      if (!(b.l < prevLow && x(i) >= opts.flushVol && b.c < vwap[i])) { i++; continue; }
+      if (i < opts.look && !isOpen(i)) { i++; continue; }
+      for (let j = Math.max(0, i - opts.look); j < i; j++) prevLow = Math.min(prevLow, rows[j].b.l);
+      if (!(b.l < prevLow && x(i) >= (isOpen(i) ? opts.openVol : opts.flushVol) && b.c < vwap[i])) { i++; continue; }
       // A flush. Follow it: a lower low moves it down; the first up bar on volume above the low is the trigger.
       let low = b.l, lowAt = i, flushX = x(i), trig = -1;
       for (let j = i + 1; j < n && j - lowAt <= opts.window; j++) {
         const r = rows[j].b;
         if (r.l < low) { low = r.l; lowAt = j; flushX = Math.max(flushX, x(j)); continue; }
-        if (r.c > r.o && r.c > rows[j - 1].b.c && x(j) >= opts.trigVol) { trig = j; break; }
+        if (r.c > r.o && r.c > rows[j - 1].b.c && x(j) >= (isOpen(j) ? opts.openVol : opts.trigVol)) { trig = j; break; }
       }
       if (trig < 0) { i = lowAt + 1; continue; }
       let baseClose = Infinity;
@@ -106,9 +117,10 @@ export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: st
       out.push({
         t1: rows[i].b.t, tTrig: rows[trig].b.t, t2: rows[end].b.t, lo: low, hi: top, retests,
         flushX, trigX: x(trig), underVwapPct: under, broken,
-        tip: `B — bounce: flushed to ${low.toFixed(2)} on ${flushX.toFixed(1)}× volume, ${under.toFixed(1)}% under ${swing ? 'the 20-bar average price' : 'VWAP'}, breaking the ${opts.look}-bar low`
+        tip: `B — bounce: flushed to ${low.toFixed(2)} on ${flushX.toFixed(1)}× volume, ${under.toFixed(1)}% under ${swing ? 'the 20-bar average price' : 'VWAP'}, ${i < opts.look ? 'a new low of the session' : `breaking the ${opts.look}-bar low`}`
           + `\n${quick ? 'Turned the very next bar' : `Held ${trig - lowAt - 1} bar${trig - lowAt - 1 === 1 ? '' : 's'} without a new low`}, then an up bar on ${x(trig).toFixed(1)}× volume`
-          + `\nStop under ${low.toFixed(2)}${broken ? ' · closed under it later' : ''} · from one day of SOXL / SOXS · untested${swing ? ' on daily / weekly bars' : ''}`,
+          + `\nStop under ${low.toFixed(2)}${broken ? ' · closed under it later' : ''} · from one day of SOXL / SOXS · untested${swing ? ' on daily / weekly bars' : ''}`
+          + (isOpen(trig) ? '\nAt the open: volume against the same minutes on recent days (never tested)' : ''),
       });
       i = trig + 1;
     }
@@ -126,4 +138,32 @@ export function toThreeMin<T extends BounceBar>(bars: T[]): BounceBar[] {
     else { cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; cur.v += b.v; }
   }
   return out;
+}
+
+/** Expected volume of a 3-minute bar at the open, from 5-minute bars: each minute gets a fifth of its 5-minute slot's average
+ *  over the last `days` sessions before `date` (at least 2). Only for the first 30 minutes. */
+export function openVolProfile(bars5: BounceBar[], clock: (ms: number) => { date: string; mins: number }, days = 5): OpenVol {
+  const byDay = new Map<string, Map<number, number>>();
+  for (const b of bars5) {
+    const k = clock(b.t);
+    if (k.mins < RTH_START || k.mins >= OPEN_END) continue;
+    let d = byDay.get(k.date);
+    if (!d) { d = new Map(); byDay.set(k.date, d); }
+    const slot = Math.floor((k.mins - RTH_START) / 5);
+    d.set(slot, (d.get(slot) ?? 0) + b.v);
+  }
+  const dates = [...byDay.keys()].sort();
+  return (date, mins) => {
+    if (mins < RTH_START || mins >= OPEN_END) return null;
+    const prior = dates.filter(d => d < date).slice(-days);
+    if (prior.length < 2) return null;
+    let sum = 0;
+    for (let m = mins; m < mins + 3 && m < OPEN_END; m++) {
+      const slot = Math.floor((m - RTH_START) / 5);
+      const v = prior.map(d => byDay.get(d)!.get(slot)).filter((x): x is number => x != null);
+      if (!v.length) return null;
+      sum += v.reduce((a, x) => a + x, 0) / v.length / 5;
+    }
+    return sum > 0 ? sum : null;
+  };
 }

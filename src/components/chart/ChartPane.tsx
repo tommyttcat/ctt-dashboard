@@ -54,7 +54,7 @@ import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { amdDays, type AmdDay } from '@/lib/chart/amd';
-import { bounceAreas, toThreeMin, type BounceArea } from '@/lib/chart/bounce';
+import { bounceAreas, toThreeMin, openVolProfile, type BounceArea } from '@/lib/chart/bounce';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
 import { loadChipImbalance, imbalanceMarks, type ImbalanceDoc } from '@/lib/chart/chipImbalance';
 import { useMkm } from './useMkm';
@@ -680,8 +680,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (CRYPTO.test(sym)) return null;   // every intraday timeframe (owner, 15 Dec 2026)
     const src = tf === '3m' ? view : toThreeMin(tf === '1m' ? view : m1);
     if (!src.length) return null;
-    try { return bounceAreas(src, etClock); } catch { return null; }
-  }, [toggles.bounce, isDaily, sym, view, tf, m1]);
+    const b5 = tf === '5m' ? view : m5;   // the open's volume yardstick: the same minutes on recent days (owner, 16 Dec 2026)
+    try { return bounceAreas(src, etClock, undefined, false, b5.length ? openVolProfile(b5, etClock) : undefined); } catch { return null; }
+  }, [toggles.bounce, isDaily, sym, view, tf, m1, m5]);
   /* 1:55 break (lib/chart/closeBreak, owner 15 Dec 2026): the 3:55 ET minute moving 0.5%+ on SOXL / SOXS, from the minute bars. */
   const closeOut = useMemo<CloseBreakMark[] | null>(() => {
     if (!toggles.closeBreak || isDaily || !CLOSE_SYM.test(sym)) return null;
