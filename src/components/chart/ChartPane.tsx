@@ -54,7 +54,7 @@ import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { amdDays, type AmdDay } from '@/lib/chart/amd';
-import { bounceAreas, openVolProfile, type BounceArea } from '@/lib/chart/bounce';
+import { bounceAreas, curlFilter, openVolProfile, type BounceArea } from '@/lib/chart/bounce';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
 import { loadChipImbalance, imbalanceMarks, type ImbalanceDoc } from '@/lib/chart/chipImbalance';
 import { useMkm } from './useMkm';
@@ -685,13 +685,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
          bars — then "all intraday" after the 3m chart showed no B there). More Bs, and more of them fail. */
       const one = tf === '1m' ? view : m1;
       const areas = one.length ? bounceAreas(one, etClock, undefined, false, b5.length ? openVolProfile(b5, etClock, 5, 1) : undefined).map(a => ({ ...a, barMs: 60_000 })) : [];
-      if (tf !== '3m') return areas.length ? areas : null;
-      /* 3m chart: its own bars reach further back than the minute bars (about a day and a quarter), so days the minute bars
-         don't cover from the open keep the 3-minute rules. */
-      const full = new Set<string>();
-      for (const b of one) { const c = etClock(b.t); if (c.mins >= 570 && c.mins <= 572) full.add(c.date); }
-      const old = bounceAreas(view, etClock, undefined, false, b5.length ? openVolProfile(b5, etClock) : undefined).filter(a => !full.has(etClock(a.t1).date));
-      return [...old, ...areas.filter(a => full.has(etClock(a.t1).date))].sort((a, b) => a.tTrig - b.tTrig);
+      // Only the yellow-curl Bs (owner, 16 Dec 2026; lib/chart/bounce curlFilter). Days without minute bars show none.
+      const kept = curlFilter(areas, one, etClock);
+      return kept.length ? kept : null;
     } catch { return null; }
   }, [toggles.bounce, isDaily, sym, view, tf, m1, m5]);
   /* 1:55 break (lib/chart/closeBreak, owner 15 Dec 2026): the 3:55 ET minute moving 0.5%+ on SOXL / SOXS, from the minute bars. */

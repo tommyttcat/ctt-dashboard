@@ -35,6 +35,8 @@ export interface BounceBar { t: number; o: number; h: number; l: number; c: numb
 export interface BounceArea {
   /** The flush bar (the low), the trigger bar, and the last bar the area holds to. */
   t1: number; tTrig: number; t2: number;
+  /** The bar that made the low. */
+  tLow: number;
   lo: number; hi: number;
   flushX: number; trigX: number; underVwapPct: number;
   /** Closed under the low later in the session. */
@@ -140,7 +142,7 @@ export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: st
       const under = ((vwap[lowAt] - low) / vwap[lowAt]) * 100;
       const quick = trig === lowAt + 1;
       out.push({
-        t1: rows[i].b.t, tTrig: rows[trig].b.t, t2: rows[end].b.t, lo: low, hi: top, retests, push,
+        t1: rows[i].b.t, tTrig: rows[trig].b.t, t2: rows[end].b.t, tLow: rows[lowAt].b.t, lo: low, hi: top, retests, push,
         flushX, trigX: x(trig), underVwapPct: under, broken,
         tip: `B — bounce: flushed to ${low.toFixed(2)} on ${flushX.toFixed(1)}× volume, ${under.toFixed(1)}% under ${swing ? 'the 20-bar average price' : 'VWAP'}, ${i < opts.look ? 'a new low of the session' : `breaking the ${opts.look}-bar low`}`
           + `\n${ham ? 'Hammer: the low bar turned by itself, closing near its high' : quick ? 'Turned the very next bar' : `Held ${trig - lowAt - 1} bar${trig - lowAt - 1 === 1 ? '' : 's'} without a new low`}${ham ? ', on' : ', then an up bar on'} ${x(trig).toFixed(1)}× volume`
@@ -191,4 +193,29 @@ export function openVolProfile(bars5: BounceBar[], clock: (ms: number) => { date
     }
     return sum > 0 ? sum : null;
   };
+}
+
+/* Yellow-curl B (owner, 16 Dec 2026: "mark the yellow curl B on the chart and get rid of the other Bs"). Keeps a 1-minute B only when
+   its low went under the 3-minute bottom Bollinger Band (20, 2; the last finished 3-minute bar before the one holding the low) AND the
+   CTT 3/10 fast line (SMA3 − SMA10 of the close) is a YELLOW bar — below zero and rising — on the 1-minute B bar and on the last
+   finished 3-minute bar. Regular-hours bars only, as tested. 5-yr test (stop under the B low, out after 30 min, 0.05% cost): SOXL
+   −0.15%/trade 2022–mid 2024, +0.27% mid 2024–2026, +0.26% in 2026 (77 trades, 35% win); SOXS +0.05 / −0.08 / +0.04. Did NOT hold in
+   both halves or on both tickers. Areas without 1-minute bars behind them are dropped. */
+export function curlFilter(areas: BounceArea[], bars1: BounceBar[], clock: (ms: number) => { date: string; mins: number }): BounceArea[] {
+  const m1 = bars1.filter(b => { const m = clock(b.t).mins; return m >= RTH_START && m < RTH_END; });
+  if (m1.length < 30) return [];
+  const m3 = toThreeMin(m1);
+  const sma = (x: number[], n: number) => { const o: number[] = []; let s = 0; x.forEach((v, i) => { s += v; if (i >= n) s -= x[i - n]; o.push(s / Math.min(n, i + 1)); }); return o; };
+  const fast = (c: number[]) => { const a = sma(c, 3), b = sma(c, 10); return a.map((v, i) => v - b[i]); };
+  const f1 = fast(m1.map(b => b.c)), c3 = m3.map(b => b.c), f3 = fast(c3);
+  const mid = sma(c3, 20), low3 = c3.map((_, i) => { const w = c3.slice(Math.max(0, i - 19), i + 1); const sd = Math.sqrt(w.reduce((s, x) => s + (x - mid[i]) ** 2, 0) / w.length); return mid[i] - 2 * sd; });
+  const i1 = new Map(m1.map((b, i) => [b.t, i])), i3 = new Map(m3.map((b, i) => [b.t, i]));
+  const k3 = (t: number) => i3.get(Math.floor(t / 180_000) * 180_000);
+  const yellow = (f: number[], i: number) => i > 0 && f[i] < 0 && f[i] > f[i - 1];
+  return areas.filter(a => {
+    const g = i1.get(a.tTrig), kl = k3(a.tLow), kt = k3(a.tTrig);
+    if (g == null || kl == null || kt == null || kl < 1) return false;
+    const done3 = (a.tTrig + 60_000) % 180_000 === 0 ? kt : kt - 1;   // the 3-minute bar the B bar closes, else the one before
+    return a.lo < low3[kl - 1] && yellow(f1, g) && yellow(f3, done3);
+  }).map(a => ({ ...a, tip: a.tip.replace(/\nStop under/, '\nYellow curl: low under the 3m bottom band, 3/10 yellow on 1m and 3m · 5-yr test: SOXL +0.26%/trade in 2026 but lost 2022–24, SOXS flat\nStop under') }));
 }
