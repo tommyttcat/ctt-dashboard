@@ -6,9 +6,10 @@
 import { planSmartStop } from './smartStop';
 import { readAccount, type BrokerId } from './brokerSel';
 
-const KEY = 'ctt_auto_stp';
-/** On unless switched off in this browser. */
-export const autoStopOn = (): boolean => { try { return localStorage.getItem(KEY) !== '0'; } catch { return true; } };
+/* OFF unless switched on in this browser (owner, 16 Dec 2026: "i didnt want the auto stop" — their "leave it alone" meant no auto stop).
+   New key, so the first build's default-on setting doesn't carry over. */
+const KEY = 'ctt_auto_stp_v2';
+export const autoStopOn = (): boolean => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
 export const setAutoStop = (on: boolean) => { try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* storage off */ } window.dispatchEvent(new Event('ctt-auto-stp')); };
 export const subscribeAutoStop = (f: () => void) => { window.addEventListener('ctt-auto-stp', f); return () => window.removeEventListener('ctt-auto-stp', f); };
 

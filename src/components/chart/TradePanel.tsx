@@ -290,8 +290,8 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   // The chart's hotkeys refresh this at once (CttChart dispatches ctt-broker-refresh after each press).
   /* ⇧L limit mode (ctt_trade_limit), flipped by CttChart's hotkey or the chip below. */
   const [limitMode, setLimitMode] = useState(() => typeof window !== 'undefined' && localStorage.getItem('ctt_trade_limit') === '1');
-  /* Auto Smart STP after ⇧B / ⇧S and the phone's Buy / Sell (lib/chart/autoStop), on unless switched off in this browser. */
-  const autoStp = useSyncExternalStore(subscribeAutoStop, autoStopOn, () => true);
+  /* Auto Smart STP after ⇧B / ⇧S and the phone's Buy / Sell (lib/chart/autoStop), off unless switched on in this browser. */
+  const autoStp = useSyncExternalStore(subscribeAutoStop, autoStopOn, () => false);
   const stpChip = (
     <button onClick={() => setAutoStop(!autoStp)}
       title={autoStp ? 'Auto STP on: after ⇧B / ⇧S (and the phone\'s Buy / Sell) fills, the Smart STP that ⇧P would place goes on by itself. An add to a position that already has a stop leaves that stop alone. Tap to turn off.' : 'Auto STP off: entries go in with no stop; press ⇧P (phone: Stop). Tap to turn on.'}
