@@ -6,7 +6,8 @@
  *            the selling that runs the stops under an earlier low. A lower low on the next bars moves the flush down.
  *   BASE     no new low for a few bars (volume usually dries up; after a climax of 3× or more it can turn at once).
  *   TRIGGER  the first up bar (close over its open and over the last close) on `trigVol`× normal volume, within
- *            `window` bars of the latest low, without a new low. Marked B under the bar.
+ *            `window` bars of the latest low, without a new low. Marked B under the bar. Or a HAMMER: the bar making the low
+ *            closes in the top third of its range, over its open and the last close, on trigger volume (area: low to its open).
  *
  * The area is shaded from the flush low up to the base's lowest close, and runs right until a bar closes under the low
  * (the stop) or the session ends. "Normal" volume is the average of up to 20 earlier bars of the same session, leaving out
@@ -78,6 +79,10 @@ export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: st
     const isOpen = (i: number) => early && rows[i].mins < OPEN_END;
     const openX = rows.map(r => { if (!early || r.mins >= OPEN_END) return 0; const e = openVol!(date, r.mins); return e ? r.b.v / e : 0; });
     const x = (i: number) => (isOpen(i) ? openX[i] : avg[i] ? rows[i].b.v / avg[i]! : 0);
+    const trigX = (j: number) => (isOpen(j) ? opts.openVol : opts.trigVol);
+    // A hammer (owner, 16 Dec 2026, SOXL 9:53 ET): the bar that makes the low turns by itself, closing in the top third of its
+    // range, over its open and the last close, on trigger volume.
+    const hammer = (j: number) => { const r = rows[j].b; return j > 0 && r.h > r.l && r.c > r.o && r.c > rows[j - 1].b.c && (r.c - r.l) >= (r.h - r.l) * 2 / 3 && x(j) >= trigX(j); };
     let i = early ? OPEN_MIN_BARS : opts.look;
     while (i < n) {
       const b = rows[i].b;
@@ -86,18 +91,19 @@ export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: st
       for (let j = Math.max(0, i - opts.look); j < i; j++) prevLow = Math.min(prevLow, rows[j].b.l);
       if (!(b.l < prevLow && x(i) >= (isOpen(i) ? opts.openVol : opts.flushVol) && b.c < vwap[i])) { i++; continue; }
       // A flush. Follow it: a lower low moves it down; the first up bar on volume above the low is the trigger.
-      let low = b.l, lowAt = i, flushX = x(i), trig = -1;
-      for (let j = i + 1; j < n && j - lowAt <= opts.window; j++) {
+      let low = b.l, lowAt = i, flushX = x(i), trig = hammer(i) ? i : -1;
+      for (let j = i + 1; trig < 0 && j < n && j - lowAt <= opts.window; j++) {
         const r = rows[j].b;
-        if (r.l < low) { low = r.l; lowAt = j; flushX = Math.max(flushX, x(j)); continue; }
-        if (r.c > r.o && r.c > rows[j - 1].b.c && x(j) >= (isOpen(j) ? opts.openVol : opts.trigVol)) { trig = j; break; }
+        if (r.l < low) { low = r.l; lowAt = j; flushX = Math.max(flushX, x(j)); if (hammer(j)) { trig = j; break; } continue; }
+        if (r.c > r.o && r.c > rows[j - 1].b.c && x(j) >= trigX(j)) { trig = j; break; }
       }
       if (trig < 0) { i = lowAt + 1; continue; }
       let baseClose = Infinity;
       for (let j = lowAt; j < trig; j++) baseClose = Math.min(baseClose, rows[j].b.c);
       let end = n - 1, broken = false;
       for (let j = trig + 1; j < n; j++) if (rows[j].b.c < low) { end = j; broken = true; break; }
-      const top = Math.max(low, baseClose), retests: BounceArea['retests'] = [];
+      const ham = trig === lowAt;
+      const top = ham ? Math.max(low, rows[trig].b.o) : Math.max(low, baseClose), retests: BounceArea['retests'] = [];
       // B2: left the area, came back to it (first touch .. last touch), then an up bar on volume after the first touch.
       let left = false, first = -1, lastTouch = -1, touchLow = Infinity, n2 = 0, lastSig = trig;
       const line = top * (1 + opts.touchPct / 100);
@@ -120,7 +126,7 @@ export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: st
         t1: rows[i].b.t, tTrig: rows[trig].b.t, t2: rows[end].b.t, lo: low, hi: top, retests,
         flushX, trigX: x(trig), underVwapPct: under, broken,
         tip: `B — bounce: flushed to ${low.toFixed(2)} on ${flushX.toFixed(1)}× volume, ${under.toFixed(1)}% under ${swing ? 'the 20-bar average price' : 'VWAP'}, ${i < opts.look ? 'a new low of the session' : `breaking the ${opts.look}-bar low`}`
-          + `\n${quick ? 'Turned the very next bar' : `Held ${trig - lowAt - 1} bar${trig - lowAt - 1 === 1 ? '' : 's'} without a new low`}, then an up bar on ${x(trig).toFixed(1)}× volume`
+          + `\n${ham ? 'Hammer: the low bar turned by itself, closing near its high' : quick ? 'Turned the very next bar' : `Held ${trig - lowAt - 1} bar${trig - lowAt - 1 === 1 ? '' : 's'} without a new low`}${ham ? ', on' : ', then an up bar on'} ${x(trig).toFixed(1)}× volume`
           + `\nStop under ${low.toFixed(2)}${broken ? ' · closed under it later' : ''} · from one day of SOXL / SOXS · untested${swing ? ' on daily / weekly bars' : ''}`
           + (isOpen(trig) ? '\nAt the open: volume against the same minutes on recent days (never tested)' : ''),
       });
