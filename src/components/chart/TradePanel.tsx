@@ -6,6 +6,7 @@
    Outside regular hours a limit order goes in as a DAY extended-hours order, the only kind Alpaca takes then. */
 
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { autoStopOn, setAutoStop, subscribeAutoStop } from '@/lib/chart/autoStop';
 import { poll } from '@/lib/poll';
 import { limitFromLast, type OrderType } from '@/lib/alpaca';
 import EquityLine from './EquityLine';
@@ -289,6 +290,13 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   // The chart's hotkeys refresh this at once (CttChart dispatches ctt-broker-refresh after each press).
   /* ⇧L limit mode (ctt_trade_limit), flipped by CttChart's hotkey or the chip below. */
   const [limitMode, setLimitMode] = useState(() => typeof window !== 'undefined' && localStorage.getItem('ctt_trade_limit') === '1');
+  /* Auto Smart STP after ⇧B / ⇧S and the phone's Buy / Sell (lib/chart/autoStop), on unless switched off in this browser. */
+  const autoStp = useSyncExternalStore(subscribeAutoStop, autoStopOn, () => true);
+  const stpChip = (
+    <button onClick={() => setAutoStop(!autoStp)}
+      title={autoStp ? 'Auto STP on: after ⇧B / ⇧S (and the phone\'s Buy / Sell) fills, the Smart STP that ⇧P would place goes on by itself. An add to a position that already has a stop leaves that stop alone. Tap to turn off.' : 'Auto STP off: entries go in with no stop; press ⇧P (phone: Stop). Tap to turn on.'}
+      className={`h-6 px-1.5 rounded-md text-[10px] font-semibold tracking-[0.06em] ${autoStp ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--faint)]'}`}>{autoStp ? 'AUTO STP' : 'NO STP'}</button>
+  );
   useEffect(() => {
     // An order on Webull with its stream open: skip the read at the same moment (it collided with the order's own reads); kick's 1.2 s read draws it.
     const on = (e: Event) => { const order = (e as CustomEvent).detail !== 'prefs'; if (!(order && broker === 'wb' && wbLive.current)) load(); if (order) kick(); setLimitMode(localStorage.getItem('ctt_trade_limit') === '1'); bumpQty(x => x + 1); };
@@ -444,7 +452,9 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
         <button onClick={() => { const v = !limitMode; setLimitMode(v); try { localStorage.setItem('ctt_trade_limit', v ? '1' : '0'); } catch { /* storage off */ } }}
           title="⇧L — limit mode: ⇧B / ⇧S send limits from the last price (buys up to 0.2% above, sells 0.05% below, min 1¢) instead of market orders. Outside regular hours they are always limits priced that way."
           className={`h-6 px-1.5 rounded-md text-[10px] font-semibold tracking-[0.06em] ${limitMode ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--faint)]'}`}>{limitMode ? 'LMT' : 'MKT'}</button>
+        {stpChip}
       </div>}
+      {ask && <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]"><span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Stop after Buy / Sell</span>{stpChip}</div>}
       {/* Open orders, every symbol: last, under the hotkeys (owner, 2 Dec 2026). Takes any spare room, so the slider moves the
           account and the ticket together ("slider should move both"). */}
       <div className="flex flex-1 flex-col">
