@@ -25,32 +25,35 @@ const tone = (v: number, hi: number, lo: number) => (v >= hi ? UP : v <= lo ? DN
 
 function Tile({ label, value, sub, color }: { label: string; value: string; sub?: string; color: string }) {
   return (
-    <div className="rounded-md bg-[var(--panel)] px-1.5 py-1 text-center min-w-0">
-      <div className="text-[8.5px] uppercase tracking-[0.08em] text-[var(--faint)] truncate">{label}</div>
-      <div className="text-[12.5px] font-semibold tabular-nums whitespace-nowrap" style={{ color }}>{value}</div>
-      {sub && <div className="text-[9.5px] leading-[1.25] tabular-nums text-[var(--muted)] truncate">{sub}</div>}
+    <div className="rounded-md bg-[var(--panel)] px-2 py-1.5 text-center min-w-0">
+      <div className="text-[10px] uppercase tracking-[0.08em] text-[var(--muted)] truncate">{label}</div>
+      <div className="text-[18px] font-semibold tabular-nums whitespace-nowrap leading-tight" style={{ color }}>{value}</div>
+      {sub && <div className="text-[11px] leading-[1.3] tabular-nums text-[var(--muted)] truncate">{sub}</div>}
     </div>
   );
 }
 
-/** One cloud as a Market-card row: label · above / inside / below · above %, then a thin three-part bar. */
+/** One cloud: its name, then above / inside / below as three big numbers with their word under each, then a 4px bar. */
 function CloudRow({ label, v, n }: { label: string; v: [number, number, number]; n: number }) {
   const a = pc(v[0], n), i = pc(v[1], n), b = pc(v[2], n);
+  const cell = (p: number, cnt: number, word: string, color: string, align: string) => (
+    <div className={align}>
+      <div className="text-[17px] font-semibold tabular-nums leading-tight" style={{ color }}>{p.toFixed(1)}%</div>
+      <div className="text-[11px] tabular-nums text-[var(--muted)]">{word} · {cnt.toLocaleString()}</div>
+    </div>
+  );
   return (
-    <div title={`${label}: ${v[0].toLocaleString()} above · ${v[1].toLocaleString()} inside · ${v[2].toLocaleString()} below`}>
-      <div className="flex items-baseline gap-2 text-[12px] tabular-nums">
-        <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[86px] whitespace-nowrap">{label}</span>
-        <span className="font-light" style={{ color: UP }}>{a.toFixed(1)}%</span>
-        <span className="text-[var(--faint)]">/</span>
-        <span className="font-light text-[var(--muted)]">{i.toFixed(1)}%</span>
-        <span className="text-[var(--faint)]">/</span>
-        <span className="font-light" style={{ color: DN }}>{b.toFixed(1)}%</span>
-        <span className="ml-auto text-[10px] text-[var(--faint)]">above / inside / below</span>
+    <div>
+      <div className="text-[11px] uppercase tracking-[0.1em] text-[var(--muted)] mb-1">{label}</div>
+      <div className="grid grid-cols-3 items-end">
+        {cell(a, v[0], 'above', UP, 'text-left')}
+        {cell(i, v[1], 'inside', 'var(--fg)', 'text-center')}
+        {cell(b, v[2], 'below', DN, 'text-right')}
       </div>
-      <div className="mt-2 h-[2px] rounded-full overflow-hidden flex bg-[var(--line2)]">
-        <span style={{ width: `${a}%`, background: mix(UP, 70) }} />
-        <span style={{ width: `${i}%` }} />
-        <span style={{ width: `${b}%`, background: mix(DN, 70) }} />
+      <div className="mt-1.5 h-[4px] rounded-full overflow-hidden flex gap-[2px]">
+        <span className="rounded-full" style={{ width: `${a}%`, background: UP }} />
+        <span className="rounded-full" style={{ width: `${i}%`, background: 'var(--line2)' }} />
+        <span className="rounded-full" style={{ width: `${b}%`, background: DN }} />
       </div>
     </div>
   );
@@ -63,17 +66,21 @@ function Spark({ series }: { series: [number, number, number][] }) {
   return (
     <div>
       <div className="flex items-baseline gap-2">
-        <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] whitespace-nowrap">Today · vs 34/50</span>
-        <span className="ml-auto text-[10px] tabular-nums"><span style={{ color: UP }}>above</span> <span className="text-[var(--faint)]">/</span> <span style={{ color: DN }}>below</span></span>
+        <span className="text-[11px] uppercase tracking-[0.1em] text-[var(--muted)] whitespace-nowrap">Today · % above / below 34/50</span>
+        {series.length > 0 && <span className="ml-auto text-[12px] font-semibold tabular-nums"><span style={{ color: UP }}>{Math.round(series[series.length - 1][1])}%</span> <span className="text-[var(--muted)]">/</span> <span style={{ color: DN }}>{Math.round(series[series.length - 1][2])}%</span></span>}
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="mt-1.5 h-[56px] w-full">
         <line x1={0} x2={W} y1={H / 2} y2={H / 2} stroke="var(--line2)" strokeDasharray="3 5" vectorEffect="non-scaling-stroke" />
         {series.length > 1 && <>
-          <path d={line(1)} fill="none" stroke={mix(UP, 80)} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-          <path d={line(2)} fill="none" stroke={mix(DN, 80)} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+          <path d={line(1)} fill="none" stroke={UP} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+          <path d={line(2)} fill="none" stroke={DN} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+        </>}
+        {series.length === 1 && <>
+          <line x1={x(series[0][0]) - 4} x2={x(series[0][0]) + 4} y1={y(series[0][1])} y2={y(series[0][1])} stroke={UP} strokeWidth={4} vectorEffect="non-scaling-stroke" />
+          <line x1={x(series[0][0]) - 4} x2={x(series[0][0]) + 4} y1={y(series[0][2])} y2={y(series[0][2])} stroke={DN} strokeWidth={4} vectorEffect="non-scaling-stroke" />
         </>}
       </svg>
-      <div className="flex justify-between text-[9px] text-[var(--faint)] tabular-nums"><span>9:30</span><span>12</span><span>4 PM</span></div>
+      <div className="flex justify-between text-[10px] text-[var(--muted)] tabular-nums"><span>9:30</span><span>12</span><span>4 PM</span></div>
     </div>
   );
 }
@@ -95,7 +102,7 @@ export default function RipsterBreadth({ fixture }: { fixture: boolean; phone?: 
     <div className="flex items-center gap-2.5 mb-2.5">
       <span className="w-2 h-2 rounded-full shrink-0" style={{ background: !r ? FAINT : tone(score, 15, -15) }} />
       <span className="font-semibold text-[13.5px]">Ripster Breadth</span>
-      <span className="text-[10px] text-[var(--faint)] truncate">10m EMA clouds{r ? ` · ${n.toLocaleString()} stocks · ${hm(r.m)}${r.date === 'sample' ? ' (sample)' : ''}` : ''}</span>
+      <span className="text-[11px] text-[var(--muted)] truncate">10m EMA clouds{r ? ` · ${n.toLocaleString()} stocks · ${hm(r.m)}${r.date === 'sample' ? ' (sample)' : ''}` : ''}</span>
     </div>
   );
   const card = 'rounded-xl bg-[var(--raise)] overflow-hidden px-3.5 py-3';
@@ -105,17 +112,17 @@ export default function RipsterBreadth({ fixture }: { fixture: boolean; phone?: 
   const scale = (
     <div title="Average of the two clouds' (above % − below %)">
       <div className="flex items-baseline gap-2">
-        <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[86px]">Score</span>
-        <span className="text-[13px] font-light tabular-nums" style={{ color: tone(score, 15, -15) }}>{score > 0 ? '+' : ''}{score}</span>
-        <span className="text-[12px] font-light" style={{ color: tone(score, 15, -15) }}>{lean}</span>
-        <span className="ml-auto text-[10px] text-[var(--faint)]">of ±100</span>
+        <span className="text-[11px] uppercase tracking-[0.1em] text-[var(--muted)] w-[64px]">Score</span>
+        <span className="text-[20px] font-semibold tabular-nums leading-none" style={{ color: tone(score, 15, -15) }}>{score > 0 ? '+' : ''}{score}</span>
+        <span className="text-[13px] font-medium" style={{ color: tone(score, 15, -15) }}>{lean}</span>
+        <span className="ml-auto text-[11px] text-[var(--muted)]">of ±100</span>
       </div>
-      <div className="relative mt-2 h-[3px] rounded-full bg-[var(--line2)]">
-        <span className="absolute inset-y-0 left-0 rounded-l-full" style={{ width: '42.5%', background: mix(DN, 35) }} />
-        <span className="absolute inset-y-0 right-0 rounded-r-full" style={{ left: '57.5%', background: mix(UP, 35) }} />
-        <span className="absolute -top-[3px] w-[9px] h-[9px] -ml-[4.5px] rounded-full border-2 border-[var(--raise)]" style={{ left: `${(Math.max(-100, Math.min(100, score)) + 100) / 2}%`, background: tone(score, 15, -15) }} />
+      <div className="relative mt-2.5 h-[5px] rounded-full bg-[var(--line2)]">
+        <span className="absolute inset-y-0 left-0 rounded-l-full" style={{ width: '42.5%', background: mix(DN, 60) }} />
+        <span className="absolute inset-y-0 right-0 rounded-r-full" style={{ left: '57.5%', background: mix(UP, 60) }} />
+        <span className="absolute -top-[4px] w-[13px] h-[13px] -ml-[6.5px] rounded-full border-2 border-[var(--raise)]" style={{ left: `${(Math.max(-100, Math.min(100, score)) + 100) / 2}%`, background: tone(score, 15, -15) }} />
       </div>
-      <div className="flex justify-between mt-1 text-[9px] text-[var(--faint)] tabular-nums"><span>below &lt; −15</span><span>above &gt; +15</span></div>
+      <div className="flex justify-between mt-1.5 text-[10px] text-[var(--muted)] tabular-nums"><span>below &lt; −15</span><span>above &gt; +15</span></div>
     </div>
   );
   const tiles = (
@@ -128,7 +135,7 @@ export default function RipsterBreadth({ fixture }: { fixture: boolean; phone?: 
   return (
     <section className={card}>
       {head}
-      {warm && <div className="mb-2 text-[10px] text-[var(--warn)]">Warming up: {n.toLocaleString()} of {r.universe.toLocaleString()} stocks counted (about 500 more every 10 minutes).</div>}
+      {warm && <div className="mb-2 text-[11px] text-[var(--warn)]">Warming up: {n.toLocaleString()} of {r.universe.toLocaleString()} stocks counted (about 500 more every 10 minutes).</div>}
       {/* Two halves side by side when there is room, stacked when narrow (phone, or the News tab between open side columns). */}
       <div className="flex flex-wrap gap-x-6 gap-y-4">
         <div className="basis-[260px] min-w-0 flex-1 space-y-4">{tiles}{scale}</div>
