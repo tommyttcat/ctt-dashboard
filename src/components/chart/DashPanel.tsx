@@ -11,12 +11,14 @@ import { WatchlistProvider } from '@/components/WatchlistContext';
 /* The News page's feed (owner, 1 Dec 2026): fetched once when the tab opens, no timer — the
  * same edge-cached routes /news reads (pool 60 s, wire + catalysts 120 s). */
 const NewsFeed = dynamic(() => import('@/components/NewsPage'), { ssr: false });
+const RipsterBreadth = dynamic(() => import('./RipsterBreadth'), { ssr: false });   // owner, 16 Dec 2026
 
 /* No chart hover pop-ups here (owner, 1 Dec 2026): a ticker is a link to the chart instead. */
 export default function DashPanel({ fixture, onPick }: { fixture: boolean; onPick: (sym: string) => void }) {
   return (
     <div className="absolute inset-0 z-[35] overflow-auto bg-[var(--bg)] p-4">   {/* above the charts' VPCI tables (z-20) */}
       <div className="max-w-[1500px] mx-auto">
+        <div className="mb-3 rounded-lg border border-[var(--line)]"><RipsterBreadth fixture={fixture} /></div>
         {/* Sample mode makes no network calls (local dev reads production KV): a stand-in only. */}
         {fixture ? <p className="p-8 text-center text-[var(--muted)]">News (live data only — not in sample mode).</p> : <ChartPickCtx.Provider value={onPick}><WatchlistProvider><ActiveChartProvider><NewsFeed embedded /></ActiveChartProvider></WatchlistProvider></ChartPickCtx.Provider>}
       </div>

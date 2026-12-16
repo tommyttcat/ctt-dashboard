@@ -54,7 +54,6 @@ import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { amdDays, type AmdDay } from '@/lib/chart/amd';
-import { bounceAreas, openVolProfile, type BounceArea } from '@/lib/chart/bounce';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
 import { loadChipImbalance, imbalanceMarks, type ImbalanceDoc } from '@/lib/chart/chipImbalance';
 import { useMkm } from './useMkm';
@@ -513,7 +512,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const [m5, setM5] = useState<Bar[]>([]);
   useEffect(() => {
     setM1([]); setM5([]);
-    if (!toggles.bdrd && !toggles.vpci && !(toggles.closeBreak && CLOSE_SYM.test(sym)) && !(toggles.bounce && !CRYPTO.test(sym))) return;
+    if (!toggles.bdrd && !toggles.vpci && !(toggles.closeBreak && CLOSE_SYM.test(sym))) return;
     let stale = false;
     const load = () => {
       for (const [t, set] of [['1m', setM1], ['5m', setM5]] as const) {
@@ -526,7 +525,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     load();
     const stop = active && !fixture ? poll(load, pollMs.marketHours(60_000, 600_000)) : () => {};
     return () => { stale = true; stop(); };
-  }, [sym, tf, toggles.bdrd, toggles.vpci, toggles.closeBreak, toggles.bounce, active, fixture, bus]);
+  }, [sym, tf, toggles.bdrd, toggles.vpci, toggles.closeBreak, active, fixture, bus]);
 
   // Poll: the active pane at the old cadence, the others once a minute (Webull's 60/min is shared).
   useEffect(() => {
@@ -671,23 +670,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!toggles.amd || isDaily || CRYPTO.test(sym) || !view.length) return null;
     try { return amdDays(view, daily, etClock); } catch { return null; }
   }, [toggles.amd, isDaily, sym, view, daily]);
-  /* Bounce areas (lib/chart/bounce, owner 15 Dec 2026): flush under an earlier low, then the first up bar on volume. Always found
-     on 3-minute bars (the rules were worked out there; on 5m / 15m bars the flush and the turn fall in one bar, owner: "should be on
-     5 and 15"), from the minute bars on the other charts, and drawn on whichever 1–15 min chart is showing. */
-  const bounceOut = useMemo<BounceArea[] | null>(() => {
-    if (!toggles.bounce || !view.length) return null;
-    if (isDaily) { try { return bounceAreas(view, etClock, undefined, true); } catch { return null; } }   // daily / weekly: the chart's own bars (owner, 15 Dec 2026)
-    if (CRYPTO.test(sym)) return null;   // every intraday timeframe (owner, 15 Dec 2026)
-    const b5 = tf === '5m' ? view : m5;   // the open's volume yardstick: the same minutes on recent days (owner, 16 Dec 2026)
-    try {
-      /* Every intraday chart reads the 1-minute bars themselves, all day, and draws the B on whichever bar holds the 1-minute
-         trigger (owner, 16 Dec 2026: 1m first — SOXS turned inside two 3-minute bars, SOXL's 11:30 hammer was missed on 3-minute
-         bars — then "all intraday" after the 3m chart showed no B there). More Bs, and more of them fail. */
-      const one = tf === '1m' ? view : m1;
-      const areas = one.length ? bounceAreas(one, etClock, undefined, false, b5.length ? openVolProfile(b5, etClock, 5, 1) : undefined).map(a => ({ ...a, barMs: 60_000 })) : [];
-      return areas.length ? areas : null;
-    } catch { return null; }
-  }, [toggles.bounce, isDaily, sym, view, tf, m1, m5]);
+  // Bounce marks and bounce levels: removed (owner, 16 Dec 2026: "take them out"). lib/chart/bounce is unused.
   /* 1:55 break (lib/chart/closeBreak, owner 15 Dec 2026): the 3:55 ET minute moving 0.5%+ on SOXL / SOXS, from the minute bars. */
   const closeOut = useMemo<CloseBreakMark[] | null>(() => {
     if (!toggles.closeBreak || isDaily || !CLOSE_SYM.test(sym)) return null;
@@ -1209,20 +1192,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         }
       }
 
-      /* Bounce levels (owner, 16 Dec 2026: "ditch the Bs altogether … but add bounce level support / resistance"): no B marks, just a
-         dotted line at each bounce's low — green SUP while price is above it, red RES once price is under it (a broken bounce low).
-         Within 0.3% of each other → one line (the newest); only the 6 nearest the last price, so the chart stays clear. Untested. */
       const snap = (ms: number) => isDaily ? T(ms) : T(Math.floor(ms / (TF_MIN[tf] * 60_000)) * TF_MIN[tf] * 60_000);
-      if (bounceOut && shown.length) {
-        const lastPx = shown[shown.length - 1].c, lv: number[] = [];
-        for (const ar of [...bounceOut].sort((x, y) => y.tTrig - x.tTrig)) if (!lv.some(p => Math.abs(p / ar.lo - 1) < 0.003)) lv.push(ar.lo);
-        for (const p of lv.sort((x, y) => Math.abs(x - lastPx) - Math.abs(y - lastPx)).slice(0, 6)) {
-          const sup = lastPx >= p, col = sup ? (light ? 'rgba(14,159,110,0.75)' : 'rgba(61,220,151,0.7)') : (light ? 'rgba(220,38,38,0.7)' : 'rgba(248,113,113,0.7)');
-          linesRef.current.push(candle.createPriceLine({ price: p, color: col, lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: false, title: '' }));
-          axisLabels.push({ price: p, color: col, title: sup ? 'Bounce SUP' : 'Bounce RES' });
-        }
-      }
-
       // 1:55 break: "1:55" over the bar holding the 3:55 ET minute when it rose, under it when it fell.
       if (closeOut) for (const m of closeOut) {
         const t = snap(m.t), bar = timeSet.has(t) ? shown.find(b => b.t === t) : undefined;
@@ -1480,7 +1450,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       chart.timeScale().setVisibleLogicalRange({ from, to: n + pad });
       fitFromRef.current = from; touchedRef.current = false;
     }
-  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look, daily, emKey, amdOut, bounceOut, closeOut, wantImb, imbDoc]);
+  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look, daily, emKey, amdOut, closeOut, wantImb, imbDoc]);
 
   /* Crypto ticks in real time (owner, 1 Dec 2026: "it should be real time"): Coinbase's public
      WebSocket ticker, straight from the browser (no key, no server, no KV). Each trade updates the

@@ -11,7 +11,8 @@
 //
 // Vercel cron "* 11-21 * * 1-5" (UTC, both sides of DST). ET clock 7:00-16:25; data time 7:00-16:00; before
 // 9:30 every 5 minutes. A run: 1 Polygon call at most every 15 min, ~12 FMP calls, KV RPUSH (+ EXPIRE on the
-// day's first), SET of the shared quotes in regular hours, HSET of the close from 15:55. Flat in users.
+// day's first), SET of the shared quotes in regular hours, HSET of the close from 15:55; every 10 minutes the Ripster Breadth
+// step (lib/breadth/ripster: 2 GET + 2 SET, plus Polygon seeds for new names). Flat in users.
 
 import { NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
@@ -20,6 +21,7 @@ import { isTradingDay } from '@/lib/marketCalendar';
 import { etMinute } from '@/lib/orb';
 import { ATHI_DAILY_HASH, ATHI_DAY_TTL, athiDayKey, countAt, encodeSample, type Px } from '@/lib/breadth/athi';
 import { writeLiveQuotes, type LiveRow } from '@/lib/liveQuotes';
+import { ripsterTick } from '@/lib/breadth/ripster';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -121,5 +123,7 @@ export async function GET(req: Request) {
   if (m >= CLOSE - 5) await kv.hset(ATHI_DAILY_HASH, { [date]: `${c.h},${c.l}` });
   // The scans' real-time quotes (regular hours only; lib/liveQuotes).
   const liveBytes = live && m >= OPEN ? await writeLiveQuotes(live, dataMs) : null;
-  return NextResponse.json({ success: true, source, date, dataEt: m, lagMin: Math.round((now - dataMs) / 60000), athi: c.h, atlo: c.l, traded: c.n, liveBytes, ...info });
+  // Ripster Breadth (lib/breadth/ripster): one 10-minute step on each new 10-minute close, from the same live quotes.
+  const ripster = live ? await ripsterTick(live, date, m, dataMs).catch(e => ({ error: String(e) })) : null;
+  return NextResponse.json({ success: true, source, date, dataEt: m, lagMin: Math.round((now - dataMs) / 60000), athi: c.h, atlo: c.l, traded: c.n, liveBytes, ripster, ...info });
 }

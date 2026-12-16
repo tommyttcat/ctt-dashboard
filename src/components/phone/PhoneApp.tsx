@@ -17,6 +17,7 @@ import type { Looks } from '@/lib/chart/look';
 import { FlagIcon, FlagMenu, useFavorites } from '@/components/chart/favorites';
 import Watchlists, { CardsHarvester } from '@/components/chart/Watchlists';
 import BreadthPane from '@/components/chart/BreadthPane';
+import RipsterBreadth from '@/components/chart/RipsterBreadth';
 import PhoneNews from './PhoneNews';
 import TradePanel, { rthNow } from '@/components/chart/TradePanel';
 import { getAcct, subscribeBroker, type BrokerState } from '@/lib/chart/brokerBus';
@@ -406,6 +407,8 @@ export default function PhoneApp() {
                 <BreadthPane id="phone-athi" sym="ATHI" tf="5m" active multi={false} onActivate={noop} pal={pal} fixture={fixture} phone />
               </div>
             )}
+            {/* Ripster Breadth under it (owner, 16 Dec 2026); polls only while Market shows. */}
+            {tab === 'market' && <div className="border-b border-[var(--line)]"><RipsterBreadth fixture={fixture} phone /></div>}
             <Watchlists phone show={tab === 'movers' || tab === 'favs' ? tab : 'market'} current={sym} onPick={go} fixture={fixture} favorites={favs} onRemoveFav={toggleFav} flags={flags} onUnflag={setFlag} sections={favSections} order={favOrder} looseAfter={favLoose} />
           </div>
 
