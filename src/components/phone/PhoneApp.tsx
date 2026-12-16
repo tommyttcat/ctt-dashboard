@@ -408,7 +408,7 @@ export default function PhoneApp() {
               </div>
             )}
             {/* Ripster Breadth under it (owner, 16 Dec 2026); polls only while Market shows. */}
-            {tab === 'market' && <div className="border-b border-[var(--line)]"><RipsterBreadth fixture={fixture} phone /></div>}
+            {tab === 'market' && <div className="px-2 pt-2"><RipsterBreadth fixture={fixture} phone /></div>}
             <Watchlists phone show={tab === 'movers' || tab === 'favs' ? tab : 'market'} current={sym} onPick={go} fixture={fixture} favorites={favs} onRemoveFav={toggleFav} flags={flags} onUnflag={setFlag} sections={favSections} order={favOrder} looseAfter={favLoose} />
           </div>
 
