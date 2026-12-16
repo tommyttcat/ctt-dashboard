@@ -56,6 +56,7 @@ import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { amdDays, type AmdDay } from '@/lib/chart/amd';
 import { bounceAreas, toThreeMin, type BounceArea } from '@/lib/chart/bounce';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
+import { loadChipImbalance, imbalanceMarks, type ImbalanceDoc } from '@/lib/chart/chipImbalance';
 import { useMkm } from './useMkm';
 import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
 import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
@@ -103,10 +104,10 @@ export const RANGES: { label: string; tf: Tf; span: number | 'ytd' | 'all' }[] =
 export type Range = (typeof RANGES)[number];
 export const COMPARE_COLORS = ['#f5b94a', '#38bdf8', '#e879f9', '#a3e635'];
 
-export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean; amd: boolean; bounce: boolean; closeBreak: boolean };
+export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean; amd: boolean; bounce: boolean; closeBreak: boolean; imbLean: boolean };
 /** Height of the desktop VPCI row under the chart (px). */
 const VPCI_STRIP_H = 38;
-export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true, amd: true, bounce: true, closeBreak: true };
+export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true, amd: true, bounce: true, closeBreak: true, imbLean: true };
 
 /* 'stop': ⇧X, the next click sets a paper stop order's price (owner, 1 Dec 2026). */
 export type Tool = 'none' | 'alert' | 'stop' | DrawKind;
@@ -512,7 +513,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const [m5, setM5] = useState<Bar[]>([]);
   useEffect(() => {
     setM1([]); setM5([]);
-    if (!toggles.bdrd && !toggles.vpci && !(toggles.closeBreak && CLOSE_SYM.test(sym))) return;
+    if (!toggles.bdrd && !toggles.vpci && !(toggles.closeBreak && CLOSE_SYM.test(sym)) && !(toggles.bounce && !CRYPTO.test(sym))) return;
     let stale = false;
     const load = () => {
       for (const [t, set] of [['1m', setM1], ['5m', setM5]] as const) {
@@ -525,7 +526,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     load();
     const stop = active && !fixture ? poll(load, pollMs.marketHours(60_000, 600_000)) : () => {};
     return () => { stale = true; stop(); };
-  }, [sym, tf, toggles.bdrd, toggles.vpci, toggles.closeBreak, active, fixture, bus]);
+  }, [sym, tf, toggles.bdrd, toggles.vpci, toggles.closeBreak, toggles.bounce, active, fixture, bus]);
 
   // Poll: the active pane at the old cadence, the others once a minute (Webull's 60/min is shared).
   useEffect(() => {
@@ -674,7 +675,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
      on 3-minute bars (the rules were worked out there; on 5m / 15m bars the flush and the turn fall in one bar, owner: "should be on
      5 and 15"), from the minute bars on the other charts, and drawn on whichever 1–15 min chart is showing. */
   const bounceOut = useMemo<BounceArea[] | null>(() => {
-    if (!toggles.bounce || isDaily || CRYPTO.test(sym) || !view.length || TF_MIN[tf] > 15) return null;
+    if (!toggles.bounce || !view.length) return null;
+    if (isDaily) { try { return bounceAreas(view, etClock, undefined, true); } catch { return null; } }   // daily / weekly: the chart's own bars (owner, 15 Dec 2026)
+    if (CRYPTO.test(sym)) return null;   // every intraday timeframe (owner, 15 Dec 2026)
     const src = tf === '3m' ? view : toThreeMin(tf === '1m' ? view : m1);
     if (!src.length) return null;
     try { return bounceAreas(src, etClock); } catch { return null; }
@@ -685,6 +688,15 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const src = tf === '1m' ? view : m1;
     return src.length ? closeBreakMarks(src) : null;
   }, [toggles.closeBreak, isDaily, sym, view, tf, m1]);
+  /* Chip closing-imbalance next-day lean (lib/chart/chipImbalance, owner 15 Dec 2026): past days only, one static chunk. */
+  const [imbDoc, setImbDoc] = useState<ImbalanceDoc | null>(null);
+  const wantImb = toggles.imbLean && CLOSE_SYM.test(sym);
+  useEffect(() => {
+    if (!wantImb || imbDoc) return;
+    let stale = false;
+    loadChipImbalance().then(d => { if (!stale && d) setImbDoc(d); });
+    return () => { stale = true; };
+  }, [wantImb, imbDoc]);
   const mkmTf = useMkm(toggles.vpci && !fixture && (!phone || marketSym), TF_MIN[tf]);
   const shownCells = useMemo(() => {
     if (!vpciOut) return [];
@@ -1193,9 +1205,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
 
       // Bounce areas: a faint green band from the flush low to the base's lowest close, B under the trigger bar.
       // Each 3-minute time lands on the chart bar holding it; the B on the bar where the 3-minute trigger bar closed.
-      const snap = (ms: number) => T(Math.floor(ms / (TF_MIN[tf] * 60_000)) * TF_MIN[tf] * 60_000);
+      const snap = (ms: number) => isDaily ? T(ms) : T(Math.floor(ms / (TF_MIN[tf] * 60_000)) * TF_MIN[tf] * 60_000);
+      const close3 = isDaily ? 0 : 120_000;   // intraday areas are 3-minute bars: mark where the bar closed
       if (bounceOut) for (const a of bounceOut) {
-        const t1 = snap(a.t1), t2 = snap(a.t2 + 120_000), tt = snap(a.tTrig + 120_000);
+        const t1 = snap(a.t1), t2 = snap(a.t2 + close3), tt = snap(a.tTrig + close3);
         if (timeSet.has(t1) && timeSet.has(t2)) {
           const band = light ? 'rgba(14,159,110,0.06)' : 'rgba(61,220,151,0.05)', edge = light ? 'rgba(14,159,110,0.28)' : 'rgba(61,220,151,0.25)';   // lighter (owner, 15 Dec 2026)
           shapes.push({ kind: 'rect', t1, t2, p1: a.hi, p2: a.lo, color: band });
@@ -1207,7 +1220,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         }
         // B2: a bounce off the same area after price had left it, amber so it reads apart from B (owner, 15 Dec 2026).
         for (const r of a.retests) {
-          const t2b = snap(r.t + 120_000), bar = timeSet.has(t2b) ? shown.find(b => b.t === t2b) : undefined;
+          const t2b = snap(r.t + close3), bar = timeSet.has(t2b) ? shown.find(b => b.t === t2b) : undefined;
           if (bar) { topShapes.push({ kind: 'glyph', t: t2b, p: bar.l, text: 'B2', color: light ? '#b7791f' : '#e8b931', below: true, size: 11 }); addMarkTip(t2b, r.tip); }
         }
       }
@@ -1219,6 +1232,22 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         const up = m.pct > 0;
         topShapes.push({ kind: 'glyph', t, p: up ? bar.h : bar.l, text: '1:55', color: up ? c.up : c.down, below: !up, size: 10 });
         addMarkTip(t, m.tip);
+      }
+
+      // Chip imbalance lean: "S↑" / "B↓" on the bar holding 3:54 ET (or the day's bar on daily), coloured by the next-day lean for this symbol.
+      if (wantImb && imbDoc && tf !== 'W') {
+        const at = new Map<string, number>();
+        for (const b of view) {
+          const k = etClock(b.t);
+          if (isDaily || (k.mins <= 954 && k.mins + TF_MIN[tf] > 954)) at.set(k.date, T(b.t));
+        }
+        for (const m of imbalanceMarks(imbDoc, sym, at.keys())) {
+          const t = at.get(m.day)!, bar = shown.find(b => b.t === t);
+          if (!bar) continue;
+          const up = m.lean > 0;
+          topShapes.push({ kind: 'glyph', t, p: up ? bar.l : bar.h, text: (m.pct < 0 ? 'S' : 'B') + (up ? '↑' : '↓'), color: up ? c.up : c.down, below: up, size: 9 });
+          addMarkTip(t, m.tip);
+        }
       }
 
       // RMVE pane.
@@ -1409,6 +1438,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
 
     shapesRef.current?.set(shapes);
     topShapesRef.current?.set(topShapes);
+    if (process.env.NODE_ENV === 'development') ((window as unknown as { __cttGlyphs?: Record<string, string[]> }).__cttGlyphs ??= {})[id] = topShapes.flatMap(x => x.kind === 'glyph' ? [x.text] : []);   // dev-only, for checks
     markersRef.current?.setMarkers(marks.sort((a, b) => (a.time as number) - (b.time as number)));
     marksByTime.current = mbt;
 
@@ -1452,7 +1482,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       chart.timeScale().setVisibleLogicalRange({ from, to: n + pad });
       fitFromRef.current = from; touchedRef.current = false;
     }
-  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look, daily, emKey, amdOut, bounceOut, closeOut]);
+  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look, daily, emKey, amdOut, bounceOut, closeOut, wantImb, imbDoc]);
 
   /* Crypto ticks in real time (owner, 1 Dec 2026: "it should be real time"): Coinbase's public
      WebSocket ticker, straight from the browser (no key, no server, no KV). Each trade updates the

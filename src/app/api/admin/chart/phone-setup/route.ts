@@ -24,7 +24,7 @@ const MAX_STUDIES = 30;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const MAX_SETS = 12;
 const TOGGLE_KEYS = ['clouds', 'or', 'rmve', 'rmv', 'brief', 'vol', 'bdrd', 'vpci'];
-const OPTIONAL_TOGGLES: Record<string, boolean> = { gaps: true, amd: true, bounce: true, closeBreak: true };   // layers added later: a chart saved before them has no setting
+const OPTIONAL_TOGGLES: Record<string, boolean> = { gaps: true, amd: true, bounce: true, closeBreak: true, imbLean: true };   // layers added later: a chart saved before them has no setting
 
 type Input = number | string | boolean;
 interface Study { uid: string; id: string; inputs: Record<string, Input>; hidden?: boolean; look?: Looks }

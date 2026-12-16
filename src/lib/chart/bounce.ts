@@ -19,6 +19,10 @@
  * quieter volume (0.7–1.3×), hence the lower bar (0.9×).
  *
  * Bars are intraday with `t` in ms; `clock` turns ms into the ET date and minutes after midnight. Regular hours only.
+ *
+ * `swing` (daily / weekly charts, owner 15 Dec 2026: "daily and weekly too"): the same rules on the chart's own bars as one
+ * run, with no sessions: VWAP becomes the volume-weighted price of the last 20 bars and "normal" volume the last 20 bars.
+ * Never tested on daily or weekly bars.
  */
 export interface BounceBar { t: number; o: number; h: number; l: number; c: number; v: number }
 export interface BounceArea {
@@ -37,9 +41,10 @@ export const BOUNCE_DEFAULTS: BounceOpts = { look: 10, flushVol: 1.3, trigVol: 1
 
 const RTH_START = 570, RTH_END = 960, SKIP_OPEN = 15;
 
-export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: string; mins: number }, opts: BounceOpts = BOUNCE_DEFAULTS): BounceArea[] {
+export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: string; mins: number }, opts: BounceOpts = BOUNCE_DEFAULTS, swing = false): BounceArea[] {
   const days = new Map<string, { b: BounceBar; mins: number }[]>();
-  for (const b of bars) {
+  if (swing) days.set('all', bars.map(b => ({ b, mins: RTH_END })));
+  else for (const b of bars) {
     const k = clock(b.t);
     if (k.mins < RTH_START || k.mins >= RTH_END) continue;
     let d = days.get(k.date);
@@ -54,6 +59,7 @@ export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: st
     for (let i = 0; i < n; i++) {
       const { b } = rows[i];
       pv += ((b.h + b.l + b.c) / 3) * b.v; vv += b.v;
+      if (swing && i >= 20) { const o = rows[i - 20].b; pv -= ((o.h + o.l + o.c) / 3) * o.v; vv -= o.v; }   // rolling 20 bars
       vwap.push(vv > 0 ? pv / vv : b.c);
       const prior: number[] = [];
       for (let j = i - 1; j >= 0 && prior.length < 20; j--) if (rows[j].mins >= RTH_START + SKIP_OPEN) prior.push(rows[j].b.v);
@@ -91,7 +97,7 @@ export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: st
         if (j > first && r.c > r.o && r.c > rows[j - 1].b.c && x(j) >= opts.trig2Vol) {
           n2++;
           retests.push({ t: r.t, touch: touchLow, x: x(j), tip: `B2 — bounce off the bounce area (${low.toFixed(2)}–${top.toFixed(2)}), retest ${n2}: came back to ${touchLow.toFixed(2)} and held`
-            + `\nThen an up bar on ${x(j).toFixed(1)}× volume · stop under ${low.toFixed(2)}${n2 >= 2 ? ' · later touches paid less on 15 Dec' : ''} · untested` });
+            + `\nThen an up bar on ${x(j).toFixed(1)}× volume · stop under ${low.toFixed(2)}${n2 >= 2 ? ' · later touches paid less on 15 Dec' : ''} · untested${swing ? ' on daily / weekly bars' : ''}` });
           left = false; first = -1; lastTouch = -1; touchLow = Infinity; lastSig = j;
         }
       }
@@ -100,9 +106,9 @@ export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: st
       out.push({
         t1: rows[i].b.t, tTrig: rows[trig].b.t, t2: rows[end].b.t, lo: low, hi: top, retests,
         flushX, trigX: x(trig), underVwapPct: under, broken,
-        tip: `B — bounce: flushed to ${low.toFixed(2)} on ${flushX.toFixed(1)}× volume, ${under.toFixed(1)}% under VWAP, breaking the ${opts.look}-bar low`
+        tip: `B — bounce: flushed to ${low.toFixed(2)} on ${flushX.toFixed(1)}× volume, ${under.toFixed(1)}% under ${swing ? 'the 20-bar average price' : 'VWAP'}, breaking the ${opts.look}-bar low`
           + `\n${quick ? 'Turned the very next bar' : `Held ${trig - lowAt - 1} bar${trig - lowAt - 1 === 1 ? '' : 's'} without a new low`}, then an up bar on ${x(trig).toFixed(1)}× volume`
-          + `\nStop under ${low.toFixed(2)}${broken ? ' · closed under it later' : ''} · from one day of SOXL / SOXS · untested`,
+          + `\nStop under ${low.toFixed(2)}${broken ? ' · closed under it later' : ''} · from one day of SOXL / SOXS · untested${swing ? ' on daily / weekly bars' : ''}`,
       });
       i = trig + 1;
     }
