@@ -681,7 +681,15 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const src = tf === '3m' ? view : toThreeMin(tf === '1m' ? view : m1);
     if (!src.length) return null;
     const b5 = tf === '5m' ? view : m5;   // the open's volume yardstick: the same minutes on recent days (owner, 16 Dec 2026)
-    try { return bounceAreas(src, etClock, undefined, false, b5.length ? openVolProfile(b5, etClock) : undefined); } catch { return null; }
+    try {
+      const areas = bounceAreas(src, etClock, undefined, false, b5.length ? openVolProfile(b5, etClock) : undefined);
+      if (tf !== '1m' || !b5.length) return areas;
+      // 1m chart: the first 30 minutes read the 1-minute bars themselves (owner, 16 Dec 2026: SOXS flushed and turned inside two
+      // 3-minute bars). After 10:00 ET it stays on 3-minute bars; a 3-minute area on the same flush low is dropped.
+      const open = (ms: number) => etClock(ms).mins < 600, day = (ms: number) => etClock(ms).date;
+      const one = bounceAreas(view, etClock, undefined, false, openVolProfile(b5, etClock, 5, 1)).filter(a => open(a.tTrig)).map(a => ({ ...a, barMs: 60_000 }));
+      return [...one, ...areas.filter(a => !open(a.tTrig) && !one.some(o => day(o.t1) === day(a.t1) && Math.abs(o.lo - a.lo) / o.lo < 0.001))].sort((a, b) => a.tTrig - b.tTrig);
+    } catch { return null; }
   }, [toggles.bounce, isDaily, sym, view, tf, m1, m5]);
   /* 1:55 break (lib/chart/closeBreak, owner 15 Dec 2026): the 3:55 ET minute moving 0.5%+ on SOXL / SOXS, from the minute bars. */
   const closeOut = useMemo<CloseBreakMark[] | null>(() => {
@@ -1207,8 +1215,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       // Bounce areas: a faint green band from the flush low to the base's lowest close, B under the trigger bar.
       // Each 3-minute time lands on the chart bar holding it; the B on the bar where the 3-minute trigger bar closed.
       const snap = (ms: number) => isDaily ? T(ms) : T(Math.floor(ms / (TF_MIN[tf] * 60_000)) * TF_MIN[tf] * 60_000);
-      const close3 = isDaily ? 0 : 120_000;   // intraday areas are 3-minute bars: mark where the bar closed
       if (bounceOut) for (const a of bounceOut) {
+        const close3 = isDaily ? 0 : (a.barMs ?? 180_000) - 60_000;   // intraday areas are 3-minute bars (1-minute at the open on 1m): mark where the bar closed
         const t1 = snap(a.t1), t2 = snap(a.t2 + close3), tt = snap(a.tTrig + close3);
         if (timeSet.has(t1) && timeSet.has(t2)) {
           const band = light ? 'rgba(14,159,110,0.06)' : 'rgba(61,220,151,0.05)', edge = light ? 'rgba(14,159,110,0.28)' : 'rgba(61,220,151,0.25)';   // lighter (owner, 15 Dec 2026)

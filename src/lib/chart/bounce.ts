@@ -41,6 +41,8 @@ export interface BounceArea {
   tip: string;
   /** B2: each bounce off this area after price had left it. */
   retests: { t: number; touch: number; x: number; tip: string }[];
+  /** The bar size the area was found on (ms); 3 minutes unless set (1-minute bars at the open on 1m charts). */
+  barMs?: number;
 }
 export interface BounceOpts { look: number; flushVol: number; trigVol: number; window: number; minAvgBars: number; trig2Vol: number; leavePct: number; touchPct: number; gap: number; openVol: number }
 export const BOUNCE_DEFAULTS: BounceOpts = { look: 10, flushVol: 1.3, trigVol: 1.3, window: 8, minAvgBars: 4, trig2Vol: 0.9, leavePct: 0.5, touchPct: 0.3, gap: 3, openVol: 1.0 };
@@ -140,9 +142,9 @@ export function toThreeMin<T extends BounceBar>(bars: T[]): BounceBar[] {
   return out;
 }
 
-/** Expected volume of a 3-minute bar at the open, from 5-minute bars: each minute gets a fifth of its 5-minute slot's average
+/** Expected volume of a `barMins`-minute bar at the open, from 5-minute bars: each minute gets a fifth of its 5-minute slot's average
  *  over the last `days` sessions before `date` (at least 2). Only for the first 30 minutes. */
-export function openVolProfile(bars5: BounceBar[], clock: (ms: number) => { date: string; mins: number }, days = 5): OpenVol {
+export function openVolProfile(bars5: BounceBar[], clock: (ms: number) => { date: string; mins: number }, days = 5, barMins = 3): OpenVol {
   const byDay = new Map<string, Map<number, number>>();
   for (const b of bars5) {
     const k = clock(b.t);
@@ -158,7 +160,7 @@ export function openVolProfile(bars5: BounceBar[], clock: (ms: number) => { date
     const prior = dates.filter(d => d < date).slice(-days);
     if (prior.length < 2) return null;
     let sum = 0;
-    for (let m = mins; m < mins + 3 && m < OPEN_END; m++) {
+    for (let m = mins; m < mins + barMins && m < OPEN_END; m++) {
       const slot = Math.floor((m - RTH_START) / 5);
       const v = prior.map(d => byDay.get(d)!.get(slot)).filter((x): x is number => x != null);
       if (!v.length) return null;
