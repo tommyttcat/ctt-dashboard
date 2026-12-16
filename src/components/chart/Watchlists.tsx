@@ -229,14 +229,9 @@ function MarketCard({ fixture }: { fixture: boolean }) {
   const net = st ? st.tiles.reduce((n, t) => n + (t.dir ? Math.sign(t.dir) : t.color === 'green' ? 1 : t.color === 'red' ? -1 : 0), 0)
     + Math.sign((st.adv ?? 0) - (st.dec ?? 0)) + Math.sign((st.nh ?? 0) - (st.nl ?? 0))
     : m?.tone === 'BULLISH' ? 1 : m?.tone === 'BEARISH' ? -1 : 0;
-  const tint = net > 0 ? 'var(--up)' : 'var(--down)';
-  // The tiles take the same tint, a little stronger, so they sit lighter than the card, not darker (owner, 14 Dec 2026).
-  // Red a little fainter than green (owner, 14 Dec 2026: "make the red background a little lighter").
-  const cardPct = net > 0 ? 12 : 8, tilePct = net > 0 ? 20 : 14;
-  const tileBg = net ? { background: `color-mix(in srgb, ${tint} ${tilePct}%, var(--raise))` } : undefined;
+  // No green / red tint on the card or tiles any more (owner, 16 Dec 2026: "get rid of the background color … have it back how it was").
   return (
-    <section className="rounded-xl bg-[var(--raise)] overflow-hidden mb-2.5 px-3.5 py-3" title={`Overall: ${net > 0 ? '+' : ''}${net} (green readings minus red)`}
-      style={net ? { background: `color-mix(in srgb, ${tint} ${cardPct}%, var(--raise))` } : undefined}>
+    <section className="rounded-xl bg-[var(--raise)] overflow-hidden mb-2.5 px-3.5 py-3" title={`Overall: ${net > 0 ? '+' : ''}${net} (green readings minus red)`}>
       <div className="flex items-center gap-2.5 mb-2.5">
         <span className="w-2 h-2 rounded-full shrink-0" style={{ background: m?.tone === 'BULLISH' ? 'var(--up)' : m?.tone === 'BEARISH' ? 'var(--down)' : 'var(--warn)' }} />
         <span className="font-semibold text-[13.5px]">Market</span>
@@ -246,7 +241,7 @@ function MarketCard({ fixture }: { fixture: boolean }) {
           {st.tiles.map((t, i) => (
             /* Four across, the rest of the tiles stretched to fill the second row (owner, 1 Dec 2026: "balance out this space"). */
             <div key={t.label} className="rounded-md bg-[var(--panel)] px-1.5 py-1 text-center min-w-0"
-              style={{ ...tileBg, gridColumn: `span ${i < 4 || st.tiles.length <= 4 ? 3 : 12 / Math.min(4, Math.max(1, st.tiles.length - 4)) | 0}` }} title={`${t.label}: ${t.value}${t.sub ? ' · ' + t.sub : ''}`}>
+              style={{ gridColumn: `span ${i < 4 || st.tiles.length <= 4 ? 3 : 12 / Math.min(4, Math.max(1, st.tiles.length - 4)) | 0}` }} title={`${t.label}: ${t.value}${t.sub ? ' · ' + t.sub : ''}`}>
               <div className="text-[8.5px] uppercase tracking-[0.08em] text-[var(--faint)] truncate">{TILE_SHORT[t.label] ?? t.label}</div>
               {/* As the dashboard draws them: big movers up ▲ green / down ▼ red; a value with a direction coloured and arrowed. */}
               <div className="text-[12.5px] font-semibold tabular-nums whitespace-nowrap" style={{ color: t.dir ? (t.dir > 0 ? 'var(--up)' : 'var(--down)') : TONE_COLOR[t.color] }}>
