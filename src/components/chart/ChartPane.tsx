@@ -54,7 +54,7 @@ import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { amdDays, type AmdDay } from '@/lib/chart/amd';
-import { bounceAreas, toThreeMin, openVolProfile, type BounceArea } from '@/lib/chart/bounce';
+import { bounceAreas, openVolProfile, type BounceArea } from '@/lib/chart/bounce';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
 import { loadChipImbalance, imbalanceMarks, type ImbalanceDoc } from '@/lib/chart/chipImbalance';
 import { useMkm } from './useMkm';
@@ -678,14 +678,20 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!toggles.bounce || !view.length) return null;
     if (isDaily) { try { return bounceAreas(view, etClock, undefined, true); } catch { return null; } }   // daily / weekly: the chart's own bars (owner, 15 Dec 2026)
     if (CRYPTO.test(sym)) return null;   // every intraday timeframe (owner, 15 Dec 2026)
-    const src = tf === '3m' ? view : toThreeMin(tf === '1m' ? view : m1);
-    if (!src.length) return null;
     const b5 = tf === '5m' ? view : m5;   // the open's volume yardstick: the same minutes on recent days (owner, 16 Dec 2026)
     try {
-      /* 1m chart: the 1-minute bars themselves, all day (owner, 16 Dec 2026: the first 30 minutes first — SOXS turned inside two
-         3-minute bars — then all day after SOXL's 11:30 hammer was missed on 3-minute bars). More Bs, more of them fail. */
-      if (tf === '1m') return bounceAreas(view, etClock, undefined, false, b5.length ? openVolProfile(b5, etClock, 5, 1) : undefined).map(a => ({ ...a, barMs: 60_000 }));
-      return bounceAreas(src, etClock, undefined, false, b5.length ? openVolProfile(b5, etClock) : undefined);
+      /* Every intraday chart reads the 1-minute bars themselves, all day, and draws the B on whichever bar holds the 1-minute
+         trigger (owner, 16 Dec 2026: 1m first — SOXS turned inside two 3-minute bars, SOXL's 11:30 hammer was missed on 3-minute
+         bars — then "all intraday" after the 3m chart showed no B there). More Bs, and more of them fail. */
+      const one = tf === '1m' ? view : m1;
+      const areas = one.length ? bounceAreas(one, etClock, undefined, false, b5.length ? openVolProfile(b5, etClock, 5, 1) : undefined).map(a => ({ ...a, barMs: 60_000 })) : [];
+      if (tf !== '3m') return areas.length ? areas : null;
+      /* 3m chart: its own bars reach further back than the minute bars (about a day and a quarter), so days the minute bars
+         don't cover from the open keep the 3-minute rules. */
+      const full = new Set<string>();
+      for (const b of one) { const c = etClock(b.t); if (c.mins >= 570 && c.mins <= 572) full.add(c.date); }
+      const old = bounceAreas(view, etClock, undefined, false, b5.length ? openVolProfile(b5, etClock) : undefined).filter(a => !full.has(etClock(a.t1).date));
+      return [...old, ...areas.filter(a => full.has(etClock(a.t1).date))].sort((a, b) => a.tTrig - b.tTrig);
     } catch { return null; }
   }, [toggles.bounce, isDaily, sym, view, tf, m1, m5]);
   /* 1:55 break (lib/chart/closeBreak, owner 15 Dec 2026): the 3:55 ET minute moving 0.5%+ on SOXL / SOXS, from the minute bars. */
