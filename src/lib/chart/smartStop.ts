@@ -161,7 +161,17 @@ export function planSmartStop(x: {
   const closer = (v: number) => had != null && (side === 'long' ? v > had + 0.004 : v < had - 0.004);
   if (had != null && smart.steps[side].length) {
     const next = nextCandleStop(smart.steps[side], had, side);
-    if (!next && !(r.ok && closer(r.stop))) return { ok: false, why: `stop ${had.toFixed(2)} is already as close as this candle allows`, already: true };
+    if (!next && !(r.ok && closer(r.stop))) {
+      /* Nothing closer by candles → break even, when the average cost is still past the stop on the winning side and the price is
+         past it too (owner, 16 Dec 2026: "when that happens it should go to break even"). Else the old message. */
+      const be = avg != null && avg > 0 ? offRound((side === 'long' ? Math.ceil(avg * 100 - 1e-6) : Math.floor(avg * 100 + 1e-6)) / 100, side) : null;
+      const s = side === 'long' ? 1 : -1;
+      if (be != null && s * (be - had) > 0.004 && s * (last - be) > 0.004) {
+        const rb: SmartStop = { ok: true, side, stop: be, names: ['break-even'], zone: [be, be], dist: Math.abs(last - be), pct: (Math.abs(last - be) / last) * 100, atrs: 0, past: 0 };
+        return { ok: true, r: rb, kind: null, be, where: `${be < 1 ? be.toFixed(4) : be.toFixed(2)} (break-even)` };
+      }
+      return { ok: false, why: `stop ${had.toFixed(2)} is already as close as this candle allows${be != null && s * (be - had) <= 0.004 ? ' (at or past break-even)' : ''}`, already: true };
+    }
     if (next) r = { ok: true, side, stop: next.stop, names: [next.n === 0 ? 'this candle' : next.n === 1 ? 'the last candle' : `the last ${next.n} candles`], zone: [next.stop, next.stop], dist: Math.abs(last - next.stop), pct: (Math.abs(last - next.stop) / last) * 100, atrs: 0, past: 0 };
   }
   let kind: string | null = null;
