@@ -47,8 +47,10 @@ export interface BounceArea {
   /** The bar size the area was found on (ms); 3 minutes unless set (1-minute bars at the open on 1m charts). */
   barMs?: number;
 }
-export interface BounceOpts { look: number; flushVol: number; trigVol: number; window: number; minAvgBars: number; trig2Vol: number; leavePct: number; touchPct: number; gap: number; openVol: number }
-export const BOUNCE_DEFAULTS: BounceOpts = { look: 10, flushVol: 1.3, trigVol: 1.3, window: 8, minAvgBars: 4, trig2Vol: 0.9, leavePct: 0.5, touchPct: 0.3, gap: 3, openVol: 1.0 };
+/** `lateX`: no B when the up bar closes more than this many average bar ranges (last 10 bars) above the low — the bounce
+ *  already happened (owner, 16 Dec 2026: SOXL's 11:44 B came 3.9% off the 11:30 low). Hammers are the low bar itself: never late. */
+export interface BounceOpts { look: number; flushVol: number; trigVol: number; window: number; minAvgBars: number; trig2Vol: number; leavePct: number; touchPct: number; gap: number; openVol: number; lateX?: number }
+export const BOUNCE_DEFAULTS: BounceOpts = { look: 10, flushVol: 1.3, trigVol: 1.3, window: 8, minAvgBars: 4, trig2Vol: 0.9, leavePct: 0.5, touchPct: 0.3, gap: 3, openVol: 1.0, lateX: 2.5 };
 
 const RTH_START = 570, RTH_END = 960, SKIP_OPEN = 15, OPEN_END = 600, OPEN_MIN_BARS = 2;
 
@@ -97,7 +99,12 @@ export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: st
       for (let j = i + 1; trig < 0 && j < n && j - lowAt <= opts.window; j++) {
         const r = rows[j].b;
         if (r.l < low) { low = r.l; lowAt = j; flushX = Math.max(flushX, x(j)); if (hammer(j)) { trig = j; break; } continue; }
-        if (r.c > r.o && r.c > rows[j - 1].b.c && x(j) >= trigX(j)) { trig = j; break; }
+        if (r.c > r.o && r.c > rows[j - 1].b.c && x(j) >= trigX(j)) {
+          let rng = 0, k = 0;
+          for (let q = Math.max(0, j - 10); q < j; q++, k++) rng += rows[q].b.h - rows[q].b.l;
+          if (opts.lateX && k && r.c - low > opts.lateX * (rng / k)) break;   // too late: the bounce already ran
+          trig = j; break;
+        }
       }
       if (trig < 0) { i = lowAt + 1; continue; }
       let baseClose = Infinity;

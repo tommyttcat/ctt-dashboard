@@ -682,13 +682,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!src.length) return null;
     const b5 = tf === '5m' ? view : m5;   // the open's volume yardstick: the same minutes on recent days (owner, 16 Dec 2026)
     try {
-      const areas = bounceAreas(src, etClock, undefined, false, b5.length ? openVolProfile(b5, etClock) : undefined);
-      if (tf !== '1m' || !b5.length) return areas;
-      // 1m chart: the first 30 minutes read the 1-minute bars themselves (owner, 16 Dec 2026: SOXS flushed and turned inside two
-      // 3-minute bars). After 10:00 ET it stays on 3-minute bars; a 3-minute area on the same flush low is dropped.
-      const open = (ms: number) => etClock(ms).mins < 600, day = (ms: number) => etClock(ms).date;
-      const one = bounceAreas(view, etClock, undefined, false, openVolProfile(b5, etClock, 5, 1)).filter(a => open(a.tTrig)).map(a => ({ ...a, barMs: 60_000 }));
-      return [...one, ...areas.filter(a => !open(a.tTrig) && !one.some(o => day(o.t1) === day(a.t1) && Math.abs(o.lo - a.lo) / o.lo < 0.001))].sort((a, b) => a.tTrig - b.tTrig);
+      /* 1m chart: the 1-minute bars themselves, all day (owner, 16 Dec 2026: the first 30 minutes first — SOXS turned inside two
+         3-minute bars — then all day after SOXL's 11:30 hammer was missed on 3-minute bars). More Bs, more of them fail. */
+      if (tf === '1m') return bounceAreas(view, etClock, undefined, false, b5.length ? openVolProfile(b5, etClock, 5, 1) : undefined).map(a => ({ ...a, barMs: 60_000 }));
+      return bounceAreas(src, etClock, undefined, false, b5.length ? openVolProfile(b5, etClock) : undefined);
     } catch { return null; }
   }, [toggles.bounce, isDaily, sym, view, tf, m1, m5]);
   /* 1:55 break (lib/chart/closeBreak, owner 15 Dec 2026): the 3:55 ET minute moving 0.5%+ on SOXL / SOXS, from the minute bars. */
