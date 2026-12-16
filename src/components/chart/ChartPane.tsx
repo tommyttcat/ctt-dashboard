@@ -54,7 +54,7 @@ import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { amdDays, type AmdDay } from '@/lib/chart/amd';
-import { bounceAreas, curlFilter, openVolProfile, type BounceArea } from '@/lib/chart/bounce';
+import { bounceAreas, openVolProfile, type BounceArea } from '@/lib/chart/bounce';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
 import { loadChipImbalance, imbalanceMarks, type ImbalanceDoc } from '@/lib/chart/chipImbalance';
 import { useMkm } from './useMkm';
@@ -685,9 +685,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
          bars — then "all intraday" after the 3m chart showed no B there). More Bs, and more of them fail. */
       const one = tf === '1m' ? view : m1;
       const areas = one.length ? bounceAreas(one, etClock, undefined, false, b5.length ? openVolProfile(b5, etClock, 5, 1) : undefined).map(a => ({ ...a, barMs: 60_000 })) : [];
-      // Only the yellow-curl Bs (owner, 16 Dec 2026; lib/chart/bounce curlFilter). Days without minute bars show none.
-      const kept = curlFilter(areas, one, etClock);
-      return kept.length ? kept : null;
+      return areas.length ? areas : null;
     } catch { return null; }
   }, [toggles.bounce, isDaily, sym, view, tf, m1, m5]);
   /* 1:55 break (lib/chart/closeBreak, owner 15 Dec 2026): the 3:55 ET minute moving 0.5%+ on SOXL / SOXS, from the minute bars. */
@@ -1211,30 +1209,17 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         }
       }
 
-      // Bounce areas: a faint green band from the flush low to the base's lowest close, B under the trigger bar.
-      // Each 3-minute time lands on the chart bar holding it; the B on the bar where the 3-minute trigger bar closed.
+      /* Bounce levels (owner, 16 Dec 2026: "ditch the Bs altogether … but add bounce level support / resistance"): no B marks, just a
+         dotted line at each bounce's low — green SUP while price is above it, red RES once price is under it (a broken bounce low).
+         Within 0.3% of each other → one line (the newest); only the 6 nearest the last price, so the chart stays clear. Untested. */
       const snap = (ms: number) => isDaily ? T(ms) : T(Math.floor(ms / (TF_MIN[tf] * 60_000)) * TF_MIN[tf] * 60_000);
-      if (bounceOut) for (const a of bounceOut) {
-        const close3 = isDaily ? 0 : (a.barMs ?? 180_000) - 60_000;   // intraday areas are 3-minute bars (1-minute at the open on 1m): mark where the bar closed
-        const t1 = snap(a.t1), t2 = snap(a.t2 + close3), tt = snap(a.tTrig + close3);
-        if (timeSet.has(t1) && timeSet.has(t2)) {
-          const band = light ? 'rgba(14,159,110,0.06)' : 'rgba(61,220,151,0.05)', edge = light ? 'rgba(14,159,110,0.28)' : 'rgba(61,220,151,0.25)';   // lighter (owner, 15 Dec 2026)
-          shapes.push({ kind: 'rect', t1, t2, p1: a.hi, p2: a.lo, color: band });
-          topShapes.push({ kind: 'seg', t1, p1: a.lo, t2, p2: a.lo, color: edge, width: 1 });
-        }
-        if (timeSet.has(tt)) {
-          const bar = shown.find(b => b.t === tt);
-          if (bar) { topShapes.push({ kind: 'glyph', t: tt, p: bar.l, text: 'B', color: c.up, below: true, size: 12 }); addMarkTip(tt, a.tip); }
-        }
-        // After a hammer B: ↑ on the bar that pushes out of the top of the area (owner, 16 Dec 2026: "mark both").
-        if (a.push) {
-          const tp = snap(a.push.t + close3), bar = timeSet.has(tp) ? shown.find(b => b.t === tp) : undefined;
-          if (bar && tp !== tt) { topShapes.push({ kind: 'glyph', t: tp, p: bar.l, text: '↑', color: c.up, below: true, size: 12 }); addMarkTip(tp, a.push.tip); }
-        }
-        // B2: a bounce off the same area after price had left it, amber so it reads apart from B (owner, 15 Dec 2026).
-        for (const r of a.retests) {
-          const t2b = snap(r.t + close3), bar = timeSet.has(t2b) ? shown.find(b => b.t === t2b) : undefined;
-          if (bar) { topShapes.push({ kind: 'glyph', t: t2b, p: bar.l, text: 'B2', color: light ? '#b7791f' : '#e8b931', below: true, size: 11 }); addMarkTip(t2b, r.tip); }
+      if (bounceOut && shown.length) {
+        const lastPx = shown[shown.length - 1].c, lv: number[] = [];
+        for (const ar of [...bounceOut].sort((x, y) => y.tTrig - x.tTrig)) if (!lv.some(p => Math.abs(p / ar.lo - 1) < 0.003)) lv.push(ar.lo);
+        for (const p of lv.sort((x, y) => Math.abs(x - lastPx) - Math.abs(y - lastPx)).slice(0, 6)) {
+          const sup = lastPx >= p, col = sup ? (light ? 'rgba(14,159,110,0.75)' : 'rgba(61,220,151,0.7)') : (light ? 'rgba(220,38,38,0.7)' : 'rgba(248,113,113,0.7)');
+          linesRef.current.push(candle.createPriceLine({ price: p, color: col, lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: false, title: '' }));
+          axisLabels.push({ price: p, color: col, title: sup ? 'Bounce SUP' : 'Bounce RES' });
         }
       }
 
