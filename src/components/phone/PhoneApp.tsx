@@ -23,7 +23,6 @@ import { getAcct, subscribeBroker, type BrokerState } from '@/lib/chart/brokerBu
 import { BROKER_NAME, bq, brokerFetch, getBroker, getTabBroker, hotTargets, isTabBroker, readAccount, serverTabBroker, setTabBroker, subscribeBroker as subscribeBrokerPick, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
 import { getQty, setQty as keepQty } from '@/lib/chart/hotQty';
 import { matchStops, planSmartStop } from '@/lib/chart/smartStop';
-import { autoSmartStop, autoStopOn } from '@/lib/chart/autoStop';
 import { limitFromLast } from '@/lib/alpaca';
 import { ListingsBody } from '@/components/chart/NewListings';
 import EconBody from '@/components/chart/EconPane';
@@ -251,15 +250,14 @@ export default function PhoneApp() {
   const acctOf = (b: BrokerId) => { const a = getAcct(); return b === getBroker() && a && a.startsWith(BROKER_NAME[b]) ? a : `${BROKER_NAME[b]} LIVE`; };
   const acctLine = () => (hotTargets().length > 1 ? 'TradeStation AND Webull (both LIVE)' : acctOf(getBroker()));
   /** One order per broker, at the same moment; one line back: "TS: … · WB: …" when there are two. */
-  const hot = async (legs: { b: BrokerId; body: Record<string, unknown> }[], doing: string): Promise<{ b: BrokerId; ok: boolean; m: string }[]> => {
-    if (Date.now() - sentAt.current < 1000) { setFlash('Wait a second between orders'); return []; }
+  const hot = async (legs: { b: BrokerId; body: Record<string, unknown> }[], doing: string) => {
+    if (Date.now() - sentAt.current < 1000) { setFlash('Wait a second between orders'); return; }
     sentAt.current = Date.now();
     setFlash(doing);
     const rs = await Promise.all(legs.map(({ b, body }) => brokerFetch(bq('/api/admin/broker/hotkey', b), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-      .then(r => r.json()).then(j => ({ ok: !!j?.ok, m: String(j?.message || 'Not sent') })).catch(() => ({ ok: false, m: 'Not sent — network error' })).then(x => ({ b, ...x }))));
+      .then(r => r.json()).then(j => String(j?.message || 'Not sent')).catch(() => 'Not sent — network error').then(m => ({ b, m }))));
     setFlash(rs.length === 1 ? rs[0].m : rs.map(r => `${r.b === 'wb' ? 'WB' : 'TS'}: ${r.m.replace(/^WEBULL · /, '')}`).join(' · '));
     window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500);
-    return rs;
   };
   /** A broker's positions and orders: the Trades tab's copy for the one it shows (unless `fresh`), else a read. */
   const book = async (b: BrokerId, fresh: boolean): Promise<BrokerState> => {
@@ -283,24 +281,12 @@ export default function PhoneApp() {
       ['Order', lim == null ? 'Market' : `Limit ${lim.toFixed(2)} · extended hours`],
       ...legs.map(x => [`About${two ? ` ${x.b === 'wb' ? 'WB' : 'TS'}` : ''}`, `$${Math.round(p.last! * x.n).toLocaleString()}`] as [string, string]),
       ...(two && legs.length < 2 ? [['Skipped', `${legs[0].b === 'ts' ? 'Webull' : 'TradeStation'}: no shares typed`] as [string, string]] : []),
-      ['Stop', autoStopOn() ? 'Smart STP after the fill (Auto STP)' : 'None — Auto STP is off (Trades tab)'],
       ['Account', fixture ? 'Sample' : acctLine()],
     ], 'Send', side === 'sell'))) return;
     if (fixture) { setFlash(`Sample mode · ${what} ${shares} ${s} (not sent)`); return; }
     const now = piRef.current;
     if (now?.sym !== s || now.last == null) { setFlash('Ticker changed — not sent'); return; }
-    const pre: Partial<Record<BrokerId, number>> = { [getBroker()]: brk.current.positions.find(x => x.symbol === s)?.qty ?? 0 };
-    const rs = await hot(legs.map(x => ({ b: x.b, body: { symbol: s, intent: side, qty: x.n, limit: false, price: now.last } })), `${what} ${shares} ${s}…`);
-    // Auto Smart STP after the fill (owner, 16 Dec 2026; lib/chart/autoStop): the Buy confirm above covers it, no second sheet.
-    const sent = rs.filter(r => r.ok).map(r => r.b);
-    if (!sent.length || !autoStopOn()) return;
-    void autoSmartStop({
-      sym: s, side, brokers: sent, pre,
-      ctx: () => { const q = piRef.current; return q && q.sym === s && q.last != null && q.smart ? { smart: q.smart, last: q.last, tf: q.tf } : null; },
-      send: (b, body) => brokerFetch(bq('/api/admin/broker/hotkey', b), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-        .then(r => r.json()).then(j => ({ ok: !!j?.ok, message: String(j?.message || 'Not sent') })).catch(() => ({ ok: false, message: 'Not sent — network error' })),
-      flash: m => setFlash(m), tag: b => tagOf(b),
-    });
+    await hot(legs.map(x => ({ b: x.b, body: { symbol: s, intent: side, qty: x.n, limit: false, price: now.last } })), `${what} ${shares} ${s}…`);
   };
   /* Flatten (owner, 9 Dec 2026): the big chart's ⇧F — cancels the ticker's open orders, then closes the whole position (at market
      in hours, a limit off the last price outside them). */

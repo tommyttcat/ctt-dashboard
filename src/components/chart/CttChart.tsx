@@ -50,7 +50,6 @@ import { playStopMove } from '@/lib/chart/fillSound';
 import { getQty, setQty } from '@/lib/chart/hotQty';
 import { watchForKill } from '@/lib/chart/crashReport';
 import { matchStops, planSmartStop } from '@/lib/chart/smartStop';
-import { autoSmartStop, autoStopOn } from '@/lib/chart/autoStop';
 import { getTrails, inHours, runTrailer, startTrail, stopTrail, trailKey, trailerLeads } from '@/lib/chart/trailer';
 import type { RmveBar } from '@/lib/chart/indicators';
 import { regimeColor, regimeWord } from '@/lib/chart/regime';
@@ -1017,21 +1016,8 @@ export default function CttChart() {
         if (!legs.length) { setFlash('Set the shares first (⇧Q on each broker)'); return; }
         const skipped = both && legs.length < 2 ? `  ·  ${BR[legs[0].b === 'ts' ? 'wb' : 'ts']}: skipped, no shares set` : '';
         setFlash(`${intent === 'flatten' ? 'Flattening' : intent === 'buy' ? 'Buying' : 'Selling'} ${sym}${both ? ' at both' : ''}…`);
-        // Auto Smart STP after the fill (owner, 16 Dec 2026; lib/chart/autoStop). Shares held before, where this tab's copy knows them.
-        const shownB = getBroker(), pre: Partial<Record<BrokerId, number>> = { [shownB]: posRef.current.find(x => x.symbol === sym)?.qty ?? 0 };
-        const tf0 = pinfo?.tf ?? '';
         Promise.all(legs.map(x => postHot(x.b, { symbol: sym, intent, qty: x.qty, limit, price: okPrice ? pinfo!.last : null })))
-          .then(rs => {
-            setFlash(joinHot(rs) + skipped);
-            const sent = rs.filter(r => r.ok).map(r => r.b);
-            if (intent === 'flatten' || !sent.length || !autoStopOn()) return;
-            void autoSmartStop({
-              sym, side: intent, brokers: sent, pre,
-              ctx: () => { const q = piRef.current; return q && q.sym === sym && q.last != null && q.smart ? { smart: q.smart, last: q.last, tf: q.tf ?? tf0 } : null; },
-              send: (b, body) => postHot(b, body),
-              flash: m => setFlash(m), tag: b => (both ? `${BR[b]}: ` : ''),
-            });
-          })
+          .then(rs => setFlash(joinHot(rs) + skipped))
           .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
         return;
       }
