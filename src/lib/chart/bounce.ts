@@ -42,6 +42,8 @@ export interface BounceArea {
   tip: string;
   /** B2: each bounce off this area after price had left it. */
   retests: { t: number; touch: number; x: number; tip: string }[];
+  /** After a hammer B: the first up bar that closes out of the top of the area (owner, 16 Dec 2026: "it pushed out of the b band"). */
+  push?: { t: number; tip: string };
   /** The bar size the area was found on (ms); 3 minutes unless set (1-minute bars at the open on 1m charts). */
   barMs?: number;
 }
@@ -120,10 +122,18 @@ export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: st
           left = false; first = -1; lastTouch = -1; touchLow = Infinity; lastSig = j;
         }
       }
+      let push: BounceArea['push'];
+      if (ham) for (let j = trig + 1; j < (broken ? end : n) && j - trig <= opts.window; j++) {
+        const r = rows[j].b;
+        if (r.c > r.o && r.c > rows[j - 1].b.c && r.c > top) {
+          push = { t: r.t, tip: `Pushed out of the bounce area: closed ${r.c.toFixed(2)}, over its top ${top.toFixed(2)}, after the hammer B\nStop still under ${low.toFixed(2)} · untested` };
+          break;
+        }
+      }
       const under = ((vwap[lowAt] - low) / vwap[lowAt]) * 100;
       const quick = trig === lowAt + 1;
       out.push({
-        t1: rows[i].b.t, tTrig: rows[trig].b.t, t2: rows[end].b.t, lo: low, hi: top, retests,
+        t1: rows[i].b.t, tTrig: rows[trig].b.t, t2: rows[end].b.t, lo: low, hi: top, retests, push,
         flushX, trigX: x(trig), underVwapPct: under, broken,
         tip: `B — bounce: flushed to ${low.toFixed(2)} on ${flushX.toFixed(1)}× volume, ${under.toFixed(1)}% under ${swing ? 'the 20-bar average price' : 'VWAP'}, ${i < opts.look ? 'a new low of the session' : `breaking the ${opts.look}-bar low`}`
           + `\n${ham ? 'Hammer: the low bar turned by itself, closing near its high' : quick ? 'Turned the very next bar' : `Held ${trig - lowAt - 1} bar${trig - lowAt - 1 === 1 ? '' : 's'} without a new low`}${ham ? ', on' : ', then an up bar on'} ${x(trig).toFixed(1)}× volume`

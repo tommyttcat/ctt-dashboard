@@ -1227,6 +1227,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           const bar = shown.find(b => b.t === tt);
           if (bar) { topShapes.push({ kind: 'glyph', t: tt, p: bar.l, text: 'B', color: c.up, below: true, size: 12 }); addMarkTip(tt, a.tip); }
         }
+        // After a hammer B: ↑ on the bar that pushes out of the top of the area (owner, 16 Dec 2026: "mark both").
+        if (a.push) {
+          const tp = snap(a.push.t + close3), bar = timeSet.has(tp) ? shown.find(b => b.t === tp) : undefined;
+          if (bar && tp !== tt) { topShapes.push({ kind: 'glyph', t: tp, p: bar.l, text: '↑', color: c.up, below: true, size: 12 }); addMarkTip(tp, a.push.tip); }
+        }
         // B2: a bounce off the same area after price had left it, amber so it reads apart from B (owner, 15 Dec 2026).
         for (const r of a.retests) {
           const t2b = snap(r.t + close3), bar = timeSet.has(t2b) ? shown.find(b => b.t === t2b) : undefined;
