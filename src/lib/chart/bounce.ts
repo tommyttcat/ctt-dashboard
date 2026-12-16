@@ -35,6 +35,8 @@ export interface BounceBar { t: number; o: number; h: number; l: number; c: numb
 export interface BounceArea {
   /** The flush bar (the low), the trigger bar, and the last bar the area holds to. */
   t1: number; tTrig: number; t2: number;
+  /** The bar that made the low (for the B·BD tag: a blue dot on or near it). */
+  tLow: number;
   lo: number; hi: number;
   flushX: number; trigX: number; underVwapPct: number;
   /** Closed under the low later in the session. */
@@ -140,7 +142,7 @@ export function bounceAreas(bars: BounceBar[], clock: (ms: number) => { date: st
       const under = ((vwap[lowAt] - low) / vwap[lowAt]) * 100;
       const quick = trig === lowAt + 1;
       out.push({
-        t1: rows[i].b.t, tTrig: rows[trig].b.t, t2: rows[end].b.t, lo: low, hi: top, retests, push,
+        t1: rows[i].b.t, tTrig: rows[trig].b.t, t2: rows[end].b.t, tLow: rows[lowAt].b.t, lo: low, hi: top, retests, push,
         flushX, trigX: x(trig), underVwapPct: under, broken,
         tip: `B — bounce: flushed to ${low.toFixed(2)} on ${flushX.toFixed(1)}× volume, ${under.toFixed(1)}% under ${swing ? 'the 20-bar average price' : 'VWAP'}, ${i < opts.look ? 'a new low of the session' : `breaking the ${opts.look}-bar low`}`
           + `\n${ham ? 'Hammer: the low bar turned by itself, closing near its high' : quick ? 'Turned the very next bar' : `Held ${trig - lowAt - 1} bar${trig - lowAt - 1 === 1 ? '' : 's'} without a new low`}${ham ? ', on' : ', then an up bar on'} ${x(trig).toFixed(1)}× volume`

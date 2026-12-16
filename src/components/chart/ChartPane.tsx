@@ -1222,7 +1222,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         }
         if (timeSet.has(tt)) {
           const bar = shown.find(b => b.t === tt);
-          if (bar) { topShapes.push({ kind: 'glyph', t: tt, p: bar.l, text: 'B', color: c.up, below: true, size: 12 }); addMarkTip(tt, a.tip); }
+          /* B·BD (owner, 16 Dec 2026): a BDRD blue dot printed on the bar that made the low or within 2 bars of it — two signals at
+             one turn. Needs the BDRD layer on. A tag only: it changes no rule, and one day (SOXL 11:30) is all it rests on. */
+          const step = isDaily ? (tf === 'W' ? 7 : 1) * 86_400_000 : (a.barMs ?? 180_000), chartMs = isDaily ? step : (TF_MIN[tf] ?? 1) * 60_000;
+          const bd = !!bdrdOut && [...bdrdOut.baseDots, ...bdrdOut.mtfDots].some(d => d.kind === 'BD' && d.t + chartMs > a.tLow - 2 * step && d.t < a.tLow + 3 * step);
+          if (bar) {
+            topShapes.push({ kind: 'glyph', t: tt, p: bar.l, text: bd ? 'B·BD' : 'B', color: c.up, below: true, size: 12 });
+            addMarkTip(tt, bd ? `${a.tip}\nB·BD: a blue dot (BD) printed within 2 bars of the low — two signals at one turn · untested` : a.tip);
+          }
         }
         // After a hammer B: ↑ on the bar that pushes out of the top of the area (owner, 16 Dec 2026: "mark both").
         if (a.push) {
