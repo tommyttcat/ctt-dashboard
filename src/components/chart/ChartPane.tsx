@@ -1889,6 +1889,17 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (toolRef.current === 'none' && !drag && !odrag && !bdrag && !adrag) chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
       if (e.button !== 0) return;
       const at = local(e);
+      /* Volume and the panes under it (3/10, RS…) never stretch or slide up and down (owner, 19 Dec 2026: "Volume and 3/10 you
+         shouldnt be able to adjust the levels up or down … that should be locked"): a press below the price pane can't drag a price
+         axis, and those panes go back to fitting their own data. Time still moves. */
+      const ch = chartRef.current;
+      if (ch && at) {
+        const lower = at.y > (ch.panes()[0]?.getHeight() ?? Infinity);
+        if (lower) {
+          ch.applyOptions({ handleScale: { axisPressedMouseMove: { time: true, price: false } } });
+          ch.panes().forEach((_, i) => { if (i > 0) ch.priceScale('right', i).applyOptions({ autoScale: true }); });
+        }
+      }
       // A press on the price axis itself: see keepScale.
       P.axis = !!at && at.x > (chartRef.current?.timeScale().width() ?? Infinity) && at.y >= 0 && at.y <= (chartRef.current?.panes()[0]?.getHeight() ?? 0);
       if (!at || !at.inPane) return;

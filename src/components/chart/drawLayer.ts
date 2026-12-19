@@ -276,7 +276,15 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
     switch (d.kind) {
       case 'h': line({ x: 0, y: q[0].y }, { x: w, y: q[0].y }); break;
       case 'v': line({ x: q[0].x, y: 0 }, { x: q[0].x, y: h }); break;
-      case 'trend': line(q[0], q[1]); break;
+      case 'trend': {   // bars and time between the two points (owner, 19 Dec 2026: "add time to the trend lines too")
+        line(q[0], q[1]);
+        const n = Math.abs(Math.round(this.map.toLogical(d.pts[1].t) - this.map.toLogical(d.pts[0].t)));
+        if (n) {
+          const mx = (q[0].x + q[1].x) / 2, my = (q[0].y + q[1].y) / 2, right = mx + 110 < w;
+          tag(`${n} bars${spanText(n, this.barLen)}`, right ? mx + 10 : mx - 10, my + ((q[1].y < q[0].y) === (q[1].x > q[0].x) ? 14 : -14), c, right ? 'left' : 'right');
+        }
+        break;
+      }
       case 'hray': line(q[0], { x: w, y: q[0].y }); break;
       case 'info': {
         line(q[0], q[1]);

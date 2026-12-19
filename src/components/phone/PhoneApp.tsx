@@ -32,15 +32,11 @@ import LargeOrdersBody from '@/components/chart/LargeOrdersPane';
 import { isMarketSym, MARKET_MOBILE } from '@/lib/chart/vpciMarket';
 import { EM_SYMS } from '@/lib/chart/expectedMove';
 import { sampleListings, watchListings } from '@/lib/chart/newListings';
-import { stageHex } from '@/lib/indicators/stage';
 import { VPCI_TONE_COLOR } from '@/lib/chart/vpci';
 import { peelQty } from '@/lib/broker/peel';
 import type { AlertStore } from '@/lib/chart/drawings';
 import { AlertToasts, useAlertFiring } from '@/components/chart/AlertToasts';
 import { CloseBreakToast, useCloseBreak } from '@/components/chart/CloseBreak';
-import { useFloat } from '@/components/chart/useFloat';
-import { squeeze, fmtShares } from '@/lib/chart/squeeze';
-import type { StreetItem } from '@/lib/news/street';
 import { ConfirmHost, ask } from './confirm';
 
 /** Wall clock for order bookkeeping in event handlers (kept out of render by name for the React compiler's purity check). */
@@ -182,11 +178,7 @@ export default function PhoneApp() {
   const [bus] = useState(createPaneBus);
   const [info, setInfo] = useState<PaneInfo | null>(null);
   const pi = info && info.sym === sym ? info : null;
-  /* Float + squeeze odds, as on the big chart's FLOAT tile (owner, 10 Dec 2026: "add float to the phone too"). */
-  const fl = useFloat(ready ? sym : '', fixture);
-  const sq = squeeze(fl, pi?.volToday ?? null);
   const up = pi?.chg == null || pi.chg >= 0;
-  const [moreOpen, setMoreOpen] = useState(false);   // Scans · RS · Float · news: folded until tapped
   // QQQ: VPCI's Market Mobile (owner, 3 Dec 2026). SPY / QQQ add EM, how much of the expected move is used (owner, 11 Dec 2026).
   const vpciKeys = useMemo(() => { const k = isMarketSym(sym) ? MARKET_MOBILE : VPCI_KEYS; return EM_SYMS.has(sym.toUpperCase()) ? [...k, 'EM'] : k; }, [sym]);
   const cells = useMemo(() => vpciKeys.flatMap(k => pi?.vpci?.find(c => c.key === k) ?? []), [pi?.vpci, vpciKeys]);
@@ -226,19 +218,6 @@ export default function PhoneApp() {
   }, [find, recent, favs, sym]);
   const pick = (v: string) => { setFind(null); go(v); };
 
-  // ---- news: the newest headline for the stock on screen
-  const [news, setNews] = useState<{ s: string; item: StreetItem | null } | null>(null);
-  useEffect(() => {
-    if (!ready || fixture || tab !== 'chart') return;
-    if (news?.s === sym) return;
-    let on = true;
-    fetch(`/api/admin/chart/news?s=${encodeURIComponent(sym)}`).then(r => (r.ok ? r.json() : null)).then(j => {
-      if (!on || !Array.isArray(j?.items)) return;
-      setNews({ s: sym, item: [...(j.items as StreetItem[])].sort((a, b) => Date.parse(b.publishedUtc) - Date.parse(a.publishedUtc))[0] ?? null });
-    }).catch(() => {});
-    return () => { on = false; };
-  }, [ready, fixture, tab, sym, news?.s]);
-  const head = news?.s === sym ? news.item : null;
 
   /* Fast trades from the chart (owner, 9 Dec 2026: "it needs to be setup for faster trades", "something to set fast stops"): Buy, Sell
      and Stop go straight to the broker through the big chart's hotkey route (api/admin/broker/hotkey: its price check, market in
@@ -556,20 +535,7 @@ export default function PhoneApp() {
                     </div>
                   ); })}
                 </div>
-                <button onClick={() => setMoreOpen(o => !o)} aria-expanded={moreOpen}
-                  className="flex w-full items-center justify-between px-3 py-1.5 text-[12px] text-[var(--muted)]">
-                  <span>Scans · RS · Float · News</span><span>{moreOpen ? '▾' : '▸'}</span>
-                </button>
-                {moreOpen && <div className="space-y-1 px-3 pb-2 text-[13px]">
-                  <Line k="Scans" v={!pi?.ctx ? 'Loading…' : pi.ctx.hits.length === 0 ? 'Not on any list today' : pi.ctx.hits.map(h => `${h.label}${h.tier ? ` ${h.tier}` : ''} ${h.checks.filter(c => c[1]).length}/${h.checks.length}`).join(' · ')}
-                    color={pi?.ctx?.hits[0]?.tier === 'green' ? 'var(--up)' : pi?.ctx?.hits[0]?.tier === 'yellow' ? 'var(--warn)' : undefined} />
-                  <Line k="RS · Stage" v={<>{pi?.ctx?.rs ?? '—'} · <span style={{ color: pi?.stage ? stageHex(pi.stage.label) : undefined }}>{pi?.stage?.short || '—'}</span></>} />
-                  <Line k="Float" color={sq.tone === 'high' ? 'var(--up)' : sq.tone === 'some' ? 'var(--warn)' : undefined}
-                    v={!fl?.float ? '—' : [`${fmtShares(fl.float)}${fl.floatIsOutstanding ? '*' : ''}`, sq.shortPct != null ? `short ${sq.shortPct.toFixed(0)}%` : '', fl.daysToCover != null ? `${fl.daysToCover.toFixed(1)}d` : '', sq.rotation != null && sq.rotation >= 0.5 ? `${sq.rotation.toFixed(1)}× traded` : ''].filter(Boolean).join(' · ')} />
-                  {head && (head.url
-                    ? <a href={head.url} target="_blank" rel="noopener noreferrer" className="block border-t border-[var(--line)] pt-1.5 text-[12px] leading-[1.4] line-clamp-2"><span className="text-[var(--muted)]">{ago(head.publishedUtc)} · </span>{head.title}</a>
-                    : <p className="border-t border-[var(--line)] pt-1.5 text-[12px] leading-[1.4] line-clamp-2"><span className="text-[var(--muted)]">{ago(head.publishedUtc)} · </span>{head.title}</p>)}
-                </div>}
+                {/* Scans · RS · Float · News fold removed (owner, 19 Dec 2026: "I dont need it on the phone"). */}
                 <div className="sticky bottom-0 flex items-center gap-1 bg-[var(--bg)] px-2 pb-1.5 pt-1">
                   {tradeOpen ? <>
                     <button onClick={() => pickBroker(tabB === 'ts' ? 'wb' : tabB === 'wb' ? 'both' : 'ts')} aria-label={`Trading at ${both ? 'TradeStation and Webull' : BROKER_NAME[broker]} — tap to switch`} title="TS → WB → TS+WB"
@@ -660,10 +626,3 @@ export default function PhoneApp() {
   );
 }
 
-function ago(iso: string): string {
-  const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
-  return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
-}
-function Line({ k, v, color }: { k: string; v: React.ReactNode; color?: string }) {
-  return <div className="flex justify-between gap-3"><span className="shrink-0 text-[var(--muted)]">{k}</span><span className="min-w-0 truncate text-right font-medium tabular-nums" style={{ color }}>{v}</span></div>;
-}
