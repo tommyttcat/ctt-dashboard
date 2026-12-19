@@ -364,7 +364,7 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
         ctx.setLineDash([]);
         const bars = Math.round(this.map.toLogical(d.pts[1].t) - this.map.toLogical(d.pts[0].t));
         const dp = d.pts[1].p - d.pts[0].p;
-        tag(`${dp >= 0 ? '+' : '−'}${Math.abs(dp).toFixed(2)}  (${pct(d.pts[0].p, d.pts[1].p)})  ·  ${Math.abs(bars)} bars`, (q[0].x + q[1].x) / 2, up ? y - 14 : y + rh + 14, col, 'center');
+        tag(`${dp >= 0 ? '+' : '−'}${Math.abs(dp).toFixed(2)}  (${pct(d.pts[0].p, d.pts[1].p)})  ·  ${Math.abs(bars)} bars${spanText(Math.abs(bars), this.barLen)}`, (q[0].x + q[1].x) / 2, up ? y - 14 : y + rh + 14, col, 'center');
         break;
       }
       case 'long': case 'short': {
