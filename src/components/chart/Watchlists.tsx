@@ -272,19 +272,19 @@ function MarketCard({ fixture, phone = false }: { fixture: boolean; phone?: bool
         </div>
       )}
       {st && (st.adv != null || st.nh != null) && (
-        <div className="space-y-3 mb-3">
+        <div className="space-y-2 mb-2">   {/* tighter (owner, 19 Dec 2026: "a little smaller so it doesnt take up so much real estate") */}
           {([['Up/down', st.adv, st.dec], ['Highs/lows', st.nh, st.nl]] as [string, number | null, number | null][]).filter(([, a, b]) => a != null && b != null && a + b > 0).map(([label, a, b]) => {
             const pct = (a! / (a! + b!)) * 100;
             return (
               <div key={label} title={`${label}: ${a!.toLocaleString()} / ${b!.toLocaleString()} · ratio ${b! > 0 ? (a! / b!).toFixed(2) : '∞'}`}>
-                <div className="flex items-baseline gap-2 text-[12px] tabular-nums">
-                  <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[86px] whitespace-nowrap">{label}</span>
+                <div className="flex items-baseline gap-2 text-[11px] tabular-nums">
+                  <span className="text-[9px] uppercase tracking-[0.12em] text-[var(--faint)] w-[78px] whitespace-nowrap">{label}</span>
                   <span className="text-[var(--up)] font-light">{a!.toLocaleString()}</span>
                   <span className="text-[var(--faint)]">/</span>
                   <span className="text-[var(--down)] font-light">{b!.toLocaleString()}</span>
                   <span className="ml-auto font-light" style={{ color: pct >= 60 ? 'var(--up)' : pct <= 40 ? 'var(--down)' : 'var(--warn)' }}>{pct.toFixed(0)}%</span>
                 </div>
-                <div className="mt-2 h-[2px] rounded-full overflow-hidden flex bg-[var(--line2)]">
+                <div className="mt-1 h-[2px] rounded-full overflow-hidden flex bg-[var(--line2)]">
                   <span style={{ width: `${pct}%`, background: 'color-mix(in srgb, var(--up) 70%, transparent)' }} />
                   <span style={{ width: `${100 - pct}%`, background: 'color-mix(in srgb, var(--down) 70%, transparent)' }} />
                 </div>
@@ -294,25 +294,25 @@ function MarketCard({ fixture, phone = false }: { fixture: boolean; phone?: bool
         </div>
       )}
       {!m ? <p className="text-[var(--muted)]">Loading the scorecard…</p> : (
-        <div className="space-y-3">
+        <div className="space-y-2">
           {/* Market momentum (MKM) row removed (owner, 1 Dec 2026): its TradingView history is gone, so it read "—". */}
           {/* Ripster's today chart above Chop on the desktop (owner, 19 Dec 2026: "move it above Chop on the top right panel");
               the phone keeps it at the top of its Market tab. */}
           {!phone && <RipsterBreadth fixture={fixture} bare />}
           <InfoDot block content={<div className="whitespace-pre-line">{m.tip || 'Choppiness composite'}</div>}>
             <div className="flex items-baseline gap-2">
-              <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[86px]">Chop</span>
-              <span className="text-[13px] font-light tabular-nums" style={{ color: m.chopTone ? TONE_COLOR[m.chopTone] : 'var(--faint)' }}>{m.chop == null ? '—' : m.chop.toFixed(0)}</span>
-              <span className="text-[12px] font-light truncate" style={{ color: m.chopTone ? TONE_COLOR[m.chopTone] : 'var(--muted)' }}>{m.chopZone ?? ''}{m.chopTrend !== 'flat' && <span title={m.chopTrend === 'up' ? 'Getting choppier' : 'Getting less choppy'} style={{ color: m.chopTrend === 'up' ? 'var(--down)' : 'var(--up)' }}> {m.chopTrend === 'up' ? '↑' : '↓'}</span>}</span>
-              <span className="ml-auto text-[10px] text-[var(--faint)]">{m.bandsLabel}</span>
+              <span className="text-[9px] uppercase tracking-[0.12em] text-[var(--faint)] w-[78px]">Chop</span>
+              <span className="text-[12px] font-light tabular-nums" style={{ color: m.chopTone ? TONE_COLOR[m.chopTone] : 'var(--faint)' }}>{m.chop == null ? '—' : m.chop.toFixed(0)}</span>
+              <span className="text-[11px] font-light truncate" style={{ color: m.chopTone ? TONE_COLOR[m.chopTone] : 'var(--muted)' }}>{m.chopZone ?? ''}{m.chopTrend !== 'flat' && <span title={m.chopTrend === 'up' ? 'Getting choppier' : 'Getting less choppy'} style={{ color: m.chopTrend === 'up' ? 'var(--down)' : 'var(--up)' }}> {m.chopTrend === 'up' ? '↑' : '↓'}</span>}</span>
+              <span className="ml-auto text-[9px] text-[var(--faint)]">{m.bandsLabel}</span>
             </div>
             {/* The scale: trending under the green edge, choppy over the amber edge; the dot is now. */}
-            <div className="relative mt-2 h-[3px] rounded-full bg-[var(--line2)]">
+            <div className="relative mt-1.5 h-[3px] rounded-full bg-[var(--line2)]">
               <span className="absolute inset-y-0 left-0 rounded-l-full" style={{ width: pos(m.trendMax), background: 'color-mix(in srgb, var(--up) 35%, transparent)' }} />
               <span className="absolute inset-y-0 right-0 rounded-r-full" style={{ left: pos(m.chopMin), background: 'color-mix(in srgb, var(--warn) 35%, transparent)' }} />
               {m.chop != null && <span className="absolute -top-[3px] w-[9px] h-[9px] -ml-[4.5px] rounded-full border-2 border-[var(--raise)]" style={{ left: pos(m.chop), background: m.chopTone ? TONE_COLOR[m.chopTone] : 'var(--muted)' }} />}
             </div>
-            <div className="flex justify-between mt-1 text-[9px] text-[var(--faint)] tabular-nums">
+            <div className="flex justify-between mt-0.5 text-[8.5px] text-[var(--faint)] tabular-nums">
               <span>trending &lt; {m.trendMax}</span>{m.divergence && <span className="font-light text-[var(--warn)]">{m.divergence}</span>}<span>choppy &gt; {m.chopMin}</span>
             </div>
           </InfoDot>
