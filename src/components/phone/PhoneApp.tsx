@@ -181,7 +181,8 @@ export default function PhoneApp() {
   const pi = info && info.sym === sym ? info : null;
   const up = pi?.chg == null || pi.chg >= 0;
   // QQQ: VPCI's Market Mobile (owner, 3 Dec 2026). SPY / QQQ add EM, how much of the expected move is used (owner, 11 Dec 2026).
-  const vpciKeys = useMemo(() => { const k = isMarketSym(sym) ? MARKET_MOBILE : VPCI_KEYS; return EM_SYMS.has(sym.toUpperCase()) ? [...k, 'EM'] : k; }, [sym]);
+  // EM stays only on the market set: the Day Trader rows are 6 + 6, and a 13th (blank since the chart dropped its EM cell, 14 Dec) sat alone.
+  const vpciKeys = useMemo(() => { if (!isMarketSym(sym)) return VPCI_KEYS; return EM_SYMS.has(sym.toUpperCase()) ? [...MARKET_MOBILE, 'EM'] : MARKET_MOBILE; }, [sym]);
   const cells = useMemo(() => vpciKeys.flatMap(k => pi?.vpci?.find(c => c.key === k) ?? []), [pi?.vpci, vpciKeys]);
 
   // The next / previous stock, in the order the lists show them (both list screens stay mounted, so it is read off the page).
