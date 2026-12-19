@@ -31,6 +31,7 @@
  * NOTICE: TradingView Lightweight Charts™ Copyright (c) 2025 TradingView, Inc. https://www.tradingview.com/
  */
 
+import { peelQty } from '@/lib/broker/peel';
 import { subscribeData } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
@@ -876,6 +877,43 @@ export default function CttChart() {
       .then(rs => setFlash([joinHot(rs), ...notes].filter(Boolean).join('  ·  ')))
       .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
   };
+  /* ⇧1 / ⇧2 / ⇧3 and the panel's P25 / P50 / P75: peel 25 / 50 / 75 % of the active ticker's position, then the stop again for the
+     rest (owner, 19 Dec 2026: "we need to have the peels on the desktop with hot keys"). The server cancels the exits, sells the peel
+     (rounded to 5 shares, whole shares under 20; lib/broker/peel) and puts the stop back at the same price; with no stop working it
+     places the Smart STP worked out here. Both mode: each account peels what it holds. No confirm, like ⇧S. */
+  const peelRef = useRef<(pct: number) => void>(() => {});
+  useEffect(() => {
+    peelRef.current = async (pct: number) => {
+      const p = piRef.current;
+      if (isBreadthSym(sym)) { setFlash('ATHI is a breadth chart — nothing to peel'); return; }
+      if (!p || p.sym !== sym || p.last == null || !p.smart) { setFlash(`${sym} chart still loading — not sent`); return; }
+      if (Date.now() - hotLock.current < 1000) { setFlash('Wait a second between hotkey orders'); return; }
+      const targets = hotTargets(), both = targets.length > 1, shown = getBroker(), tag = (b: BrokerId) => (both ? `${BR[b]}: ` : '');
+      const reads = await Promise.all(targets.map(b => (fixture || (b === shown && posRef.current.find(x => x.symbol === sym)) ? Promise.resolve(undefined) : readAccount<{ positions?: BusPos[]; orders?: BusOrder[] }>(b))));
+      const legs: { b: BrokerId; qty: number; smartAt: number | null }[] = [], notes: string[] = [];
+      for (const [i, b] of targets.entries()) {
+        const fresh = reads[i];
+        if (fresh === null) { notes.push(`${BR[b]}: couldn't read the account (busy) — NOT sent, press again`); continue; }
+        const held = fresh ? (fresh.positions ?? []).find(x => x.symbol === sym) : b === shown ? posRef.current.find(x => x.symbol === sym) : undefined;
+        const orders = fresh && Array.isArray(fresh.orders) ? fresh.orders as BusOrder[] : b === shown ? ordRef.current : [];
+        const qty = fixture ? 150 : held?.qty ?? 0;
+        if (!qty) { notes.push(`${tag(b)}No ${sym} position`); continue; }
+        const side = qty < 0 ? 'short' as const : 'long' as const;
+        const had = orders.find(o => o.symbol === sym && o.side === (side === 'long' ? 'sell' : 'buy') && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel')?.stop ?? null;
+        const plan = had == null ? planSmartStop({ smart: p.smart, side, last: p.last, avg: held?.avg, had: null }) : null;
+        legs.push({ b, qty, smartAt: plan && plan.ok ? plan.r.stop : null });
+      }
+      if (piRef.current?.sym !== sym) { setFlash('Ticker changed — not sent'); return; }
+      if (!legs.length) { setFlash(notes.join('  ·  ')); return; }
+      if (fixture) { setFlash(`Sample mode · P${pct} ${legs.map(x => `${tag(x.b)}${peelQty(x.qty, pct)} of ${Math.abs(x.qty)}`).join(' · ')} ${sym} (not sent)`); return; }
+      hotLock.current = Date.now();
+      setFlash(`P${pct} ${sym}${both ? ' at both' : ''}…`);
+      Promise.all(legs.map(x => postHot(x.b, { symbol: sym, intent: 'peel', pct, price: piRef.current?.last ?? p.last, smartAt: x.smartAt })))
+        .then(rs => setFlash([joinHot(rs), ...notes].filter(Boolean).join('  ·  ')))
+        .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });
+    };
+  });
+  useEffect(() => { const on = (e: Event) => { const v = Number((e as CustomEvent).detail); if ([25, 50, 75].includes(v)) peelRef.current(v); }; window.addEventListener('ctt-peel', on); return () => window.removeEventListener('ctt-peel', on); }, []);
   useEffect(() => (fixture ? undefined : watchForKill()), [fixture]);
   /* ⇧T: the stop trails under the last two candles of this chart, candle by candle (lib/chart/trail, trailer); ⇧T again is off. */
   useEffect(() => { if (!fixture) runTrailer(setFlash); }, [fixture]);
@@ -905,7 +943,7 @@ export default function CttChart() {
       const tag = (e.target as HTMLElement)?.tagName;
       /* The Trade panel's number boxes and dropdowns (data-hotkeys="pass") let the trading hotkeys through — focus
          stayed in "Hotkey shares" after typing, so ⇧L / ⇧B did nothing (owner, 1 Dec 2026). Those boxes take digits only. */
-      const pass = (e.target as HTMLElement)?.dataset?.hotkeys === 'pass' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (/^[bsflxqptBSFLXQPT]$/.test(e.key) || e.code === 'BracketLeft' || e.code === 'BracketRight');
+      const pass = (e.target as HTMLElement)?.dataset?.hotkeys === 'pass' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (/^[bsflxqptBSFLXQPT]$/.test(e.key) || /^Digit[123]$/.test(e.code) || e.code === 'BracketLeft' || e.code === 'BracketRight');
       // ⌘ + arrows reach the chart from the Trade panel's boxes too.
       const chartKey = (e.metaKey || e.ctrlKey) && e.key.startsWith('Arrow') && (e.target as HTMLElement)?.dataset?.hotkeys === 'pass';
       // Ctrl-1 / Ctrl-2 (broker) work from any box: Ctrl + a digit types nothing, and focus often stays in a box after a click.
@@ -914,7 +952,7 @@ export default function CttChart() {
       /* ⇧Q share entry: digits, ⌫, ⏎ and Esc type into it. A trading hotkey (⇧B ⇧S ⇧F ⇧L ⇧X ⇧P ⇧T ⇧[ ⇧]) is never swallowed
          (owner, 16 Dec 2026: the open entry blocked buying and stops — "that cant happen"): it saves what was typed, closes the
          entry and goes through at once. */
-      if (qtyTypeRef.current != null && !brokerKey && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (/^[bsflxptBSFLXPT]$/.test(e.key) || e.code === 'BracketLeft' || e.code === 'BracketRight')) {
+      if (qtyTypeRef.current != null && !brokerKey && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (/^[bsflxptBSFLXPT]$/.test(e.key) || /^Digit[123]$/.test(e.code) || e.code === 'BracketLeft' || e.code === 'BracketRight')) {
         const v = qtyTypeRef.current, b = qtyForRef.current;
         if (v) { setQty(winRef.current, v, b); window.dispatchEvent(new CustomEvent('ctt-broker-refresh', { detail: 'prefs' })); }
         qtyTypeRef.current = null; setQtyType(null);
@@ -996,6 +1034,8 @@ export default function CttChart() {
         return;
       }
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[pP]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) protectRef.current(); return; }
+      // ⇧1 / ⇧2 / ⇧3: peel 25 / 50 / 75 % (read from e.code: Shift turns the digits into ! @ #).
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^(Digit|Numpad)[123]$/.test(e.code) && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) peelRef.current([25, 50, 75][Number(e.code.slice(-1)) - 1]); return; }
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[tT]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) trailRef.current(); return; }
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && /^[vV]$/.test(e.key) && !tfTypeRef.current) { e.preventDefault(); if (!e.repeat) window.dispatchEvent(new Event('ctt-vp-toggle')); return; }
       // ⇧] folds the top row, ⇧[ both side columns (owner, 4 Dec 2026).
@@ -1938,7 +1978,7 @@ function Meter({ label, value, min, max, zones, word, tip }: { label: string; va
 /** The Help list. Keep it in step with the key handler above. */
 const HELP: [string, [string, string][]][] = [
   ['Chart', [['Type letters', 'Find a ticker'], ['65 then ⏎', 'Change timeframe'], ['↑ ↓', 'Next ticker, from list to list'], ['⌘ ↑ ↓', 'Candles bigger / smaller'], ['← →', 'Move the chart'], ['⇧ ↑ ↓', 'Switch chart tabs'], ['/', 'Indicators'], ['⇧ V', 'Volume Profile on / off'], ['Esc', 'Cancel or close']]],
-  ['Trade', [['⇧ B', 'Buy'], ['⇧ S', 'Sell'], ['⇧ F', 'Flatten (close the position)'], ['⇧ L', 'Limit mode on / off'], ['⇧ X then click', 'Stop order at that price'], ['⇧ P', 'Protect: Smart STP, then up by candles'], ['⇧ T', 'Trailing stop on / off (last 2 candles)'], ['⇧ Q', 'Set hotkey shares']]],
+  ['Trade', [['⇧ B', 'Buy'], ['⇧ S', 'Sell'], ['⇧ F', 'Flatten (close the position)'], ['⇧ L', 'Limit mode on / off'], ['⇧ X then click', 'Stop order at that price'], ['⇧ P', 'Protect: Smart STP, then up by candles'], ['⇧ 1 / 2 / 3', 'Peel 25 / 50 / 75 %, stop again for the rest'], ['⇧ T', 'Trailing stop on / off (last 2 candles)'], ['⇧ Q', 'Set hotkey shares']]],
   ['Draw', [['⌥ T', 'Trend line'], ['⌥ H', 'Horizontal line'], ['⌥ V', 'Vertical line'], ['⌥ F', 'Fib retracement'], ['Delete', 'Remove the selected drawing'], ['⌘ Z / ⇧⌘ Z', 'Undo / redo']]],
   ['More', [['⌥ A', 'Alert at a price'], ['⌥ W', 'Add or remove favorite'], ['⌥ R', 'Reset all charts'], ['⌥ L', 'Log scale'], ['⌥ P', 'Percent scale'], ['⌥ I', 'Flip the scale'], ['⌥ S', 'Save a picture']]],
 ];

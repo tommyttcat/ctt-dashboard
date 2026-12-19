@@ -444,6 +444,14 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
         <button onClick={() => { const v = !limitMode; setLimitMode(v); try { localStorage.setItem('ctt_trade_limit', v ? '1' : '0'); } catch { /* storage off */ } }}
           title="⇧L — limit mode: ⇧B / ⇧S send limits from the last price (buys up to 0.2% above, sells 0.05% below, min 1¢) instead of market orders. Outside regular hours they are always limits priced that way."
           className={`h-6 px-1.5 rounded-md text-[10px] font-semibold tracking-[0.06em] ${limitMode ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--faint)]'}`}>{limitMode ? 'LMT' : 'MKT'}</button>
+        {/* Peel 25 / 50 / 75 % of the active chart's position, then the stop again for the rest (owner, 19 Dec 2026). */}
+        <span className="ml-auto flex gap-1">
+          {[25, 50, 75].map((v, i) => (
+            <button key={v} onClick={() => window.dispatchEvent(new CustomEvent('ctt-peel', { detail: v }))}
+              title={`⇧${i + 1} — peel ${v}% of the active chart's position (rounded to 5 shares), then the stop again for the rest`}
+              className="h-6 px-1.5 rounded-md bg-[var(--down)] text-[10px] font-semibold text-white opacity-90 hover:opacity-100">P{v}</button>
+          ))}
+        </span>
       </div>}
       {/* Open orders, every symbol: last, under the hotkeys (owner, 2 Dec 2026). Takes any spare room, so the slider moves the
           account and the ticket together ("slider should move both"). */}
