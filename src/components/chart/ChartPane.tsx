@@ -334,6 +334,8 @@ export interface PaneProps {
   onEditClouds?: () => void; onRemoveClouds?: () => void;
   chartType: ChartType; scaleMode: ScaleMode; autoScale: boolean; ext: boolean;
   magnet: boolean; drawHidden: boolean; tool: Tool; setTool: (t: Tool) => void;
+  /** Phone draw mode (owner, 19 Dec 2026): a tap on a drawing picks it (to delete or move) instead of sliding the chart. */
+  drawEdit?: boolean;
   pal: Pal; light: boolean; fixture: boolean;
   alerts: AlertStore; addAlert: (sym: string, price: number, now: number) => void;
   /** A dragged alert line was dropped at a new price (desktop only; the phone's finger slides the chart). */
@@ -358,7 +360,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const {
     id, sym, tf, active, multi, onActivate, onTfChange, onInfo, report, toggles, studies, setStudies, onEditStudy, onOpenIndicators, onEditClouds, onRemoveClouds, look = NO_LOOK,
     chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, moveAlert, delAlert, placeStop, moveOrder, tradeAction, brief,
-    compares: comparesAll, setCompares, bus, syncCross, phone = false,
+    compares: comparesAll, setCompares, bus, syncCross, phone = false, drawEdit = false,
   } = props;
   /* Compare lines only on the active chart: every pane fetching every compared ticker would be
      panes × tickers Webull calls a minute (6 × 4 = 24 of the shared 60). */
@@ -1355,6 +1357,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const layer = layerRef.current;
     if (layer) {
       layer.bars = shown;
+      layer.barLen = tf === 'D' || tf === 'W' ? tf : TF_MIN[tf];
       layer.map.set(shown.map(b => b.t), tf === 'W' ? 7 * 86400 : tf === 'D' ? 86400 : TF_MIN[tf] * 60);
       layer.update();
     }
@@ -1948,7 +1951,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         el.setPointerCapture?.(e.pointerId);
         return;
       }
-      const hit = phone ? null : layerRef.current?.find(at.x, at.y);   // phone: drawings are looked at, never dragged; the finger slides the chart
+      const hit = phone && !drawEdit ? null : layerRef.current?.find(at.x, at.y);   // phone: drawings are looked at, never dragged (the finger slides the chart), except in draw mode
       if (!hit) { if (selected) setSelected(null);
         if (!e.isPrimary && P.v?.on) { P.lock = null; thawNow(); }   // a pinch: auto straight back
         P.v = e.isPrimary ? { x: at.x, y: at.y, at: Date.now(), touch: e.pointerType !== 'mouse' } : null; return; }   // a second finger is a pinch
@@ -2160,7 +2163,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
          to scroll or scale for good. Free it on the way out. */
       if ((drag || odrag || bdrag || adrag) && toolRef.current === 'none') chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
       window.removeEventListener('touchmove', onTouchMove); el.removeEventListener('dblclick', onDblAxis); el.removeEventListener('wheel', onWheel, { capture: true }); window.removeEventListener('pointercancel', onUp); el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
-  }, [magnet, sym, selected, commit, addAlert, moveAlert, canDel, placeStop, moveOrder, tradeAction, setTool, drawBrokerTags, phone]);
+  }, [magnet, sym, selected, commit, addAlert, moveAlert, canDel, placeStop, moveOrder, tradeAction, setTool, drawBrokerTags, phone, drawEdit]);
 
   const screenshot = useCallback(() => {
     const chart = chartRef.current;
@@ -2384,7 +2387,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--warn)]" />
             <span>
               <b className="font-semibold">{tool === 'stop' ? 'Stop order' : TOOL_LABEL[tool]}</b>
-              <span className="text-[var(--muted)]"> · {tool === 'stop' ? 'click the stop price' : tool === 'alert' ? 'click the price to be alerted at' : TOOL_POINTS[tool as DrawKind] === 1 ? 'click to place' : `click point ${placing + 1} of ${TOOL_POINTS[tool as DrawKind]}`}</span>
+              <span className="text-[var(--muted)]"> · {tool === 'stop' ? 'click the stop price' : tool === 'alert' ? 'click the price to be alerted at' : TOOL_POINTS[tool as DrawKind] === 1 ? `${phone ? 'tap' : 'click'} to place` : `${phone ? 'tap' : 'click'} point ${placing + 1} of ${TOOL_POINTS[tool as DrawKind]}`}</span>
             </span>
             <button onClick={() => setTool('none')} className="rounded-full px-2.5 py-1 text-[11px] text-[var(--muted)] hover:bg-[var(--raise)]">Esc</button>
           </div>

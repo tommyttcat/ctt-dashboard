@@ -11,7 +11,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTheme } from '@/components/ThemeProvider';
-import ChartPane, { IconSearch, PALETTE, createPaneBus, fmt, tfOf, type PaneInfo, type Tf, type Toggles } from '@/components/chart/ChartPane';
+import ChartPane, { IconSearch, PALETTE, createPaneBus, fmt, tfOf, type PaneInfo, type Tf, type Toggles, type Tool } from '@/components/chart/ChartPane';
 import type { StudyInst } from '@/components/chart/studiesUi';
 import type { Looks } from '@/lib/chart/look';
 import { FlagIcon, FlagMenu, useFavorites } from '@/components/chart/favorites';
@@ -90,6 +90,8 @@ export default function PhoneApp() {
   const [tf, setTfRaw] = useState<Tf>('5m');
   // Buy / Sell under the chart: smaller, and folds away (owner, 9 Dec 2026: "make the buy sell collapsable … or smaller"). Kept per phone.
   const [tradeOpen, setTradeOpenRaw] = useState(true);
+  const [drawOn, setDrawOn] = useState(false);
+  const [drawTool, setDrawTool] = useState<Tool>('none');
   const [qty, setQtyRaw] = useState('');   // the chart's fast Buy / Sell shares (below)
   const [wbQty, setWbQtyRaw] = useState('');   // TS+WB: Webull's shares (TradeStation's are `qty`)
   const setTradeOpen = useCallback((v: boolean) => { setTradeOpenRaw(v); save('ctt_phone_trade_open', v ? '1' : '0'); }, []);
@@ -520,13 +522,27 @@ export default function PhoneApp() {
               </div>
               <div className="flex shrink-0 gap-1 px-2 pb-1.5">
                 {TFS.map(t => <button key={t} onClick={() => setTf(t)} aria-pressed={tf === t} className={`h-8 flex-1 rounded-lg text-[13px] font-medium ${tf === t ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--muted)]'}`}>{t}</button>)}
+                <button onClick={() => { setDrawOn(!drawOn); setDrawTool('none'); }} aria-pressed={drawOn} aria-label={drawOn ? 'Close the drawing tools' : 'Drawing tools'}
+                  className={`h-8 w-9 shrink-0 rounded-lg text-[15px] ${drawOn ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--muted)]'}`}>✎</button>
               </div>
+              {/* Drawing tools (owner, 19 Dec 2026: "simple drawing tools on the phone, but with the line, I want to measure time by bars
+                  drawn"). Line = the info line: price change, bars and time between its two taps. Shared with the desktop chart. */}
+              {drawOn && (
+                <div className="flex shrink-0 items-center gap-1 px-2 pb-1.5">
+                  {([['info', 'Line'], ['h', 'Level']] as const).map(([t, label]) => (
+                    <button key={t} onClick={() => setDrawTool(drawTool === t ? 'none' : t)} aria-pressed={drawTool === t}
+                      className={`h-8 flex-1 rounded-lg text-[13px] font-medium ${drawTool === t ? 'bg-[var(--accent)] text-white' : 'bg-[var(--raise)] text-[var(--text)]'}`}>{label}</button>
+                  ))}
+                  <span className="flex-[2] text-center text-[11px] leading-tight text-[var(--muted)]">Tap a drawing to move or delete it</span>
+                  <button onClick={() => { setDrawOn(false); setDrawTool('none'); }} className="h-8 flex-1 rounded-lg bg-[var(--raise)] text-[13px] font-medium text-[var(--muted)]">Done</button>
+                </div>
+              )}
             </>}
             <div className="flex min-h-[200px] flex-1 flex-col">
               <ChartPane id="phone" sym={sym} tf={tf} active multi={false} phone
                 onActivate={noop} onTfChange={(_, t) => setTf(t)} onInfo={setInfo}
                 toggles={setup.toggles} studies={setup.studies} look={setup.look} setStudies={noop} onEditStudy={noop} onOpenIndicators={noop}
-                chartType="candles" scaleMode="normal" autoScale ext magnet={false} drawHidden={false} tool="none" setTool={noop}
+                chartType="candles" scaleMode="normal" autoScale ext magnet={false} drawHidden={false} tool={drawTool} setTool={setDrawTool} drawEdit={drawOn}
                 pal={pal} light={theme === 'light'} fixture={fixture} alerts={alerts} addAlert={addAlertFor} delAlert={delAlert} brief={null}
                 compares={NONE} setCompares={noop} bus={bus} syncCross={false} moveOrder={moveOrder} />
             </div>

@@ -61,6 +61,16 @@ function stretch(a: XY, b: XY, w: number, both: boolean): [XY, XY] {
 const alpha = (hex: string, a: number) => hex + Math.round(a * 255).toString(16).padStart(2, '0');
 const pct = (from: number, to: number) => `${to >= from ? '+' : '−'}${Math.abs((to / from - 1) * 100).toFixed(2)}%`;
 
+/** Bars × bar length as time: " · 36m", " · 2h 15m", " · 12d", " · 3w" (trading time: overnight gaps are not counted). */
+export function spanText(bars: number, len: number | 'D' | 'W'): string {
+  if (!bars) return '';
+  if (len === 'D') return ` · ${bars}d`;
+  if (len === 'W') return ` · ${bars}w`;
+  if (!(len > 0)) return '';
+  const m = bars * len, h = Math.floor(m / 60), r = m % 60;
+  return ` · ${h ? `${h}h${r ? ` ${r}m` : ''}` : `${r}m`}`;
+}
+
 export class DrawLayer implements ISeriesPrimitive<Time> {
   private chart: IChartApi | null = null;
   private series: ISeriesApi<SeriesType> | null = null;
@@ -73,6 +83,8 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
   /** The chart's bars (chart times), for the anchored VWAP; the page keeps it the same array its live ticks patch. */
   bars: { t: number; h: number; l: number; c: number; v: number }[] = [];
   theme = { bg: '#070b14', text: '#e7eaf3', muted: '#8a94a8' };
+  /** The chart's bar length: minutes, or 'D' / 'W' — the info line's time span (owner, 19 Dec 2026: "measure time by bars drawn"). */
+  barLen: number | 'D' | 'W' = 0;
   private views: IPrimitivePaneView[];
   private axis: ISeriesPrimitiveAxisView[] = [];
 
@@ -270,7 +282,7 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
         line(q[0], q[1]);
         const dp = d.pts[1].p - d.pts[0].p, n = Math.round(this.map.toLogical(d.pts[1].t) - this.map.toLogical(d.pts[0].t));
         const mx = (q[0].x + q[1].x) / 2, my = (q[0].y + q[1].y) / 2, right = mx + 150 < w;
-        tag(`${dp >= 0 ? '+' : '−'}${Math.abs(dp).toFixed(2)} (${pct(d.pts[0].p, d.pts[1].p)}) · ${Math.abs(n)} bars`, right ? mx + 10 : mx - 10, my + ((q[1].y < q[0].y) === (q[1].x > q[0].x) ? 14 : -14), dp >= 0 ? '#3ddc97' : '#f0566a', right ? 'left' : 'right');
+        tag(`${dp >= 0 ? '+' : '−'}${Math.abs(dp).toFixed(2)} (${pct(d.pts[0].p, d.pts[1].p)}) · ${Math.abs(n)} bars${spanText(Math.abs(n), this.barLen)}`, right ? mx + 10 : mx - 10, my + ((q[1].y < q[0].y) === (q[1].x > q[0].x) ? 14 : -14), dp >= 0 ? '#3ddc97' : '#f0566a', right ? 'left' : 'right');
         break;
       }
       case 'arrow': {
