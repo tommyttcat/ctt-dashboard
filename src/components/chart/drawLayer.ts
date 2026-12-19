@@ -85,6 +85,8 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
   theme = { bg: '#070b14', text: '#e7eaf3', muted: '#8a94a8' };
   /** The chart's bar length: minutes, or 'D' / 'W' — the info line's time span (owner, 19 Dec 2026: "measure time by bars drawn"). */
   barLen: number | 'D' | 'W' = 0;
+  /** The one drawing that shows its bars · time (an existing drawing the owner clicked); the line being drawn shows it too. */
+  spanFor: string | null = null;
   private views: IPrimitivePaneView[];
   private axis: ISeriesPrimitiveAxisView[] = [];
 
@@ -256,6 +258,7 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
   }
 
   private drawOne(ctx: CanvasRenderingContext2D, d: Drawing, w: number, h: number, selected: boolean, hovered: boolean) {
+    const showSpan = d.id === '_preview' || d.id === this.spanFor;   // bars · time: while drawing, or on a clicked drawing
     const q = this.pixels(d);
     if (!q) return;
     const c = d.color;
@@ -281,7 +284,7 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
         const n = Math.abs(Math.round(this.map.toLogical(d.pts[1].t) - this.map.toLogical(d.pts[0].t)));
         if (n) {
           const mx = (q[0].x + q[1].x) / 2, my = (q[0].y + q[1].y) / 2, right = mx + 110 < w;
-          tag(`${n} bars${spanText(n, this.barLen)}`, right ? mx + 10 : mx - 10, my + ((q[1].y < q[0].y) === (q[1].x > q[0].x) ? 14 : -14), c, right ? 'left' : 'right');
+          if (showSpan) tag(`${n} bars${spanText(n, this.barLen)}`, right ? mx + 10 : mx - 10, my + ((q[1].y < q[0].y) === (q[1].x > q[0].x) ? 14 : -14), c, right ? 'left' : 'right');
         }
         break;
       }
@@ -290,7 +293,7 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
         line(q[0], q[1]);
         const dp = d.pts[1].p - d.pts[0].p, n = Math.round(this.map.toLogical(d.pts[1].t) - this.map.toLogical(d.pts[0].t));
         const mx = (q[0].x + q[1].x) / 2, my = (q[0].y + q[1].y) / 2, right = mx + 150 < w;
-        tag(`${dp >= 0 ? '+' : '−'}${Math.abs(dp).toFixed(2)} (${pct(d.pts[0].p, d.pts[1].p)}) · ${Math.abs(n)} bars${spanText(Math.abs(n), this.barLen)}`, right ? mx + 10 : mx - 10, my + ((q[1].y < q[0].y) === (q[1].x > q[0].x) ? 14 : -14), dp >= 0 ? '#3ddc97' : '#f0566a', right ? 'left' : 'right');
+        tag(`${dp >= 0 ? '+' : '−'}${Math.abs(dp).toFixed(2)} (${pct(d.pts[0].p, d.pts[1].p)})${showSpan ? ` · ${Math.abs(n)} bars${spanText(Math.abs(n), this.barLen)}` : ''}`, right ? mx + 10 : mx - 10, my + ((q[1].y < q[0].y) === (q[1].x > q[0].x) ? 14 : -14), dp >= 0 ? '#3ddc97' : '#f0566a', right ? 'left' : 'right');
         break;
       }
       case 'arrow': {
@@ -364,7 +367,7 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
         ctx.setLineDash([]);
         const bars = Math.round(this.map.toLogical(d.pts[1].t) - this.map.toLogical(d.pts[0].t));
         const dp = d.pts[1].p - d.pts[0].p;
-        tag(`${dp >= 0 ? '+' : '−'}${Math.abs(dp).toFixed(2)}  (${pct(d.pts[0].p, d.pts[1].p)})  ·  ${Math.abs(bars)} bars${spanText(Math.abs(bars), this.barLen)}`, (q[0].x + q[1].x) / 2, up ? y - 14 : y + rh + 14, col, 'center');
+        tag(`${dp >= 0 ? '+' : '−'}${Math.abs(dp).toFixed(2)}  (${pct(d.pts[0].p, d.pts[1].p)})${showSpan ? `  ·  ${Math.abs(bars)} bars${spanText(Math.abs(bars), this.barLen)}` : ''}`, (q[0].x + q[1].x) / 2, up ? y - 14 : y + rh + 14, col, 'center');
         break;
       }
       case 'long': case 'short': {

@@ -376,6 +376,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [placing, setPlacing] = useState(0);          // points placed so far with the current tool
   const [selected, setSelected] = useState<string | null>(null);
+  /* The drawing whose bars · time shows (owner, 19 Dec 2026: "should disappear after its drawn and then show on reclick then disappear"):
+     set only when an existing drawing is clicked, so a just-finished line (auto-selected) shows no time. */
+  const [spanFor, setSpanFor] = useState<string | null>(null);
   const [hover, setHover] = useState<{ bar: Bar | null; marks: string[] }>({ bar: null, marks: [] });
   const [compareBars, setCompareBars] = useState<Record<string, Bar[]>>({});
   const [chartGen, setChartGen] = useState(0);
@@ -1727,9 +1730,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!layer) return;
     layer.drawings = drawHidden ? [] : drawings;
     layer.selected = selected;
+    layer.spanFor = spanFor && spanFor === selected ? spanFor : null;
     layer.theme = { bg: pal.chart.bg, text: pal.vars['--text'], muted: pal.vars['--muted'] };
     layer.update();
-  }, [drawings, selected, drawHidden, pal, chartGen]);
+  }, [drawings, selected, spanFor, drawHidden, pal, chartGen]);
 
   // An inactive pane keeps no selection (Delete and the toolbar act on the active pane).
   useEffect(() => { if (!active) setSelected(null); }, [active]);
@@ -1967,7 +1971,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (!e.isPrimary && P.v?.on) { P.lock = null; thawNow(); }   // a pinch: auto straight back
         P.v = e.isPrimary ? { x: at.x, y: at.y, at: Date.now(), touch: e.pointerType !== 'mouse' } : null; return; }   // a second finger is a pinch
       e.stopPropagation(); e.preventDefault();
-      setSelected(hit.id);
+      setSelected(hit.id); setSpanFor(hit.id);
       const d = drawingsRef.current.find(x => x.id === hit.id);
       const start = ptAt(at.x, at.y);
       if (!d || !start) return;
