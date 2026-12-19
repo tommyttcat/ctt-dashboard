@@ -14,6 +14,7 @@
  */
 
 import { kv } from '@vercel/kv';
+import { PEEL_PCTS, peelQty } from './peel';
 import { getMarketSession } from '@/lib/indicators/marketScorecard';
 import { limitFromLast, toAlpacaOrder, type OrderInput, type OrderSide } from '@/lib/alpaca';
 import { offRound } from '@/lib/chart/smartStop';
@@ -272,12 +273,12 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
   const no = (message: string) => ({ ok: false, message });
   const sym = String(b.symbol ?? '').toUpperCase(), intent = String(b.intent);
   if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(sym)) return no('ticker looks wrong');
-  if (!['buy', 'sell', 'flatten', 'stop', 'sl', 'tp'].includes(intent)) return no('unknown hotkey');
+  if (!['buy', 'sell', 'flatten', 'stop', 'sl', 'tp', 'peel'].includes(intent)) return no('unknown hotkey');
   // A smart stop is only ever a stop on a position already held; it works like the other stops on either account
   // (owner, 2 Dec 2026: "we are just creating a stop").
   if (b.smart && intent !== 'sl') return no('a smart stop can only be a stop loss');
   const session = getMarketSession(), rth = session === 'Open';
-  if (session === 'Closed' && ['buy', 'sell', 'flatten'].includes(intent)) return no(CLOSED);
+  if (session === 'Closed' && ['buy', 'sell', 'flatten', 'peel'].includes(intent)) return no(CLOSED);
   try {
     const last = Number(b.price), acctId = await account();
     const marketClose = intent === 'flatten' && rth;   // a market close needs no price and is never blocked
@@ -289,7 +290,7 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
       if (!ref) return no(`Couldn't confirm ${sym}'s price with TradeStation — not sent`);
       if (Math.abs(last - ref) / ref > 0.01) return no(`${sym} chart price ${last.toFixed(2)} ≠ TradeStation last ${ref.toFixed(2)} — not sent (reload the chart)`);
     }
-    const exitOnly = intent === 'sl' || intent === 'tp';
+    const exitOnly = intent === 'sl' || intent === 'tp' || intent === 'peel';
     const { qty: held, fromFill } = exitOnly ? await heldOrFilled(sym, pos.qty) : { qty: pos.qty, fromFill: false };
     if (fromFill) console.log('[ts/lag] stop on a fill not yet in positions', sym, held);
     const long = held > 0;
@@ -307,6 +308,36 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
       else await post(orderBody(acctId, sym, action, left, { type: 'limit', limit: limitFromLast(last, side), duration: 'DYP' }));
       console.log('[ts/time] flatten', sym, `${Date.now() - began} ms after the first reads`, `${open.length} cancelled`);
       return { ok: true, message: `${tag()}Flatten ${sym}: ${side} ${left} ${rth ? 'at market' : `@ ${px(limitFromLast(last, side))} ext`}${cancelled}` };
+    }
+
+    /* Peel (lib/broker/peel): sell 25 / 50 / 75 % of the position, rounded, then the stop (and take profit) again for the shares
+       left at the same price; no stop before → the phone's Smart STP price (b.smartAt). The ticker's exits are cancelled first,
+       as Flatten does, so the sell is never refused for shares a stop holds: the rest is unprotected for that second. */
+    if (intent === 'peel') {
+      const pct = Number(b.pct), q = Math.abs(held);
+      if (!(PEEL_PCTS as readonly number[]).includes(pct)) return no('peel 25, 50 or 75 %');
+      if (!q) return no(`No ${sym} position`);
+      const n = peelQty(q, pct), left = q - n;
+      const exits = (await openOrders(sym)).filter(o => o.side === exitSide);
+      const sl = exits.find(o => o.type === 'stop' || o.type === 'stop_limit')?.stop ?? null, tp = exits.find(o => o.type === 'limit')?.limit ?? null;
+      const smartAt = r2(Number(b.smartAt)), stopAt = sl ?? (smartAt > 0 && (long ? smartAt < last : smartAt > last) ? offRound(smartAt, long ? 'long' : 'short') : null);
+      const protect = async (shares: number, at: number | null) => {
+        const slBody = at != null ? orderBody(acctId, sym, exitAction, shares, { type: 'stop', stop: at, duration: 'GTC' }) : null;
+        const tpBody = tp != null ? orderBody(acctId, sym, exitAction, shares, { type: 'limit', limit: tp, duration: 'GTC' }) : null;
+        if (slBody && tpBody) await oco([tpBody, slBody]); else if (slBody || tpBody) await post((slBody ?? tpBody) as Row);
+      };
+      await cancelAll(exits, sym);
+      const limit = rth ? null : limitFromLast(last, exitSide);
+      try {
+        await post(orderBody(acctId, sym, exitAction, n, limit != null ? { type: 'limit', limit, duration: 'DYP' } : { type: 'market', duration: 'DAY' }));
+      } catch (e) {
+        const back = exits.length ? await protect(q, sl).then(() => ' · your stop is back as it was', () => ` · your exit orders were cancelled, so ${sym} has NO stop now`) : '';
+        return no(`Peel failed: ${(e as Error).message}${back}`);
+      }
+      const how = `${long ? 'sold' : 'covered'} ${n} ${sym} ${limit != null ? `@ ${px(limit)} ext` : 'at market'}`;
+      if (!left) return { ok: true, message: `${tag()}Peel ${pct}%: ${how} (the whole position)` };
+      try { await protect(left, stopAt); } catch (e) { return no(`Peeled: ${how}, but the new stop failed: ${(e as Error).message} · ${left} ${sym} have NO stop now`); }
+      return { ok: true, message: `${tag()}Peel ${pct}%: ${how} · ${stopAt != null ? `stop ${left} @ ${px(stopAt)}` : `${left} left, no stop`}${rth ? '' : ' · stop works from the open'}${posting}` };
     }
 
     const exit = intent === 'sl' || intent === 'tp' ? intent : intent === 'stop' && held ? 'sl' : null;

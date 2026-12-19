@@ -34,6 +34,7 @@ import { EM_SYMS } from '@/lib/chart/expectedMove';
 import { sampleListings, watchListings } from '@/lib/chart/newListings';
 import { stageHex } from '@/lib/indicators/stage';
 import { VPCI_TONE_COLOR } from '@/lib/chart/vpci';
+import { peelQty } from '@/lib/broker/peel';
 import type { AlertStore } from '@/lib/chart/drawings';
 import { AlertToasts, useAlertFiring } from '@/components/chart/AlertToasts';
 import { CloseBreakToast, useCloseBreak } from '@/components/chart/CloseBreak';
@@ -42,6 +43,8 @@ import { squeeze, fmtShares } from '@/lib/chart/squeeze';
 import type { StreetItem } from '@/lib/news/street';
 import { ConfirmHost, ask } from './confirm';
 
+/** Wall clock for order bookkeeping in event handlers (kept out of render by name for the React compiler's purity check). */
+const clockMs = () => Date.now();
 type Tab = 'market' | 'favs' | 'movers' | 'chart' | 'news' | 'trades' | 'alerts';
 const TABS: [Tab, string, React.ReactNode][] = [
   ['market', 'Market', <path key="a" d="M3 12h4l3-8 4 16 3-8h4" />],
@@ -261,16 +264,21 @@ export default function PhoneApp() {
   const acctLine = () => (hotTargets().length > 1 ? 'TradeStation AND Webull (both LIVE)' : acctOf(getBroker()));
   /** One order per broker, at the same moment; one line back: "TS: … · WB: …" when there are two. */
   const hot = async (legs: { b: BrokerId; body: Record<string, unknown> }[], doing: string) => {
-    if (Date.now() - sentAt.current < 1000) { setFlash('Wait a second between orders'); return; }
-    sentAt.current = Date.now();
+    if (clockMs() - sentAt.current < 1000) { setFlash('Wait a second between orders'); return; }
+    sentAt.current = clockMs();
     void doing; setFlash(null);
     const tag = (b: BrokerId) => (b === 'wb' ? 'WB' : 'TS');
     setRes(legs.map(({ b }) => ({ tag: tag(b), ok: null, m: '' })));
     const rs = await Promise.all(legs.map(({ b, body }) => brokerFetch(bq('/api/admin/broker/hotkey', b), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(r => r.json().then(j => ({ ok: r.ok && j?.ok !== false, m: String(j?.message || 'Not sent') })))
       .catch(() => ({ ok: false, m: 'Not sent — network error' })).then(x => ({ b, body, ...x }))));
-    for (const r of rs) if (r.ok && (r.body.intent === 'buy' || r.body.intent === 'sell') && Number(r.body.qty) > 0)
-      justSent.current.set(`${r.b}:${r.body.symbol}`, { qty: (r.body.intent === 'buy' ? 1 : -1) * Number(r.body.qty), price: Number(r.body.price) || 0, at: Date.now() });
+    for (const r of rs) {
+      if (!r.ok) continue;
+      const k = `${r.b}:${r.body.symbol}`, was = justSent.current.get(k);
+      if ((r.body.intent === 'buy' || r.body.intent === 'sell') && Number(r.body.qty) > 0)
+        justSent.current.set(k, { qty: (r.body.intent === 'buy' ? 1 : -1) * Number(r.body.qty), price: Number(r.body.price) || 0, at: clockMs() });
+      else if (r.body.intent === 'peel' && was) was.qty -= Math.sign(was.qty) * Number(r.body.n || 0);   // a peel shrinks what this phone remembers
+    }
     setRes(rs.map(r => ({ tag: tag(r.b), ok: r.ok, m: r.ok ? '' : r.m.replace(/^WEBULL · /, '') })));
     window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500);
   };
@@ -290,7 +298,7 @@ export default function PhoneApp() {
     const pos = bk.positions.find(x => x.symbol === s);
     if (pos?.qty) return pos;
     const r = justSent.current.get(`${b}:${s}`);
-    return r && Date.now() - r.at < 90_000 ? { symbol: s, qty: r.qty, avg: r.price || null } as BrokerState['positions'][number] : pos;
+    return r && clockMs() - r.at < 90_000 ? { symbol: s, qty: r.qty, avg: r.price || null } as BrokerState['positions'][number] : pos;
   };
   const tagOf = (b: BrokerId) => (hotTargets().length > 1 ? `${b === 'wb' ? 'WB' : 'TS'} ` : '');
   const fastTrade = async (side: 'buy' | 'sell') => {
@@ -377,6 +385,38 @@ export default function PhoneApp() {
       const { r, kind } = x.plan;
       return { b: x.b, body: { symbol: s, intent: 'sl', at: r.stop, price: now.last, smart: { side: r.side, names: kind ? [`${kind}: ${r.names.join(' + ')}`] : r.names, atrs: r.atrs, pct: r.pct, tf: p.tf, avg: x.avg, qty: x.q } } };
     }), `Stop ${s}…`);
+  };
+  /* Peel (owner, 19 Dec 2026: "ditch the sell button and add Peel buttons … 25%, 50% and 75%. It peels that % to roundest share
+     then enters new stop"): each account sells that share of its own position (lib/broker/peel rounding), then its stop goes back
+     at the same price for the shares left; an account with no stop gets the Smart STP price. One confirm sheet, as for every order. */
+  const fastPeel = async (pct: number) => {
+    const s = sym, p = pi;
+    if (!p || p.last == null || !p.smart) { setFlash(`${s} chart still loading`); return; }
+    const two = hotTargets().length > 1, notes: string[] = [];
+    const legs: { b: BrokerId; q: number; n: number; had: number | null; smartAt: number | null }[] = [];
+    for (const b of hotTargets()) {
+      let bk = await book(b, false);
+      if (bk && !bk.positions.find(x => x.symbol === s)?.qty && !fixture && b === getBroker()) bk = await book(b, true);
+      if (!bk) { notes.push(`${tagOf(b)}Couldn't read the account — tap P${pct} again`); continue; }
+      const pos = posOf(b, bk, s), q = fixture ? 150 : pos?.qty ?? 0;
+      if (!q) { notes.push(`${tagOf(b)}No ${s} position`); continue; }
+      const side = q < 0 ? 'short' as const : 'long' as const;
+      const had = bk.orders.find(o => o.symbol === s && o.side === (side === 'long' ? 'sell' : 'buy') && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel')?.stop ?? null;
+      const plan = had == null ? planSmartStop({ smart: p.smart, side, last: p.last, avg: pos?.avg, had: null }) : null;
+      legs.push({ b, q, n: peelQty(q, pct), had, smartAt: plan && plan.ok ? plan.r.stop : null });
+    }
+    if (!legs.length) { setFlash(notes.join(' · ')); return; }
+    const word = legs.every(x => x.q < 0) ? 'cover' : 'sell';
+    if (!(await ask(`P${pct}: ${word} ${legs.map(x => `${tagOf(x.b)}${x.n}`).join(' + ')} ${s}?`, [
+      ['Order', rthNow() ? 'Market' : `Limit off ${p.last.toFixed(2)} · extended hours`],
+      ...legs.map(x => [`Left${two ? ` ${x.b === 'wb' ? 'WB' : 'TS'}` : ''}`, `${Math.abs(x.q) - x.n} of ${Math.abs(x.q)} · ${Math.abs(x.q) === x.n ? 'whole position' : x.had != null ? `stop stays ${x.had.toFixed(2)}` : x.smartAt != null ? `new stop ${x.smartAt.toFixed(2)} (Smart STP)` : 'no stop'}`] as [string, string]),
+      ...notes.map(n => ['Skipped', n] as [string, string]),
+      ['Account', fixture ? 'Sample' : acctLine()],
+    ], `P${pct}`, true))) return;
+    if (fixture) { setFlash(`Sample mode · P${pct} ${legs.map(x => `${tagOf(x.b)}${x.n}`).join(' + ')} ${s} (not sent)`); return; }
+    const now = piRef.current;
+    if (now?.sym !== s || now.last == null) { setFlash('Ticker changed — not sent'); return; }
+    await hot(legs.map(x => ({ b: x.b, body: { symbol: s, intent: 'peel', pct, n: x.n, price: now.last, smartAt: x.smartAt } })), `P${pct} ${s}…`);
   };
   /* A dragged order line (owner, 15 Dec 2026: "how do I move the stop on the phone? it doesnt drag"): the big chart's drag, plus
      a confirm sheet. The lines are the shown broker's; in TS+WB a moved stop also moves Webull's stop on that ticker and side. */
@@ -514,18 +554,21 @@ export default function PhoneApp() {
                     ? <a href={head.url} target="_blank" rel="noopener noreferrer" className="block border-t border-[var(--line)] pt-1.5 text-[12px] leading-[1.4] line-clamp-2"><span className="text-[var(--muted)]">{ago(head.publishedUtc)} · </span>{head.title}</a>
                     : <p className="border-t border-[var(--line)] pt-1.5 text-[12px] leading-[1.4] line-clamp-2"><span className="text-[var(--muted)]">{ago(head.publishedUtc)} · </span>{head.title}</p>)}
                 </div>}
-                <div className="sticky bottom-0 flex items-center gap-1.5 bg-[var(--bg)] px-3 pb-1.5 pt-1">
+                <div className="sticky bottom-0 flex items-center gap-1 bg-[var(--bg)] px-2 pb-1.5 pt-1">
                   {tradeOpen ? <>
                     <button onClick={() => pickBroker(tabB === 'ts' ? 'wb' : tabB === 'wb' ? 'both' : 'ts')} aria-label={`Trading at ${both ? 'TradeStation and Webull' : BROKER_NAME[broker]} — tap to switch`} title="TS → WB → TS+WB"
-                      className={`h-7 ${both ? 'w-14' : 'w-11'} shrink-0 rounded-md text-[11px] font-bold ${both ? 'bg-[var(--down)] text-white' : broker === 'wb' ? 'bg-[var(--warn)] text-black' : 'border border-[var(--line)] text-[var(--muted)]'}`}>{both ? 'TS+WB' : broker === 'wb' ? 'WB' : 'TS'}</button>
+                      className={`h-7 w-11 shrink-0 rounded-md px-0.5 ${both ? 'text-[10px]' : 'text-[11px]'} font-bold ${both ? 'bg-[var(--down)] text-white' : broker === 'wb' ? 'bg-[var(--warn)] text-black' : 'border border-[var(--line)] text-[var(--muted)]'}`}>{both ? 'TS+WB' : broker === 'wb' ? 'WB' : 'TS'}</button>
                     <input ref={qtyRef} inputMode="numeric" enterKeyHint="done" value={qty} onChange={e => setQty(e.target.value)} placeholder={both ? 'TS' : 'Qty'} aria-label={both ? 'TradeStation quantity' : 'Quantity'} style={{ height: 28, borderRadius: 6 }}
-                      className={`h-7 ${both ? 'w-11' : 'w-14'} shrink-0 rounded-md border border-[var(--line)] bg-[var(--raise)] px-1 text-center text-[12px] tabular-nums outline-none focus:border-[var(--accent)]`} />
+                      className={`h-7 ${both ? 'w-9' : 'w-14'} shrink-0 rounded-md border border-[var(--line)] bg-[var(--raise)] px-0.5 text-center text-[12px] tabular-nums outline-none focus:border-[var(--accent)]`} />
                     {both && <input inputMode="numeric" enterKeyHint="done" value={wbQty} onChange={e => setWbQty(e.target.value)} placeholder="WB" aria-label="Webull quantity" style={{ height: 28, borderRadius: 6 }}
-                      className="h-7 w-11 shrink-0 rounded-md border border-[var(--warn)] bg-[var(--raise)] px-1 text-center text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" />}
-                    <button onClick={() => fastTrade('buy')} className="h-7 flex-1 rounded-md bg-[var(--up)] text-[12px] font-semibold text-white">Buy</button>
-                    <button onClick={() => fastTrade('sell')} className="h-7 flex-1 rounded-md bg-[var(--down)] text-[12px] font-semibold text-white">Sell</button>
-                    <button onClick={fastStop} title="Set or tighten the stop (the big chart's Shift-P)" className="h-7 flex-1 rounded-md border border-[var(--warn)] text-[12px] font-semibold text-[var(--warn)]">Stop</button>
-                    <button onClick={fastFlat} title="Cancel this ticker's orders and close the position (the big chart's Shift-F)" className="h-7 flex-1 rounded-md bg-[var(--raise)] border border-[var(--line2)] text-[12px] font-semibold">Flatten</button>
+                      className="h-7 w-9 shrink-0 rounded-md border border-[var(--warn)] bg-[var(--raise)] px-0.5 text-center text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" />}
+                    <button onClick={() => fastTrade('buy')} className="h-7 min-w-0 flex-1 rounded-md bg-[var(--up)] text-[11px] font-semibold text-white">Buy</button>
+                    {/* Peel in place of Sell (owner, 19 Dec 2026): sell 25 / 50 / 75 % of the position, then the stop again for the rest. */}
+                    {[25, 50, 75].map(v => (
+                      <button key={v} onClick={() => fastPeel(v)} title={`Sell ${v}% of the position, then the stop again for the rest`} className="h-7 min-w-0 flex-1 rounded-md bg-[var(--down)] text-[11px] font-semibold text-white">P{v}</button>
+                    ))}
+                    <button onClick={fastStop} title="Set or tighten the stop (the big chart's Shift-P)" className="h-7 min-w-0 flex-1 rounded-md border border-[var(--warn)] text-[11px] font-semibold text-[var(--warn)]">Stop</button>
+                    <button onClick={fastFlat} title="Cancel this ticker's orders and close the position (the big chart's Shift-F)" className="h-7 min-w-0 flex-1 rounded-md bg-[var(--raise)] border border-[var(--line2)] text-[11px] font-semibold">Flat</button>
                   </> : <span className="flex-1 text-[11px] text-[var(--faint)]">Trade buttons hidden</span>}
                   <button onClick={() => setTradeOpen(!tradeOpen)} aria-label={tradeOpen ? 'Hide the trade buttons' : 'Show the trade buttons'} aria-expanded={tradeOpen}
                     className="h-7 w-8 shrink-0 grid place-items-center rounded-md bg-[var(--raise)] text-[12px] text-[var(--muted)]">{tradeOpen ? '▾' : '▴'}</button>

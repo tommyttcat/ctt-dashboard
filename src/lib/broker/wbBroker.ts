@@ -20,6 +20,7 @@
  */
 
 import { kv } from '@vercel/kv';
+import { PEEL_PCTS, peelQty } from './peel';
 import { randomUUID } from 'crypto';
 import { getMarketSession } from '@/lib/indicators/marketScorecard';
 import { limitFromLast, toAlpacaOrder, type OrderInput, type OrderSide } from '@/lib/alpaca';
@@ -285,10 +286,10 @@ export async function wbHotkey(b: Row): Promise<{ ok: boolean; message: string }
   const no = (message: string) => ({ ok: false, message });
   const sym = String(b.symbol ?? '').toUpperCase(), intent = String(b.intent);
   if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(sym)) return no('ticker looks wrong');
-  if (!['buy', 'sell', 'flatten', 'stop', 'sl', 'tp'].includes(intent)) return no('unknown hotkey');
+  if (!['buy', 'sell', 'flatten', 'stop', 'sl', 'tp', 'peel'].includes(intent)) return no('unknown hotkey');
   if (b.smart && intent !== 'sl') return no('a smart stop can only be a stop loss');
   const session = getMarketSession(), rth = session === 'Open';
-  if (session === 'Closed' && ['buy', 'sell', 'flatten'].includes(intent)) return no(CLOSED);
+  if (session === 'Closed' && ['buy', 'sell', 'flatten', 'peel'].includes(intent)) return no(CLOSED);
   try {
     const last = Number(b.price);
     const marketClose = intent === 'flatten' && rth;
@@ -311,6 +312,36 @@ export async function wbHotkey(b: Row): Promise<{ ok: boolean; message: string }
       if (rth) await one(wbOrder(sym, wb, left, { type: 'market', tif: 'DAY' }));
       else await one(wbOrder(sym, wb, left, { type: 'limit', limit: limitFromLast(last, side), tif: 'DAY', ext: true }));
       return { ok: true, message: `${TAG}Flatten ${sym}: ${side} ${left} ${rth ? 'at market' : `@ ${px(limitFromLast(last, side))} ext`}${cancelled}` };
+    }
+
+    /* Peel (lib/broker/peel): sell 25 / 50 / 75 % of the position, rounded, then the stop (and take profit) again for the shares
+       left at the same price; no stop before → the phone's Smart STP price (b.smartAt). Webull holds the shares for working exits,
+       so they are cancelled first: the rest is unprotected for the second between the cancel and the new stop. */
+    if (intent === 'peel') {
+      const pct = Number(b.pct), q = Math.abs(held);
+      if (!(PEEL_PCTS as readonly number[]).includes(pct)) return no('peel 25, 50 or 75 %');
+      if (!q) return no(`No ${sym} position`);
+      const n = peelQty(q, pct), left = q - n;
+      const exits = (await openOrders(sym)).filter(o => o.side === exitSide);
+      const sl = exits.find(o => o.type === 'stop' || o.type === 'stop_limit')?.stop ?? null, tp = exits.find(o => o.type === 'limit')?.limit ?? null;
+      const smartAt = r2(Number(b.smartAt)), stopAt = sl ?? (smartAt > 0 && (long ? smartAt < last : smartAt > last) ? offRound(smartAt, long ? 'long' : 'short') : null);
+      const protect = async (shares: number, at: number | null) => {
+        const slO = at != null ? wbOrder(sym, exitWb, shares, { type: 'stop', stop: at, tif: 'GTC' }, tp != null ? 'STOP_LOSS' : 'NORMAL') : null;
+        const tpO = tp != null ? wbOrder(sym, exitWb, shares, { type: 'limit', limit: tp, tif: 'GTC' }, slO ? 'STOP_PROFIT' : 'NORMAL') : null;
+        if (slO && tpO) await pair(tpO, slO); else if (slO || tpO) await one((slO ?? tpO) as Row);
+      };
+      await cancelAll(exits, sym);
+      const limit = rth ? null : limitFromLast(last, exitSide);
+      try {
+        await one(wbOrder(sym, exitWb, n, limit != null ? { type: 'limit', limit, tif: 'DAY', ext: true } : { type: 'market', tif: 'DAY' }));
+      } catch (e) {
+        const back = exits.length ? await protect(q, sl).then(() => ' · your stop is back as it was', () => ` · your exit orders were cancelled, so ${sym} has NO stop now`) : '';
+        return no(`Peel failed: ${(e as Error).message}${back}`);
+      }
+      const how = `${long ? 'sold' : 'covered'} ${n} ${sym} ${limit != null ? `@ ${px(limit)} ext` : 'at market'}`;
+      if (!left) return { ok: true, message: `${TAG}Peel ${pct}%: ${how} (the whole position)` };
+      try { await protect(left, stopAt); } catch (e) { return no(`Peeled: ${how}, but the new stop failed: ${(e as Error).message} · ${left} ${sym} have NO stop now`); }
+      return { ok: true, message: `${TAG}Peel ${pct}%: ${how} · ${stopAt != null ? `stop ${left} @ ${px(stopAt)}` : `${left} left, no stop`}${rth ? '' : ' · stop works from the open'}` };
     }
 
     const exit = intent === 'sl' || intent === 'tp' ? intent : intent === 'stop' && held ? 'sl' : null;
