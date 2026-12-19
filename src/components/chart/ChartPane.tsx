@@ -688,7 +688,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     loadChipImbalance().then(d => { if (!stale && d) setImbDoc(d); });
     return () => { stale = true; };
   }, [wantImb, imbDoc]);
-  const mkmTf = useMkm(toggles.vpci && !fixture && (!phone || marketSym), TF_MIN[tf]);
+  const mkmTf = useMkm(toggles.vpci && !fixture, TF_MIN[tf]);   // the phone too, now that it shows the Day Trader set (19 Dec 2026)
   const shownCells = useMemo(() => {
     if (!vpciOut) return [];
     // No EM cell (owner, 14 Dec 2026: "maybe just have the lines on the chart"); the EM+ / EM− lines stay.

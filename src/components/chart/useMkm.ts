@@ -7,8 +7,8 @@
  * sessions, 3 / 5 / 15-minute bars. A 45m, 65m, daily or weekly chart reads 15-minute bars — too few of its own.
  *
  * Cost: one request a minute for the whole page while a chart with VPCI is open and the tab is visible: today's samples (1 KV
- * LRANGE, browser-cached 30 s); past sessions once (browser-cached a day). Owner only, flat in subscribers. The phone asks only on
- * QQQ: its other profile has no MKM. */
+ * LRANGE, browser-cached 30 s); past sessions once (browser-cached a day). Owner only, flat in subscribers. The phone asks on every
+ * ticker since 19 Dec 2026 (it shows the full Day Trader set, MKM included). */
 
 import { useMemo, useSyncExternalStore } from 'react';
 import { poll, pollMs } from '@/lib/poll';

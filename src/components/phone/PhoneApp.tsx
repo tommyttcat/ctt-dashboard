@@ -52,8 +52,9 @@ const TABS: [Tab, string, React.ReactNode][] = [
   ['alerts', 'Alerts', <path key="e" d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20h4" />],
 ];
 const TFS: Tf[] = ['3m', '5m', '15m', '45m', '65m', 'D', 'W'];
-/* VPCI's Day Trader Mobile profile (CTT_VPCI_V12.3.pine): the same signals as Day Trader, these readings only. */
-const VPCI_KEYS = ['CHG%', 'VTR', 'RVOL', '$VOL', 'CNF', 'MST', 'RHY'];
+/* VPCI's full Day Trader profile, as on the desktop strip, on two rows of 6 (owner, 19 Dec 2026: "yes, two rows with MKM";
+   was Day Trader Mobile's 7). */
+const VPCI_KEYS = ['CHG%', 'VTR', 'MF', 'RVOL', 'VOL', '$VOL', 'CNF', 'TRD', 'VM', 'MST', 'RHY', 'MKM'];
 const TOGGLES: Toggles = { clouds: true, or: true, rmve: false, rmv: false, brief: false, vol: true, bdrd: true, vpci: true, gaps: true, amd: true, bounce: true, closeBreak: true, imbLean: true };
 /* The indicators on the owner's desktop SOXL 3m chart (owner, 4 Dec 2026: "the indicators on soxl I want on the cell"): the
    phone's set until the desktop saves one (api/admin/chart/phone-setup). */
@@ -527,7 +528,7 @@ export default function PhoneApp() {
             </div>
             {!full && (
               <div className={`shrink-0 max-h-[46%] ${scroll} border-t border-[var(--line)]`}>
-                <div className="grid justify-between gap-x-0.5 bg-[var(--raise)] px-1 pt-1.5 pb-1 text-center tabular-nums" style={{ gridTemplateColumns: `repeat(${vpciKeys.length}, auto)` }}>   {/* columns sized to their text, so a ninth (EM on QQQ) still fits */}
+                <div className="grid justify-between gap-x-0.5 gap-y-1 bg-[var(--raise)] px-1 pt-1.5 pb-1 text-center tabular-nums" style={{ gridTemplateColumns: isMarketSym(sym) ? `repeat(${vpciKeys.length}, auto)` : 'repeat(6, minmax(0, 1fr))' }}>   {/* market tickers: one row sized to its text (a ninth, EM, still fits); others: two even rows of 6 */}
                   {vpciKeys.map(k => { const c = cells.find(x => x.key === k); return (
                     <div key={k} className="min-w-0">   {/* no tap explainer (owner, 15 Dec 2026: "I dont need to see that data") */}
                       <div className="text-[9px] uppercase tracking-[0.04em] text-[var(--muted)]">{k}</div>
