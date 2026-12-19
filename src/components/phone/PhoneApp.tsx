@@ -62,7 +62,12 @@ const TABS: [Tab, string, React.ReactNode][] = [
 const TFS: Tf[] = ['3m', '5m', '15m', '45m', '65m', 'D', 'W'];
 /* VPCI's full Day Trader profile, as on the desktop strip, on two rows of 6 (owner, 19 Dec 2026: "yes, two rows with MKM";
    was Day Trader Mobile's 7). */
-const VPCI_KEYS = ['CHG%', 'VTR', 'MF', 'RVOL', 'VOL', '$VOL', 'CNF', 'TRD', 'VM', 'MST', 'RHY', 'MKM'];
+/* One row of 10 in the owner's order, TRD and VM dropped (owner, 19 Dec 2026: "ditch TRD and VM. try and fit it in one row but have it ordered like this"). */
+const VPCI_KEYS = ['CHG%', 'VTR', 'MF', 'MKM', 'RVOL', 'VOL', '$VOL', 'CNF', 'MST', 'RHY'];
+/* Widths that fit the longest real values at 375 pt: "-12.34%" 42 px, "234.8M" 38 px, the rest 30 px or less. */
+const VPCI_FR: Record<string, number> = { 'CHG%': 1.33, VOL: 1.2, '$VOL': 0.97 };
+/* VOL and $VOL to one decimal on the phone ("234.82M" → "234.8M"; owner, 19 Dec 2026). */
+const oneDp = (k: string, t: string) => (k === 'VOL' || k === '$VOL') ? t.replace(/^(\d+\.\d+)([KMB])$/, (_, n: string, u: string) => `${Number(n).toFixed(1)}${u}`) : t;
 const TOGGLES: Toggles = { clouds: true, or: true, rmve: false, rmv: false, brief: false, vol: true, bdrd: true, vpci: true, gaps: true, amd: true, bounce: true, closeBreak: true, imbLean: true };
 /* The indicators on the owner's desktop SOXL 3m chart (owner, 4 Dec 2026: "the indicators on soxl I want on the cell"): the
    phone's set until the desktop saves one (api/admin/chart/phone-setup). */
@@ -548,11 +553,11 @@ export default function PhoneApp() {
             </div>
             {!full && (
               <div className={`shrink-0 max-h-[46%] ${scroll} border-t border-[var(--line)]`}>
-                <div className="grid justify-between gap-x-0.5 gap-y-1 bg-[var(--raise)] px-1 pt-1.5 pb-1 text-center tabular-nums" style={{ gridTemplateColumns: isMarketSym(sym) ? `repeat(${vpciKeys.length}, auto)` : 'repeat(6, minmax(0, 1fr))' }}>   {/* market tickers: one row sized to its text (a ninth, EM, still fits); others: two even rows of 6 */}
+                <div className="grid justify-between gap-x-0.5 gap-y-1 bg-[var(--raise)] px-1 pt-1.5 pb-1 text-center tabular-nums" style={{ gridTemplateColumns: isMarketSym(sym) ? `repeat(${vpciKeys.length}, auto)` : vpciKeys.map(k => `minmax(0, ${VPCI_FR[k] ?? 1}fr)`).join(' ') }}>   {/* market tickers: one row sized to its text (a ninth, EM, still fits); others: two even rows of 6 */}
                   {vpciKeys.map(k => { const c = cells.find(x => x.key === k); return (
                     <div key={k} className="min-w-0">   {/* no tap explainer (owner, 15 Dec 2026: "I dont need to see that data") */}
-                      <div className="text-[9px] uppercase tracking-[0.04em] text-[var(--muted)]">{k}</div>
-                      <div className="truncate text-[12px] font-light" style={{ color: c ? VPCI_TONE_COLOR[c.tone] : 'var(--faint)' }}>{c?.text ?? '—'}</div>
+                      <div className={`${isMarketSym(sym) ? 'text-[9px] tracking-[0.04em]' : 'text-[8px] tracking-[0.02em]'} uppercase text-[var(--muted)]`}>{k}</div>
+                      <div className={`truncate ${isMarketSym(sym) ? 'text-[12px]' : 'text-[11px] tracking-[-0.02em]'} font-light`} style={{ color: c ? VPCI_TONE_COLOR[c.tone] : 'var(--faint)' }}>{c ? oneDp(k, c.text) : '—'}</div>
                     </div>
                   ); })}
                 </div>
