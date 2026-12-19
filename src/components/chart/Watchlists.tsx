@@ -549,7 +549,9 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
   /* Default order (owner, 14 Dec 2026: "default sorting should be CHG% hi to low"; was highest dollar volume first): biggest %
      gainers on top in every list — except Top Movers · Losers, which opens with the heaviest red first. */
   // Favorites keep the dragged order once there is one (owner, 15 Dec 2026); a column click still sorts.
-  const defaultSort = (label: string): Sort => (label === FAV && favOrder?.length ? null : label === 'Top Movers · Losers' ? { key: 'chg', dir: 1 } : { key: 'chg', dir: -1 });
+  /* $Vol lists sort by $Vol high to low (owner, 19 Dec 2026: "$Vol on both phone and desktop should be sorted by $VOl by default"). */
+  const defaultSort = (label: string): Sort => (label === FAV && favOrder?.length ? null : label === 'Top Movers · Losers' ? { key: 'chg', dir: 1 }
+    : label.startsWith('$Vol') ? { key: 'dvol', dir: -1 } : { key: 'chg', dir: -1 });
   const [sorts, setSorts] = useState<Record<string, Sort>>({});
   /* Colour filter per list (owner, 1 Dec 2026): click the green / yellow / red count in a list's header
      to show only those rows; click it again for all. Remembered in this browser. */

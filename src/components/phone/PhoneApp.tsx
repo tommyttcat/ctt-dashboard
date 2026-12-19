@@ -584,7 +584,7 @@ export default function PhoneApp() {
           <div className={`${screen('news')} ${scroll}`}>
             {tab === 'news' && (fixture
               ? <p className="p-8 text-center text-[var(--muted)]">News (live data only — not in sample mode).</p>
-              : <div className="p-3"><ChartPickCtx.Provider value={go}><WatchlistProvider><ActiveChartProvider><NewsFeed embedded /></ActiveChartProvider></WatchlistProvider></ChartPickCtx.Provider></div>)}
+              : <div className="p-3"><ChartPickCtx.Provider value={go}><WatchlistProvider><ActiveChartProvider><NewsFeed embedded compact /></ActiveChartProvider></WatchlistProvider></ChartPickCtx.Provider></div>)}
           </div>
 
           {/* ---- Trades ---- */}

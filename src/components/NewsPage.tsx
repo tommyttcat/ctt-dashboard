@@ -162,9 +162,15 @@ const shortName = (n: string) => n
   .replace(/,?\s+(Inc\.?|Corp\.?|N\.V\.|Ltd\.?)\s*$/i, '')
   .trim();
 
+/* The phone's News tab (owner, 19 Dec 2026: "news on the phone needs better formatting. I dont need to see the companies name"):
+   no company names, tighter cards, smaller type. The desktop News tab (embedded) is unchanged. */
+const CompactCtx = React.createContext(false);
+
 type Ticker = { t: string; tier?: EdgeTier | null; cnf?: number | null; name?: string | null; move?: number | null };
 
 function TickerRow({ tickers, showName }: { tickers: Ticker[]; showName?: boolean }) {
+  const compact = React.useContext(CompactCtx);
+  const nameOn = showName && !compact;
   const MAX = 4;
   const shown = tickers.slice(0, MAX);
   const more = tickers.length - shown.length;
@@ -176,7 +182,7 @@ function TickerRow({ tickers, showName }: { tickers: Ticker[]; showName?: boolea
           <TickerChartHover symbol={k.t}>
             <span className={chipCls(k.cnf, k.tier)} aria-label={k.name || k.t}>{k.t}</span>
           </TickerChartHover>
-          {i === 0 && showName && k.name && (
+          {i === 0 && nameOn && k.name && (
             <span className="text-slate-300 truncate max-w-[180px]">{shortName(k.name)}</span>
           )}
           {/* The lead name's move is already the big number top right. */}
@@ -227,22 +233,23 @@ function NewsCard({ tag, tagHint, headline, summary, url, move, flags, tickers, 
   /** The lead name's tier on its own scan — tints the card like every scan table. */
   tier?: EdgeTier | null;
 }) {
+  const compact = React.useContext(CompactCtx);
   const head = (
-    <p className="text-[15px] leading-[1.45] font-semibold text-slate-100 break-words group-hover/hl:text-cyan-300 transition-colors">
+    <p className={`${compact ? 'text-[14px] leading-[1.35]' : 'text-[15px] leading-[1.45]'} font-semibold text-slate-100 break-words group-hover/hl:text-cyan-300 transition-colors`}>
       {headline}
     </p>
   );
   /* The ticker is the first thing you see: names and the move on top, the
      headline under them, and the kind of story + source as small print. */
   return (
-    <article className={`bg-[#111827] border border-[#1e293b] border-l-4 rounded-2xl p-4 flex flex-col gap-2.5 min-w-0 ${tier ? TIER_EDGE[tier] : 'border-l-[#1e293b]'}`}>
+    <article className={`bg-[#111827] border border-[#1e293b] border-l-4 ${compact ? 'rounded-xl px-3 py-2.5 gap-1.5' : 'rounded-2xl p-4 gap-2.5'} flex flex-col min-w-0 ${tier ? TIER_EDGE[tier] : 'border-l-[#1e293b]'}`}>
       {/* The name and the day's move on top; how busy it is sits under the move, so the
           footer is left with only the story's kind, source and age (27 Oct 2026). */}
       <div className="flex items-start gap-2">
         <div className="flex-1 min-w-0"><TickerRow tickers={tickers} showName={showName} /></div>
         {(move != null || stats?.rvol != null) && (
           <div className="shrink-0 flex flex-col items-end gap-1">
-            {move != null && <span className={`text-[16px] font-bold tabular-nums leading-none ${moveCls(move)}`}>{fmtMove(move)}</span>}
+            {move != null && <span className={`${compact ? 'text-[14px]' : 'text-[16px]'} font-bold tabular-nums leading-none ${moveCls(move)}`}>{fmtMove(move)}</span>}
             <span className="text-[11px]"><Stats s={stats} /></span>
           </div>
         )}
@@ -252,8 +259,8 @@ function NewsCard({ tag, tagHint, headline, summary, url, move, flags, tickers, 
           {head}
         </a>
       ) : head}
-      {summary && <p className="text-[13px] leading-[1.55] text-slate-300 line-clamp-3 -mt-1">{summary}</p>}
-      <div className="mt-auto flex items-center gap-x-2 gap-y-1 flex-wrap text-[11px] text-slate-500 border-t border-[#1e293b] pt-2">
+      {summary && <p className={compact ? 'text-[12px] leading-[1.45] text-slate-400 line-clamp-2 -mt-0.5' : 'text-[13px] leading-[1.55] text-slate-300 line-clamp-3 -mt-1'}>{summary}</p>}
+      <div className={`mt-auto flex items-center gap-x-2 gap-y-1 flex-wrap ${compact ? 'text-[10px] pt-1.5' : 'text-[11px] pt-2'} text-slate-500 border-t border-[#1e293b]`}>
         {tag !== 'general' && <TagPill tag={tag} hint={tagHint} small />}
         {flags}
         {meta && <span className={stale ? 'text-amber-400/80' : undefined}>{meta}</span>}
@@ -360,15 +367,16 @@ function Section({ title, count, info, controls, children }: {
 /* Two columns, filled left-to-right; the two cards in a row share a height, but a row is only as
    tall as its own longer headline (auto-rows-fr made every row the page's tallest card, leaving
    one-line headlines in half-empty boxes — 27 Oct 2026). One column on a phone. */
-const Grid = ({ children }: { children: React.ReactNode }) => (
-  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 [&>*]:h-full">{children}</div>
-);
+const Grid = ({ children }: { children: React.ReactNode }) => {
+  const compact = React.useContext(CompactCtx);
+  return <div className={`grid grid-cols-1 ${compact ? 'gap-2' : 'md:grid-cols-2 gap-3.5'} [&>*]:h-full`}>{children}</div>;
+};
 
 const Note = ({ children }: { children: React.ReactNode }) => (
   <p className="text-[12px] text-slate-500 bg-[#111827] border border-[#1e293b] rounded-2xl px-4 py-3.5">{children}</p>
 );
 
-export default function NewsPage({ embedded = false }: { embedded?: boolean } = {}) {
+export default function NewsPage({ embedded = false, compact = false }: { embedded?: boolean; compact?: boolean } = {}) {
   const [pool, setPool] = React.useState<PoolItem[]>([]);
   const [stats, setStats] = React.useState<Record<string, StatRow>>({});
   const [poolCount, setPoolCount] = React.useState(0);
@@ -471,13 +479,13 @@ export default function NewsPage({ embedded = false }: { embedded?: boolean } = 
 
   /* The feed itself — the CTT chart's Dash tab shows it under the scorecard (owner, 1 Dec 2026). */
   const body = (
-              <div className={embedded ? 'news-v2 space-y-6' : 'px-4 md:px-10 py-6 space-y-6'}>
+              <div className={embedded ? `news-v2 ${compact ? 'space-y-4' : 'space-y-6'}` : 'px-4 md:px-10 py-6 space-y-6'}>
 
                 <div>
-                  <h1 className="text-[22px] font-bold text-slate-100 tracking-[-0.01em]">Today&apos;s news</h1>
-                  <p className="text-[12px] text-slate-500 mt-1">
+                  <h1 className={`${compact ? 'text-[17px]' : 'text-[22px]'} font-bold text-slate-100 tracking-[-0.01em]`}>Today&apos;s news</h1>
+                  {!compact && <p className="text-[12px] text-slate-500 mt-1">
                     Headlines on the names in your scans, plus the wider market wire · open a headline to read the article
-                  </p>
+                  </p>}
                 </div>
 
                 {/* No summary box — the page opens on the news itself. Only a
@@ -655,7 +663,7 @@ export default function NewsPage({ embedded = false }: { embedded?: boolean } = 
                 </div>
               </div>
   );
-  if (embedded) return body;
+  if (embedded) return compact ? <CompactCtx.Provider value>{body}</CompactCtx.Provider> : body;
 
   return (
     <div className="news-v2 min-h-screen bg-[#05080f] text-slate-300 font-sans md:py-10 flex justify-center">
