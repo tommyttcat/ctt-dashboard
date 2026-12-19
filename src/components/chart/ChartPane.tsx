@@ -330,6 +330,8 @@ export interface PaneProps {
   toggles: Toggles; studies: StudyInst[]; setStudies: React.Dispatch<React.SetStateAction<StudyInst[]>>;
   /** The CTT indicators' own colours on this chart (lib/chart/look). */ look?: Looks;
   onEditStudy: (uid: string) => void; onOpenIndicators: () => void;
+  /** Phone: drop this ticker's phone-only indicator edits. */
+  onResetStudies?: () => void;
   /** The EMA Clouds row's settings and its × (not on the phone). */
   onEditClouds?: () => void; onRemoveClouds?: () => void;
   chartType: ChartType; scaleMode: ScaleMode; autoScale: boolean; ext: boolean;
@@ -358,7 +360,7 @@ export interface PaneProps {
 
 const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, ref) {
   const {
-    id, sym, tf, active, multi, onActivate, onTfChange, onInfo, report, toggles, studies, setStudies, onEditStudy, onOpenIndicators, onEditClouds, onRemoveClouds, look = NO_LOOK,
+    id, sym, tf, active, multi, onActivate, onTfChange, onInfo, report, toggles, studies, setStudies, onEditStudy, onOpenIndicators, onResetStudies, onEditClouds, onRemoveClouds, look = NO_LOOK,
     chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, moveAlert, delAlert, placeStop, moveOrder, tradeAction, brief,
     compares: comparesAll, setCompares, bus, syncCross, phone = false, drawEdit = false,
   } = props;
@@ -2383,7 +2385,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
                 className="group pointer-events-auto flex items-center gap-2 h-[20px] w-fit pr-1 rounded hover:bg-[var(--panel)]/80">
                 <span className={st.hidden ? 'text-[var(--faint)] line-through' : 'text-[var(--muted)]'}>{instLabel(st)}</span>
                 {lastValues(st, out, idx).map((v, i) => <span key={i} style={{ color: v.color }}>{fmt(v.v)}</span>)}
-                <span className="hidden group-hover:flex items-center gap-0.5 ml-1">
+                <span className={`${phone ? 'flex' : 'hidden group-hover:flex'} items-center gap-0.5 ml-1`}>
                   <LegendBtn label={st.hidden ? 'Show' : 'Hide'} onClick={() => setStudies(x => x.map(y => (y.uid === st.uid ? { ...y, hidden: !y.hidden } : y)))}><IconEye /></LegendBtn>
                   <LegendBtn label="Settings" onClick={() => onEditStudy(st.uid)}><IconGear /></LegendBtn>
                   <LegendBtn label="Remove" onClick={() => setStudies(x => x.filter(y => y.uid !== st.uid))}><IconX /></LegendBtn>
@@ -2391,6 +2393,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
               </div>
             );
           })}
+          {/* The phone's own edits for this ticker: back to the desktop's set. */}
+          {legendOpen && onResetStudies && (
+            <button onClick={onResetStudies} className="pointer-events-auto h-[20px] text-[var(--accent)]">Reset to the desktop&apos;s indicators</button>
+          )}
           {hover.marks.map((m, i) => (
             <div key={i} className="mt-1 max-w-[420px] whitespace-normal rounded-md px-2 py-1 bg-[var(--panel)]/90 border border-[var(--line)] text-[var(--text)]">{m}</div>
           ))}

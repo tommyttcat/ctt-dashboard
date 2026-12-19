@@ -13,6 +13,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExtern
 import { useTheme } from '@/components/ThemeProvider';
 import ChartPane, { IconSearch, PALETTE, createPaneBus, fmt, tfOf, type PaneInfo, type Tf, type Toggles, type Tool } from '@/components/chart/ChartPane';
 import type { StudyInst } from '@/components/chart/studiesUi';
+import { SettingsDialog } from '@/components/chart/studiesUi';
 import type { Looks } from '@/lib/chart/look';
 import { FlagIcon, FlagMenu, useFavorites } from '@/components/chart/favorites';
 import Watchlists, { CardsHarvester } from '@/components/chart/Watchlists';
@@ -123,15 +124,31 @@ export default function PhoneApp() {
     return () => document.removeEventListener('visibilitychange', vis);
   }, [ready, fixture]);
   /* The desktop chart showing this ticker (same timeframe first); else one on this timeframe; else the first; else the built-in set. */
-  const setup = useMemo(() => {
-    const u = sym.toUpperCase();
-    return sets.find(x => x.sym === u && x.tf === tf) ?? sets.find(x => x.sym === u) ?? sets.find(x => x.tf === tf) ?? sets[0]
+  /* A ticker with no desktop chart of its own takes a STOCK chart's set (owner, 19 Dec 2026: ANT 3m fell back to the QQQ 45m set,
+     a lone 21 EMA, "where are the 10 and 50 ema along with VWAP?"): same timeframe first, then an intraday one, then any. */
+  const base = useMemo(() => {
+    const u = sym.toUpperCase(), stock = sets.filter(x => !isMarketSym(x.sym)), intraday = (x: Setup) => x.tf !== 'D' && x.tf !== 'W';
+    return sets.find(x => x.sym === u && x.tf === tf) ?? sets.find(x => x.sym === u)
+      ?? (isMarketSym(u) ? sets.find(x => x.tf === tf) : stock.find(x => x.tf === tf) ?? stock.find(intraday) ?? stock[0]) ?? sets[0]
       ?? { studies: PHONE_STUDIES, look: PHONE_LOOK, toggles: TOGGLES };
   }, [sets, sym, tf]);
+  /* Indicators edited on the phone (owner, 19 Dec 2026: "I cant edit indicators on the phone"): kept on this phone, per ticker,
+     over the desktop's set (localStorage, no server writes). Remove them all to go back to the desktop's. */
+  const [mine, setMine] = useState<Record<string, { studies: StudyInst[]; look?: Looks }>>({});
+  const setup = useMemo(() => { const o = mine[sym.toUpperCase()]; return o ? { ...base, studies: o.studies } : base; }, [base, mine, sym]);
+  const setPhoneStudies = useCallback((v: StudyInst[] | ((s: StudyInst[]) => StudyInst[])) => setMine(m => {
+    const u = sym.toUpperCase(), cur = m[u]?.studies ?? base.studies, next = typeof v === 'function' ? v(cur) : v;
+    const out = { ...m, [u]: { studies: next } };
+    try { localStorage.setItem('ctt_phone_studies_v1', JSON.stringify(out)); } catch { /* storage off */ }
+    return out;
+  }), [sym, base]);
+  const resetPhoneStudies = useCallback(() => setMine(m => { const out = { ...m }; delete out[sym.toUpperCase()]; try { localStorage.setItem('ctt_phone_studies_v1', JSON.stringify(out)); } catch { /* storage off */ } return out; }), [sym]);
+  const [editingStudy, setEditingStudy] = useState<string | null>(null);
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     setFixture(process.env.NODE_ENV === 'development' && q.get('fixture') === '1');
     setQtyRaw(getQty());
+    try { setMine(JSON.parse(localStorage.getItem('ctt_phone_studies_v1') || '{}')); } catch { /* storage off */ }
     const t = read('ctt_phone_tab', 'market') as Tab, s = (q.get('s') || read('ctt_phone_sym', 'SPY')).toUpperCase(), f = tfOf(read('ctt_phone_tf', '5m'));
     if (TABS.some(x => x[0] === t)) setTabRaw(t);
     if (SYM.test(s)) setSymRaw(s);
@@ -456,6 +473,10 @@ export default function PhoneApp() {
       onClickCapture={e => { const r = (e.target as HTMLElement).closest<HTMLElement>('[data-wl-row]'); if (r) at.current = { list: r.dataset.wlList ?? '', t: r.dataset.wlRow! }; }}>
       <AlertToasts hits={alertHits.hits} dismiss={alertHits.dismiss} onPick={go} phone />
       <CloseBreakToast note={closeBreak.note} dismiss={closeBreak.dismiss} onPick={go} phone />
+      {(() => { const inst = editingStudy ? setup.studies.find(x => x.uid === editingStudy) : null; return inst ? (
+        <SettingsDialog key={inst.uid} inst={inst} onClose={() => setEditingStudy(null)}
+          onSave={(inputs, look) => { setPhoneStudies(st => st.map(x => (x.uid === inst.uid ? { ...x, inputs, look } : x))); setEditingStudy(null); }} />
+      ) : null; })()}
       <style>{`
         .ctt-phone{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
         .ctt-phone [data-wl-row]{height:40px;font-size:12.5px}
@@ -546,7 +567,8 @@ export default function PhoneApp() {
             <div className="flex min-h-[200px] flex-1 flex-col">
               <ChartPane id="phone" sym={sym} tf={tf} active multi={false} phone
                 onActivate={noop} onTfChange={(_, t) => setTf(t)} onInfo={setInfo}
-                toggles={setup.toggles} studies={setup.studies} look={setup.look} setStudies={noop} onEditStudy={noop} onOpenIndicators={noop}
+                toggles={setup.toggles} studies={setup.studies} look={setup.look} setStudies={setPhoneStudies} onEditStudy={setEditingStudy} onOpenIndicators={noop}
+                onResetStudies={mine[sym.toUpperCase()] ? resetPhoneStudies : undefined}
                 chartType="candles" scaleMode="normal" autoScale ext magnet={false} drawHidden={false} tool={drawTool} setTool={setDrawTool} drawEdit={drawOn}
                 pal={pal} light={theme === 'light'} fixture={fixture} alerts={alerts} addAlert={addAlertFor} delAlert={delAlert} brief={null}
                 compares={NONE} setCompares={noop} bus={bus} syncCross={false} moveOrder={moveOrder} />
