@@ -18,7 +18,10 @@ import { FlagIcon, FlagMenu, useFavorites } from '@/components/chart/favorites';
 import Watchlists, { CardsHarvester } from '@/components/chart/Watchlists';
 import BreadthPane from '@/components/chart/BreadthPane';
 import RipsterBreadth from '@/components/chart/RipsterBreadth';
-import PhoneNews from './PhoneNews';
+import dynamic from 'next/dynamic';
+import { ActiveChartProvider, ChartPickCtx } from '@/components/TickerChartHover';
+import { WatchlistProvider } from '@/components/WatchlistContext';
+import { usePadSquawk } from '@/components/chart/SquawkControls';
 import TradePanel, { rthNow } from '@/components/chart/TradePanel';
 import { getAcct, subscribeBroker, type BrokerState } from '@/lib/chart/brokerBus';
 import { BROKER_NAME, bq, brokerFetch, getBroker, getTabBroker, hotTargets, isTabBroker, readAccount, serverTabBroker, setTabBroker, subscribeBroker as subscribeBrokerPick, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
@@ -42,6 +45,10 @@ import { ConfirmHost, ask } from './confirm';
 /** Wall clock for order bookkeeping in event handlers (kept out of render by name for the React compiler's purity check). */
 const clockMs = () => Date.now();
 type Tab = 'market' | 'favs' | 'movers' | 'chart' | 'news' | 'trades' | 'alerts';
+/* News = the desktop News tab's feed (owner, 19 Dec 2026: "news on the phone should match news on the Desktop"): mounted only while
+   the tab shows, fetched when it opens (the same edge-cached routes as /news, flat in users). Replaces the phone's own two lists. */
+const NewsFeed = dynamic(() => import('@/components/NewsPage'), { ssr: false });
+
 // Tab order (owner, 19 Dec 2026): Chart, Favorites, Market, Movers, News, Alerts, Trades.
 const TABS: [Tab, string, React.ReactNode][] = [
   ['chart', 'Chart', <path key="c" d="M7 4v3m0 8v5M5 7h4v8H5zM17 3v4m0 6v6M15 7h4v6h-4z" />],
@@ -138,6 +145,8 @@ export default function PhoneApp() {
   const full = land && tab === 'chart';   // phone on its side: the chart fills the screen
 
   const [flash, setFlash] = useState<string | null>(null);
+  /* Squawk from the Mac's TapeDeck over the same Wi-Fi (components/chart/squawkRelay), held here so it plays on every tab. */
+  const squawk = usePadSquawk(m => setFlash(m));
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), 3500); return () => clearTimeout(t); }, [flash]);
   /* Order results (owner, 19 Dec 2026: "the messaging after orders placed are too slow and take up valuable realestate … show TS
      check mark / WB checkmark in green"): one small strip at the top, "TS ✓ · WB ✓", gone in 1.5 s; a refusal stays 4 s with its
@@ -483,6 +492,15 @@ export default function PhoneApp() {
                 )}
                 {find == null && <>
                   <button onClick={() => setFlagOpen(v => !v)} aria-expanded={flagOpen} aria-label={`Lists for ${sym}`} className={`flex h-11 min-w-8 items-center justify-center gap-1 px-1 text-[17px] ${favs.includes(sym) ? 'text-[var(--warn)]' : 'text-[var(--faint)]'}`}>{favs.includes(sym) ? '★' : flags[sym] ? null : '☆'}{flags[sym] && <FlagIcon f={flags[sym]} size={13} />}</button>
+                  {squawk.touch && (
+                    <button onClick={squawk.tap} aria-pressed={squawk.playing} aria-label={squawk.asking ? 'Squawk connecting' : squawk.playing ? 'Stop the squawk' : 'Play the squawk from your Mac'}
+                      title="Plays the squawk from your Mac’s TapeDeck (same Wi-Fi)"
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${squawk.playing ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)]'} ${squawk.asking ? 'animate-pulse' : ''}`}>
+                      <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M4 10v4h4l5 4V6L8 10z" />{squawk.playing && <path d="M16 9a4 4 0 010 6M18.5 6.5a7.5 7.5 0 010 11" />}
+                      </svg>
+                    </button>
+                  )}
                   <span className="ml-auto text-[16px] font-medium tabular-nums">{fmt(pi?.last)}</span>
                   {pi?.chg != null && <span className="ml-1.5 text-[13px] font-semibold tabular-nums" style={{ color: up ? 'var(--up)' : 'var(--down)' }}>{pi.chg >= 0 ? '+' : ''}{pi.chg.toFixed(2)}%</span>}
                 </>}
@@ -564,7 +582,9 @@ export default function PhoneApp() {
 
           {/* ---- News ---- */}
           <div className={`${screen('news')} ${scroll}`}>
-            <PhoneNews sym={sym} active={tab === 'news'} fixture={fixture} onPick={go} />
+            {tab === 'news' && (fixture
+              ? <p className="p-8 text-center text-[var(--muted)]">News (live data only — not in sample mode).</p>
+              : <div className="p-3"><ChartPickCtx.Provider value={go}><WatchlistProvider><ActiveChartProvider><NewsFeed embedded /></ActiveChartProvider></WatchlistProvider></ChartPickCtx.Provider></div>)}
           </div>
 
           {/* ---- Trades ---- */}

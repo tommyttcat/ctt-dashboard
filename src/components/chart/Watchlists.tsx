@@ -33,6 +33,7 @@ import { MarketDataProvider } from '@/components/MarketDataContext';
 
 const MarketSummary = dynamic(() => import('@/components/MarketSummary'), { ssr: false });
 const Scorecard = dynamic(() => import('@/components/Scorecard'), { ssr: false });
+const RipsterBreadth = dynamic(() => import('./RipsterBreadth'), { ssr: false });
 /* The Scanners page's tables, so every scan is a watchlist too (owner, 1 Dec 2026). HRS and 100-Bagger left out (owner). */
 const SCANS = [
   dynamic(() => import('@/components/StocksInPlay'), { ssr: false }), dynamic(() => import('@/components/DailySetups'), { ssr: false }),
@@ -227,7 +228,7 @@ function saveMarketForWidget(st: ScoreTiles, m: Market | null) {
 /** Market Momentum (the scorecard's Highs/Lows Trend, McClellan on new highs vs lows) and the chop
  *  filter (the CHOP composite with its trend / chop bands), exactly as the dashboard scorecard reads
  *  them (lib/cardsBus 'market', published by components/Scorecard). */
-function MarketCard({ fixture }: { fixture: boolean }) {
+function MarketCard({ fixture, phone = false }: { fixture: boolean; phone?: boolean }) {
   const [m, setM] = useState<Market | null>(fixture ? FIXTURE_MARKET : null);
   useEffect(() => { if (fixture) { setM(FIXTURE_MARKET); return; } return subscribeData<Market>('market', setM); }, [fixture]);
   /* The scorecard's tiles and breadth bars, compact (owner, 1 Dec 2026), from components/MacroScorecardPanel. */
@@ -295,6 +296,9 @@ function MarketCard({ fixture }: { fixture: boolean }) {
       {!m ? <p className="text-[var(--muted)]">Loading the scorecard…</p> : (
         <div className="space-y-3">
           {/* Market momentum (MKM) row removed (owner, 1 Dec 2026): its TradingView history is gone, so it read "—". */}
+          {/* Ripster's today chart above Chop on the desktop (owner, 19 Dec 2026: "move it above Chop on the top right panel");
+              the phone keeps it at the top of its Market tab. */}
+          {!phone && <RipsterBreadth fixture={fixture} bare />}
           <InfoDot block content={<div className="whitespace-pre-line">{m.tip || 'Choppiness composite'}</div>}>
             <div className="flex items-baseline gap-2">
               <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--faint)] w-[86px]">Chop</span>
@@ -1122,7 +1126,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
           under 30% of the column, it scrolls with the rest until Sectors is collapsed. */}
       <div ref={topRef} className={phone && show !== 'market' ? 'hidden' : phone ? 'px-2 pt-3' : `px-3 pt-3 pb-px bg-[var(--panel)] ${stuck ? 'sticky top-0 z-[9] shadow-[0_8px_12px_-8px_rgba(0,0,0,0.55)]' : ''}`}>
         <BenchmarkDots fixture={fixture} onPick={onPick} />
-        <MarketCard fixture={fixture} />
+        <MarketCard fixture={fixture} phone={phone} />
         <SectorsCard onPick={onPick} current={current} fixture={fixture} quotes={quotes} />
       </div>
       {/* The Watchlists heading and Favorites sit above Top Catalysts (owner, 1 Dec 2026). */}

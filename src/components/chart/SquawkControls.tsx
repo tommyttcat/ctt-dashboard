@@ -148,20 +148,29 @@ const PAD_NOTE: Partial<Record<PadState, string>> = {
   lost: 'The sound from your Mac stopped. Both need to be on the same Wi-Fi — tap Squawk to try again',
   error: 'Squawk could not start — tap again',
 };
-/** A touch screen without the add-on (the iPad): plays the Mac's squawk, sent over the same Wi-Fi. */
-function PadSquawk({ onNote }: { onNote: (s: string) => void }) {
+/** The Mac's squawk on a touch screen without the add-on (iPad, phone), sent over the same Wi-Fi. The phone holds this at its root
+ *  so the sound keeps playing while it changes tabs (owner, 19 Dec 2026: "squawk should work on the phone too"). */
+export function usePadSquawk(onNote: (s: string) => void) {
   const [touch, setTouch] = useState(false);
   const [state, setState] = useState<PadState>('off');
   const stop = useRef<(() => void) | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
+  const note = useRef(onNote);
+  useEffect(() => { note.current = onNote; }, [onNote]);
   useEffect(() => { setTouch(window.matchMedia('(any-pointer: coarse)').matches && 'RTCPeerConnection' in window); return () => stop.current?.(); }, []);
-  if (!touch) return null;
   const playing = state === 'on', asking = state === 'asking';
-  const tap = () => {
+  const tap = useCallback(() => {
     if (stop.current) { stop.current(); stop.current = null; if (playing || asking) return; }
     if (!audio.current) { audio.current = document.createElement('audio'); audio.current.setAttribute('playsinline', ''); document.body.append(audio.current); }
-    stop.current = hearSquawk(audio.current, s => { setState(s); const n = PAD_NOTE[s]; if (n) onNote(n); });
-  };
+    stop.current = hearSquawk(audio.current, s => { setState(s); const n = PAD_NOTE[s]; if (n) note.current(n); });
+  }, [playing, asking]);
+  return { touch, playing, asking, tap };
+}
+
+/** A touch screen without the add-on (the iPad): plays the Mac's squawk, sent over the same Wi-Fi. */
+function PadSquawk({ onNote }: { onNote: (s: string) => void }) {
+  const { touch, playing, asking, tap } = usePadSquawk(onNote);
+  if (!touch) return null;
   return (
     <button onClick={tap} aria-pressed={playing} title="Plays the squawk from your Mac’s TapeDeck (same Wi-Fi)"
       className={`flex h-7 shrink-0 items-center gap-1 rounded px-2 text-[12px] ${playing ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)]'}`}>

@@ -45,7 +45,8 @@ function Spark({ series }: { series: [number, number, number][] }) {
   );
 }
 
-export default function RipsterBreadth({ fixture }: { fixture: boolean; phone?: boolean }) {
+/** `bare`: no card of its own, for inside the desktop Market card above Chop (owner, 19 Dec 2026). */
+export default function RipsterBreadth({ fixture, bare = false }: { fixture: boolean; phone?: boolean; bare?: boolean }) {
   const [r, setR] = useState<Ripster | null>(fixture ? sample() : null);
   const [err, setErr] = useState(false);
   useEffect(() => {
@@ -60,6 +61,6 @@ export default function RipsterBreadth({ fixture }: { fixture: boolean; phone?: 
   /* Only today's chart (owner, 19 Dec 2026: "For Ripster I only want to see this. Ditch the rest"): the title, tiles, score and
      cloud rows are gone. */
   const card = 'rounded-xl bg-[var(--raise)] overflow-hidden px-3.5 py-3';
-  if (!r) return <section className={card}><p className="text-[12px] text-[var(--muted)]">Ripster breadth: {err ? 'could not load.' : 'no reading yet — the first one lands at the next 10-minute close in market hours.'}</p></section>;
-  return <section className={card}><Spark series={r.series} /></section>;
+  const body = !r ? <p className="text-[12px] text-[var(--muted)]">Ripster breadth: {err ? 'could not load.' : 'no reading yet — the first one lands at the next 10-minute close in market hours.'}</p> : <Spark series={r.series} />;
+  return bare ? body : <section className={card}>{body}</section>;
 }
