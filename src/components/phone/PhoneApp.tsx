@@ -136,6 +136,15 @@ export default function PhoneApp() {
 
   const [flash, setFlash] = useState<string | null>(null);
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), 3500); return () => clearTimeout(t); }, [flash]);
+  /* Order results (owner, 19 Dec 2026: "the messaging after orders placed are too slow and take up valuable realestate … show TS
+     check mark / WB checkmark in green"): one small strip at the top, "TS ✓ · WB ✓", gone in 1.5 s; a refusal stays 4 s with its
+     reason, in red. It never takes a tap. */
+  type Res = { tag: string; ok: boolean | null; m: string };
+  const [res, setRes] = useState<Res[] | null>(null);
+  useEffect(() => { if (!res || res.some(r => r.ok == null)) return; const t = setTimeout(() => setRes(null), res.every(r => r.ok) ? 1500 : 4000); return () => clearTimeout(t); }, [res]);
+  /* What this phone just bought or sold, per broker and ticker, for 90 s: a Stop pressed before the broker's positions list posts the
+     fill still finds the position (the broker checks it again before it places anything). */
+  const justSent = useRef(new Map<string, { qty: number; price: number; at: number }>());
 
   // ---- favorites and the coloured lists (the same ones as the big chart)
   const { favorites: favs, flags, toggleFav, setFlag, sections: favSections, order: favOrder, looseAfter: favLoose } = useFavorites(ready, fixture, setFlash);
@@ -254,17 +263,34 @@ export default function PhoneApp() {
   const hot = async (legs: { b: BrokerId; body: Record<string, unknown> }[], doing: string) => {
     if (Date.now() - sentAt.current < 1000) { setFlash('Wait a second between orders'); return; }
     sentAt.current = Date.now();
-    setFlash(doing);
+    void doing; setFlash(null);
+    const tag = (b: BrokerId) => (b === 'wb' ? 'WB' : 'TS');
+    setRes(legs.map(({ b }) => ({ tag: tag(b), ok: null, m: '' })));
     const rs = await Promise.all(legs.map(({ b, body }) => brokerFetch(bq('/api/admin/broker/hotkey', b), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-      .then(r => r.json()).then(j => String(j?.message || 'Not sent')).catch(() => 'Not sent — network error').then(m => ({ b, m }))));
-    setFlash(rs.length === 1 ? rs[0].m : rs.map(r => `${r.b === 'wb' ? 'WB' : 'TS'}: ${r.m.replace(/^WEBULL · /, '')}`).join(' · '));
+      .then(r => r.json().then(j => ({ ok: r.ok && j?.ok !== false, m: String(j?.message || 'Not sent') })))
+      .catch(() => ({ ok: false, m: 'Not sent — network error' })).then(x => ({ b, body, ...x }))));
+    for (const r of rs) if (r.ok && (r.body.intent === 'buy' || r.body.intent === 'sell') && Number(r.body.qty) > 0)
+      justSent.current.set(`${r.b}:${r.body.symbol}`, { qty: (r.body.intent === 'buy' ? 1 : -1) * Number(r.body.qty), price: Number(r.body.price) || 0, at: Date.now() });
+    setRes(rs.map(r => ({ tag: tag(r.b), ok: r.ok, m: r.ok ? '' : r.m.replace(/^WEBULL · /, '') })));
     window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500);
   };
   /** A broker's positions and orders: the Trades tab's copy for the one it shows (unless `fresh`), else a read. */
-  const book = async (b: BrokerId, fresh: boolean): Promise<BrokerState> => {
+  const book = async (b: BrokerId, fresh: boolean): Promise<BrokerState | null> => {
     if (b === getBroker() && !fresh) return brk.current;
-    const j = await brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }, true).then(x => (x.ok ? x.json() : null)).catch(() => null);
-    return { positions: (j?.positions ?? []) as BrokerState['positions'], orders: (j?.orders ?? []) as BrokerState['orders'] };
+    /* A refused read is not "no position" (owner, 19 Dec 2026: stops "werent always firing" in TS+WB): Webull allows 2 position
+       reads per 2 s, shared with the Trades tab's refresh right after an order, so a refused read is tried once more 1.1 s later. */
+    const read = () => brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }, true).then(x => (x.ok ? x.json() : null)).catch(() => null);
+    let j = await read();
+    if (!j || !Array.isArray(j.positions)) { await new Promise(r => setTimeout(r, 1100)); j = await read(); }
+    if (!j || !Array.isArray(j.positions)) return null;
+    return { positions: j.positions as BrokerState['positions'], orders: (j.orders ?? []) as BrokerState['orders'] };
+  };
+  /** The position as the broker shows it, or what this phone bought / sold in the last 90 s when the broker hasn't posted it yet. */
+  const posOf = (b: BrokerId, bk: BrokerState, s: string) => {
+    const pos = bk.positions.find(x => x.symbol === s);
+    if (pos?.qty) return pos;
+    const r = justSent.current.get(`${b}:${s}`);
+    return r && Date.now() - r.at < 90_000 ? { symbol: s, qty: r.qty, avg: r.price || null } as BrokerState['positions'][number] : pos;
   };
   const tagOf = (b: BrokerId) => (hotTargets().length > 1 ? `${b === 'wb' ? 'WB' : 'TS'} ` : '');
   const fastTrade = async (side: 'buy' | 'sell') => {
@@ -294,13 +320,15 @@ export default function PhoneApp() {
   const fastFlat = async () => {
     const s = sym, p = pi;
     const legs: { b: BrokerId; q: number; avg: number | null; working: number }[] = [];
+    const unread: string[] = [];
     for (const b of hotTargets()) {
-      let bk = await book(b, false), pos = bk.positions.find(x => x.symbol === s);
-      if (!pos?.qty && !fixture && b === getBroker()) { bk = await book(b, true); pos = bk.positions.find(x => x.symbol === s); }   // the Trades tab's copy is up to 15 s old
-      const q = fixture ? 100 : pos?.qty ?? 0;
+      let bk = await book(b, false);
+      if (bk && !bk.positions.find(x => x.symbol === s)?.qty && !fixture && b === getBroker()) bk = await book(b, true);   // the Trades tab's copy is up to 15 s old
+      if (!bk) { unread.push(b === 'wb' ? 'WB' : 'TS'); continue; }
+      const pos = posOf(b, bk, s), q = fixture ? 100 : pos?.qty ?? 0;
       if (q) legs.push({ b, q, avg: pos?.avg ?? null, working: bk.orders.filter(o => o.symbol === s).length });
     }
-    if (!legs.length) { setFlash(`No ${s} position to flatten`); return; }
+    if (!legs.length) { setFlash(unread.length ? `Couldn't read ${unread.join(' + ')} — tap Flatten again` : `No ${s} position to flatten`); return; }
     const how = rthNow() ? 'at market' : 'with a limit (extended hours)';
     if (!(await ask(`Flatten ${s}?`, [
       ...legs.map(x => [`Position${hotTargets().length > 1 ? ` ${x.b === 'wb' ? 'WB' : 'TS'}` : ''}`, `${x.q > 0 ? 'Long' : 'Short'} ${Math.abs(x.q)}${x.avg ? ` @ ${x.avg.toFixed(2)}` : ''}${x.working ? ` · cancels ${x.working} order${x.working > 1 ? 's' : ''}` : ''}`] as [string, string]),
@@ -318,8 +346,10 @@ export default function PhoneApp() {
     const legs: { b: BrokerId; q: number; had: number | null; avg: number | null; plan: Extract<ReturnType<typeof planSmartStop>, { ok: true }> }[] = [];
     let all: { b: BrokerId; name: string; qty: number; had: number | null; avg: number | null; plan: ReturnType<typeof planSmartStop> }[] = [];
     for (const b of hotTargets()) {
-      let bk = await book(b, false), pos = bk.positions.find(x => x.symbol === s);
-      if (!pos?.qty && !fixture && b === getBroker()) { bk = await book(b, true); pos = bk.positions.find(x => x.symbol === s); }   // just bought: the Trades tab's copy is up to 15 s old
+      let bk = await book(b, false);
+      if (bk && !bk.positions.find(x => x.symbol === s)?.qty && !fixture && b === getBroker()) bk = await book(b, true);   // just bought: the Trades tab's copy is up to 15 s old
+      if (!bk) { notes.push(`${tagOf(b)}Couldn't read the account — tap Stop again`); continue; }
+      const pos = posOf(b, bk, s);
       const q = fixture ? 100 : pos?.qty ?? 0, side = q < 0 ? 'short' as const : 'long' as const;
       const had = q ? bk.orders.find(o => o.symbol === s && o.side === (side === 'long' ? 'sell' : 'buy') && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel')?.stop ?? null : null;
       all.push({ b, name: b === 'wb' ? 'WB' : 'TS', qty: q, had, avg: pos?.avg ?? null, plan: planSmartStop({ smart: p.smart, side, last: p.last, avg: pos?.avg, had }) });
@@ -365,7 +395,7 @@ export default function PhoneApp() {
     if (fixture) { setFlash(`Sample mode · move to ${at} (not sent)`); return; }
     const patch = (to: BrokerId, oid: string, body: { limit?: number; stop?: number }) => brokerFetch(bq(`/api/admin/broker?id=${encodeURIComponent(oid)}`, to), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(r => r.json().then(j => (r.ok ? 'moved' : `not moved: ${j.error || 'the broker refused it'}`)), () => 'not moved — network error');
-    setFlash(`Moving ${alsoWb ? 'both stops' : 'order'} to ${at}…`);
+    setFlash(null); setRes([{ tag: b === 'wb' ? 'WB' : 'TS', ok: null, m: '' }, ...(alsoWb ? [{ tag: 'WB', ok: null, m: '' }] : [])]);
     const one = patch(b, id, prices);
     const wb: Promise<string | null> = !alsoWb ? Promise.resolve(null) : readAccount<{ orders?: BrokerState['orders'] }>('wb').then(j => {
       if (!j) return "couldn't read the account (busy) — NOT moved";
@@ -375,7 +405,7 @@ export default function PhoneApp() {
         ? { stop: prices.stop, limit: Math.round((o.limit + prices.stop! - o.stop) * 100) / 100 } : { stop: prices.stop }))).then(rs => rs.join(', '));
     });
     const [t, w] = await Promise.all([one, wb]);
-    setFlash(w == null ? (t === 'moved' ? `Moved to ${at}` : t.charAt(0).toUpperCase() + t.slice(1)) : `TS: ${t} · WB: ${w}`);
+    setRes([{ tag: b === 'wb' ? 'WB' : 'TS', ok: t === 'moved', m: t === 'moved' ? '' : t }, ...(w == null ? [] : [{ tag: 'WB', ok: /^moved/.test(w), m: /^moved/.test(w) ? '' : w }])]);
     refresh();
   }, [fixture]);
   const [alertTab, setAlertTab] = useState<(typeof ALERT_TABS)[number][0]>('sum');
@@ -544,7 +574,16 @@ export default function PhoneApp() {
             </div>
           </div>
 
-          {flash && <div className="pointer-events-none absolute inset-x-6 bottom-4 z-[80] rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-4 py-2.5 text-center text-[13px] shadow-2xl">{flash}</div>}
+          {/* Messages sit at the top, small, and never take a tap: the trade buttons at the bottom stay in view (owner, 19 Dec 2026). */}
+          {res ? (
+            <div className="pointer-events-none absolute inset-x-3 top-2 z-[80] flex justify-center"><div className="flex max-w-full items-center gap-2 rounded-full border border-[var(--line2)] bg-[var(--panel)] px-3 py-1 text-[12px] font-semibold shadow-xl">
+              {res.map((r, i) => (
+                <span key={i} className="truncate" style={{ color: r.ok == null ? 'var(--muted)' : r.ok ? 'var(--up)' : 'var(--down)' }}>
+                  {i > 0 && <span className="mr-2 text-[var(--faint)]">·</span>}{r.tag} {r.ok == null ? '…' : r.ok ? '✓' : `✗ ${r.m}`}
+                </span>
+              ))}
+            </div></div>
+          ) : flash && <div className="pointer-events-none absolute inset-x-3 top-2 z-[80] flex justify-center"><div className="max-w-full rounded-2xl border border-[var(--line2)] bg-[var(--panel)] px-3 py-1 text-center text-[12px] shadow-xl">{flash}</div></div>}
         </div>
       )}
       {!full && (
