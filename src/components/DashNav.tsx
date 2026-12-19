@@ -10,7 +10,6 @@ const LINKS: readonly { href: string; label: string; proOnly?: boolean }[] = [
   { href: '/analyst', label: 'Briefing' },
   { href: '/news', label: 'News' },
   { href: '/scanners', label: 'Scanners', proOnly: true },
-  { href: '/briefs', label: 'Archive' },
 ];
 
 const PRO_TIERS = new Set(['pro', 'trial_7', 'trial_14', 'trial_30']);

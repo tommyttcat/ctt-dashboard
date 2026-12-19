@@ -151,9 +151,6 @@ function OverviewTab({ tier }: { tier: string }) {
           <Li title="News (/news)">
             The day&apos;s headlines, scoped to the names your scans are carrying — plus the broader market wire.
           </Li>
-          <Li title="Archive (/briefs)">
-            Past briefings, by date.
-          </Li>
         </>
       )}
       {rank >= 2 && (
@@ -174,9 +171,6 @@ function OverviewTab({ tier }: { tier: string }) {
           <Li title="News (/news)">
             The day&apos;s headlines scoped to the names your scans are carrying, with the score, RS, volume and
             row colour each name already has elsewhere — plus the broader market wire underneath it.
-          </Li>
-          <Li title="Archive (/briefs)">
-            Past briefings, by date — the public record of what was said before the outcome was known.
           </Li>
         </>
       )}

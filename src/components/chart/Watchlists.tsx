@@ -210,6 +210,20 @@ const FIXTURE_MARKET: Market = {
   bandsLabel: 'AS IS', chopTrend: 'down', intraday: 41, intraStale: false, hourly: true, divergence: null, tip: 'Sample data', tone: 'BULLISH',
 };
 
+let widgetSent = '', widgetAt = 0;
+function saveMarketForWidget(st: ScoreTiles, m: Market | null) {
+  const body = JSON.stringify({
+    tone: m?.tone ?? null,
+    tiles: st.tiles.map(t => ({ label: TILE_SHORT[t.label] ?? t.label, value: t.value, sub: t.sub ? shortSub(t.label, t.sub) : null, color: t.color, subColor: t.subColor, split: t.split ?? null, dir: t.dir ?? 0 })),
+    adv: st.adv, dec: st.dec, nh: st.nh, nl: st.nl,
+    chop: m && m.chop != null ? { value: Math.round(m.chop), zone: m.chopZone, tone: m.chopTone, trend: m.chopTrend } : null,
+  });
+  const now = Date.now();
+  if (body === widgetSent || now - widgetAt < 300_000) return;
+  widgetSent = body; widgetAt = now;
+  fetch('/api/widget/market', { method: 'POST', headers: { 'content-type': 'application/json' }, body }).catch(() => { widgetAt = 0; });
+}
+
 /** Market Momentum (the scorecard's Highs/Lows Trend, McClellan on new highs vs lows) and the chop
  *  filter (the CHOP composite with its trend / chop bands), exactly as the dashboard scorecard reads
  *  them (lib/cardsBus 'market', published by components/Scorecard). */
@@ -223,6 +237,9 @@ function MarketCard({ fixture }: { fixture: boolean }) {
     return subscribeData<string>('scoreTiles', v => { try { setSt(v ? JSON.parse(v) : null); } catch { setSt(null); } });
   }, [fixture]);
   const pos = (v: number) => `${Math.max(0, Math.min(100, v))}%`;
+  /* The owner's iPhone widget shows this card too (owner, 19 Dec 2026): the open TapeDeck hands over its copy, at most once
+     every 5 minutes and only when it changed (api/widget/market; cost note there). */
+  useEffect(() => { if (!fixture && st && st.tiles.length) saveMarketForWidget(st, m); }, [fixture, st, m]);
   /* The overall reading from every finding on the card (owner, 14 Dec 2026: "based on all findings from the cards"): each green tile +1,
      red −1 (a tile with a direction counts by its arrow), and up/down and highs/lows +1 / −1 by the bigger side. Net plus = light
      green, net minus = light red, a tie stays plain. Before the tiles arrive it falls back to the TONE. */
