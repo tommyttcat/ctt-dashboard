@@ -202,6 +202,11 @@ const NO_LOOK: Looks = {};
 /** An iPad running the big chart (iPadOS Safari says "Macintosh", so also by touch points). Client only. */
 const isIpad = () => typeof navigator !== 'undefined' && (/iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 type DeskSet = { sym: string; tf: string } & Own;
+/* iPad charts whose indicators were changed ON the iPad (owner, 21 Dec 2026: "iPad indicator changes should stick, not reset on
+   open"): kept in this browser by chart window id; the desktop sync leaves these alone. */
+const IPAD_OWN = 'ctt_ipad_own_v1';
+const ipadOwn = (): Set<string> => { try { const v = JSON.parse(localStorage.getItem(IPAD_OWN) || '[]'); return new Set(Array.isArray(v) ? v.filter(x => typeof x === 'string') : []); } catch { return new Set(); } };
+const markIpadOwn = (id: string) => { try { const s = ipadOwn(); if (s.has(id)) return; s.add(id); localStorage.setItem(IPAD_OWN, JSON.stringify([...s].slice(-200))); } catch { /* storage off */ } };
 /** The desktop set for a chart: same ticker + timeframe, then same ticker, then same timeframe, then an intraday one, then the first. */
 const deskSetFor = (sets: DeskSet[], sym: string, tf: string) => {
   const s = sym.toUpperCase();
@@ -510,7 +515,7 @@ export default function CttChart() {
   const indPane = rPane;
   const indStudies = indPane.studies ?? studies, indToggles = { ...DEFAULT_TOGGLES, ...(indPane.toggles ?? toggles) },   // charts saved before a layer existed (gaps, 4 Dec 2026) have no setting for it
     indLook = indPane.look ?? NO_LOOK;
-  const setOwn = (id: string, f: (p: PaneSpec) => Own) => setWs(w => ({ ...w, panes: w.panes.map(p => (p.id === id ? { ...p, ...f(p) } : p)) }));
+  const setOwn = (id: string, f: (p: PaneSpec) => Own) => { if (isIpad()) markIpadOwn(id); setWs(w => ({ ...w, panes: w.panes.map(p => (p.id === id ? { ...p, ...f(p) } : p)) })); };
   /* Phone sync (owner, 4 Dec 2026: "Yes, sync them"; 15 Dec 2026: "make the indicators match on the phone that TD has"): every
      chart in every tab sends its indicators, colours and CTT layers with its ticker and timeframe to api/admin/chart/phone-setup,
      and the phone uses the set of the chart showing the same ticker. Sent 20 s after the last change, and only when the sets
@@ -538,8 +543,8 @@ export default function CttChart() {
   }, [ws, tabs, tabId, studies, toggles, fixture, ready]);
   /* iPad = the desktop (owner, 21 Dec 2026: "all three desktop, ipad and phone should have the same indicators as the desktop by
      default", "Ipad experince needs to be just like the desktop"): each time the iPad opens or comes back to the front, every chart
-     in every tab takes the desktop's indicators, colours and layers for its ticker (the same sets the phone reads). Edits made on
-     the iPad last until then. Cost: 1 KV read per open / return (admin-only, flat in users); the iPad no longer writes. */
+     in every tab takes the desktop's indicators, colours and layers for its ticker (the same sets the phone reads), except a chart
+     whose indicators were changed on the iPad: that one keeps them (IPAD_OWN). Cost: 1 KV read per open / return (admin-only, flat in users); the iPad no longer writes. */
   useEffect(() => {
     if (fixture || !ready || !tabId || !isIpad()) return;
     const load = () => fetch('/api/admin/chart/phone-setup', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
@@ -550,8 +555,9 @@ export default function CttChart() {
         return [{ sym: o.sym.toUpperCase(), tf: o.tf, ...cleanOwn(o as Own) }];
       });
       if (!sets.length) return;
+      const own = ipadOwn();
       const apply = (w: Workspace): Workspace => ({ ...w, panes: w.panes.map(p => {
-        if (isBreadthSym(p.sym)) return p;
+        if (isBreadthSym(p.sym) || own.has(p.id)) return p;   // changed on the iPad: it keeps its own
         const s = deskSetFor(sets, p.sym, p.tf);
         return s ? { ...p, studies: (s.studies ?? []).map(x => ({ ...x })), toggles: { ...DEFAULT_TOGGLES, ...s.toggles }, look: s.look ?? NO_LOOK } : p;
       }) });
