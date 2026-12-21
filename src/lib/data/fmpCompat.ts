@@ -1,6 +1,6 @@
 /* lib/data/fmpCompat.ts — Polygon-shaped answers from FMP and FINRA (server only).
  *
- * Owner, 21 Dec 2026: "lets ditch POLY". Polygon (renamed Massive, still api.polygon.io) fed daily and
+ * Owner, 21 Dec 2026: "lets ditch POLY". Polygon (renamed Massive) fed daily and
  * intraday bars, ticker details, news and short interest. compatFetch(path) takes the same Polygon path
  * the code used to send (no host, no apiKey) and returns a Response whose JSON has Polygon's shape, so a
  * route swaps one fetch line and nothing downstream changes.
@@ -321,11 +321,11 @@ export async function finraShortInterest(ticker: string, limit = 1): Promise<Rec
 
 /* ── router ─────────────────────────────────────────────────────────────────────── */
 
-/** Answer a Polygon path ("/v2/aggs/…", with or without host and apiKey) from FMP / FINRA. Never throws:
+/** Answer a Polygon path ("/v2/aggs/…", no host; an apiKey param is ignored) from FMP / FINRA. Never throws:
     failures come back as a non-OK Response, as Polygon's did. */
 export async function compatFetch(pathOrUrl: string): Promise<Response> {
   try {
-    const u = new URL(pathOrUrl.replace(/^https?:\/\/api\.polygon\.io/, ''), 'https://compat.local');
+    const u = new URL(pathOrUrl, 'https://compat.local');
     u.searchParams.delete('apiKey');
     const p = decodeURIComponent(u.pathname), q = u.searchParams;
     let m: RegExpMatchArray | null;
