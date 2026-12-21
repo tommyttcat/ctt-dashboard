@@ -1310,8 +1310,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (!l.visible) continue;
         const t1 = Math.max(firstT, T(l.fromT)), t2 = l.toT != null ? Math.min(lastT, T(l.toT)) : lastT;
         if (t2 < t1) continue;
-        const part = l.kind === 'BD' ? 'bd' : 'rd', base = l.kind === 'BD' ? (l.broken ? 'rgba(43,91,249,0.45)' : 'rgba(43,91,249,0.9)') : (l.broken ? 'rgba(239,68,68,0.45)' : 'rgba(239,68,68,0.9)'), col = lk(part, base);
-        topShapes.push({ kind: 'seg', t1, p1: l.price, t2, p2: l.price, color: lineOf(part, base), width: l.active ? 1.5 : 1, dash: SMALL_DASH });
+        /* Cleared levels flip colour (owner, 21 Dec 2026): an RD price closed above turns GREEN, a BD it closed below turns RED. */
+        const flip = l.broken ? (l.kind === 'RD' ? 'rgba(34,197,94,0.9)' : 'rgba(239,68,68,0.9)') : null;
+        const part = l.kind === 'BD' ? 'bd' : 'rd', base = l.kind === 'BD' ? 'rgba(43,91,249,0.9)' : 'rgba(239,68,68,0.9)', col = flip ?? lk(part, base);
+        topShapes.push({ kind: 'seg', t1, p1: l.price, t2, p2: l.price, color: flip ? fade(flip, LINE_FADE) : lineOf(part, base), width: l.active ? 1.5 : 1, dash: SMALL_DASH });
         if (l.active) axisLabels.push({ price: l.price, color: col, title: l.label ?? `${l.tf} ${l.kind}`, col: 1 });
       }
       const g = bdrdOut.glb;
