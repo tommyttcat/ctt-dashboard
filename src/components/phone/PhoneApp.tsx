@@ -98,13 +98,10 @@ export default function PhoneApp() {
   const [tab, setTabRaw] = useState<Tab>('market');
   const [sym, setSymRaw] = useState('SPY');
   const [tf, setTfRaw] = useState<Tf>('5m');
-  // Buy / Sell under the chart: smaller, and folds away (owner, 9 Dec 2026: "make the buy sell collapsable … or smaller"). Kept per phone.
-  const [tradeOpen, setTradeOpenRaw] = useState(true);
   const [drawOn, setDrawOn] = useState(false);
   const [drawTool, setDrawTool] = useState<Tool>('none');
   const [qty, setQtyRaw] = useState('');   // the chart's fast Buy / Sell shares (below)
   const [wbQty, setWbQtyRaw] = useState('');   // TS+WB: Webull's shares (TradeStation's are `qty`)
-  const setTradeOpen = useCallback((v: boolean) => { setTradeOpenRaw(v); save('ctt_phone_trade_open', v ? '1' : '0'); }, []);
   /* The chart's indicators, synced from the desktop (api/admin/chart/phone-setup; owner, 4 Dec 2026). Read when the app opens
      and each time it comes back to the front; until something is saved, the built-in SOXL set. */
   type Setup = { sym: string; tf: string; studies: StudyInst[]; look: Looks; toggles: Toggles };
@@ -151,7 +148,6 @@ export default function PhoneApp() {
     if (TABS.some(x => x[0] === t)) setTabRaw(t);
     if (SYM.test(s)) setSymRaw(s);
     if (f) setTfRaw(f);
-    if (read('ctt_phone_trade_open', '1') === '0') setTradeOpenRaw(false);
     setReady(true);
   }, []);
   const setTab = useCallback((t: Tab) => { setTabRaw(t); save('ctt_phone_tab', t); }, []);
@@ -594,7 +590,7 @@ export default function PhoneApp() {
                 </div>
                 {/* Scans · RS · Float · News fold removed (owner, 19 Dec 2026: "I dont need it on the phone"). */}
                 <div className="sticky bottom-0 flex items-center gap-1 bg-[var(--bg)] px-2 pb-1.5 pt-1">
-                  {tradeOpen ? <>
+                  {/* The ▾ fold is gone (owner, 21 Dec 2026: "get rid of the collapse buy sell buttons option … it will give more space"). */}
                     <button onClick={() => pickBroker(tabB === 'ts' ? 'wb' : tabB === 'wb' ? 'both' : 'ts')} aria-label={`Trading at ${both ? 'TradeStation and Webull' : BROKER_NAME[broker]} — tap to switch`} title="TS → WB → TS+WB"
                       className={`h-7 w-11 shrink-0 rounded-md px-0.5 ${both ? 'text-[10px]' : 'text-[11px]'} font-bold ${both ? 'bg-[var(--down)] text-white' : broker === 'wb' ? 'bg-[var(--warn)] text-black' : 'border border-[var(--line)] text-[var(--muted)]'}`}>{both ? 'TS+WB' : broker === 'wb' ? 'WB' : 'TS'}</button>
                     <input ref={qtyRef} inputMode="numeric" enterKeyHint="done" value={qty} onChange={e => setQty(e.target.value)} placeholder={both ? 'TS' : 'Qty'} aria-label={both ? 'TradeStation quantity' : 'Quantity'} style={{ height: 28, borderRadius: 6 }}
@@ -608,9 +604,6 @@ export default function PhoneApp() {
                     ))}
                     <button onClick={fastStop} title="Set or tighten the stop (the big chart's Shift-P)" className="h-7 min-w-0 flex-1 rounded-md border border-[var(--warn)] text-[11px] font-semibold text-[var(--warn)]">Stop</button>
                     <button onClick={fastFlat} title="Cancel this ticker's orders and close the position (the big chart's Shift-F)" className="h-7 min-w-0 flex-1 rounded-md bg-[var(--raise)] border border-[var(--line2)] text-[11px] font-semibold">Flat</button>
-                  </> : <span className="flex-1 text-[11px] text-[var(--faint)]">Trade buttons hidden</span>}
-                  <button onClick={() => setTradeOpen(!tradeOpen)} aria-label={tradeOpen ? 'Hide the trade buttons' : 'Show the trade buttons'} aria-expanded={tradeOpen}
-                    className="h-7 w-8 shrink-0 grid place-items-center rounded-md bg-[var(--raise)] text-[12px] text-[var(--muted)]">{tradeOpen ? '▾' : '▴'}</button>
                 </div>
               </div>
             )}
