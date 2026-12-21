@@ -17,7 +17,6 @@ export default function DashPanel({ fixture, onPick }: { fixture: boolean; onPic
   return (
     <div className="absolute inset-0 z-[35] overflow-auto bg-[var(--bg)] p-4">   {/* above the charts' VPCI tables (z-20) */}
       <div className="max-w-[1500px] mx-auto">
-        {/* Ripster Breadth moved to the Market card, above Chop (owner, 19 Dec 2026). */}
         {/* Sample mode makes no network calls (local dev reads production KV): a stand-in only. */}
         {fixture ? <p className="p-8 text-center text-[var(--muted)]">News (live data only — not in sample mode).</p> : <ChartPickCtx.Provider value={onPick}><WatchlistProvider><ActiveChartProvider><NewsFeed embedded /></ActiveChartProvider></WatchlistProvider></ChartPickCtx.Provider>}
       </div>

@@ -33,7 +33,6 @@ import { MarketDataProvider } from '@/components/MarketDataContext';
 
 const MarketSummary = dynamic(() => import('@/components/MarketSummary'), { ssr: false });
 const Scorecard = dynamic(() => import('@/components/Scorecard'), { ssr: false });
-const RipsterBreadth = dynamic(() => import('./RipsterBreadth'), { ssr: false });
 /* The Scanners page's tables, so every scan is a watchlist too (owner, 1 Dec 2026). HRS and 100-Bagger left out (owner). */
 const SCANS = [
   dynamic(() => import('@/components/StocksInPlay'), { ssr: false }), dynamic(() => import('@/components/DailySetups'), { ssr: false }),
@@ -296,9 +295,6 @@ function MarketCard({ fixture, phone = false }: { fixture: boolean; phone?: bool
       {!m ? <p className="text-[var(--muted)]">Loading the scorecard…</p> : (
         <div className="space-y-2">
           {/* Market momentum (MKM) row removed (owner, 1 Dec 2026): its TradingView history is gone, so it read "—". */}
-          {/* Ripster's today chart above Chop on the desktop (owner, 19 Dec 2026: "move it above Chop on the top right panel");
-              the phone keeps it at the top of its Market tab. */}
-          {!phone && <RipsterBreadth fixture={fixture} bare />}
           <InfoDot block content={<div className="whitespace-pre-line">{m.tip || 'Choppiness composite'}</div>}>
             <div className="flex items-baseline gap-2">
               <span className="text-[9px] uppercase tracking-[0.12em] text-[var(--faint)] w-[78px]">Chop</span>

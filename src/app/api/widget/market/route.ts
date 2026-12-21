@@ -1,6 +1,6 @@
 // app/api/widget/market/route.ts — the open TapeDeck saves its Market card here for the owner's iPhone widget
 // (owner, 19 Dec 2026: "add it at the bottom of the other" — the card's tiles are worked out only in the page, so the page
-// hands over its copy). /api/widget/glance reads it back in the same KV call as the Ripster summary.
+// hands over its copy). /api/widget/glance reads it back (one KV GET).
 //
 // COST (19 Dec 2026): POST only, admin / CRON_SECRET gated, so only an open TapeDeck signed in as the owner writes. The
 // card throttles itself to one save per 5 minutes and only when the card changed: at most 12 KV SETs an hour per open
