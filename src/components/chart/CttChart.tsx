@@ -199,6 +199,14 @@ function cleanOwn(raw: Own): Own {
   return out;
 }
 const NO_LOOK: Looks = {};
+/** An iPad running the big chart (iPadOS Safari says "Macintosh", so also by touch points). Client only. */
+const isIpad = () => typeof navigator !== 'undefined' && (/iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+type DeskSet = { sym: string; tf: string } & Own;
+/** The desktop set for a chart: same ticker + timeframe, then same ticker, then same timeframe, then an intraday one, then the first. */
+const deskSetFor = (sets: DeskSet[], sym: string, tf: string) => {
+  const s = sym.toUpperCase();
+  return sets.find(x => x.sym === s && x.tf === tf) ?? sets.find(x => x.sym === s) ?? sets.find(x => x.tf === tf) ?? sets.find(x => x.tf !== 'D' && x.tf !== 'W') ?? sets[0];
+};
 interface Workspace { grid: Grid; panes: PaneSpec[]; active: string; linkSym: boolean; linkTf: boolean; syncCross: boolean }
 const WS_KEY = 'ctt_chart_workspace_v1';
 
@@ -509,7 +517,7 @@ export default function CttChart() {
      differ from the last send (kept in this browser, so a reload or a second window sends nothing new). */
   const phoneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    if (fixture || !ready || !tabId) return;
+    if (fixture || !ready || !tabId || isIpad()) return;   // the iPad reads the desktop's sets (below), it never overwrites them
     const seen = new Set<string>(), sets: { sym: string; tf: string; studies: StudyInst[]; toggles: Toggles; look: Looks }[] = [];
     const all = [ws, ...tabs.filter(t => t.id !== tabId).map(t => t.ws)];   // the tab on screen first: its chart wins a tie
     for (const w of all) for (const p of w.panes) {
@@ -528,6 +536,45 @@ export default function CttChart() {
         .then(r => { if (r.ok) { try { localStorage.setItem('ctt_phone_sent_v2', body); } catch { /* storage off */ } } else console.warn('[phone-setup] not saved', r.status); }).catch(() => {});
     }, 20_000);
   }, [ws, tabs, tabId, studies, toggles, fixture, ready]);
+  /* iPad = the desktop (owner, 21 Dec 2026: "all three desktop, ipad and phone should have the same indicators as the desktop by
+     default", "Ipad experince needs to be just like the desktop"): each time the iPad opens or comes back to the front, every chart
+     in every tab takes the desktop's indicators, colours and layers for its ticker (the same sets the phone reads). Edits made on
+     the iPad last until then. Cost: 1 KV read per open / return (admin-only, flat in users); the iPad no longer writes. */
+  useEffect(() => {
+    if (fixture || !ready || !tabId || !isIpad()) return;
+    const load = () => fetch('/api/admin/chart/phone-setup', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
+      const raw: unknown[] = Array.isArray(j?.sets) ? j.sets : [];
+      const sets: DeskSet[] = raw.flatMap(x => {
+        const o = x as Record<string, unknown>;
+        if (!o || typeof o.sym !== 'string' || typeof o.tf !== 'string' || !Array.isArray(o.studies)) return [];
+        return [{ sym: o.sym.toUpperCase(), tf: o.tf, ...cleanOwn(o as Own) }];
+      });
+      if (!sets.length) return;
+      const apply = (w: Workspace): Workspace => ({ ...w, panes: w.panes.map(p => {
+        if (isBreadthSym(p.sym)) return p;
+        const s = deskSetFor(sets, p.sym, p.tf);
+        return s ? { ...p, studies: (s.studies ?? []).map(x => ({ ...x })), toggles: { ...DEFAULT_TOGGLES, ...s.toggles }, look: s.look ?? NO_LOOK } : p;
+      }) });
+      setWs(apply);
+      setTabs(ts => ts.map(t => ({ ...t, ws: apply(t.ws) })));
+    }).catch(() => {});
+    load();
+    const vis = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => document.removeEventListener('visibilitychange', vis);
+  }, [fixture, ready, tabId]);
+  /* iPad: a pinch zooms the chart, never the page (owner, 21 Dec 2026: "when I zoom on the chart, it sometimes makes the browser
+     window bigger … it needs to be locked"). Safari ignores the viewport's no-zoom for pages, so its gesture events are stopped and
+     the page allows only panning. */
+  useEffect(() => {
+    if (!isIpad()) return;
+    const stop = (e: Event) => e.preventDefault();
+    const html = document.documentElement, was = html.style.touchAction;
+    html.style.touchAction = 'pan-x pan-y';
+    document.addEventListener('gesturestart', stop, { passive: false });
+    document.addEventListener('gesturechange', stop, { passive: false });
+    return () => { html.style.touchAction = was; document.removeEventListener('gesturestart', stop); document.removeEventListener('gesturechange', stop); };
+  }, []);
   const setPaneStudies = (id: string, v: React.SetStateAction<StudyInst[]>) => setOwn(id, p => { const cur = p.studies ?? studies; return { studies: typeof v === 'function' ? v(cur) : v }; });
   const pi = info && info.id === activePane.id ? info : null;   // the active pane's report
   const rpi = info && info.id === rPane.id ? info : null;   // the right column's chart's report
@@ -2090,7 +2137,7 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', footer, chil
         if (!touchy) open();
         return;
       }
-      if (!shownRef.current) return;
+      if (!shownRef.current || touchy) return;   // iPad: the column stays until a tap outside it (owner, 21 Dec 2026)
       // Judge against where the column comes to rest, not its live box: mid-slide it is still partly off-screen,
       // and a move inward from the edge during those 0.2 s would read as "off the column" and shut it again.
       const el = asideRef.current, host = el?.offsetParent?.getBoundingClientRect();
@@ -2104,7 +2151,7 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', footer, chil
     const onOut = (e: MouseEvent) => { if (!touchy && mouse && !e.relatedTarget && window.innerWidth >= 768 && nearEdge(e.clientX, 24)) open(); };
     // A tap outside the open column closes it (iPad), whether or not the browser also sends a mouse move.
     const onDown = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse' || !shownRef.current) return;
+      if ((e.pointerType === 'mouse' && !touchy) || !shownRef.current) return;   // iPad trackpad clicks count too
       if (asideRef.current && !asideRef.current.contains(e.target as Node)) later(false, 0);
     };
     window.addEventListener('mousemove', onMove);
@@ -2132,7 +2179,7 @@ function DockAside({ side, pinned, onPin, widthCls, className = '', footer, chil
   const off = side === 'left' ? 'md:-translate-x-full' : 'md:translate-x-full';
   return (
     <>
-      <aside ref={asideRef} onMouseEnter={() => { if (!shownRef.current && window.matchMedia('(any-pointer: coarse)').matches) return; if (timer.current) { clearTimeout(timer.current); timer.current = null; } setShown(true); }} onMouseLeave={() => later(false, 300)}
+      <aside ref={asideRef} onMouseEnter={() => { if (!shownRef.current && window.matchMedia('(any-pointer: coarse)').matches) return; if (timer.current) { clearTimeout(timer.current); timer.current = null; } setShown(true); }} onMouseLeave={() => { if (!window.matchMedia('(any-pointer: coarse)').matches) later(false, 300); }}
         className={`relative md:absolute md:inset-y-0 ${mdEdge} md:z-50 shrink-0 ${widthCls} bg-[var(--panel)] ${scroll} md:shadow-[0_0_40px_-8px_rgba(0,0,0,0.6)] md:transition-transform md:duration-200 md:ease-out ${shown ? 'md:translate-x-0' : off} ${className}`}>
         {pin}{body}
       </aside>
