@@ -14,6 +14,10 @@ import { paceOf } from '@/lib/scans/checklist';
  * last 3 days of headlines from SEC 8-Ks (with the EX-99 press-release
  * headline when there is one) and FMP stock news.
  *
+ * 21 Dec 2026 (owner: "have the route fetch the story text"): each headline carries `text`, the story itself — the SEC
+ * press release body (already downloaded for its headline) or FMP's story text — up to 1,500 chars. No extra upstream calls;
+ * the cloud routine's network blocks news and SEC sites, so this is the only story it can read.
+ *
  * Behind the write key: it spends upstream calls (1 Webull ranking + 1-3 snapshots, ~4 FMP, up to
  * ~34 SEC, ~85 Polygon daily-bar reads) and no KV, and only the routine needs it — about 13 runs a
  * weekday.
@@ -153,7 +157,7 @@ export async function GET(req: Request) {
   } else if (!POLYGON_KEY) notes.push('Polygon not configured: no adr/rvol');
 
   /* Headlines: SEC 8-Ks + FMP stock news, opinion mills left out */
-  const news = new Map<string, { title: string; source: string; url: string | null; at: string | null }[]>();
+  const news = new Map<string, { title: string; source: string; url: string | null; at: string | null; text: string | null }[]>();
   try {
     const idx = await fetchFreeNewsIndex(tickers, (process.env.FMP_API_KEY || '').trim(), { batched: true });
     const cutoff = Date.now() - NEWS_MAX_AGE_MS;
@@ -165,7 +169,8 @@ export async function GET(req: Request) {
         .sort((a, b) => Number(b.publisher?.name === 'SEC') - Number(a.publisher?.name === 'SEC')
           || String(b.published_utc ?? '').localeCompare(String(a.published_utc ?? '')))
         .slice(0, NEWS_PER_TICKER)
-        .map(a => ({ title: String(a.title ?? '').slice(0, 300), source: a.publisher?.name ?? '', url: a.article_url ?? null, at: a.published_utc ?? null }));
+        .map(a => ({ title: String(a.title ?? '').slice(0, 300), source: a.publisher?.name ?? '', url: a.article_url ?? null, at: a.published_utc ?? null,
+          text: (a.body ?? '').replace(/\s+/g, ' ').trim().slice(0, 1500) || null }));
       if (items.length) news.set(t, items);
     }
   } catch (e) { notes.push(`news failed: ${String((e as Error)?.message ?? e).slice(0, 120)}`); }

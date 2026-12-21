@@ -43,6 +43,8 @@ export interface PolygonNewsRaw {
   id?: string;
   title?: string;
   description?: string;
+  /** The story itself, plain text (SEC press release body, FMP story text), when the source gives it. */
+  body?: string;
   article_url?: string;
   published_utc?: string;
   author?: string;

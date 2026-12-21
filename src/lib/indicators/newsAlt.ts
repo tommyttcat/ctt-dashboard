@@ -161,7 +161,18 @@ export function headlineFromExhibit(htmlText: string): string | null {
   return head.length > 200 ? `${head.slice(0, 197).trimEnd()}…` : head;
 }
 
-async function exhibitHeadline(f: Filing, signal: AbortSignal): Promise<string | null> {
+/** The press release as plain text (owner, 21 Dec 2026: the catalyst routine read headlines only), first ~2,500 chars. */
+function exhibitBody(htmlText: string): string | null {
+  const t = decode(htmlText.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' '))
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)))
+    .replace(/&nbsp;/gi, ' ').replace(/&([a-z])(?:acute|grave|uml|circ|tilde|cedil);/gi, '$1').replace(/\s+/g, ' ').trim()
+    // EDGAR's "2 amgn-ex99_1.htm EX-99.1 EX-99.1 Exhibit 99.1" banner
+    .replace(/^[\s\S]{0,60}?\.html?\s+/i, '').replace(/^(?:(?:EX-\d+(?:\.\d+)?|Exhibit\s+99(?:\.\d+)?|Document)\s+)+/i, '');
+  return t.length > 80 ? t.slice(0, 2500) : null;
+}
+
+async function exhibitHeadline(f: Filing, signal: AbortSignal): Promise<{ head: string | null; body: string | null } | null> {
   try {
     const dir = f.indexUrl.replace(/\/[^/]+$/, '');
     const idx = await secFetch(`${dir}/index.json`, signal).then(r => (r.ok ? r.json() : null));
@@ -170,7 +181,7 @@ async function exhibitHeadline(f: Filing, signal: AbortSignal): Promise<string |
       ?? names.find(n => /99/.test(n) && /\.html?$/i.test(n) && !/index/i.test(n));
     if (!ex) return null;
     const html = await secFetch(`${dir}/${ex}`, signal).then(r => (r.ok ? r.text() : ''));
-    return html ? headlineFromExhibit(html.slice(0, 60_000)) : null;
+    return html ? { head: headlineFromExhibit(html.slice(0, 60_000)), body: exhibitBody(html.slice(0, 60_000)) } : null;
   } catch {
     return null;
   }
@@ -218,7 +229,7 @@ export async function fetchEdgarNewsIndex(
     // Newest first, so the fetch cap spends itself on the freshest filings.
     matched.sort((a, b) => b.acceptedUtc.localeCompare(a.acceptedUtc));
     const toFetch = matched.filter(f => f.items.some(i => HEADLINE_ITEMS.has(i))).slice(0, MAX_HEADLINE_FETCHES);
-    const heads = new Map<string, string | null>();
+    const heads = new Map<string, { head: string | null; body: string | null } | null>();
     for (let i = 0; i < toFetch.length; i += 4) {
       const batch = toFetch.slice(i, i + 4);
       const got = await Promise.all(batch.map(f => exhibitHeadline(f, controller.signal)));
@@ -228,12 +239,13 @@ export async function fetchEdgarNewsIndex(
     for (const f of matched) {
       const t = cikToTicker.get(f.cik)!;
       const labels = f.items.map(i => ITEM_LABEL[i]).filter(Boolean);
-      const head = heads.get(f.acc) ?? null;
+      const ex = heads.get(f.acc) ?? null, head = ex?.head ?? null;
       if (head) headlines++;
       const raw: PolygonNewsRaw = {
         id: `sec-${f.acc}`,
         title: head ?? `${f.company} 8-K: ${labels.join('; ')}`,
         description: `8-K items ${f.items.join(', ')}: ${labels.join('; ')}`,
+        ...(ex?.body ? { body: ex.body } : {}),
         article_url: f.indexUrl,
         published_utc: f.acceptedUtc,
         tickers: [t],
@@ -303,6 +315,7 @@ const fmpToRaw = (it: any, t: string): PolygonNewsRaw => ({
   id: `fmp-${it?.url ?? it?.title}`,
   title: it?.title || '',
   description: it?.text || '',
+  ...(it?.text ? { body: String(it.text) } : {}),
   article_url: it?.url || '',
   published_utc: nyToIso(String(it?.publishedDate ?? '')),
   tickers: [t],
