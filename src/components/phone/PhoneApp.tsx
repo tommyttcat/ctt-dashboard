@@ -24,7 +24,7 @@ import { WatchlistProvider } from '@/components/WatchlistContext';
 import { usePadSquawk } from '@/components/chart/SquawkControls';
 import TradePanel, { rthNow } from '@/components/chart/TradePanel';
 import { getAcct, subscribeBroker, type BrokerState } from '@/lib/chart/brokerBus';
-import { BROKER_NAME, bq, brokerFetch, getBroker, getTabBroker, hotTargets, isTabBroker, readAccount, serverTabBroker, setTabBroker, subscribeBroker as subscribeBrokerPick, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
+import { BROKER_NAME, bq, brokerFetch, getBroker, getTabBroker, hotTargets, readAccount, serverTabBroker, setTabBroker, subscribeBroker as subscribeBrokerPick, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
 import { getQty, setQty as keepQty } from '@/lib/chart/hotQty';
 import { matchStops, planSmartStop } from '@/lib/chart/smartStop';
 import { limitFromLast } from '@/lib/alpaca';
@@ -264,7 +264,7 @@ export default function PhoneApp() {
   useEffect(() => { piRef.current = pi; }, [pi]);
   const sentAt = useRef(0);
   /* Which broker the phone trades (owner, 10 Dec 2026: TradeStation and Webull; "I want it on the phone too": TS+WB sends Buy, Sell,
-     Stop and Flatten to both, each with its own shares), kept in this browser; the chip by Buy goes TS → WB → TS+WB. The Trades tab
+     Stop and Flatten to both, each with its own shares); the chip by Buy goes TS → WB → TS+WB. The Trades tab
      shows TradeStation's account in TS+WB. Every confirm sheet names the account(s). */
   const tabB = useSyncExternalStore(subscribeBrokerPick, getTabBroker, serverTabBroker), both = tabB === 'both';
   const broker = tabB === 'wb' ? 'wb' : 'ts';
@@ -273,8 +273,18 @@ export default function PhoneApp() {
   /* Shares follow the ticker (owner, 21 Dec 2026): a new ticker on the chart reads its own count, here in render (not an effect). */
   const [qtySym, setQtySym] = useState<string | null>(null);
   if (ready && qtySym !== sym) { setQtySym(sym); setQtyRaw(getQty(sym, getTabBroker() === 'wb' ? 'wb' : 'ts')); setWbQtyRaw(getQty(sym, 'wb')); }   // each broker keeps its own shares (lib/chart/hotQty); before the restore below
-  useEffect(() => { try { const v = localStorage.getItem('ctt_phone_broker'); if (isTabBroker(v)) setTabBroker(v); } catch { /* storage off */ } }, []);
-  const pickBroker = useCallback((b: TabBroker) => { setTabBroker(b); try { localStorage.setItem('ctt_phone_broker', b); } catch { /* storage off */ } }, []);
+  /* TS+WB is home (owner, 21 Dec 2026: "I want to always go back to both TS/WB"): the phone opens on it, and a TS-only or WB-only
+     pick goes back to it after 10 s with no tap (owner: "10 seconds … on all devices"). Any tap restarts it, so a buy and its stop stay on the broker picked. */
+  const IDLE_BACK_MS = 10_000;
+  useEffect(() => { setTabBroker('both'); }, []);
+  const pickBroker = useCallback((b: TabBroker) => { setTabBroker(b); }, []);
+  useEffect(() => {
+    if (tabB === 'both') return;
+    let t = setTimeout(() => setTabBroker('both'), IDLE_BACK_MS);
+    const touch = () => { clearTimeout(t); t = setTimeout(() => setTabBroker('both'), IDLE_BACK_MS); };
+    window.addEventListener('pointerdown', touch, true);
+    return () => { clearTimeout(t); window.removeEventListener('pointerdown', touch, true); };
+  }, [tabB]);
   const setWbQty = (v: string) => { const c = v.replace(/[^0-9]/g, '').slice(0, 6); setWbQtyRaw(c); keepQty(sym, c, 'wb'); };
   const acctOf = (b: BrokerId) => { const a = getAcct(); return b === getBroker() && a && a.startsWith(BROKER_NAME[b]) ? a : `${BROKER_NAME[b]} LIVE`; };
   const acctLine = () => (hotTargets().length > 1 ? 'TradeStation AND Webull (both LIVE)' : acctOf(getBroker()));

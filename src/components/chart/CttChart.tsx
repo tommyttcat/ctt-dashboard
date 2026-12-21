@@ -416,6 +416,8 @@ export default function CttChart() {
       // Each tab's Ctrl-1/2/3 choice from its own key (see pickBroker): it wins over the list, which any open TapeDeck window rewrites.
       const picked = brokerPicks();
       for (const t of list) { const v = picked[t.id]; if (isTabBroker(v)) t.broker = v; }
+      // ...but every tab opens on TS+WB (owner, 21 Dec 2026: "I want to always go back to both TS/WB" — desktop and iPad too).
+      for (const t of list) t.broker = 'both';
       if (list.length && raw?.active && list.some(t => t.id === raw.active)) { setTabs(list); setTabId(raw.active); return; }
     } catch { /* start fresh */ }
     const id = rid();
@@ -426,7 +428,7 @@ export default function CttChart() {
     localStorage.setItem(TABS_KEY, JSON.stringify({ tabs: tabs.map(t => (t.id === tabId ? { ...t, ws } : t)), active: tabId }));
   }, [tabs, tabId, ws, ready]);
   /* The tab on screen picks the broker every order goes to (lib/chart/brokerSel). News keeps the last chart tab's. */
-  const tabBroker: TabBroker = tabs.find(t => t.id === tabId)?.broker ?? 'ts';
+  const tabBroker: TabBroker = tabs.find(t => t.id === tabId)?.broker ?? 'both';
   useEffect(() => { if (tabId) setTabBroker(tabBroker); }, [tabId, tabBroker]);
   const [flipN, setFlipN] = useState(0);   // each pick restarts the minute below, even the same account again
   const pickBroker = useCallback((b: TabBroker) => {
@@ -439,15 +441,21 @@ export default function CttChart() {
   const pickRef = useRef(pickBroker);   // the Ctrl-1 / Ctrl-2 listener sees the latest
   useEffect(() => { pickRef.current = pickBroker; }, [pickBroker]);
   /* TS+WB is home (owner, 14 Dec 2026: "if a minute goes by and it's on ctrl 1 or 2, change it to CTRL 3"): a tab on one account goes
-     back to both 60 s after the flip; each Ctrl-1 / Ctrl-2 starts the minute again. */
+     back to both after 10 s IDLE (owner, 21 Dec 2026: "if its idle it needs to go back to both" … "10 seconds"): each Ctrl-1 /
+     Ctrl-2, click, tap or key starts the 10 s again, so a buy and its stop stay on the account picked. */
+  const IDLE_BACK_MS = 10_000;
   useEffect(() => {
     if (!tabId || tabBroker === 'both') return;
-    const t = setTimeout(() => {
+    const back = () => {
       pickRef.current('both');
       const q = (x: BrokerId) => Number(getQty(symRef.current, x) || 0).toLocaleString();
       setFlash(`TS+WB - ${q('ts')} / ${q('wb')}`);
-    }, 60_000);
-    return () => clearTimeout(t);
+    };
+    let t = setTimeout(back, IDLE_BACK_MS);
+    const touch = () => { clearTimeout(t); t = setTimeout(back, IDLE_BACK_MS); };
+    window.addEventListener('pointerdown', touch, true);
+    window.addEventListener('keydown', touch, true);
+    return () => { clearTimeout(t); window.removeEventListener('pointerdown', touch, true); window.removeEventListener('keydown', touch, true); };
   }, [tabId, tabBroker, flipN]);
   /* Ctrl-1 TradeStation, Ctrl-2 Webull for this chart tab (owner, 10 Dec 2026; was ⇧1 / ⇧2 the same day). Its own listener in the
      capture phase, ahead of every other key handler on the page, from any box; by key position (e.code). Also Ctrl + numpad 1/2. */
