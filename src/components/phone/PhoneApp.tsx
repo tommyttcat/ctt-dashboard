@@ -274,8 +274,8 @@ export default function PhoneApp() {
   const [qtySym, setQtySym] = useState<string | null>(null);
   if (ready && qtySym !== sym) { setQtySym(sym); setQtyRaw(getQty(sym, getTabBroker() === 'wb' ? 'wb' : 'ts')); setWbQtyRaw(getQty(sym, 'wb')); }   // each broker keeps its own shares (lib/chart/hotQty); before the restore below
   /* TS+WB is home (owner, 21 Dec 2026: "I want to always go back to both TS/WB"): the phone opens on it, and a TS-only or WB-only
-     pick goes back to it after 10 s with no tap (owner: "10 seconds … on all devices"). Any tap restarts it, so a buy and its stop stay on the broker picked. */
-  const IDLE_BACK_MS = 10_000;
+     pick goes back to it after 5 s with no tap (owner: "5 seconds all devices"). Any tap restarts it, so a buy and its stop stay on the broker picked. */
+  const IDLE_BACK_MS = 5_000;
   useEffect(() => { setTabBroker('both'); }, []);
   const pickBroker = useCallback((b: TabBroker) => { setTabBroker(b); }, []);
   useEffect(() => {
