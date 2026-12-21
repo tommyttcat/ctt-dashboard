@@ -41,13 +41,11 @@ export function rthNow(): boolean {
   return m >= 570 && m < 960;
 }
 
-export default function TradePanel({ sym, last, fixture, onPick, slid = false, ask, wantSide = null, win, onBroker, bothOk = false }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void; slid?: boolean;
+export default function TradePanel({ sym, last, fixture, onPick, slid = false, ask, wantSide = null, onBroker, bothOk = false }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void; slid?: boolean;
   /** Pick this tab's broker (owner, 10 Dec 2026: one tab TradeStation, another Webull). Unset: no switch shown. */
   onBroker?: (b: TabBroker) => void;
   /** Offer TS+WB (Both mode): the big chart only; the phone picks one broker. */
   bothOk?: boolean;
-  /** The chart window the hotkey shares belong to (lib/chart/hotQty); unset on the phone. */
-  win?: string;
   /** The phone app: every order, cancel and close is confirmed here first. Unset: fires at once, as on the big chart. */
   ask?: (title: string, lines: [string, string][], yes: string, danger: boolean) => Promise<boolean>;
   wantSide?: { side: 'buy' | 'sell'; at: number } | null }) {
@@ -283,9 +281,9 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     document.addEventListener('visibilitychange', vis);
     return () => { document.removeEventListener('visibilitychange', vis); lock.abort(); close(); };
   }, [want, fixture, d?.broker, load, kick]);
-  /* Shares per ⇧B / ⇧S press, one count per chart window, remembered in this browser (lib/chart/hotQty, read by CttChart's hotkeys). */
+  /* Shares per ⇧B / ⇧S press, one count per ticker, remembered in this browser (lib/chart/hotQty, read by CttChart's hotkeys). */
   const [, bumpQty] = useState(0);
-  const hotQty = getQty(win);
+  const hotQty = getQty(sym);
   // The chart's hotkeys refresh this at once (CttChart dispatches ctt-broker-refresh after each press).
   /* ⇧L limit mode (ctt_trade_limit), flipped by CttChart's hotkey or the chip below. */
   const [limitMode, setLimitMode] = useState(() => typeof window !== 'undefined' && localStorage.getItem('ctt_trade_limit') === '1');
@@ -439,7 +437,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       {!ask && <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
         <label className="flex items-center gap-1.5"><span className="whitespace-nowrap text-[10px] uppercase tracking-[0.12em] text-[var(--faint)]">Hotkey shares</span>
           <input data-hotkeys="pass" inputMode="numeric" value={hotQty} placeholder="0"
-            onChange={e => { const v = e.target.value.replace(/[^0-9]/g, ''); keepQty(win, v.slice(0, 6)); bumpQty(x => x + 1); }}
+            onChange={e => { const v = e.target.value.replace(/[^0-9]/g, ''); keepQty(sym, v.slice(0, 6)); bumpQty(x => x + 1); }}
             className="h-7 w-16 rounded-md bg-[var(--raise)] border border-[var(--line)] px-2 text-right text-[12px] tabular-nums outline-none focus:border-[var(--accent)]" /></label>
         <button onClick={() => { const v = !limitMode; setLimitMode(v); try { localStorage.setItem('ctt_trade_limit', v ? '1' : '0'); } catch { /* storage off */ } }}
           title="⇧L — limit mode: ⇧B / ⇧S send limits from the last price (buys up to 0.2% above, sells 0.05% below, min 1¢) instead of market orders. Outside regular hours they are always limits priced that way."

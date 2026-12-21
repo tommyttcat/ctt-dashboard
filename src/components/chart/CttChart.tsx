@@ -385,9 +385,9 @@ export default function CttChart() {
   const handles = useRef(new Map<string, PaneHandle>());
 
   const activePane = ws.panes.find(p => p.id === ws.active) ?? ws.panes[0];
-  /* The window the hotkeys act on, read at the moment of the press: two windows can show the same ticker with different shares. */
-  const winRef = useRef(activePane.id);
-  winRef.current = activePane.id;
+  /* Hotkey shares follow the ticker (lib/chart/hotQty, 21 Dec 2026), read at the press too. */
+  const symRef = useRef(activePane.sym);
+  symRef.current = activePane.sym;
   useEffect(() => { setQtyType(null); }, [activePane.id]);   // another window clicked mid-typing: nothing is saved
 
   // ---- chart tabs ----
@@ -431,7 +431,7 @@ export default function CttChart() {
     if (!tabId || tabBroker === 'both') return;
     const t = setTimeout(() => {
       pickRef.current('both');
-      const q = (x: BrokerId) => Number(getQty(winRef.current, x) || 0).toLocaleString();
+      const q = (x: BrokerId) => Number(getQty(symRef.current, x) || 0).toLocaleString();
       setFlash(`TS+WB - ${q('ts')} / ${q('wb')}`);
     }, 60_000);
     return () => clearTimeout(t);
@@ -447,7 +447,7 @@ export default function CttChart() {
       if (e.repeat) return;
       pickRef.current(b);
       // Brief, with this window's ⇧Q hotkey shares for the account (owner, 14 Dec 2026: "show TS - (and the number of shares)").
-      const q = (x: BrokerId) => Number(getQty(winRef.current, x) || 0).toLocaleString();
+      const q = (x: BrokerId) => Number(getQty(symRef.current, x) || 0).toLocaleString();
       setFlash(b === 'both' ? `TS+WB - ${q('ts')} / ${q('wb')}` : `${b === 'ts' ? 'TS' : 'WB'} - ${q(b)}`);
     };
     window.addEventListener('keydown', onKey, true);
@@ -666,7 +666,7 @@ export default function CttChart() {
   const placeStop = useCallback((s: string, price: number, last: number | null) => {
     const px = Math.round(price * 100) / 100;
     if (fixture) { setFlash(`Sample mode · stop ${s} @ ${px.toFixed(2)} (not sent)`); return; }
-    const qty = Number(getQty(winRef.current)) || 0;
+    const qty = Number(getQty(symRef.current)) || 0;
     setFlash(`Stop ${s} @ ${px.toFixed(2)}…`);
     brokerFetch(bq('/api/admin/broker/hotkey'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: s, intent: 'stop', stop: px, price: last, qty }) })
       .then(r => r.json()).then(j => setFlash(j.message || 'Stop not sent')).catch(() => setFlash('Stop not sent — network error'))
@@ -954,7 +954,7 @@ export default function CttChart() {
          entry and goes through at once. */
       if (qtyTypeRef.current != null && !brokerKey && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (/^[bsflxptBSFLXPT]$/.test(e.key) || /^Digit[123]$/.test(e.code) || e.code === 'BracketLeft' || e.code === 'BracketRight')) {
         const v = qtyTypeRef.current, b = qtyForRef.current;
-        if (v) { setQty(winRef.current, v, b); window.dispatchEvent(new CustomEvent('ctt-broker-refresh', { detail: 'prefs' })); }
+        if (v) { setQty(symRef.current, v, b); window.dispatchEvent(new CustomEvent('ctt-broker-refresh', { detail: 'prefs' })); }
         qtyTypeRef.current = null; setQtyType(null);
       }
       if (qtyTypeRef.current != null && !brokerKey) {
@@ -967,7 +967,7 @@ export default function CttChart() {
           setQtyType(next ? '' : null);
           if (next) setQtyFor('wb');
           if (v) {
-            setQty(winRef.current, v, b);
+            setQty(symRef.current, v, b);
             window.dispatchEvent(new CustomEvent('ctt-broker-refresh', { detail: 'prefs' }));   // not an order: TradePanel skips its quick looks
             setFlash(`This window’s ${b === 'wb' ? 'Webull' : 'TradeStation'} hotkey shares: ${Number(v).toLocaleString()}`);
           }
@@ -1058,7 +1058,7 @@ export default function CttChart() {
         const limit = localStorage.getItem('ctt_trade_limit') === '1';
         /* Both mode: each broker with its own ⇧Q shares, at the same moment; a broker with no shares set is skipped (owner, 10 Dec
            2026: "excute orders at the same time for both account if the QTY is set"). Flatten closes whatever each one holds. */
-        const both = getBoth(), legs = hotTargets().map(b => ({ b, qty: Number(getQty(winRef.current, b)) || 0 })).filter(x => !both || intent === 'flatten' || x.qty > 0);
+        const both = getBoth(), legs = hotTargets().map(b => ({ b, qty: Number(getQty(symRef.current, b)) || 0 })).filter(x => !both || intent === 'flatten' || x.qty > 0);
         if (!legs.length) { setFlash('Set the shares first (⇧Q on each broker)'); return; }
         const skipped = both && legs.length < 2 ? `  ·  ${BR[legs[0].b === 'ts' ? 'wb' : 'ts']}: skipped, no shares set` : '';
         setFlash(`${intent === 'flatten' ? 'Flattening' : intent === 'buy' ? 'Buying' : 'Selling'} ${sym}${both ? ' at both' : ''}…`);
@@ -1504,7 +1504,7 @@ export default function CttChart() {
           {dash && !barBetween && <DashPanel fixture={fixture} onPick={t => { setDash(false); go(t); }} />}
           {(tfType || flash || qtyType != null) && (
             <div className="pointer-events-none absolute left-1/2 top-[28%] -translate-x-1/2 z-40 rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-4 py-2.5 text-[13px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
-              {qtyType != null ? <span className="tabular-nums">{activePane.sym} {activePane.tf} · {qtyFor === 'wb' ? 'Webull' : 'TradeStation'} hotkey shares <b className="text-[var(--accent)]">{qtyType ? Number(qtyType).toLocaleString() : <span className="text-[var(--faint)] font-normal">{Number(getQty(activePane.id, qtyFor)) || 0}</span>}</b> <span className="text-[var(--faint)]">⏎ · Esc</span></span>
+              {qtyType != null ? <span className="tabular-nums">{activePane.sym} {activePane.tf} · {qtyFor === 'wb' ? 'Webull' : 'TradeStation'} hotkey shares <b className="text-[var(--accent)]">{qtyType ? Number(qtyType).toLocaleString() : <span className="text-[var(--faint)] font-normal">{Number(getQty(activePane.sym, qtyFor)) || 0}</span>}</b> <span className="text-[var(--faint)]">⏎ · Esc</span></span>
                 : tfType ? <span className="tabular-nums">Timeframe <b className="text-[var(--accent)]">{tfType}</b> <span className="text-[var(--faint)]">⏎</span></span> : flash}
             </div>
           )}
@@ -1810,7 +1810,7 @@ export default function CttChart() {
                   <span className="h-[3px] w-10 rounded-full bg-[var(--line2)] group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
                 </div>
                 <div className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-1">
-                  <TradePanel sym={rSym} last={rpi?.last ?? null} fixture={fixture} onPick={go} slid={tradeH != null} win={rPane.id} onBroker={pickBroker} bothOk />
+                  <TradePanel sym={rSym} last={rpi?.last ?? null} fixture={fixture} onPick={go} slid={tradeH != null} onBroker={pickBroker} bothOk />
                 </div>
               </div>, ticketHost)}
           </DockAside>

@@ -147,7 +147,6 @@ export default function PhoneApp() {
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     setFixture(process.env.NODE_ENV === 'development' && q.get('fixture') === '1');
-    setQtyRaw(getQty());
     try { setMine(JSON.parse(localStorage.getItem('ctt_phone_studies_v1') || '{}')); } catch { /* storage off */ }
     const t = read('ctt_phone_tab', 'market') as Tab, s = (q.get('s') || read('ctt_phone_sym', 'SPY')).toUpperCase(), f = tfOf(read('ctt_phone_tf', '5m'));
     if (TABS.some(x => x[0] === t)) setTabRaw(t);
@@ -258,7 +257,7 @@ export default function PhoneApp() {
      hours, a limit off the last price outside them), each after the one confirm sheet; no trip to the Trades tab. Shares = this
      phone's hotkey count (lib/chart/hotQty). Stop = the big chart's Shift-P (lib/chart/smartStop planSmartStop): the first stop by
      the kind of trade, then candle by candle, never looser. */
-  const setQty = (v: string) => { const c = v.replace(/[^0-9]/g, '').slice(0, 6); setQtyRaw(c); keepQty(undefined, c); };
+  const setQty = (v: string) => { const c = v.replace(/[^0-9]/g, '').slice(0, 6); setQtyRaw(c); keepQty(sym, c); };
   const qtyRef = useRef<HTMLInputElement>(null);
   const brk = useRef<BrokerState>({ orders: [], positions: [] });
   useEffect(() => subscribeBroker(s => { brk.current = s; }), []);
@@ -270,11 +269,14 @@ export default function PhoneApp() {
      shows TradeStation's account in TS+WB. Every confirm sheet names the account(s). */
   const tabB = useSyncExternalStore(subscribeBrokerPick, getTabBroker, serverTabBroker), both = tabB === 'both';
   const broker = tabB === 'wb' ? 'wb' : 'ts';
-  const syncQty = useCallback(() => { setQtyRaw(getQty(undefined, getTabBroker() === 'wb' ? 'wb' : 'ts')); setWbQtyRaw(getQty(undefined, 'wb')); }, []);
+  const syncQty = useCallback(() => { setQtyRaw(getQty(sym, getTabBroker() === 'wb' ? 'wb' : 'ts')); setWbQtyRaw(getQty(sym, 'wb')); }, [sym]);
   useEffect(() => subscribeBrokerPick(syncQty), [syncQty]);   // each broker keeps its own shares (lib/chart/hotQty); before the restore below
+  /* Shares follow the ticker (owner, 21 Dec 2026): a new ticker on the chart reads its own count, here in render (not an effect). */
+  const [qtySym, setQtySym] = useState<string | null>(null);
+  if (ready && qtySym !== sym) { setQtySym(sym); setQtyRaw(getQty(sym, getTabBroker() === 'wb' ? 'wb' : 'ts')); setWbQtyRaw(getQty(sym, 'wb')); }   // each broker keeps its own shares (lib/chart/hotQty); before the restore below
   useEffect(() => { try { const v = localStorage.getItem('ctt_phone_broker'); if (isTabBroker(v)) setTabBroker(v); } catch { /* storage off */ } }, []);
   const pickBroker = useCallback((b: TabBroker) => { setTabBroker(b); try { localStorage.setItem('ctt_phone_broker', b); } catch { /* storage off */ } }, []);
-  const setWbQty = (v: string) => { const c = v.replace(/[^0-9]/g, '').slice(0, 6); setWbQtyRaw(c); keepQty(undefined, c, 'wb'); };
+  const setWbQty = (v: string) => { const c = v.replace(/[^0-9]/g, '').slice(0, 6); setWbQtyRaw(c); keepQty(sym, c, 'wb'); };
   const acctOf = (b: BrokerId) => { const a = getAcct(); return b === getBroker() && a && a.startsWith(BROKER_NAME[b]) ? a : `${BROKER_NAME[b]} LIVE`; };
   const acctLine = () => (hotTargets().length > 1 ? 'TradeStation AND Webull (both LIVE)' : acctOf(getBroker()));
   /** One order per broker, at the same moment; one line back: "TS: … · WB: …" when there are two. */
