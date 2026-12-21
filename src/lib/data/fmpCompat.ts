@@ -30,6 +30,9 @@
 const FMP = 'https://financialmodelingprep.com/stable';
 const FINRA_SI = 'https://api.finra.org/data/group/otcMarket/name/consolidatedShortInterest';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- FMP / FINRA JSON rows, read field by field through num() / String()
+type Raw = any;
+
 const key = () => (process.env.FMP_API_KEY || '').trim();
 
 /** Polygon ticker → FMP symbol: BRK.B → BRK-B, I:VIX → ^VIX. */
@@ -58,7 +61,7 @@ const toDate = (s: string): string => (/^\d{10,}$/.test(s) ? nyDate(+s) : s.slic
 
 /* ── fetch helpers ──────────────────────────────────────────────────────────────── */
 
-async function fmpJson<T = any>(path: string, timeoutMs = 15000): Promise<{ ok: boolean; status: number; data: T | null }> {
+async function fmpJson<T = Raw>(path: string, timeoutMs = 15000): Promise<{ ok: boolean; status: number; data: T | null }> {
   const k = key();
   if (!k) return { ok: false, status: 401, data: null };
   const res = await fetch(`${FMP}${path}${path.includes('?') ? '&' : '?'}apikey=${k}`, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) }).catch(() => null);
@@ -77,7 +80,7 @@ export interface PgBar { t: number; o: number; h: number; l: number; c: number; 
 
 /** Daily bars, oldest first, stamped midnight New York like Polygon's ticker aggregates. */
 export async function fmpDaily(ticker: string, from: string, to: string): Promise<PgBar[] | null> {
-  const r = await fmpJson<any[]>(`/historical-price-eod/full?symbol=${encodeURIComponent(toFmpSymbol(ticker))}&from=${from}&to=${to}`);
+  const r = await fmpJson<Raw[]>(`/historical-price-eod/full?symbol=${encodeURIComponent(toFmpSymbol(ticker))}&from=${from}&to=${to}`);
   if (!r.ok || !Array.isArray(r.data)) return null;
   const out: PgBar[] = [];
   for (const b of r.data) {
@@ -122,7 +125,7 @@ const FMP_INTRADAY: Record<number, string> = { 1: '1min', 5: '5min', 15: '15min'
 export async function fmpIntraday(ticker: string, minutes: number, from: string, to: string, opts: { extended?: boolean } = {}): Promise<PgBar[] | null> {
   const native = FMP_INTRADAY[minutes];
   const base = native ? minutes : minutes % 5 === 0 ? 5 : 1;
-  const r = await fmpJson<any[]>(`/historical-chart/${FMP_INTRADAY[base]}?symbol=${encodeURIComponent(toFmpSymbol(ticker))}&from=${from}&to=${to}${opts.extended === false ? '' : '&extended=true'}`, 20000);
+  const r = await fmpJson<Raw[]>(`/historical-chart/${FMP_INTRADAY[base]}?symbol=${encodeURIComponent(toFmpSymbol(ticker))}&from=${from}&to=${to}${opts.extended === false ? '' : '&extended=true'}`, 20000);
   if (!r.ok || !Array.isArray(r.data)) return null;
   const bars: PgBar[] = [];
   for (const b of r.data) {
@@ -182,7 +185,7 @@ export async function fmpSnapshotRows(tickers: string[]): Promise<Record<string,
   if (!syms.length) return [];
   const chunks: string[][] = [];
   for (let i = 0; i < syms.length; i += 500) chunks.push(syms.slice(i, i + 500));
-  const lists = await Promise.all(chunks.map(c => fmpJson<any[]>(`/batch-quote?symbols=${c.map(s => encodeURIComponent(toFmpSymbol(s))).join(',')}`, 20000)));
+  const lists = await Promise.all(chunks.map(c => fmpJson<Raw[]>(`/batch-quote?symbols=${c.map(s => encodeURIComponent(toFmpSymbol(s))).join(',')}`, 20000)));
   if (lists.every(l => !l.ok)) return null;
   const quotes = lists.flatMap(l => (Array.isArray(l.data) ? l.data : []));
   // A short list also gets yesterday's whole bar (macro reads its high / low); one small daily call per name.
@@ -216,7 +219,7 @@ export async function fmpSnapshotRows(tickers: string[]): Promise<Record<string,
 async function indexSnapshot(tickers: string[]): Promise<Response> {
   const out: Record<string, unknown>[] = [];
   for (const t of tickers) {
-    const r = await fmpJson<any[]>(`/quote?symbol=${encodeURIComponent(toFmpSymbol(t))}`);
+    const r = await fmpJson<Raw[]>(`/quote?symbol=${encodeURIComponent(toFmpSymbol(t))}`);
     const q = Array.isArray(r.data) ? r.data[0] : null;
     if (!q) continue;
     const price = num(q.price);
@@ -240,7 +243,7 @@ const SECTOR: Record<string, string> = {
     industry (Polygon's SIC text no longer exists); `type` is CS / ADRC / ETF / FUND from FMP's flags. */
 export async function fmpTickerDetails(ticker: string): Promise<Record<string, unknown> | null> {
   const s = encodeURIComponent(toFmpSymbol(ticker));
-  const [p, f] = await Promise.all([fmpJson<any[]>(`/profile?symbol=${s}`), fmpJson<any[]>(`/shares-float?symbol=${s}`)]);
+  const [p, f] = await Promise.all([fmpJson<Raw[]>(`/profile?symbol=${s}`), fmpJson<Raw[]>(`/shares-float?symbol=${s}`)]);
   const pr = Array.isArray(p.data) ? p.data[0] : null;
   if (!pr) return null;
   const fl = Array.isArray(f.data) ? f.data[0] : null;
@@ -259,7 +262,7 @@ export async function fmpTickerDetails(ticker: string): Promise<Record<string, u
 
 /* ── news ───────────────────────────────────────────────────────────────────────── */
 
-const fmpNewsToPolygon = (it: any, fallbackTicker?: string) => ({
+const fmpNewsToPolygon = (it: Raw, fallbackTicker?: string) => ({
   id: `fmp-${it?.url ?? it?.title}`,
   title: it?.title || '',
   description: it?.text || '',
@@ -279,7 +282,7 @@ async function news(q: URLSearchParams): Promise<Response> {
   const path = t
     ? `/news/stock?symbols=${encodeURIComponent(toFmpSymbol(t))}&limit=${limit}${range}`
     : `/news/stock-latest?page=0&limit=${limit}${range}`;
-  const r = await fmpJson<any[]>(path);
+  const r = await fmpJson<Raw[]>(path);
   if (!r.ok || !Array.isArray(r.data)) return json({ status: 'ERROR', error: 'fmp unavailable' }, 502);
   let results = r.data.map(it => fmpNewsToPolygon(it, t || undefined));
   // FMP filters by date only; Polygon's bounds are timestamps.
@@ -307,7 +310,7 @@ export async function finraShortInterest(ticker: string, limit = 1): Promise<Rec
   const rows = await res.json().catch(() => null);
   if (!Array.isArray(rows)) return res.status === 204 ? [] : null;
   return rows
-    .map((r: any) => ({
+    .map((r: Raw) => ({
       settlement_date: String(r.settlementDate ?? ''), ticker: String(r.symbolCode ?? ticker),
       short_interest: num(r.currentShortPositionQuantity) || 0, avg_daily_volume: num(r.averageDailyVolumeQuantity) || 0,
       days_to_cover: num(r.daysToCoverQuantity) || 0,
@@ -349,7 +352,7 @@ export async function compatFetch(pathOrUrl: string): Promise<Response> {
 }
 
 /** compatFetch → parsed JSON, or `fallback` on any failure (the scans' polygonSafe contract). */
-export async function compatJson<T = any>(pathOrUrl: string, fallback: T): Promise<T> {
+export async function compatJson<T = Raw>(pathOrUrl: string, fallback: T): Promise<T> {
   const r = await compatFetch(pathOrUrl);
   if (!r.ok) return fallback;
   return ((await r.json().catch(() => null)) as T) ?? fallback;
