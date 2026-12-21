@@ -21,7 +21,7 @@ import { EXPOSURE_KEY } from '@/lib/exposure';
 import { SYSTEM_SCORES_KEY } from '@/lib/system';
 import { loadRsRatings } from '@/lib/indicators/rs';
 import { CATALYSTS_KEY, type CatalystsPayload } from '@/lib/catalysts';
-import { pickBestNews, polygonNewsPath } from '@/lib/indicators/news';
+import { pickBestNews } from '@/lib/indicators/news';
 import { fetchFmpNewsIndex } from '@/lib/indicators/newsAlt';
 import { clip, pageMeta } from '@/lib/chart/article';
 
@@ -90,9 +90,9 @@ export async function GET(req: NextRequest) {
   }
 
   /* Neither had words for it: the ticker's best recent article — FMP first (the dashboard's news
-     source since 26 Oct; its items carry the article's own summary), then Polygon, each through the
-     scanners' picker (it rejects Motley Fool / Zacks filler — all Polygon had for BE on 1 Dec).
-     At most one FMP + one Polygon call, only for a ticker with no catalyst text; browser-cached 60 s. */
+     source since 26 Oct; its items carry the article's own summary), through the scanners' picker (it
+     rejects Motley Fool / Zacks filler). Polygon was a second try until 21 Dec 2026 (dropped with Polygon).
+     At most one FMP call, only for a ticker with no catalyst text; browser-cached 60 s. */
   type Raw = { title?: string; description?: string; article_url?: string };
   const fromFeed = (raws: Raw[], who: string) => {
     const best = pickBestNews(raws as never, s);
@@ -115,12 +115,6 @@ export async function GET(req: NextRequest) {
     }
   }
   if (!catalyst && fmpRaws.length) catalyst = fromFeed(fmpRaws, 'FMP');
-  if (!catalyst && process.env.POLYGON_API_KEY) {
-    try {
-      const res = await fetch(`https://api.polygon.io${polygonNewsPath(s, 20)}&apiKey=${process.env.POLYGON_API_KEY}`, { cache: 'no-store', signal: AbortSignal.timeout(6000) });
-      if (res.ok) catalyst = fromFeed((((await res.json()) as { results?: Raw[] }).results ?? []), 'Polygon');
-    } catch { /* no headline */ }
-  }
 
   return NextResponse.json(
     lite ? { s, catalyst } : { s, hits, catalyst, rs: rs!.get(s), rsAsOf: rs!.asOf, rsReason: rs!.reason },

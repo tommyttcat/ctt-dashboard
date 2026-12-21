@@ -1,7 +1,7 @@
 // app/api/admin/chart/float/route.ts — a stock's float and short interest for the TapeDeck FLOAT tile (owner, 10 Dec 2026:
 // "can we add float and color code based on chances of squeeze?"). Admin cookie only.
 //
-// FMP shares-float (the free float from filings; shares outstanding when FMP has no float) and Polygon's short interest
+// FMP shares-float (the free float from filings; shares outstanding when FMP has no float) and FINRA's short interest (free, no key; Polygon resold the same numbers until 21 Dec 2026)
 // (FINRA, published twice a month: short shares, days to cover, as of a settlement date). Two calls per new ticker; the browser
 // keeps the answer a day. No KV. Owner only, so flat in users.
 
@@ -9,6 +9,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifySession, SESSION_COOKIE } from '@/lib/auth';
 
+import { finraShortInterest } from '@/lib/data/fmpCompat';
 export const dynamic = 'force-dynamic';
 
 const TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/;
@@ -19,10 +20,10 @@ export async function GET(req: NextRequest) {
   if (!session?.isAdmin) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const s = (req.nextUrl.searchParams.get('s') || '').trim().toUpperCase();
   if (!TICKER.test(s)) return NextResponse.json({ error: 'ticker looks wrong' }, { status: 400 });
-  const fmp = (process.env.FMP_API_KEY || '').trim(), poly = process.env.POLYGON_API_KEY || '';
+  const fmp = (process.env.FMP_API_KEY || '').trim();
   const [f, p] = await Promise.all([
     fmp ? fetch(`https://financialmodelingprep.com/stable/shares-float?symbol=${encodeURIComponent(s)}&apikey=${fmp}`, { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then(r => (r.ok ? r.json() : null)).catch(() => null) : null,
-    poly ? fetch(`https://api.polygon.io/stocks/v1/short-interest?ticker=${encodeURIComponent(s)}&sort=settlement_date.desc&limit=1&apiKey=${poly}`, { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then(r => (r.ok ? r.json() : null)).catch(() => null) : null,
+    finraShortInterest(s, 1).then(rows => (rows ? { results: rows } : null)).catch(() => null),
   ]);
   const fr = (Array.isArray(f) ? f[0] : null) as { floatShares?: unknown; outstandingShares?: unknown } | null;
   const floatShares = num(fr?.floatShares), out = num(fr?.outstandingShares);

@@ -16,6 +16,8 @@
 // and +3.9% per trade against 30% and +2.0% for buying the open, better in
 // both halves and across 15 neighbouring settings.
 
+import { fmpIntraday } from '@/lib/data/fmpCompat';
+
 export const ORB_MINUTES = 30;
 export const ORB_VOL_MULT = 1.5;
 
@@ -128,16 +130,12 @@ export function orbWatchRow(item: OrbWatchItem, mins: Minute[] | null, nowMin: n
   return { ...row, state: 'wait' };
 }
 
-/** One session of minute bars from Polygon, or null when it cannot be had. */
-export async function fetchSessionMinutes(ticker: string, date: string, apiKey: string): Promise<Minute[] | null> {
-  const url = `https://api.polygon.io/v2/aggs/ticker/${encodeURIComponent(ticker)}/range/1/minute/${date}/${date}?adjusted=true&sort=asc&limit=50000&apiKey=${apiKey}`;
+/** One session of regular-hours minute bars (FMP; Polygon until 21 Dec 2026 — the breakout ignores extended hours), or null when it cannot
+    be had. `_apiKey` is unused — kept so callers written for Polygon still compile. */
+export async function fetchSessionMinutes(ticker: string, date: string, _apiKey?: string): Promise<Minute[] | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
-    // Bounded, so one hung call cannot eat the caller's time budget.
-    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) }).catch(() => null);
-    if (res?.ok) {
-      const j = await res.json().catch(() => null);
-      if (j) return (j.results ?? []).map((r: { t: number; o: number; h: number; l: number; c: number; v: number }) => [r.t, r.o, r.h, r.l, r.c, r.v] as Minute);
-    }
+    const bars = await fmpIntraday(ticker, 1, date, date, { extended: false }).catch(() => null);
+    if (bars) return bars.map(r => [r.t, r.o, r.h, r.l, r.c, r.v] as Minute);
     await new Promise(r => setTimeout(r, 800 * (attempt + 1)));
   }
   return null;

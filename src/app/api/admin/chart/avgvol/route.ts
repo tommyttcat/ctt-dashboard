@@ -1,12 +1,13 @@
 // app/api/admin/chart/avgvol/route.ts — each ticker's usual volume: the average of its last 20 finished
-// sessions, from Polygon daily bars (owner, 1 Dec 2026: RVOL was blank on Top Catalysts rows no scan carries).
+// sessions, from FMP daily bars (Polygon until 21 Dec 2026; owner, 1 Dec 2026: RVOL was blank on Top Catalysts rows no scan carries).
 // The watchlists divide the live volume by it, paced to the time of day (lib/scans/checklist paceOf).
-// Admin cookie only; no KV. One Polygon read per ticker, browser-cached 6 h (the average moves once a day).
+// Admin cookie only; no KV. One FMP read per ticker (~2.5 KB), browser-cached 6 h (the average moves once a day).
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifySession, SESSION_COOKIE } from '@/lib/auth';
 
+import { compatFetch } from '@/lib/data/fmpCompat';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
@@ -17,7 +18,7 @@ const CONCURRENCY = 20;
 export async function GET(req: NextRequest) {
   const session = await verifySession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!session?.isAdmin) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const key = (process.env.POLYGON_API_KEY || '').trim();
+  const key = (process.env.FMP_API_KEY || '').trim();
   const syms = [...new Set((req.nextUrl.searchParams.get('s') || '').toUpperCase().split(',').map(x => x.trim()).filter(x => TICKER.test(x)))].slice(0, 100);
   if (!key || !syms.length) return NextResponse.json({ avg: {} }, { headers: { 'Cache-Control': 'no-store' } });
 
@@ -28,8 +29,7 @@ export async function GET(req: NextRequest) {
   const avg: Record<string, number> = {};
   const one = async (t: string) => {
     try {
-      const r = await fetch(`https://api.polygon.io/v2/aggs/ticker/${encodeURIComponent(t)}/range/1/day/${from}/${to}?adjusted=true&sort=asc&limit=60&apiKey=${key}`,
-        { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+      const r = await compatFetch(`/v2/aggs/ticker/${encodeURIComponent(t)}/range/1/day/${from}/${to}?adjusted=true&sort=asc&limit=60`);
       if (!r.ok) return;
       const j = await r.json();
       const vols: number[] = (Array.isArray(j?.results) ? j.results : []).map((b: { v?: number }) => b.v ?? 0).slice(-SESSIONS);

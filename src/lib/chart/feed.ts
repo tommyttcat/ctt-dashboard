@@ -7,7 +7,7 @@
  *   webull  — real-time (Nasdaq Basic, NON-DISPLAY licence: see the licence note in the
  *             chart route; the owner chose to use it here 30 Nov 2026, same as the dashboard's
  *             existing chart). Minute bars max 1,200 per call.
- *   polygon — 15-minute delayed on the current plan. Fallback.
+ *   fmp     — daily / weekly only: the fallback and the scroll-back pages (Polygon until 21 Dec 2026).
  *
  * Bars are oldest first, stamped with their OPENING time in UTC ms. Intraday includes pre- and
  * post-market (4:00-20:00 ET). Weekly bars are built from daily bars (Monday-start ET weeks),
@@ -15,6 +15,7 @@
  */
 
 import { webullConfigured, webullBars, webullDailyBarsWithToday, type WebullTimespan } from '@/lib/webull';
+import { fmpDaily } from '@/lib/data/fmpCompat';
 import { etClock, type Bar } from './indicators';
 import { RESAMPLED, resampleIntraday, resampleClock, dropBadTicks } from './resample';
 
@@ -41,27 +42,19 @@ const webull: Feed = {
   },
 };
 
-const POLY: Record<string, { mult: number; span: string; days: number }> = {
-  '1m': { mult: 1, span: 'minute', days: 4 }, '5m': { mult: 5, span: 'minute', days: 12 },
-  '15m': { mult: 15, span: 'minute', days: 30 }, '1h': { mult: 1, span: 'hour', days: 90 },
-  D: { mult: 1, span: 'day', days: 365 * 5 }, W: { mult: 1, span: 'day', days: 365 * 5 },
-  // Resampled timeframes: the base bar size, over a span giving a similar bar count once folded.
-  '3m': { mult: 1, span: 'minute', days: 8 }, '45m': { mult: 15, span: 'minute', days: 90 }, '65m': { mult: 5, span: 'minute', days: 90 },
-};
-
-const polygon: Feed = {
-  name: 'polygon', delayed: true, ready: () => !!process.env.POLYGON_API_KEY, pages: true,
+/* FMP daily bars (split-adjusted; matched Polygon's on every close checked, 21 Dec 2026). Daily and weekly
+   only: the owner judged FMP's intraday candles wrong for the chart (2 Dec 2026), so intraday has no fallback
+   and no scroll-back since Polygon went (21 Dec 2026). */
+const fmp: Feed = {
+  name: 'fmp', delayed: false, ready: () => !!process.env.FMP_API_KEY, pages: true,
   async bars(sym, tf, before) {
-    const p = POLY[tf];
-    /* `before` (ms): one page of older history ending just before it (scroll-back). Polygon takes
-       millisecond timestamps for from / to. */
-    const toMs = before ? before - 1 : Date.now(), fromMs = toMs - p.days * 86400000;
-    const range = before ? `${fromMs}/${toMs}` : `${new Date(fromMs).toISOString().slice(0, 10)}/${new Date(toMs).toISOString().slice(0, 10)}`;
-    const url = `https://api.polygon.io/v2/aggs/ticker/${encodeURIComponent(sym)}/range/${p.mult}/${p.span}/${range}?adjusted=true&sort=asc&limit=50000&apiKey=${process.env.POLYGON_API_KEY}`;
-    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(12000) });
-    if (!res.ok) throw new Error(`polygon ${res.status}`);
-    const j = await res.json();
-    return ((j.results ?? []) as any[]).map(r => ({ t: r.t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v ?? 0 }));
+    if (tf !== 'D' && tf !== 'W') return [];
+    /* `before` (ms): one page of older history ending just before it (scroll-back). */
+    const toMs = before ? before - 1 : Date.now(), fromMs = toMs - 365 * 5 * 86400000;
+    const day = (ms: number) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+    const b = await fmpDaily(sym, day(fromMs), day(toMs));
+    if (!b) throw new Error('fmp unavailable');
+    return b.filter(x => x.t <= toMs).map(r => ({ t: r.t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v ?? 0 }));
   },
 };
 
@@ -93,7 +86,7 @@ async function coinbaseBars(sym: string, tf: ChartTf, before?: number): Promise<
 }
 
 /* TradeStation goes here when the owner connects it: a Feed with ready() checking its token. */
-const FEEDS: Feed[] = [webull, polygon];
+const FEEDS: Feed[] = [webull, fmp];
 
 /** Daily bars folded into Monday-start ET weeks. */
 export function toWeekly(daily: Bar[]): Bar[] {
@@ -114,7 +107,7 @@ export function toWeekly(daily: Bar[]): Bar[] {
 }
 
 /** Bars for a chart. With `before` (ms), one page of older history from a feed that can page
- *  backwards (Polygon; Webull's bar API only serves the latest N). */
+ *  backwards (FMP, daily and weekly only; Webull's bar API only serves the latest N). */
 export async function feedBars(sym: string, tf: ChartTf, before?: number): Promise<FeedBars & { errors: string[] }> {
   const errors: string[] = [];
   if (isCrypto(sym)) {

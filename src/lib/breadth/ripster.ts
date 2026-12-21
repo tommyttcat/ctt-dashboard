@@ -9,10 +9,9 @@
  * clouds' (above % − below %).
  *
  * Universe: price $3+ and yesterday's dollar volume $5M+ (≈ 4,300 names on 16 Dec 2026; includes ETFs — FMP's quote can't
- * tell them apart cheaply). A stock is counted once it has 50 ten-minute bars behind it. New names are seeded from Polygon's
- * 10-minute bars (regular hours, last 6 days; ~80 KB a call, Polygon calls unlimited), up to SEED_PER_TICK a tick, so a cold
- * start takes ~90 minutes to cover everything. Polygon is 15 minutes delayed on our plan: a seeded stock misses the last bar
- * or two before its first live step — a small error in the 34/50 EMAs that fades within a few bars.
+ * tell them apart cheaply). A stock is counted once it has 50 ten-minute bars behind it. New names are seeded from FMP's
+ * regular-hours 5-minute bars folded into 10-minute bars (last 6 sessions; ≈ 11 KB a session, so ≈ 65 KB a name on the
+ * FMP meter; Polygon until 21 Dec 2026), up to SEED_PER_TICK a tick, so a cold start takes ~90 minutes to cover everything.
  *
  * KV: RIPSTER_STATE_KEY = { key: "date m" of the last bar applied, z } where z = base64(gzip("SYM,e5,e12,e34,e50,n" lines));
  * RIPSTER_KEY = the summary the panel reads (today's series included). One GET + two SETs per 10 minutes. Flat in users.
@@ -21,6 +20,7 @@
 import { gzipSync, gunzipSync } from 'zlib';
 import { kv } from '@vercel/kv';
 import type { LiveRow } from '@/lib/liveQuotes';
+import { fmpIntraday } from '@/lib/data/fmpCompat';
 
 export const RIPSTER_KEY = 'ripster_breadth_v1';
 export const RIPSTER_STATE_KEY = 'ripster_state_v1';
@@ -65,14 +65,11 @@ const etParts = (ms: number) => {
   return { date: `${p.year}-${p.month}-${p.day}`, mins: (+p.hour % 24) * 60 + +p.minute };
 };
 
-/** Polygon 10-minute regular-hours closes for the last 6 days → EMAs; 'short' = fewer than 50 bars (a new listing); null = the call failed. */
-async function seed(sym: string, key: string, today: string, m: number): Promise<Ema | 'short' | null> {
+/** 10-minute regular-hours closes for the last 6 days → EMAs; 'short' = fewer than 50 bars (a new listing); null = the call failed. */
+async function seed(sym: string, today: string, m: number): Promise<Ema | 'short' | null> {
   const from = new Date(Date.now() - 8 * 86400_000).toISOString().slice(0, 10);
-  const r = await fetch(`https://api.polygon.io/v2/aggs/ticker/${encodeURIComponent(sym)}/range/10/minute/${from}/${today}?adjusted=true&sort=asc&limit=5000&apiKey=${key}`, { cache: 'no-store', signal: AbortSignal.timeout(8000) }).catch(() => null);
-  if (!r?.ok) return null;
-  const j = await r.json().catch(() => null);
-  if (!j) return null;
-  const bars: { t: number; c: number }[] = Array.isArray(j?.results) ? j.results : [];
+  const bars = await fmpIntraday(sym, 10, from, today, { extended: false });
+  if (!bars) return null;
   let e: Ema | null = null;
   for (const b of bars) {
     const k = etParts(b.t);
@@ -93,13 +90,13 @@ export async function ripsterTick(live: LiveRow[], date: string, m: number, data
   const st = saved?.z ? decode(saved.z) : new Map<string, Ema>();
 
   const uni = live.filter(r => r.price >= 3 && r.prevClose * r.prevVolume >= 5e6 && /^[A-Z][A-Z0-9.]{0,9}$/.test(r.sym));
-  // New names: seed a slice from Polygon's 10-minute bars (the rest next tick).
-  const key = process.env.POLYGON_API_KEY;
+  // New names: seed a slice from FMP's 10-minute bars (the rest next tick).
+  const key = process.env.FMP_API_KEY;
   const need = uni.filter(r => !st.has(r.sym)).slice(0, SEED_PER_TICK);
   let seeded = 0;
   if (key && need.length) {
     for (let i = 0; i < need.length && Date.now() - started < SEED_BUDGET_MS; i += 50) {
-      const got = await Promise.all(need.slice(i, i + 50).map(r => seed(r.sym, key, date, m).catch(() => null)));
+      const got = await Promise.all(need.slice(i, i + 50).map(r => seed(r.sym, date, m).catch(() => null)));
       got.forEach((e, k) => {
         const r = need[i + k];
         if (e === 'short') st.set(r.sym, [r.price, r.price, r.price, r.price, 0]);   // too new: builds up from live bars, counted after 50
