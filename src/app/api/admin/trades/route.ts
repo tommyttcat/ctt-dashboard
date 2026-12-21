@@ -17,6 +17,7 @@ import { setMarketUp, setGroups } from '@/lib/scans/checklist';
 import { checkedFor } from '@/lib/scans/edge';
 import { EXPOSURE_KEY } from '@/lib/exposure';
 import { SYSTEM_SCORES_KEY } from '@/lib/system';
+import { compatFetch } from '@/lib/data/fmpCompat';
 
 /* Where to look a ticker up, in order: the day cards first for a day trade, the swing cards
    first for a swing. [KV key, label, the scan's source key]. */
@@ -48,7 +49,6 @@ async function colourAtEntry(t: string, mode: 'day' | 'swing'): Promise<Trade['a
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
-const KEY = process.env.POLYGON_API_KEY || '';
 const etDate = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
 
 async function admin(): Promise<boolean> {
@@ -57,8 +57,7 @@ async function admin(): Promise<boolean> {
 }
 
 async function pg<T>(path: string): Promise<T | null> {
-  if (!KEY) return null;
-  const res = await fetch(`https://api.polygon.io${path}${path.includes('?') ? '&' : '?'}apiKey=${KEY}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) }).catch(() => null);
+  const res = await compatFetch(path);   // FMP daily bars (Polygon until 21 Dec 2026)
   return res?.ok ? ((await res.json().catch(() => null)) as T | null) : null;
 }
 

@@ -3,7 +3,8 @@
 // Vercel cron every 5 minutes; etGate keeps it to 8:00-16:59 ET, and it works
 // from 9:45 (the data is 15 minutes delayed, so that describes 9:30) to 16:30.
 // 8:00-9:44 it builds only the Oversold Bounce list, real-time from Webull (earlyOsb).
-// One Polygon snapshot of the universe (two calls of up to 600 tickers) plus
+// The shared real-time quotes (lib/liveQuotes), else one FMP batch quote of the universe (Polygon's
+// snapshot until 21 Dec 2026; ~450 bytes a name, 500 a call) plus
 // SPY and QQQ, judged against LEADERS_STATE_KEY with lib/leaders buildLive,
 // written to LEADERS_LIVE_KEY (tens of KB). The page reads that through the
 // CDN-cached /api/leaders/latest, so the cost is flat in users.
@@ -19,11 +20,12 @@ import { loadRsRatings } from '@/lib/indicators/rs';
 import { LEADERS_STATE_KEY, LEADERS_LIVE_KEY, LEADERS_OSB_EARLY_KEY, buildLive, buildOsbEarly, osbPoolOf, type LeadersState, type OsbEarly, type Quote } from '@/lib/leaders';
 import { webullConfigured, webullSnapshot, dayBase } from '@/lib/webull';
 import { STAGE_MAP_KEY, type StageMapState } from '@/lib/stageBreadth';
+import { compatFetch } from '@/lib/data/fmpCompat';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const KEY = process.env.POLYGON_API_KEY || '';
+const KEY = (process.env.FMP_API_KEY || '').trim();
 const DELAY_MIN = 15;
 const OPEN = 9 * 60 + 30, CLOSE = 16 * 60;
 const EARLY_FROM = 8 * 60;   // the real-time Oversold Bounce pass, 8:00 until the first delayed run (9:45)
@@ -68,8 +70,8 @@ async function earlyOsb(now: number) {
 async function snapshot(tickers: string[]): Promise<any[]> {
   const out: any[] = [];
   for (let i = 0; i < tickers.length; i += 600) {
-    const url = `https://api.polygon.io/v2/snapshot/locale/us/markets/stocks/tickers?tickers=${tickers.slice(i, i + 600).join(',')}&apiKey=${KEY}`;
-    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(20000) }).catch(() => null);
+    // FMP batch quote in Polygon's snapshot shape (yesterday's close only, no VWAP); lib/data/fmpCompat.
+    const res = await compatFetch(`/v2/snapshot/locale/us/markets/stocks/tickers?tickers=${tickers.slice(i, i + 600).join(',')}`).catch(() => null);
     const j = res?.ok ? await res.json().catch(() => null) : null;
     out.push(...(j?.tickers ?? []));
   }
@@ -83,7 +85,7 @@ export async function GET(req: Request) {
   if (!isTradingDay(new Date())) return NextResponse.json({ success: true, skipped: 'not a trading day' });
   const now = etMinute(Date.now());
   /* The shared real-time quotes (lib/liveQuotes, 1 Dec 2026): in regular hours the lists run from 9:30 on
-     live data; without them, Polygon's 15-minute-delayed snapshot from 9:45 as before. */
+     live data; without them, FMP's batch quote from 9:45 (the old Polygon timing, kept). */
   const liveSnap = now >= OPEN ? await readLiveSnapshot() : null;
   const lag = liveSnap ? 0 : DELAY_MIN;
   if (now >= EARLY_FROM && now < OPEN + lag) return earlyOsb(now);

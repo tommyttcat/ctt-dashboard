@@ -8,6 +8,7 @@ import { postToX } from '@/lib/twitter';
 import { kv } from '@vercel/kv';
 import { buildWeeklyEmailV2 } from '@/lib/email/weeklyV2';
 import { substackHome } from '@/lib/substackLatest';
+import { compatFetch } from '@/lib/data/fmpCompat';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -98,8 +99,7 @@ async function fetchWeeklyChanges(
   if (!apiKey) return results;
   await Promise.all(tickers.map(async (ticker) => {
     try {
-      const url = `https://api.polygon.io/v2/aggs/ticker/${ticker}/range/1/week/${mondayStr}/${fridayStr}?adjusted=true&sort=asc&apiKey=${apiKey}`;
-      const res = await fetch(url, { cache: 'no-store' });
+      const res = await compatFetch(`/v2/aggs/ticker/${ticker}/range/1/week/${mondayStr}/${fridayStr}?adjusted=true&sort=asc`);
       if (!res.ok) return;
       const data = await res.json();
       const bars = data.results || [];
@@ -119,8 +119,7 @@ async function fetchDailyBars(
 ): Promise<DailyBar[]> {
   if (!apiKey) return [];
   try {
-    const url = `https://api.polygon.io/v2/aggs/ticker/${ticker}/range/1/day/${fromStr}/${toStr}?adjusted=true&sort=asc&apiKey=${apiKey}`;
-    const res = await fetch(url, { cache: 'no-store' });
+    const res = await compatFetch(`/v2/aggs/ticker/${ticker}/range/1/day/${fromStr}/${toStr}?adjusted=true&sort=asc`);
     if (!res.ok) return [];
     const data = await res.json();
     return (data.results || []).map((b: any) => ({
@@ -176,8 +175,7 @@ function analyzePriceAction(bars: DailyBar[], ticker: string): string {
 async function fetchWeeklyNews(apiKey: string, fromStr: string, toStr: string): Promise<string> {
   if (!apiKey) return '';
   try {
-    const url = `https://api.polygon.io/v2/reference/news?published_utc.gte=${fromStr}T00:00:00Z&published_utc.lte=${toStr}T23:59:59Z&limit=50&sort=published_utc&order=desc&apiKey=${apiKey}`;
-    const res = await fetch(url, { cache: 'no-store' });
+    const res = await compatFetch(`/v2/reference/news?published_utc.gte=${fromStr}T00:00:00Z&published_utc.lte=${toStr}T23:59:59Z&limit=50&sort=published_utc&order=desc`);
     if (!res.ok) return '';
     const data = await res.json();
     const articles = (data.results || [])
@@ -661,7 +659,8 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'RESEND_API_KEY not configured' }, { status: 500 });
   }
 
-  const polygonKey = (process.env.POLYGON_API_KEY || '').trim();
+  // FMP via lib/data/fmpCompat (Polygon until 21 Dec 2026); the name is kept so the calls below read as before.
+  const polygonKey = (process.env.FMP_API_KEY || '').trim();
   const origin = resolveOrigin(req);
 
   const nowET = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));

@@ -3,6 +3,7 @@ import { kv } from '@vercel/kv';
 import { CACHE, cacheHeaders, noCacheHeaders } from '@/lib/httpCache';
 import { choppiness, CHOP_PERIOD_DEFAULT } from '@/lib/indicators/chop';
 import { webullConfigured, webullBars, webullDailyBarsWithToday } from '@/lib/webull';
+import { compatFetch } from '@/lib/data/fmpCompat';
 
 /* CHOP regime route — v1.2
    ------------------------------------------------------------------
@@ -88,11 +89,11 @@ const HOURLY_BAR_MINUTES = 60;
 const SESSION_BAR_MINUTES = 5;
 const SESSION_MIN_PERIOD = 6;
 
-/* Feed delay, in minutes, FOR THE POLYGON FALLBACK. Since 10 Sep 2026 the
+/* Feed delay, in minutes, FOR THE FMP FALLBACK (Polygon's 15 until 21 Dec 2026). Since 10 Sep 2026 the
    bars come from Webull's real-time Level 1 feed first (delay 0); each leg
    records the delay of whichever feed actually served it, and the payload
    carries that per leg so the component labels the marker honestly. */
-const FEED_DELAY_MINUTES = 15;
+const FEED_DELAY_MINUTES = 1;
 const WEBULL_DELAY_MINUTES = 0;
 
 /* Daily leg: a daily-bar metric, so this is generous. Intraday leg: one bar
@@ -139,16 +140,18 @@ async function fetchBars(
   const from = new Date();
   from.setDate(from.getDate() - opts.lookbackDays);
 
+  // FMP via lib/data/fmpCompat (Polygon until 21 Dec 2026); `apiKey` only gates the call. One page: no next_url.
+  void apiKey;
   const firstUrl =
-    `https://api.polygon.io/v2/aggs/ticker/${symbol}/range/${opts.multiplier}/${opts.timespan}/${ymd(from)}/${ymd(to)}` +
-    `?adjusted=true&sort=asc&limit=${opts.limit}&apiKey=${apiKey}`;
+    `/v2/aggs/ticker/${symbol}/range/${opts.multiplier}/${opts.timespan}/${ymd(from)}/${ymd(to)}` +
+    `?adjusted=true&sort=asc&limit=${opts.limit}`;
 
   const all: Bar[] = [];
   const maxPages = opts.paginate ? 5 : 1;
   let nextUrl: string | null = firstUrl;
 
   for (let page = 0; page < maxPages && nextUrl; page++) {
-    const res = await fetch(nextUrl, { cache: 'no-store' });
+    const res = await compatFetch(nextUrl);
     if (!res.ok) throw new Error(`Bars ${symbol} ${opts.multiplier}${opts.timespan} returned ${res.status}`);
 
     const data: any = await res.json();
@@ -161,7 +164,7 @@ async function fetchBars(
     }
 
     nextUrl = opts.paginate && data?.next_url
-      ? `${data.next_url}&apiKey=${apiKey}`
+      ? String(data.next_url)
       : null;
   }
 
@@ -469,7 +472,7 @@ export async function GET(request: Request) {
   /* ?refresh=true recomputes both legs on purpose — never pin that at the edge. */
   const headers = refresh ? noCacheHeaders() : cacheHeaders(CACHE.NARRATIVE);
 
-  const apiKey = process.env.POLYGON_API_KEY;
+  const apiKey = (process.env.FMP_API_KEY || '').trim();
   if (!apiKey) {
     return NextResponse.json(
       { success: false, error: 'data key is not configured' },

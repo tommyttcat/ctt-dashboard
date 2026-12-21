@@ -3,13 +3,14 @@ import { pickBestNews, polygonNewsPath, RX_FUND_LETTER, RX_STOCK_PITCH, isQuesti
 import { nyToIso, fetchStocktwitsNews } from '@/lib/indicators/newsAlt';
 
 import { CACHE, cacheHeaders, noCacheHeaders } from '@/lib/httpCache';
+import { compatFetch } from '@/lib/data/fmpCompat';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
 /* FMP's latest stock news is the source since 26 Oct 2026 (the Massive/Benzinga add-on ended
-   27 Oct). Polygon's aggregated feed only tops it up: on the current plan nearly every article it
-   returns is Motley Fool, which the publisher filter rejects wholesale. */
+   27 Oct), with StockTwits' newsroom mixed in. Polygon's aggregated feed topped it up until 21 Dec 2026
+   (nearly every article it returned was Motley Fool, which the publisher filter rejects wholesale). */
 const PER_TICKER_CAP = 2;   // one earnings night otherwise floods the section
 const MAX_ITEMS = 20;
 const MAX_HEADLINE_CHARS = 110;
@@ -221,55 +222,20 @@ async function fetchStocktwits(): Promise<Normalized[]> {
     });
 }
 
-async function fetchPolygon(apiKey: string): Promise<Normalized[]> {
-  const res = await fetch(`https://api.polygon.io/v2/reference/news?limit=40&apiKey=${apiKey}`);
-  if (!res.ok) throw new Error('News API Failed');
-
-  const data = await res.json();
-  const results: any[] = data.results || [];
-
-  const normalized = results
-    .filter(item =>
-      !isSpamNews(item.title) &&
-      !isNewsNoise(item.title || '', item.article_url) &&
-      !isBlockedPublisher(item.publisher?.name) &&
-      item.tickers?.length > 0
-    )
-    .map((item): Normalized => {
-      const tickers: string[] = (item.tickers || []).map(normalizeTicker).filter(Boolean);
-      return {
-        id: String(item.id),
-        ticker: tickers[0] || '',
-        tickers,
-        title: item.title,
-        originalTitle: item.title,
-        cleanHeadline: shorten(item.title),
-        aiTag: deriveTag(item.title),
-        url: item.article_url || '',
-        publishedUtc: item.published_utc || '',
-        publisher: item.publisher?.name || 'MASSIVE',
-        summary: summarize(item.description, item.title),
-      };
-    });
-
-  return capPerTicker(normalized).slice(0, MAX_ITEMS);
-}
-
 export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   const debug = params.get('debug') === '1';
   const probe = params.get('probe');
-  const polygonApiKey = process.env.POLYGON_API_KEY || '';
   const fmpKey = (process.env.FMP_API_KEY || '').trim();
 
-  /* Diagnostic for the *other* news pipeline — the per-ticker Polygon feed
-     behind scanner-row catalysts. It shares nothing with the code above, so
+  /* Diagnostic for the *other* news pipeline — the per-ticker feed behind scanner-row catalysts
+     (FMP via lib/data/fmpCompat since 21 Dec 2026; Polygon before). It shares nothing with the code above, so
      this reports what that feed actually returns for one symbol and whether
      pickBestNews can find anything usable in it. */
   if (probe) {
     const polyResult: any = {};
-    if (polygonApiKey) {
-      const res = await fetch(`https://api.polygon.io${polygonNewsPath(probe, 20)}&apiKey=${polygonApiKey}`);
+    if (fmpKey) {
+      const res = await compatFetch(polygonNewsPath(probe, 20));
       const data = await res.json();
       const raw: any[] = data.results || [];
       const now = Date.now();
@@ -288,11 +254,11 @@ export async function GET(req: Request) {
 
     return NextResponse.json({
       probe,
-      feed: polygonApiKey ? polyResult : 'no key',
+      feed: fmpKey ? polyResult : 'no key',
     });
   }
 
-  if (!polygonApiKey) {
+  if (!fmpKey) {
     return NextResponse.json({ error: 'Missing data key' }, { status: 500, headers: noCacheHeaders() });
   }
 
@@ -315,17 +281,7 @@ export async function GET(req: Request) {
       results = capPerTicker([...results, ...st].sort((a, b) => (b.publishedUtc > a.publishedUtc ? 1 : -1))).slice(0, MAX_ITEMS);
     }
 
-    // Polygon tops up a short FMP list (or stands in when FMP fails), skipping names already shown.
-    if (results.length < MAX_ITEMS) {
-      try {
-        const have = new Set(results.map(r => r.ticker));
-        const poly = (await fetchPolygon(polygonApiKey)).filter(r => !have.has(r.ticker));
-        sources.polygon = poly.length;
-        results = [...results, ...poly].sort((a, b) => (b.publishedUtc > a.publishedUtc ? 1 : -1)).slice(0, MAX_ITEMS);
-      } catch (e: any) {
-        sources.polygon = `error: ${e.message}`;
-      }
-    }
+    // Polygon's general feed topped up a short list here until 21 Dec 2026 (dropped with Polygon).
 
     if (debug) {
       return NextResponse.json({

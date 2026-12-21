@@ -1,6 +1,6 @@
 // app/api/earnings/route.ts — v3.0
 //
-// Earnings calendar: FMP calendar + Polygon market-cap floor.
+// Earnings calendar: FMP calendar + FMP market-cap floor (Polygon's until 21 Dec 2026).
 //
 // v3.0: Fixed market-cap sourcing. The /v3/reference/tickers LIST endpoint
 //       does NOT return market_cap — only the per-ticker DETAILS endpoint
@@ -17,17 +17,17 @@
 // FMP's earnings calendar returns ~4000 events per 2-week window.
 // A $1B floor filters that to the names worth watching (~200-400).
 //
-// Market caps come from Polygon's Ticker Details endpoint:
-//   GET /v3/reference/tickers/{ticker} → results.market_cap
+// Market caps come from FMP's batch quote (Polygon's Ticker Details until 21 Dec 2026):
+//   GET /stable/batch-quote?symbols=A,B,… → marketCap, 500 symbols a call, ~450 bytes a symbol
 //
 // Each symbol is cached per-symbol in KV with a 7-day TTL. The warm path
 // reads all cached values via mget (one KV round-trip per 500 symbols).
-// Only uncached symbols hit Polygon (fetched concurrently, 25 at a time).
+// Only uncached symbols hit FMP.
 // A "not found" sentinel (0) prevents re-fetching missing/OTC symbols.
 //
 // TOTAL API COST PER REQUEST:
 //   FMP:     1 call (the calendar itself)  — 0 on weekends
-//   Polygon: 0 calls (warm) / up to ~100 calls (cold, first run only)
+//   FMP caps: 0 calls (warm) / a few batch calls (cold: ≤ 4,000 names ≈ 1.8 MB)
 //
 // ---------------------------------------------------------------------------
 // WINDOW
@@ -46,7 +46,6 @@ export const maxDuration = 60;
 
 const FMP_KEY = (process.env.FMP_API_KEY || '').trim();
 
-const POLYGON_KEY = (process.env.POLYGON_API_KEY || '').trim();
 
 const MIN_MARKET_CAP = 1_000_000_000; // $1B
 
@@ -90,12 +89,12 @@ const CACHE_TTL_MS = 4 * 60 * 60 * 1000;
    hitting APIs. */
 const DURABLE_KEY = 'earnings_last_good_v1';
 
-/* ---- Market-cap per-symbol (Polygon Ticker Details, KV-cached) -------- */
+/* ---- Market-cap per-symbol (FMP batch quote, KV-cached) --------------- */
 
 const MCAP_PREFIX = 'mcap:';
 const MCAP_TTL_SEC = 7 * 24 * 3600;          // 7 days for valid caps
 const MCAP_NOT_FOUND_TTL_SEC = 24 * 3600;    // 1 day for "not found" sentinel
-const POLYGON_CONCURRENCY = 25;
+const QUOTE_BATCH = 500;
 const MGET_BATCH = 500;
 
 /** Looks like a US equity ticker: no dots, 1-5 uppercase letters. */
@@ -106,7 +105,7 @@ const isUsLikeTicker = (s: string): boolean =>
  * Resolve market caps for a list of symbols.
  *
  * 1. Batch-read KV cache (mget, 500 per round-trip).
- * 2. Fetch uncached symbols from Polygon Ticker Details (25 concurrent).
+ * 2. Fetch uncached symbols from FMP's batch quote (500 a call).
  * 3. Pipeline-write new results back to KV.
  *
  * Returns { caps, hasMcapData }.
@@ -114,7 +113,7 @@ const isUsLikeTicker = (s: string): boolean =>
 async function fetchMcaps(
   allSymbols: string[],
 ): Promise<{ caps: Record<string, number>; hasMcapData: boolean }> {
-  if (!POLYGON_KEY || allSymbols.length === 0) {
+  if (!FMP_KEY || allSymbols.length === 0) {
     return { caps: {}, hasMcapData: false };
   }
 
@@ -145,36 +144,30 @@ async function fetchMcaps(
     }
   }
 
-  /* --- 2. Fetch uncached from Polygon ----------------------------------- */
+  /* --- 2. Fetch uncached from FMP --------------------------------------- */
   if (uncached.length > 0) {
     const deadline = Date.now() + 45_000; // stop after 45s to leave room
 
-    const fetchOne = async (sym: string): Promise<[string, number]> => {
-      try {
-        const url =
-          `https://api.polygon.io/v3/reference/tickers/${encodeURIComponent(sym)}` +
-          `?apiKey=${POLYGON_KEY}`;
-        const res = await fetch(url, { cache: 'no-store' });
-        if (!res.ok) return [sym, 0];
-        const data = await res.json();
-        const cap = data?.results?.market_cap;
-        return [sym, typeof cap === 'number' && cap > 0 ? cap : 0];
-      } catch {
-        return [sym, 0];
-      }
+    /* One batch: every asked symbol gets an entry (0 = not found), as the per-symbol Polygon call gave. */
+    const fetchBatch = async (syms: string[]): Promise<[string, number][]> => {
+      const res = await fetch(
+        `https://financialmodelingprep.com/stable/batch-quote?symbols=${syms.map(s => encodeURIComponent(s.replace(/\./g, '-'))).join(',')}&apikey=${FMP_KEY}`,
+        { cache: 'no-store', signal: AbortSignal.timeout(20000) },
+      );
+      if (!res.ok) throw new Error(`fmp ${res.status}`);
+      const rows = (await res.json()) as { symbol?: string; marketCap?: number }[];
+      const got = new Map((Array.isArray(rows) ? rows : []).map(r => [String(r.symbol ?? '').replace(/-/g, '.'), Number(r.marketCap) || 0]));
+      return syms.map(s => [s, got.get(s) ?? 0]);
     };
 
     const newEntries: [string, number][] = [];
 
-    for (let i = 0; i < uncached.length; i += POLYGON_CONCURRENCY) {
+    for (let i = 0; i < uncached.length; i += QUOTE_BATCH) {
       if (Date.now() > deadline) break; // safety valve
-      const batch = uncached.slice(i, i + POLYGON_CONCURRENCY);
-      const results = await Promise.allSettled(batch.map(fetchOne));
-      for (const r of results) {
-        if (r.status === 'fulfilled') {
-          newEntries.push(r.value);
-          if (r.value[1] > 0) caps[r.value[0]] = r.value[1];
-        }
+      const got = await fetchBatch(uncached.slice(i, i + QUOTE_BATCH)).catch(() => [] as [string, number][]);   // a failed batch is retried next run
+      for (const e of got) {
+        newEntries.push(e);
+        if (e[1] > 0) caps[e[0]] = e[1];
       }
     }
 
@@ -273,14 +266,14 @@ export async function GET(request: Request) {
     );
   }
 
-  // --- Market-cap filter (Polygon per-symbol, KV-cached) ---
+  // --- Market-cap filter (FMP batch quote, KV-cached) ---
   const allSymbols = Array.from(new Set(raw.map((e: any) => e.symbol).filter(Boolean))) as string[];
   const { caps: mcaps, hasMcapData } = await fetchMcaps(allSymbols);
 
   const events = raw
     .filter((e: any) => {
       if (!e || !e.symbol) return false;
-      if (!hasMcapData) return true; // fail-open only if Polygon key missing
+      if (!hasMcapData) return true; // fail-open only if no caps came back
       const cap = mcaps[e.symbol];
       return cap != null && cap >= MIN_MARKET_CAP;
     })

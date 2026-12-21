@@ -25,6 +25,7 @@ import { edgeTier } from '@/lib/scans/edge';
 import { EXIT_GUIDANCE } from '@/lib/scans/exits';
 import { scanPlanFor } from '@/lib/confluence/readout';
 import { etParts } from '@/lib/etCron';
+import { compatFetch } from '@/lib/data/fmpCompat';
 
 export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
@@ -38,7 +39,8 @@ const fetchSafeJson = async (url: string, fallback: any, timeoutMs = 15000) => {
   const id = setTimeout(() => controller.abort(), timeoutMs);
   const redacted = url.replace(/apiKey=[^&]+/, 'apiKey=***');
   try {
-    const res = await fetch(url, { signal: controller.signal as any });
+    // A Polygon-style path ('/v2/…') is answered from FMP by lib/data/fmpCompat (Polygon until 21 Dec 2026).
+    const res = url.startsWith('/') ? await compatFetch(url) : await fetch(url, { signal: controller.signal as any });
     clearTimeout(id);
     if (!res.ok) {
       const body = await res.text().catch(() => '');
@@ -363,8 +365,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: true, skipped: `before 10:00 ET (${etParts().hhmm}) — the scan rows are still pre-market` });
   }
 
-  const polygonApiKey = process.env.POLYGON_API_KEY || '';
-  if (!polygonApiKey) return NextResponse.json({ error: 'Missing API Key' }, { status: 500 });
+  const fmpApiKey = (process.env.FMP_API_KEY || '').trim();
+  if (!fmpApiKey) return NextResponse.json({ error: 'Missing API Key' }, { status: 500 });
 
   try {
     // 1. Pull top stocks from existing scan data
@@ -430,8 +432,8 @@ export async function GET(request: Request) {
     for (const stock of top) {
       const ticker = sym(stock);
       const [weeklyRes, dailyRes] = await Promise.all([
-        fetchSafeJson(`https://api.polygon.io/v2/aggs/ticker/${ticker}/range/1/week/${weeklyFrom}/${toStr}?adjusted=true&sort=asc&limit=200&apiKey=${polygonApiKey}`, { results: [] }),
-        fetchSafeJson(`https://api.polygon.io/v2/aggs/ticker/${ticker}/range/1/day/${dailyFrom}/${toStr}?adjusted=true&sort=asc&limit=400&apiKey=${polygonApiKey}`, { results: [] }),
+        fetchSafeJson(`/v2/aggs/ticker/${ticker}/range/1/week/${weeklyFrom}/${toStr}?adjusted=true&sort=asc&limit=200`, { results: [] }),
+        fetchSafeJson(`/v2/aggs/ticker/${ticker}/range/1/day/${dailyFrom}/${toStr}?adjusted=true&sort=asc&limit=400`, { results: [] }),
       ]);
 
       const toBars = (res: any): Bar[] =>

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { webullConfigured, webullBars, webullDailyBarsWithToday, type WebullBar } from '@/lib/webull';
+import { compatFetch } from '@/lib/data/fmpCompat';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +12,7 @@ export async function GET(
 ) {
   const { symbol } = await params;
   const tf = request.nextUrl.searchParams.get('tf') || 'daily';
-  const apiKey = process.env.POLYGON_API_KEY || '';
+  const apiKey = (process.env.FMP_API_KEY || '').trim();
   if (!apiKey) return NextResponse.json({ error: 'Missing data key' }, { status: 500 });
 
   const timespan = tf === 'monthly' ? 'month' : tf === 'weekly' ? 'week' : 'day';
@@ -28,11 +29,12 @@ export async function GET(
   }
   const fmt = (d: Date) => d.toISOString().slice(0, 10);
 
-  const url = `https://api.polygon.io/v2/aggs/ticker/${encodeURIComponent(symbol.toUpperCase())}/range/1/${timespan}/${fmt(from)}/${fmt(to)}?adjusted=true&sort=asc&limit=${limit}&apiKey=${apiKey}`;
+  // The fallback: FMP daily bars (weeks / months folded from them) via lib/data/fmpCompat; Polygon until 21 Dec 2026.
+  const url = `/v2/aggs/ticker/${encodeURIComponent(symbol.toUpperCase())}/range/1/${timespan}/${fmt(from)}/${fmt(to)}?adjusted=true&sort=asc&limit=${limit}`;
 
   try {
     /* Webull real-time bars first (today's bar is live rather than 15 minutes
-       behind); Polygon on any failure or empty result. Both feeds stamp a bar
+       behind); FMP on any failure or empty result (Polygon until 21 Dec 2026). Both feeds stamp a bar
        with its opening time, so the date mapping is identical. */
     let bars: Bar[] = [];
     let source: 'live' | 'delayed' = 'delayed';
@@ -80,7 +82,7 @@ export async function GET(
     }
 
     if (bars.length === 0) {
-      const res = await fetch(url, { next: { revalidate: 300 } });
+      const res = await compatFetch(url);
       if (!res.ok) return NextResponse.json({ error: `Data ${res.status}` }, { status: 502 });
       const data = await res.json();
       const results = data.results || [];
@@ -96,8 +98,8 @@ export async function GET(
 
     let profile: { name?: string; sector?: string; industry?: string; mktCap?: number } | undefined;
     try {
-      const detUrl = `https://api.polygon.io/v3/reference/tickers/${encodeURIComponent(symbol.toUpperCase())}?apiKey=${apiKey}`;
-      const detRes = await fetch(detUrl, { next: { revalidate: 86400 } });
+      // FMP profile + shares-float (sector = FMP's industry; Polygon's SIC text until 21 Dec 2026).
+      const detRes = await compatFetch(`/v3/reference/tickers/${encodeURIComponent(symbol.toUpperCase())}`);
       if (detRes.ok) {
         const det = await detRes.json();
         const r = det.results;

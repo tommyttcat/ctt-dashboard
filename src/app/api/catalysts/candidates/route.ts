@@ -6,6 +6,7 @@ import { fetchFreeNewsIndex } from '@/lib/indicators/newsAlt';
 import { etDateString, previousTradingDay, isTradingDay } from '@/lib/marketCalendar';
 import { adrPct } from '@/lib/indicators/marketMath';
 import { paceOf } from '@/lib/scans/checklist';
+import { compatFetch } from '@/lib/data/fmpCompat';
 
 /* /api/catalysts/candidates — what the catalyst routine reads (25 Nov 2026).
  *
@@ -36,7 +37,7 @@ const MAX_EARNINGS = 25;
 const EARN_POOL = 200;     // reporters quoted before the 25 with the biggest moves are kept
 const BAR_SESSIONS = 20;
 const BAR_CONCURRENCY = 20;
-const POLYGON_KEY = (process.env.POLYGON_API_KEY || '').trim();
+const FMP_KEY = (process.env.FMP_API_KEY || '').trim();
 const MIN_GAP = 0.04;     // +4%
 const MIN_PRICE = 1;
 const NEWS_PER_TICKER = 4;
@@ -137,15 +138,15 @@ export async function GET(req: Request) {
 
   /* Usual volume and range: the last 20 sessions of daily bars (through the previous session). */
   const usual = new Map<string, { adr: number | null; avgVol: number | null }>();
-  if (POLYGON_KEY && tickers.length) {
+  if (FMP_KEY && tickers.length) {
     const from = new Date(Date.parse(prevDay + 'T12:00:00Z') - 40 * 86_400_000).toISOString().slice(0, 10);
     const one = async (t: string) => {
       try {
-        const url = `https://api.polygon.io/v2/aggs/ticker/${encodeURIComponent(t)}/range/1/day/${from}/${prevDay}?adjusted=true&sort=asc&limit=60&apiKey=${POLYGON_KEY}`;
-        const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+        // FMP daily bars via lib/data/fmpCompat (~3 KB a name; Polygon until 21 Dec 2026).
+        const r = await compatFetch(`/v2/aggs/ticker/${encodeURIComponent(t)}/range/1/day/${from}/${prevDay}?adjusted=true&sort=asc&limit=60`);
         if (!r.ok) return;
         const j = await r.json();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Polygon aggs payload
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Polygon-shaped aggs payload
         const bars = (Array.isArray(j?.results) ? j.results : []).map((b: any) => ({ o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })).slice(-BAR_SESSIONS);
         if (bars.length < 10) return;
         const avgVol = bars.reduce((a: number, b: { v: number }) => a + (b.v || 0), 0) / bars.length;
@@ -154,7 +155,7 @@ export async function GET(req: Request) {
     };
     for (let i = 0; i < tickers.length; i += BAR_CONCURRENCY) await Promise.all(tickers.slice(i, i + BAR_CONCURRENCY).map(one));
     if (usual.size < tickers.length / 2) notes.push(`daily bars: ${usual.size} of ${tickers.length} names`);
-  } else if (!POLYGON_KEY) notes.push('Polygon not configured: no adr/rvol');
+  } else if (!FMP_KEY) notes.push('FMP not configured: no adr/rvol');
 
   /* Headlines: SEC 8-Ks + FMP stock news, opinion mills left out */
   const news = new Map<string, { title: string; source: string; url: string | null; at: string | null; text: string | null }[]>();

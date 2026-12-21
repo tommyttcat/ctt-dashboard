@@ -9,8 +9,10 @@
 // Level 1 snapshot, which also carries the pre/post-market print so the FMP
 // 5-minute extended chart is no longer needed. VIX is an index Webull does not
 // serve, so it stays on FMP. If Webull is unconfigured or fails, every symbol
-// falls back to the FMP quote exactly as before. Polygon still supplies the
-// previous-day levels, daily bars (money flow, 20-day volume) and VIX9D.
+// falls back to the FMP quote exactly as before. FMP (via lib/data/fmpCompat) also
+// supplies the previous-day levels, daily bars (money flow, 20-day volume) and
+// VIX9D — Polygon did until 21 Dec 2026. Polygon's VIX9D call returned nothing
+// on our plan (no indices); FMP's returns the index, so VIX9D now shows.
 
 import { NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
@@ -18,6 +20,7 @@ import { computeMoneyFlow, moneyFlowTrend } from '@/lib/indicators/moneyflow';
 import { getMarketSession } from '@/lib/indicators/marketScorecard';
 import { CACHE, cacheHeaders, noCacheHeaders } from '@/lib/httpCache';
 import { webullConfigured, webullSnapshot, dayBase, webullCapitalFlow, type WebullCapitalFlowDay } from '@/lib/webull';
+import { compatFetch } from '@/lib/data/fmpCompat';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -49,7 +52,8 @@ const fetchSafeJson = async (url: string, fallback: any, timeoutMs = 10000) => {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { signal: controller.signal as any, cache: 'no-store' });
+    // A Polygon-style path ('/v2/…') is answered from FMP by lib/data/fmpCompat.
+    const res = url.startsWith('/') ? await compatFetch(url) : await fetch(url, { signal: controller.signal as any, cache: 'no-store' });
     clearTimeout(id);
     if (!res.ok) return fallback;
     return await res.json();
@@ -147,15 +151,15 @@ export async function GET() {
     });
   }
 
-  // Polygon supplementary data — SPY snapshot for volume, VIX9D for term structure.
-  /* Previous-day high/low, keyed by quote id. Polygon-sourced (see below).
+  // Supplementary data (FMP; Polygon until 21 Dec 2026) — SPY snapshot for volume, VIX9D for term structure.
+  /* Previous-day high/low, keyed by quote id (see below).
      VIX is an index and this plan has no indices entitlement, so VIX carries
      no previous-day level — the institutional rules no longer depend on one. */
   const prevDay: Record<string, { high: number; low: number }> = {};
   let spyMoneyFlow: { value: number; trend: number } | null = null;
   let qqqMoneyFlow: { value: number; trend: number } | null = null;
 
-  const polyKey = (process.env.POLYGON_API_KEY || '').trim();
+  const polyKey = (process.env.FMP_API_KEY || '').trim();   // gates the FMP calls below (the name predates 21 Dec 2026)
   let polyVolume: { volume: number; avgVolume: number } | null = null;
   let vix9dPrice: number | null = null;
   if (polyKey) {
@@ -178,25 +182,25 @@ export async function GET() {
 
     const [pdSnap, vix9dSnap, spyAggs, qqqAggs] = await Promise.all([
       fetchSafeJson(
-        `https://api.polygon.io/v2/snapshot/locale/us/markets/stocks/tickers?tickers=SPY,QQQ&apiKey=${polyKey}`,
+        `/v2/snapshot/locale/us/markets/stocks/tickers?tickers=SPY,QQQ`,
         null
       ),
       fetchSafeJson(
-        `https://api.polygon.io/v3/snapshot?ticker.any_of=I:VIX9D&apiKey=${polyKey}`,
+        `/v3/snapshot?ticker.any_of=I:VIX9D`,
         null
       ),
       /* A genuine 20-session average. The volume-anomaly rule is documented as
          "1.5x the 20-day average" but was comparing against `prevDay.v` — one
          session, not an average — so it read 1.5x yesterday instead. */
       fetchSafeJson(
-        `https://api.polygon.io/v2/aggs/ticker/SPY/range/1/day/${ymdUTC(aggFrom)}/${ymdUTC(aggTo)}?adjusted=true&sort=desc&limit=${AGG_BARS}&apiKey=${polyKey}`,
+        `/v2/aggs/ticker/SPY/range/1/day/${ymdUTC(aggFrom)}/${ymdUTC(aggTo)}?adjusted=true&sort=desc&limit=${AGG_BARS}`,
         null
       ),
-      /* QQQ daily bars, for its own money-flow reading. Polygon is unmetered
-         on this plan and these are daily bars, so the delayed feed costs the
+      /* QQQ daily bars, for its own money-flow reading (~3 KB of FMP). Polygon was unmetered
+         on its plan and these are daily bars, so the delayed feed costs the
          reading nothing. */
       fetchSafeJson(
-        `https://api.polygon.io/v2/aggs/ticker/QQQ/range/1/day/${ymdUTC(aggFrom)}/${ymdUTC(aggTo)}?adjusted=true&sort=desc&limit=${AGG_BARS}&apiKey=${polyKey}`,
+        `/v2/aggs/ticker/QQQ/range/1/day/${ymdUTC(aggFrom)}/${ymdUTC(aggTo)}?adjusted=true&sort=desc&limit=${AGG_BARS}`,
         null
       ),
     ]);

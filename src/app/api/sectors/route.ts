@@ -1,18 +1,19 @@
 // /api/sectors — Sector Performance & Money Flow for the SPDR sector ETFs
 //
 // Source (10 Sep 2026): Webull's real-time Level 1 snapshot, one call for all
-// eleven ETFs. Polygon's snapshot is 15 minutes delayed on this plan and is
-// kept only as the fallback when Webull is unconfigured or fails. Computes a
+// eleven ETFs. FMP's batch quote is the fallback when Webull is unconfigured or
+// fails (Polygon's 15-minute-delayed snapshot until 21 Dec 2026). Computes a
 // volume-weighted money flow metric per sector. Cached in KV for 5 min.
 //
 // Webull carries no VWAP, so dollar volume uses the session's typical price
-// ((high + low + last) / 3) instead of Polygon's day.vw. Same sign convention.
+// ((high + low + last) / 3) instead of a true VWAP. Same sign convention.
 
 import { NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
 import { CACHE, cacheHeaders, noCacheHeaders } from '@/lib/httpCache';
 import { getMarketSession } from '@/lib/indicators/marketScorecard';
 import { webullConfigured, webullSnapshot, dayBase } from '@/lib/webull';
+import { compatFetch } from '@/lib/data/fmpCompat';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -51,8 +52,8 @@ const fetchSafeJson = async (url: string, fallback: any, timeoutMs = 8000) => {
 };
 
 export async function GET() {
-  const polygonKey = (process.env.POLYGON_API_KEY || '').trim();
-  if (!polygonKey) return NextResponse.json({ error: 'Missing data key' }, { status: 500, headers: noCacheHeaders() });
+  const fmpKey = (process.env.FMP_API_KEY || '').trim();
+  if (!fmpKey) return NextResponse.json({ error: 'Missing data key' }, { status: 500, headers: noCacheHeaders() });
 
   let stale: any = null;
   try {
@@ -94,8 +95,8 @@ export async function GET() {
   }
 
   if (readings.size === 0) {
-    const snapshotUrl = `https://api.polygon.io/v2/snapshot/locale/us/markets/stocks/tickers?tickers=${tickerList.join(',')}&apiKey=${polygonKey}`;
-    const snap = await fetchSafeJson(snapshotUrl, { tickers: [] });
+    // Fallback: FMP batch quote in Polygon's snapshot shape (lib/data/fmpCompat; Polygon until 21 Dec 2026). No VWAP: refPrice = last.
+    const snap = await compatFetch(`/v2/snapshot/locale/us/markets/stocks/tickers?tickers=${tickerList.join(',')}`).then(r => (r.ok ? r.json() : { tickers: [] })).catch(() => ({ tickers: [] }));
     const tickerData: any[] = Array.isArray(snap?.tickers) ? snap.tickers : [];
     for (const t of tickerData) {
       if (!t?.ticker) continue;

@@ -7,6 +7,7 @@ import {
   SCORECARD_KEY, SCORE_DAY_KEY, POOL_GIVE_UP_SESSIONS, emptyScorecard, scoreDate, advance,
   type DayBar, type DateScore, type Scorecard,
 } from '@/lib/ledgerScore';
+import { compatFetch } from '@/lib/data/fmpCompat';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -28,13 +29,14 @@ export const maxDuration = 120;
  * SPY. Flat in users — nothing here runs on a page view.
  */
 
-const POLYGON_KEY = process.env.POLYGON_API_KEY || '';
+const FMP_KEY = (process.env.FMP_API_KEY || '').trim();
 const etDate = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 
 async function dailyBars(ticker: string, from: string, to: string): Promise<DayBar[] | null> {
-  const url = `https://api.polygon.io/v2/aggs/ticker/${encodeURIComponent(ticker)}/range/1/day/${from}/${to}?adjusted=true&sort=asc&limit=150&apiKey=${POLYGON_KEY}`;
+  // FMP daily bars via lib/data/fmpCompat (Polygon until 21 Dec 2026).
+  const url = `/v2/aggs/ticker/${encodeURIComponent(ticker)}/range/1/day/${from}/${to}?adjusted=true&sort=asc&limit=150`;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) }).catch(() => null);
+    const res = await compatFetch(url).catch(() => null);
     if (!res?.ok) continue;
     const j = await res.json().catch(() => null);
     const rows: { t: number; o: number; h: number; l: number; c: number }[] = j?.results ?? [];
@@ -53,7 +55,7 @@ export async function GET(request: Request) {
   const gate = etGate([20], 'ledger scoring');
   if (gate) return gate;
 
-  if (!POLYGON_KEY) return NextResponse.json({ success: false, error: 'no data key' }, { status: 500 });
+  if (!FMP_KEY) return NextResponse.json({ success: false, error: 'no data key' }, { status: 500 });
 
   const today = etDate(new Date());
   const [cardIn, index, trackOpen] = await kv.mget<[Scorecard | null, string[] | null, OpenPosition[] | null]>(

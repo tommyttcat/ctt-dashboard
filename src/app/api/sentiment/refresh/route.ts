@@ -20,12 +20,13 @@ import {
   SENTIMENT_KEY, pickUniverse, buildRows, postLean,
   type StIn, type RedditIn, type SentimentLive,
 } from '@/lib/sentiment';
+import { compatFetch } from '@/lib/data/fmpCompat';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; CTT/1.0)', Accept: 'application/json' };
-const KEY = process.env.POLYGON_API_KEY || '';
+const KEY = (process.env.FMP_API_KEY || '').trim();
 
 async function getJson<T = any>(url: string, ms = 10000): Promise<T | null> {
   const res = await fetch(url, { headers: UA, cache: 'no-store', signal: AbortSignal.timeout(ms) }).catch(() => null);
@@ -67,12 +68,12 @@ export async function GET(req: Request) {
   }
 
   // 3. Bluesky, 4. prices, 5. RS and usual volume (two KV reads: the RS map, the Liquid Leaders profiles) — in parallel.
-  // Prices: the shared real-time quotes in regular hours (lib/liveQuotes, 1 Dec 2026), else Polygon (15 min delayed).
+  // Prices: the shared real-time quotes in regular hours (lib/liveQuotes, 1 Dec 2026), else FMP's batch quote (Polygon until 21 Dec 2026).
   const liveSnap = await readLiveSnapshot();
   const want = new Set(names);
   const [bskyPosts, snap, rsLookup, leaders] = await Promise.all([
     blueskyCashtagPosts(names),
-    liveSnap ? Promise.resolve({ tickers: liveSnap.tickers.filter(t => want.has(String(t.ticker))) as any[] }) : KEY ? getJson<{ tickers?: any[] }>(`https://api.polygon.io/v2/snapshot/locale/us/markets/stocks/tickers?tickers=${names.join(',')}&apiKey=${KEY}`) : Promise.resolve(null),
+    liveSnap ? Promise.resolve({ tickers: liveSnap.tickers.filter(t => want.has(String(t.ticker))) as any[] }) : KEY ? compatFetch(`/v2/snapshot/locale/us/markets/stocks/tickers?tickers=${names.join(',')}`).then(r => (r.ok ? (r.json() as Promise<{ tickers?: any[] }>) : null)).catch(() => null) : Promise.resolve(null),
     loadRsRatings(),
     kv.get<LeadersState>(LEADERS_STATE_KEY).catch(() => null),
   ]);

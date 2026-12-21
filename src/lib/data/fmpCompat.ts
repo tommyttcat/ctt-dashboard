@@ -278,16 +278,16 @@ async function news(q: URLSearchParams): Promise<Response> {
   const limit = Math.min(Number(q.get('limit')) || 10, 250);
   const gte = q.get('published_utc.gte') || q.get('published_utc.gt') || '';
   const lte = q.get('published_utc.lte') || q.get('published_utc.lt') || '';
+  /* FMP filters by New York date, Polygon by UTC timestamp: the dates are passed as given, so a bound like
+     "Friday 23:59:59Z" keeps Friday's New York evening too (FMP's latest feed runs to thousands of stories a day,
+     so cutting at the exact UTC instant would need paging). */
   const range = `${gte ? `&from=${gte.slice(0, 10)}` : ''}${lte ? `&to=${lte.slice(0, 10)}` : ''}`;
   const path = t
     ? `/news/stock?symbols=${encodeURIComponent(toFmpSymbol(t))}&limit=${limit}${range}`
     : `/news/stock-latest?page=0&limit=${limit}${range}`;
   const r = await fmpJson<Raw[]>(path);
   if (!r.ok || !Array.isArray(r.data)) return json({ status: 'ERROR', error: 'fmp unavailable' }, 502);
-  let results = r.data.map(it => fmpNewsToPolygon(it, t || undefined));
-  // FMP filters by date only; Polygon's bounds are timestamps.
-  if (gte.length > 10) results = results.filter(x => !x.published_utc || x.published_utc >= new Date(gte).toISOString());
-  if (lte.length > 10) results = results.filter(x => !x.published_utc || x.published_utc <= new Date(lte).toISOString());
+  const results = r.data.map(it => fmpNewsToPolygon(it, t || undefined)).slice(0, limit);
   if (q.get('order') === 'asc') results.reverse();
   return json({ status: 'OK', count: results.length, results });
 }
