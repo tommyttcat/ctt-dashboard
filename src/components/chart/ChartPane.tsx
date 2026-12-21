@@ -1310,8 +1310,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (!l.visible) continue;
         const t1 = Math.max(firstT, T(l.fromT)), t2 = l.toT != null ? Math.min(lastT, T(l.toT)) : lastT;
         if (t2 < t1) continue;
-        /* Cleared levels flip colour (owner, 21 Dec 2026): an RD price closed above turns GREEN, a BD it closed below turns RED. */
-        const flip = l.broken ? (l.kind === 'RD' ? 'rgba(34,197,94,0.9)' : 'rgba(239,68,68,0.9)') : null;
+        /* Colour by where price is (owner, 21 Dec 2026): an RD turns GREEN while price is above it and is red again back under it;
+           a BD turns RED while price is below it. Live levels read the last price; old (ended) lines keep how they ended. */
+        const px = shown[shown.length - 1].c;
+        const through = l.active ? (l.kind === 'RD' ? px > l.price : px < l.price) : l.broken;
+        const flip = through ? (l.kind === 'RD' ? 'rgba(34,197,94,0.9)' : 'rgba(239,68,68,0.9)') : null;
         const part = l.kind === 'BD' ? 'bd' : 'rd', base = l.kind === 'BD' ? 'rgba(43,91,249,0.9)' : 'rgba(239,68,68,0.9)', col = flip ?? lk(part, base);
         topShapes.push({ kind: 'seg', t1, p1: l.price, t2, p2: l.price, color: flip ? fade(flip, LINE_FADE) : lineOf(part, base), width: l.active ? 1.5 : 1, dash: SMALL_DASH });
         if (l.active) axisLabels.push({ price: l.price, color: col, title: l.label ?? `${l.tf} ${l.kind}`, col: 1 });
