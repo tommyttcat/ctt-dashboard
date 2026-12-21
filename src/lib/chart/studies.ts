@@ -260,7 +260,7 @@ const RAW: RawDef[] = [
   ma4Study('sma', 'Simple Moving Average', 'SMA', [[10, C.blue], [20, C.orange], [50, C.violet], [200, C.slate]], (s, n) => sma(s, n)),
   ma4Study('ema', 'Exponential Moving Average', 'EMA', [[9, C.amber], [21, C.teal], [50, C.rose], [200, C.violet]], (s, n) => ema(s, n)),
   maStudy('wma', 'Weighted Moving Average', 'WMA', C.teal, (s, n) => wma(s, n)),
-  maStudy('vwma', 'Volume Weighted Moving Average', 'VWMA', C.violet, (s, n, v) => vwma(s, v, n)),
+  // VWMA removed from the list (owner, 21 Dec 2026: "get rid of VWMA, should only be VWAP"); a saved one is dropped on load.
   maStudy('hma', 'Hull Moving Average', 'HMA', C.orange, (s, n) => hma(s, n)),
 
   // -- Trend --

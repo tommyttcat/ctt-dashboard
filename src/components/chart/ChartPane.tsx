@@ -2353,7 +2353,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
               {compares.map((cs, i) => (
                 <span key={cs} className="group pointer-events-auto flex items-center gap-1" style={{ color: COMPARE_COLORS[i % COMPARE_COLORS.length] }}>
                   {cs}
-                  <button onClick={() => setCompares(c => c.filter(x => x !== cs))} aria-label={`Remove ${cs}`} className="hidden group-hover:grid w-4 h-4 place-items-center rounded text-[var(--muted)] hover:bg-[var(--raise)]"><IconX /></button>
+                  <button onClick={() => setCompares(c => c.filter(x => x !== cs))} aria-label={`Remove ${cs}`} className="hidden group-hover:grid pointer-coarse:grid w-4 h-4 place-items-center rounded text-[var(--muted)] hover:bg-[var(--raise)]"><IconX /></button>
                 </span>
               ))}
             </div>
@@ -2371,7 +2371,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
               className="group pointer-events-auto flex items-center gap-2 h-[20px] w-fit pr-1 rounded hover:bg-[var(--panel)]/80">
               <span className="text-[var(--muted)]">EMA Clouds 8/9 · 5/12 · 34/50</span>
               {onEditClouds && (
-                <span className="hidden group-hover:flex items-center gap-0.5 ml-1">
+                <span className="hidden group-hover:flex pointer-coarse:flex items-center gap-0.5 ml-1">
                   <LegendBtn label="Settings" onClick={onEditClouds}><IconGear /></LegendBtn>
                   {onRemoveClouds && <LegendBtn label="Remove" onClick={onRemoveClouds}><IconX /></LegendBtn>}
                 </span>
@@ -2385,7 +2385,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
                 className="group pointer-events-auto flex items-center gap-2 h-[20px] w-fit pr-1 rounded hover:bg-[var(--panel)]/80">
                 <span className={st.hidden ? 'text-[var(--faint)] line-through' : 'text-[var(--muted)]'}>{instLabel(st)}</span>
                 {lastValues(st, out, idx).map((v, i) => <span key={i} style={{ color: v.color }}>{fmt(v.v)}</span>)}
-                <span className={`${phone ? 'flex' : 'hidden group-hover:flex'} items-center gap-0.5 ml-1`}>
+                <span className={`${phone ? 'flex' : 'hidden group-hover:flex pointer-coarse:flex'} items-center gap-0.5 ml-1`}>
                   <LegendBtn label={st.hidden ? 'Show' : 'Hide'} onClick={() => setStudies(x => x.map(y => (y.uid === st.uid ? { ...y, hidden: !y.hidden } : y)))}><IconEye /></LegendBtn>
                   <LegendBtn label="Settings" onClick={() => onEditStudy(st.uid)}><IconGear /></LegendBtn>
                   <LegendBtn label="Remove" onClick={() => setStudies(x => x.filter(y => y.uid !== st.uid))}><IconX /></LegendBtn>
