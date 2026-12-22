@@ -2339,9 +2339,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
             Green = the last 10 3m closes all above VWAP (holding above), red = all below, amber = 4+ crosses today, else grey. */}
         {vwapX != null && paneW != null && paneW > 0 && pane0H != null && pane0H > 40 && (() => {
           const { crosses: n, holding } = vwapX;
-          // Coloured words on a dark tint (owner, 22 Dec 2026: white on solid green was "hard to read. maybe too bright?").
+          // Coloured words on a dark tint (owner, 22 Dec 2026: white on solid green was "hard to read. maybe too bright?"), then as soft as the order tags ("make these lighter").
           const hue = holding === 'above' ? 'var(--up)' : holding === 'below' ? 'var(--down)' : n >= VWAP_CHOP_AT ? 'var(--warn)' : null;
-          const look = hue ? { color: `color-mix(in srgb, ${hue} 70%, var(--text))`, background: `color-mix(in srgb, ${hue} 14%, var(--bg))`, border: `1px solid color-mix(in srgb, ${hue} 40%, var(--bg))` }
+          const look = hue ? { color: `color-mix(in srgb, ${hue} 65%, var(--bg))`, background: `color-mix(in srgb, ${hue} 5%, var(--bg))`, border: `1px solid color-mix(in srgb, ${hue} 18%, var(--bg))` }
             : { color: 'var(--muted)', background: 'var(--bg)', border: '1px solid var(--line2)' };
           const word = holding ? ` Hold ${holding === 'above' ? '↑' : '↓'}` : n >= VWAP_CHOP_AT ? ' Chop' : '';   // "VWAP X1 Hold ↑" (owner, 22 Dec 2026)
           return (
