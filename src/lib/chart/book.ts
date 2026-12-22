@@ -29,7 +29,7 @@ export function stepFor(price: number): number {
 export class WallWatch {
   private since = new Map<string, number>();
   private kept = new Map<string, Kept>();
-  private drawn = { b: '', a: '' };
+  private drawn: { b: string[]; a: string[] } = { b: [], a: [] };
   constructor(kept: Kept[] = []) { for (const k of kept) this.kept.set(`${k.side}${k.i}`, k); }
   memory(): Kept[] { return [...this.kept.values()]; }
   /** The feed paused: big orders must prove themselves again; the remembered ones stay. */
@@ -66,14 +66,15 @@ export class WallWatch {
         if (age >= BOOK.holdMs) cand.push({ key, side, price: x.price, size: x.size, earlier: false });
       }
       for (const [key, v] of this.kept) if (v.side === side && !cand.some(c => c.key === key)) cand.push({ key, side, price: v.price, size: v.size, earlier: true });
-      /* One level a side (owner, 22 Dec 2026: "one level above and below so it lessens clutter"): the NEAREST big one, so it moves with price, unless a far bigger one waits;
-         with none big, the biggest there is. The one already drawn counts as big down to half the size, so it doesn't jump about. */
-      const near = cand.filter(c => c.size >= (c.key === this.drawn[side] ? BOOK.keepShares / 2 : BOOK.keepShares)).sort((x, y) => Math.abs(x.price - mid) - Math.abs(y.price - mid));
-      // A wall 3x the nearest one's size wins (owner, 22 Dec 2026: 2.6K at 36.12 drawn while Atlas had 95K at 36, "important to see"); once drawn, down to 2x.
-      const most = [...cand].sort((x, y) => y.size - x.size)[0];
-      const pick = near[0] && most.size < near[0].size * (most.key === this.drawn[side] ? 2 : 3) ? near[0] : most;
-      this.drawn[side] = pick?.key ?? '';
-      if (pick) out.push(pick);
+      /* Two levels a side (owner, 22 Dec 2026: "show two levels for each"): the NEAREST big one, which moves with price, and the BIGGEST of the
+         rest, so a wall further out is never hidden (2.6K at 36.12 was drawn while Atlas had 95K at 36). With none big, the two biggest.
+         Drawn ones hold on: the near one down to half the size, the big one until another is half as big again, so they don't jump about. */
+      const was = this.drawn[side], held = (c: Wall) => was.includes(c.key), dist = (c: Wall) => Math.abs(c.price - mid), bySize = (x: Wall, y: Wall) => y.size * (held(y) ? 1.5 : 1) - x.size * (held(x) ? 1.5 : 1);
+      const first = cand.filter(c => c.size >= BOOK.keepShares / (held(c) ? 2 : 1)).sort((x, y) => dist(x) - dist(y))[0] ?? [...cand].sort(bySize)[0];
+      const second = cand.filter(c => c !== first).sort(bySize)[0];
+      const picks = [first, second].filter(Boolean).sort((x, y) => dist(x) - dist(y));
+      this.drawn[side] = picks.map(c => c.key);
+      out.push(...picks);
     }
     for (const k of this.since.keys()) if (!live.has(k)) this.since.delete(k);
     while (this.kept.size > BOOK.maxKept) this.kept.delete([...this.kept].sort((x, y) => x[1].size - y[1].size)[0][0]);
