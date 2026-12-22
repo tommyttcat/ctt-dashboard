@@ -15,7 +15,7 @@
  */
 
 import { webullConfigured, webullBars, webullDailyBarsWithToday, type WebullTimespan } from '@/lib/webull';
-import { fmpDaily } from '@/lib/data/fmpCompat';
+import { fmpDaily, fmpIntraday } from '@/lib/data/fmpCompat';
 import { etClock, type Bar } from './indicators';
 import { RESAMPLED, resampleIntraday, resampleClock, dropBadTicks } from './resample';
 
@@ -37,10 +37,40 @@ const webull: Feed = {
       const d = await webullDailyBarsWithToday(sym, 1200);
       return d.map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
     }
-    const b = await webullBars(sym, WB_TF[RESAMPLED[tf]?.base ?? tf], 1200, { sessions: ['PRE', 'RTH', 'ATH'], includeForming: true });
-    return b.map(x => ({ t: x.t, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v }));
+    const base = RESAMPLED[tf]?.base ?? tf;
+    const b = await webullBars(sym, WB_TF[base], 1200, { sessions: ['PRE', 'RTH', 'ATH'], includeForming: true });
+    return withOpeningCross(sym, base, b.map(x => ({ t: x.t, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v })));
   },
 };
+
+/* Webull's 9:30 bar leaves out the opening auction (found 21 Dec 2026: SOXL's 9:30 minute had 1.9M shares on Webull, 45.3M on
+   FMP; every later minute matched). That dragged VWAP ~0.5 low all day and made the VWAP chop badge read x19 instead of x1. So
+   each day's 9:30 bar takes FMP's volume for the same bar when it is bigger. Prices are untouched.
+   Cost: one FMP regular-hours call per symbol and bar size for the days not yet known (1m: ~2 days, ~90 KB), then held in this
+   warm function: a past day never changes, today's is kept once 9:31 ET has passed. No KV. On any FMP failure the bars go out
+   as Webull sent them. */
+const FMP_MIN: Record<string, number> = { '1m': 1, '5m': 5, '15m': 15, '1h': 60 };
+const openVol = new Map<string, number>();   // `${sym}|${base}|${day}` -> FMP's 9:30 bar volume
+async function withOpeningCross(sym: string, base: string, bars: Bar[]): Promise<Bar[]> {
+  const mins = FMP_MIN[base];
+  if (!mins || !bars.length || !process.env.FMP_API_KEY) return bars;
+  const open = bars.filter(b => etClock(b.t).mins === 570);
+  if (!open.length) return bars;
+  const now = etClock(Date.now());
+  const days = [...new Set(open.map(b => etClock(b.t).date))].filter(d => !openVol.has(`${sym}|${base}|${d}`) && (d !== now.date || now.mins >= 571 + mins));
+  if (days.length) {
+    try {
+      const f = await fmpIntraday(sym, mins, days[0], days[days.length - 1], { extended: false });
+      for (const x of f ?? []) { const k = etClock(x.t); if (k.mins === 570 && days.includes(k.date)) openVol.set(`${sym}|${base}|${k.date}`, x.v); }
+    } catch { /* bars as sent */ }
+  }
+  return bars.map(b => {
+    const k = etClock(b.t);
+    if (k.mins !== 570) return b;
+    const v = openVol.get(`${sym}|${base}|${k.date}`);
+    return v != null && v > b.v ? { ...b, v } : b;
+  });
+}
 
 /* FMP daily bars (split-adjusted; matched Polygon's on every close checked, 21 Dec 2026). Daily and weekly
    only: the owner judged FMP's intraday candles wrong for the chart (2 Dec 2026), so intraday has no fallback
