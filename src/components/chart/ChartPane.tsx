@@ -55,13 +55,13 @@ import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { amdDays, type AmdDay } from '@/lib/chart/amd';
-import { levelName } from '@/lib/chart/tagRows';
+import { levelName, zoneName } from '@/lib/chart/tagRows';
 import BookLines, { BOOK_COL } from './BookLines';
 import type { Wall } from '@/lib/chart/book';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
 import { loadChipImbalance, imbalanceMarks, type ImbalanceDoc } from '@/lib/chart/chipImbalance';
 import { useMkm } from './useMkm';
-import { bdrdLevels } from '@/lib/chart/bdrdZones';
+import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
 import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
 import EarningsMarks from './EarningsMarks';
 import { offRound, smartStops } from '@/lib/chart/smartStop';
@@ -452,6 +452,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     return subscribeData<{ mkm: number | null; mkmSignal: number; mkmRising: boolean; mkmTone: string | null }>('market', setMkm);
   }, [fixture]);
   const paneKeyRef = useRef('');
+  /** The RES / SUP zones last drawn, and any that price has since broken through (they flip colour). */
+  const zoneMem = useRef<{ key: string; res: { lo: number; hi: number; tfs: string[] } | null; sup: { lo: number; hi: number; tfs: string[] } | null; flipRes: { lo: number; hi: number; tfs: string[] } | null; flipSup: { lo: number; hi: number; tfs: string[] } | null }>({ key: '', res: null, sup: null, flipRes: null, flipSup: null });
   /* Pane sizes stay where the owner leaves them (30 Nov 2026): after a divider drag the heights are
      saved per set of panes (same indicators → same sizes, on every chart, across reloads) and put
      back on every rebuild. Saved as fractions of the chart's height. */
@@ -1047,7 +1049,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     alertLines.current = [];
     chart.timeScale().applyOptions({ timeVisible: !isDaily, secondsVisible: false });
 
-    const axisLabels: { price: number; color: string; title: string; col?: 0 | 1 }[] = [];   // level names, drawn right of the last bar
+    const axisLabels: { price: number; color: string; title: string; col?: 0 | 1; zone?: boolean }[] = [];   // level names, drawn right of the last bar
     const dayExt: { price: number; color: string; title: string }[] = [];   // HOD / LOD: full-width lines with their own price tag
     const T = (ms: number) => toChartTime(ms, isDaily);
     // `view` is empty until bars for this ticker and timeframe arrive, and strictly ordered.
@@ -1320,7 +1322,36 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         topShapes.push({ kind: 'seg', t1: Math.max(firstT, T(g.fromT)), p1: g.price, t2: lastT, p2: g.price, color: lk('glb', 'rgba(34,197,94,0.85)'), width: 1, dash: SMALL_DASH });
         axisLabels.push({ price: g.price, color: lk('glb', 'rgba(34,197,94,0.85)'), title: g.label || 'GLB', col: 1 });
       }
-      // No strongest-zone lines (owner, 22 Dec 2026: "remove it. just have BDRD and the opening range stuff"); the right panel still sums them up.
+      /* The strongest support and resistance (the right panel's BDRD summary), marked on the chart
+         as a shaded band with edge lines across the whole view (owner, 30 Nov 2026). A one-level
+         zone gets a thin band so it still reads as a zone. */
+      const lastPx = shown[shown.length - 1].c;
+      const zs = bdrdZones(bdrdOut.cluster ?? [], (bdrdOut.levels ?? []).filter(l => l.active && l.scope === 'base').map(l => ({ price: l.price, broken: l.broken })), tf, lastPx, calc?.or?.today?.atr ?? null);
+      /* A zone price breaks through flips (owner, 1 Dec 2026): broken resistance stays on the chart as
+         support (blue), broken support as resistance (red) — even when it is no longer the strongest
+         on its new side — until price crosses back. One flipped zone per side, per ticker and timeframe. */
+      const key = `${sym}|${tf}`;
+      if (zoneMem.current.key !== key) zoneMem.current = { key, res: null, sup: null, flipRes: null, flipSup: null };
+      const mem = zoneMem.current;
+      const same = (a: { lo: number; hi: number } | null, b: { lo: number; hi: number } | null) => !!a && !!b && Math.abs(a.lo - b.lo) < 1e-9 && Math.abs(a.hi - b.hi) < 1e-9;
+      if (mem.res && lastPx > mem.res.hi && !same(mem.res, zs.support)) mem.flipSup = mem.res;          // resistance broken → support
+      if (mem.sup && lastPx < mem.sup.lo && !same(mem.sup, zs.resistance)) mem.flipRes = mem.sup;       // support broken → resistance
+      if (mem.flipSup && lastPx < mem.flipSup.lo) mem.flipSup = null;   // crossed back: it is resistance again (or gone)
+      if (mem.flipRes && lastPx > mem.flipRes.hi) mem.flipRes = null;
+      if (zs.resistance) mem.res = { lo: zs.resistance.lo, hi: zs.resistance.hi, tfs: zs.resistance.tfs };
+      if (zs.support) mem.sup = { lo: zs.support.lo, hi: zs.support.hi, tfs: zs.support.tfs };
+      const bands: [{ lo: number; hi: number; tfs: string[] } | null, string, 'RES' | 'SUP'][] = [
+        [zs.resistance, '240,86,106', 'RES'], [zs.support, '59,130,246', 'SUP'],
+        [same(mem.flipRes, zs.resistance) ? null : mem.flipRes, '240,86,106', 'RES'], [same(mem.flipSup, zs.support) ? null : mem.flipSup, '59,130,246', 'SUP'],
+      ];
+      for (const [z, rgb, name] of bands) {
+        if (!z) continue;
+        /* Edges only, no fill (owner, 22 Dec 2026: "ditch the background color for support / resistance except for opening range"). The name sits on
+           the edge nearest price, with the zone's timeframes ("shouldnt there be a line?"); a thin zone is one line, not two a hair apart. */
+        const thin = z.hi - z.lo < lastPx * 0.0012, near = thin ? (z.hi + z.lo) / 2 : name === 'SUP' ? z.hi : z.lo;
+        for (const p of thin ? [near] : [z.hi, z.lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: restyle(`rgba(${rgb},${p === near ? 0.22 : 0.12})`, look[name === 'RES' ? 'zR' : 'zS']?.c ? { c: look[name === 'RES' ? 'zR' : 'zS'].c } : undefined), width: 1 });
+        axisLabels.push({ price: near, color: `rgba(${rgb},0.95)`, title: zoneName(name, z.tfs), col: 1, zone: true });
+      }
     }
 
     if (toggles.brief) {
@@ -1368,7 +1399,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const merged = new Map<string, { p: number; text: string; color: string; col: 0 | 1 }>();
       for (const a of axisLabels) {
         const k = `${a.col ?? 0}|${a.price.toFixed(2)}`, m = merged.get(k);
-        if (m) m.text = `${m.text} · ${a.title}`;
+        // A Support / Resistance zone leads its tag and sets the colour: red resistance, blue support.
+        if (m) { if (a.zone) { m.text = `${a.title} · ${m.text}`; m.color = a.color; } else m.text = `${m.text} · ${a.title}`; }
         else merged.set(k, { p: a.price, text: a.title, color: a.color, col: a.col ?? 0 });
       }
       /* Every level NAME is quiet text right of the last bar. The two nearest levels each way (30 Nov 2026: "two

@@ -63,5 +63,6 @@ export const LAYER_PARTS: Record<string, Part[]> = {
   brief: [{ key: 'brf', label: 'Levels', def: 'rgba(180,167,255,0.7)' }],
   bdrd: [
     { key: 'bd', label: 'Buy dots and levels', def: '#2b5bf9' }, { key: 'rd', label: 'Red dots and levels', def: '#ef4444' }, { key: 'glb', label: 'Weekly green line', def: 'rgba(34,197,94,0.85)' },
+    { key: 'zR', label: 'Resistance zone', def: 'rgba(240,86,106,0.22)' }, { key: 'zS', label: 'Support zone', def: 'rgba(59,130,246,0.22)' },
   ],
 };

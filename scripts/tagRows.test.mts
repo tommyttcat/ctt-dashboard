@@ -1,6 +1,6 @@
 // scripts/tagRows.test.mts — lib/chart/tagRows: overlapping level names share a row, and no name is lost.
 import assert from 'node:assert/strict';
-import { joinNames, levelName, tagRows } from '../src/lib/chart/tagRows.ts';
+import { joinNames, levelName, tagRows, zoneName } from '../src/lib/chart/tagRows.ts';
 const show = (r: ReturnType<typeof tagRows>) => r.map(x => x.parts.map(p => p.text).join(' · '));
 const T = (y: number, text: string, color = text) => ({ y, text, color });
 // the owner's screenshot of 22 Dec: "● SUP · ● BD · ● RD ✕ · 5 RD ✕" on a 3-minute chart
@@ -15,4 +15,8 @@ assert.deepEqual(show(tagRows([T(0, 'a'), T(9.5, 'b')])), ['a', 'b']);          
 assert.equal(tagRows([0, 5, 10, 15, 20, 25].map(y => T(y, `n${y}`))).flatMap(r => r.parts).length, 6);   // a long chain splits, loses none
 assert.ok(tagRows([0, 5, 10, 15, 20, 25].map(y => T(y, `n${y}`))).length > 1);
 assert.deepEqual(show(tagRows([T(3, ''), T(4, '5 RD')])), ['5 RD']);
+// the strongest zone shows its timeframes too, alone or with a level on its line, and keeps its colour
+assert.deepEqual(tagRows([T(4, zoneName('SUP', ['3m (chart)', '3', '15']), 'sup')])[0].parts, [{ text: '● 3/15', color: 'sup' }]);
+assert.deepEqual(tagRows([T(3, 'SUP 5', 'bd'), T(4, zoneName('SUP', ['1H5', '3']), 'sup')])[0].parts, [{ text: '● 3/5/65', color: 'sup' }]);
+assert.equal(joinNames([{ text: zoneName('RES', []), color: 'r' }])[0].text, '● RES');
 console.log('tagRows ok');
