@@ -1,12 +1,12 @@
 /* lib/chart/book.ts — support and resistance from the orders waiting in the book (owner, 22 Dec 2026: "I want this data levels in TD",
  * "add what you can", "I want to see support and resistance orders", then a picture of Atlas's 10-cent steps with "yellow and red line").
- * Pure. Shares are added up in steps (10 cents at $37); below price = support, above = resistance; red = the biggest, yellow = the rest.
+ * Pure. Shares are added up in steps (10 cents at $37); below price = support (green), above = resistance (red).
  * TradeStation's plan sends ~9 prices a side (~0.7%), not the full book, so a big step price moves away from is REMEMBERED, marked
  * "earlier", until price comes back and it is gone, or trades through it. The cut-offs are mine, untested as a signal. */
 
 export type Level = [price: number, size: number];
 export interface Book { b: Level[]; a: Level[] }
-export interface Wall { key: string; side: 'b' | 'a'; price: number; size: number; top: boolean; earlier: boolean }
+export interface Wall { key: string; side: 'b' | 'a'; price: number; size: number; earlier: boolean }
 /** A step worth remembering: where its line sits and how many shares it had. */
 export interface Kept { side: 'b' | 'a'; i: number; step: number; price: number; size: number }
 
@@ -62,20 +62,17 @@ export class WallWatch {
         if (!this.since.has(key)) this.since.set(key, now);
         const age = now - this.since.get(key)!, old = this.kept.get(key);
         if (age >= BOOK.keepMs && x.size >= BOOK.keepShares && x.size >= (old?.size ?? 0) * 0.5) this.kept.set(key, { side, i: x.i, step, price: x.price, size: x.size });
-        if (age >= BOOK.holdMs) cand.push({ key, side, price: x.price, size: x.size, top: false, earlier: false });
+        if (age >= BOOK.holdMs) cand.push({ key, side, price: x.price, size: x.size, earlier: false });
       }
-      for (const [key, v] of this.kept) if (v.side === side && !cand.some(c => c.key === key)) cand.push({ key, side, price: v.price, size: v.size, top: false, earlier: true });
+      for (const [key, v] of this.kept) if (v.side === side && !cand.some(c => c.key === key)) cand.push({ key, side, price: v.price, size: v.size, earlier: true });
       cand.sort((x, y) => y.size - x.size);
       out.push(...cand.filter((c, i) => i === 0 || (i < BOOK.perSide && c.size >= BOOK.keepShares)));   // always the biggest each side; more only when big
     }
     for (const k of this.since.keys()) if (!live.has(k)) this.since.delete(k);
     while (this.kept.size > BOOK.maxKept) this.kept.delete([...this.kept].sort((x, y) => x[1].size - y[1].size)[0][0]);
-    const big = out.reduce<Wall | null>((m, w) => (!m || w.size > m.size ? w : m), null);
-    if (big) big.top = true;
     return out;
   }
 }
 
 export const shares = (s: number) => (s >= 1e6 ? `${(s / 1e6).toFixed(1)}M` : s >= 1000 ? `${(s / 1000).toFixed(s >= 10_000 ? 0 : 1).replace(/\.0$/, '')}K` : String(s));
 export const wallTitle = (w: Wall) => `${w.side === 'b' ? 'Support' : 'Resistance'} ${shares(w.size)}${w.earlier ? ' earlier' : ''}`;
-export const wallWidth = (w: Wall): 1 | 2 | 3 => (w.size >= 25_000 ? 3 : w.top || w.size >= 5000 ? 2 : 1);

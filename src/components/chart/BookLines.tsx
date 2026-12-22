@@ -6,12 +6,12 @@
 
 import { useEffect, type RefObject } from 'react';
 import type { ISeriesApi, SeriesType } from 'lightweight-charts';
-import { BOOK, WallWatch, wallTitle, wallWidth, type Book, type Kept, type Wall } from '@/lib/chart/book';
+import { BOOK, WallWatch, wallTitle, type Book, type Kept, type Wall } from '@/lib/chart/book';
 import { ShapesPrimitive, type Shape } from './primitives';
 import { tickSession } from '@/lib/chart/liveTicks';
 
 type S = ISeriesApi<SeriesType>;
-const RED = '239,68,68', YELLOW = '250,204,21';   // Atlas's colours (owner, 22 Dec 2026): red = the biggest, yellow = the next ones
+const RGB = { b: '34,197,94', a: '239,68,68' };   // support green, resistance red, all lines thin (owner, 22 Dec 2026)
 const KEY = 'ctt_book_mem';
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
 type Mem = { d: string; s: Record<string, Kept[]> };
@@ -29,8 +29,8 @@ export default function BookLines({ series, sym, light, sample }: { series: RefO
       if (!s) return;
       if (!on) { const prim = new ShapesPrimitive('normal'); s.attachPrimitive(prim); on = { s, prim }; }
       const shapes: Shape[] = walls.map(w => {
-        const rgb = w.top ? RED : YELLOW;
-        return { kind: 'level', p: w.price, color: `rgba(${rgb},${w.earlier ? 0.4 : 0.7})`, width: wallWidth(w), dash: w.earlier ? [5, 4] : [], text: `${wallTitle(w)} · ${w.price.toFixed(2)}`, textColor: light && !w.top ? '#a16207' : `rgba(${rgb},${w.earlier ? 0.7 : 1})` };
+        const rgb = RGB[w.side];
+        return { kind: 'level', p: w.price, color: `rgba(${rgb},${w.earlier ? 0.35 : 0.65})`, width: 1, dash: w.earlier ? [5, 4] : [], text: `${wallTitle(w)} · ${w.price.toFixed(2)}`, textColor: light && w.side === 'b' ? '#15803d' : `rgba(${rgb},${w.earlier ? 0.7 : 1})` };
       });
       const key = JSON.stringify(shapes);
       if (key !== shownKey) { shownKey = key; on.prim.set(shapes); }
