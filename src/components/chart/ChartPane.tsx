@@ -22,7 +22,7 @@
  */
 
 import { subscribeData } from '@/lib/cardsBus';
-import { getDays, getPl, subscribeBroker, subscribeDay, subscribePl, type BrokerState } from '@/lib/chart/brokerBus';
+import { getPl, subscribeBroker, subscribePl, type BrokerState } from '@/lib/chart/brokerBus';
 import { dailyGapsOn, findGaps } from '@/lib/chart/gaps';
 import { adrPct } from '@/lib/chart/adr';
 import { vpci as runVpci, VPCI_TONE_COLOR, type VpciResult } from '@/lib/chart/vpci';
@@ -85,8 +85,6 @@ const SMALL_DASH = [2, 3];
 const LINE_FADE = 0.65;
 /** Crypto symbols (Coinbase feed, lib/chart/feed isCrypto). */
 const CRYPTO = /^(BTC|ETH|SOL|XRP|DOGE|LTC|AVAX|LINK|ADA)USD$/;
-/** +$1,234 / −$56 for the chart's Day line. */
-const money = (v: number) => `${v >= 0 ? '+' : '−'}$${Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
 const PHONE_SUB_PANE = 35;   // px: each pane under the price on the phone (fixSubPanes)
 const PANE_SIZES_KEY = 'ctt_chart_pane_sizes_v2';   // v1 also saved on plain clicks: dropped
 function readPaneSizes(): Record<string, number[]> {
@@ -683,15 +681,6 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   }, [toggles.amd, isDaily, sym, view, daily]);
   // Bounce marks and bounce levels: removed (owner, 16 Dec 2026: "take them out"). lib/chart/bounce is unused.
   /* 1:55 break (lib/chart/closeBreak, owner 15 Dec 2026): the 3:55 ET minute moving 0.5%+ on SOXL / SOXS, from the minute bars. */
-  /* The day so far (owner, 21 Dec 2026): P&L since yesterday's close on each account and today's buys, on the active pane only. */
-  const dayStats = useSyncExternalStore(subscribeDay, getDays, getDays);
-  const dayLine = useMemo(() => {
-    const fresh = (x?: { at: number }) => !!x;   // the Trade panel re-publishes every read (15 s)
-    const ts = fresh(dayStats.ts) ? dayStats.ts! : null, wb = fresh(dayStats.wb) ? dayStats.wb! : null;
-    if (!ts && !wb) return null;
-    const pls = [ts?.pl, wb?.pl].filter((v): v is number => v != null);
-    return { pl: pls.length ? pls.reduce((a, b) => a + b, 0) : null, ts: ts?.pl ?? null, wb: wb?.pl ?? null, buys: ts?.buys ?? null };
-  }, [dayStats]);
   /* VWAP chop (owner, 21 Dec 2026): today's 3m closes crossing VWAP; amber at 4+, the line his losing days crossed. */
   const vwapX = useMemo(() => (!intraday(tf) || CRYPTO.test(sym) ? null : vwapCrosses(tf === '1m' ? view : m1)), [sym, tf, view, m1]);
   const closeOut = useMemo<CloseBreakMark[] | null>(() => {
@@ -2354,16 +2343,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         </div>
       )}
       <div className="relative flex-1 min-h-0">
-        {/* The day so far and VWAP chop, top right of the price pane (owner, 21 Dec 2026: "move it over to the top right"). */}
-        {((active && dayLine && dayLine.pl != null) || vwapX != null) && paneW != null && paneW > 0 && (
+        {/* VWAP chop, top right of the price pane (owner, 21 Dec 2026: "move it over to the top right"; Day P&L / buys removed the same day). */}
+        {vwapX != null && paneW != null && paneW > 0 && (
           <div className={`absolute z-10 flex justify-end pointer-events-none select-none leading-[1.6] tabular-nums ${phone ? 'gap-1.5 pr-2 text-[10px]' : 'gap-3 pr-3 text-[11px]'}`}
             style={{ left: 0, width: paneW, top: paneW < 600 ? (phone ? 28 : 30) : 10 }}>   {/* narrow pane / phone: one line down, clear of the O H L C readout */}
-            {active && dayLine && dayLine.pl != null && (
-              <span title={`Today: ${[dayLine.ts != null ? `TradeStation ${money(dayLine.ts)}` : '', dayLine.wb != null ? `Webull ${money(dayLine.wb)}` : ''].filter(Boolean).join(' · ')}${dayLine.buys != null ? ` · ${dayLine.buys} buys filled (TradeStation)` : ''}`}
-                className="pointer-events-auto font-medium" style={{ color: dayLine.pl >= 0 ? 'var(--up)' : 'var(--down)' }}>
-                Day {money(dayLine.pl)}{dayLine.buys != null ? <span className="text-[var(--muted)]"> · {dayLine.buys} buy{dayLine.buys === 1 ? '' : 's'}</span> : null}
-              </span>
-            )}
             {vwapX != null && (
               <span title={`Today's 3-minute closes crossed VWAP ${vwapX} time${vwapX === 1 ? '' : 's'}. ${VWAP_CHOP_AT}+ = VWAP chop, the days your overtrading lost (one week of trades; untested beyond it).`}
                 className={`pointer-events-auto rounded px-1 font-medium ${vwapX >= VWAP_CHOP_AT ? 'bg-[var(--warn)] text-black' : 'text-[var(--muted)]'}`}>

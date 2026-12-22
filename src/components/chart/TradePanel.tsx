@@ -10,7 +10,7 @@ import { poll } from '@/lib/poll';
 import { limitFromLast, type OrderType } from '@/lib/alpaca';
 import EquityLine from './EquityLine';
 import ConnectTradeStation from './ConnectTradeStation';
-import { clearPl, publishAcct, publishBroker, publishDay, publishPl } from '@/lib/chart/brokerBus';
+import { clearPl, publishAcct, publishBroker, publishPl } from '@/lib/chart/brokerBus';
 import type { LivePos } from '@/lib/broker/streamParse';
 import { ExitLag, type Fill } from '@/lib/broker/exitLag';
 import { setSmartPrefs } from '@/lib/chart/smartPrefs';
@@ -23,7 +23,7 @@ import { bq, brokerFetch, getBroker, getTabBroker, serverBroker, serverTabBroker
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
 type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null; pending?: boolean; closing?: boolean };   // closing: an exit filled, TradeStation's list not caught up (lib/broker/exitLag)   // pending: from the fill, before TradeStation's positions list posts it (lib/broker/tsBroker pendingLongs)
 type Ord = { id: string; symbol: string; side: string; qty: number | null; filled: number | null; type: string; limit: number | null; stop: number | null; tif: string; ext: boolean; status: string };
-type Data = { build?: string; configured: boolean; broker?: string; buysToday?: number; env?: string; connected?: boolean; maxOrderUsd?: number | null; acctTail?: string; error?: string; account?: Acct; positions?: Pos[]; orders?: Ord[]; fills?: Fill[] };
+type Data = { build?: string; configured: boolean; broker?: string; env?: string; connected?: boolean; maxOrderUsd?: number | null; acctTail?: string; error?: string; account?: Acct; positions?: Pos[]; orders?: Ord[]; fills?: Fill[] };
 
 const money = (v: number | null | undefined, dp = 2) => (v == null ? '—' : `${v < 0 ? '−' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })}`);
 const signed = (v: number | null | undefined) => (v == null ? '—' : `${v >= 0 ? '+' : '−'}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
@@ -68,7 +68,6 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
     // A full read (orders too), so the row shows its stop and a flip to this account has its stop lines ready (owner, 14 Dec 2026).
     const load = () => brokerFetch(bq('/api/admin/broker', other), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
       if (on && j?.account) lastRead.current[other] = { j: j as Data, at: Date.now() };
-      if (on && j?.account) publishDay(other, { pl: j.account.equity != null && j.account.lastEquity != null ? j.account.equity - j.account.lastEquity : null, buys: typeof j.buysToday === 'number' ? j.buysToday : null });
       if (on && j?.account) setWbSide({ b: other, equity: j.account.equity ?? null, tail: j.acctTail ?? null, pos: (j.positions ?? []) as SidePos[], orders: (j.orders ?? []) as Ord[] });
     }).catch(() => {});
     load();
@@ -129,7 +128,6 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       if (j.account) publishBroker({ orders: j.orders ?? [], positions: j.positions ?? [] });
       if (j.account) { sig.current = sigOf(j); dRef.current = j; }
       if (j.account) publishAcct(`${brokerLabel(j)}${j.acctTail ? ` ··${j.acctTail}` : ''}`);
-      if (j.account) publishDay(j.broker === 'webull' ? 'wb' : 'ts', { pl: j.account.equity != null && j.account.lastEquity != null ? j.account.equity - j.account.lastEquity : null, buys: typeof j.buysToday === 'number' ? j.buysToday : null });
   }, []);
   const seqRef = useRef({ sent: 0, shown: 0 }), exitLag = useRef<ExitLag | null>(null);
   /* Switching TS ⇄ WB (owner, 14 Dec 2026: "there's lag when I swing from TS to WB ... the display of the order"): the last read of
