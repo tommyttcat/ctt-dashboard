@@ -441,9 +441,9 @@ export default function CttChart() {
   const pickRef = useRef(pickBroker);   // the Ctrl-1 / Ctrl-2 listener sees the latest
   useEffect(() => { pickRef.current = pickBroker; }, [pickBroker]);
   /* TS+WB is home (owner, 14 Dec 2026: "if a minute goes by and it's on ctrl 1 or 2, change it to CTRL 3"): a tab on one account goes
-     back to both after 5 s IDLE (owner, 21 Dec 2026: "if its idle it needs to go back to both" … "5 seconds all devices"): each Ctrl-1 /
-     Ctrl-2, click, tap or key starts the 5 s again, so a buy and its stop stay on the account picked. */
-  const IDLE_BACK_MS = 5_000;
+     back to both after 3 s IDLE (owner, 21 Dec 2026: "if its idle it needs to go back to both"; 22 Dec: "3 seconds vs 5"): each Ctrl-1 /
+     Ctrl-2, click, tap or key starts the 3 s again, so a buy and its stop stay on the account picked. */
+  const IDLE_BACK_MS = 3_000;
   useEffect(() => {
     if (!tabId || tabBroker === 'both') return;
     const back = () => {
