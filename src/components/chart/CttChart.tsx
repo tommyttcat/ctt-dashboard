@@ -1564,7 +1564,10 @@ export default function CttChart() {
           {dash && !barBetween && <DashPanel fixture={fixture} onPick={t => { setDash(false); go(t); }} />}
           {(tfType || flash || qtyType != null) && (
             <div className="pointer-events-none absolute left-1/2 top-[28%] -translate-x-1/2 z-40 rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-4 py-2.5 text-[13px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
-              {qtyType != null ? <span className="tabular-nums">{activePane.sym} {activePane.tf} · {qtyFor === 'wb' ? 'Webull' : 'TradeStation'} hotkey shares <b className="text-[var(--accent)]">{qtyType ? Number(qtyType).toLocaleString() : <span className="text-[var(--faint)] font-normal">{Number(getQty(activePane.sym, qtyFor)) || 0}</span>}</b> <span className="text-[var(--faint)]">⏎ · Esc</span></span>
+              {qtyType != null ? <span className="block whitespace-nowrap tabular-nums">{activePane.sym} {activePane.tf} · {qtyFor === 'wb' ? 'Webull' : 'TradeStation'} hotkey shares <b className="text-[var(--accent)]">{qtyType ? Number(qtyType).toLocaleString() : <span className="text-[var(--faint)] font-normal">{Number(getQty(activePane.sym, qtyFor)) || 0}</span>}</b>
+                {' '}<span className="text-[var(--faint)]">⏎ · Esc</span>
+                {/* Row 2: what that many would cost at the live price (owner, 22 Dec 2026: "add what the total price would be", "add a row 2"). */}
+                {(() => { const n = Number(qtyType || getQty(activePane.sym, qtyFor)) || 0; return n > 0 && pi?.sym === activePane.sym && pi.last ? <span data-qty-cost className="mt-0.5 block text-center"><span className="text-[var(--muted)]">Total ≈</span> <b>${Math.round(n * pi.last).toLocaleString('en-US')}</b></span> : null; })()}</span>
                 : tfType ? <span className="tabular-nums">Timeframe <b className="text-[var(--accent)]">{tfType}</b> <span className="text-[var(--faint)]">⏎</span></span> : flash}
             </div>
           )}

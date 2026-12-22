@@ -2351,13 +2351,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           const hue = holding === 'above' ? 'var(--up)' : holding === 'below' ? 'var(--down)' : n >= VWAP_CHOP_AT ? 'var(--warn)' : null;
           const look = hue ? { color: `color-mix(in srgb, ${hue} 70%, var(--text))`, background: `color-mix(in srgb, ${hue} 14%, var(--bg))`, border: `1px solid color-mix(in srgb, ${hue} 40%, var(--bg))` }
             : { color: 'var(--muted)', background: 'var(--bg)', border: '1px solid var(--line2)' };
-          const word = holding ? ` \u00b7 holding ${holding}` : n >= VWAP_CHOP_AT ? ' chop' : '';
+          const word = holding ? ` Hold ${holding === 'above' ? '↑' : '↓'}` : n >= VWAP_CHOP_AT ? ' Chop' : '';   // "VWAP X1 Hold ↑" (owner, 22 Dec 2026)
           return (
             <div className={`absolute z-10 flex justify-end pointer-events-none select-none leading-[1.6] tabular-nums ${phone ? 'pr-2 text-[10px]' : 'pr-3 text-[11px]'}`}
               style={{ left: 0, width: paneW, top: pane0H - (phone ? 22 : 26) }}>
               <span title={`Today's 3-minute closes crossed VWAP ${n} time${n === 1 ? '' : 's'}. ${VWAP_CHOP_AT}+ = VWAP chop, the days your overtrading lost (one week of trades; untested beyond it). Green / red = the last ${HOLD_BARS} closes (30 min) all above / below VWAP.`}
                 className="pointer-events-auto whitespace-nowrap rounded px-1.5 font-medium" style={look}>
-                VWAP ×{n}{word}
+                VWAP X{n}{word}
               </span>
             </div>
           );
