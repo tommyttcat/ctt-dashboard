@@ -20,6 +20,5 @@ Date.now = () => now() + 25 * 60_000;                                // the old 
 await ts.quote('SOXL');
 assert.deepEqual(tokens, ['old', 'new']); assert.equal(used.at(-1), 'Bearer a-new');
 assert.equal(JSON.parse(store.get('ts_auth_v1')).refresh, 'new');
-const scope = (d?: boolean) => new URL(ts.authorizeUrl(ts.TS_REDIRECT, 's', d)).searchParams.get('scope')!;
-assert.ok(!scope().includes('Matrix')); assert.ok(scope(true).endsWith(' Trade Matrix'));
+assert.ok(new URL(ts.authorizeUrl(ts.TS_REDIRECT, 's')).searchParams.get('scope')!.endsWith(' Trade Matrix'));
 console.log('tsSignIn ok');

@@ -11,7 +11,7 @@ import { kv } from '@vercel/kv';
 
 const AUTH = 'https://signin.tradestation.com';
 const KEY = 'ts_auth_v1';
-export const TS_SCOPES = 'openid profile offline_access MarketData ReadAccount Trade';
+export const TS_SCOPES = 'openid profile offline_access MarketData ReadAccount Trade Matrix';   // Matrix = the order book; the owner's key has it (22 Dec 2026)
 
 export const tsEnv = (): 'sim' | 'live' => (process.env.TS_ENV === 'live' ? 'live' : 'sim');
 export const tsConfigured = () => !!process.env.TS_CLIENT_ID && !!process.env.TS_CLIENT_SECRET;
@@ -24,12 +24,10 @@ type Env = 'sim' | 'live';
 interface Stored { refresh: string; access?: string; exp?: number; accounts?: Partial<Record<Env, string>> }
 let mem: Stored | null = null;   // per warm function instance: saves a KV read per call
 
-/** depth: also ask for Matrix, TradeStation's permission for the order book (22 Dec 2026: depth answered 403 "Missing required
- *  scope"). Separate until the owner's key is known to have it, so a refusal can't block the ordinary sign-in. */
-export function authorizeUrl(redirectUri: string, state: string, depth = false): string {
+export function authorizeUrl(redirectUri: string, state: string): string {
   const q = new URLSearchParams({
     response_type: 'code', client_id: process.env.TS_CLIENT_ID ?? '', audience: 'https://api.tradestation.com',
-    redirect_uri: redirectUri, scope: depth ? `${TS_SCOPES} Matrix` : TS_SCOPES, state,
+    redirect_uri: redirectUri, scope: TS_SCOPES, state,
   });
   return `${AUTH}/authorize?${q}`;
 }

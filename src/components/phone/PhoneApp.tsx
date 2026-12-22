@@ -69,7 +69,7 @@ const VPCI_KEYS = ['CHG%', 'VTR', 'MF', 'MKM', 'RVOL', 'VOL', '$VOL', 'CNF', 'MS
 const VPCI_FR: Record<string, number> = { 'CHG%': 1.33, VOL: 1.2, '$VOL': 0.97 };
 /* VOL and $VOL to one decimal on the phone ("234.82M" → "234.8M"; owner, 19 Dec 2026). */
 const oneDp = (k: string, t: string) => (k === 'VOL' || k === '$VOL') ? t.replace(/^(\d+\.\d+)([KMB])$/, (_, n: string, u: string) => `${Number(n).toFixed(1)}${u}`) : t;
-const TOGGLES: Toggles = { clouds: true, or: true, rmve: false, rmv: false, brief: false, vol: true, bdrd: true, vpci: true, gaps: true, amd: true, bounce: true, closeBreak: true, imbLean: true };
+const TOGGLES: Toggles = { clouds: true, or: true, rmve: false, rmv: false, brief: false, vol: true, bdrd: true, vpci: true, gaps: true, amd: true, bounce: true, closeBreak: true, imbLean: true, book: true };
 /* The indicators on the owner's desktop SOXL 3m chart (owner, 4 Dec 2026: "the indicators on soxl I want on the cell"): the
    phone's set until the desktop saves one (api/admin/chart/phone-setup). */
 const PHONE_STUDIES: StudyInst[] = [

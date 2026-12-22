@@ -55,6 +55,7 @@ import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { amdDays, type AmdDay } from '@/lib/chart/amd';
+import BookLines from './BookLines';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
 import { loadChipImbalance, imbalanceMarks, type ImbalanceDoc } from '@/lib/chart/chipImbalance';
 import { useMkm } from './useMkm';
@@ -104,10 +105,10 @@ export const RANGES: { label: string; tf: Tf; span: number | 'ytd' | 'all' }[] =
 export type Range = (typeof RANGES)[number];
 export const COMPARE_COLORS = ['#f5b94a', '#38bdf8', '#e879f9', '#a3e635'];
 
-export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean; amd: boolean; bounce: boolean; closeBreak: boolean; imbLean: boolean };
+export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean; amd: boolean; bounce: boolean; closeBreak: boolean; imbLean: boolean; book: boolean };
 /** Height of the desktop VPCI row under the chart (px). */
 const VPCI_STRIP_H = 38;
-export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true, amd: true, bounce: true, closeBreak: true, imbLean: true };
+export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true, amd: true, bounce: true, closeBreak: true, imbLean: true, book: true };
 
 /* 'stop': ⇧X, the next click sets a paper stop order's price (owner, 1 Dec 2026). */
 export type Tool = 'none' | 'alert' | 'stop' | DrawKind;
@@ -2343,6 +2344,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         </div>
       )}
       <div className="relative flex-1 min-h-0">
+        {/* The biggest resting orders near price, live (owner, 22 Dec 2026). Selected chart only: one stream per window. */}
+        {active && toggles.book !== false && intraday(tf) && !CRYPTO.test(sym) && <BookLines series={candleRef} sym={sym} light={light} sample={fixture ? last?.c ?? null : null} />}
         {/* VWAP chop, lower right of the price pane (owner, 21 Dec 2026: "move it to lower right"; Day P&L / buys removed the same day).
             Green = the last 10 3m closes all above VWAP (holding above), red = all below, amber = 4+ crosses today, else grey. */}
         {vwapX != null && paneW != null && paneW > 0 && pane0H != null && pane0H > 40 && (() => {

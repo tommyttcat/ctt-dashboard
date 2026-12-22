@@ -21,7 +21,7 @@ export default function ConnectTradeStation({ env, onDone, depth }: { env: strin
     <div className="space-y-2 pb-2">
       {!depth && <p className="text-[var(--muted)]">TradeStation ({env === 'live' ? 'LIVE, real money' : 'practice account'}) is not connected.</p>}
       <ol className="list-decimal space-y-1 pl-4 text-[var(--muted)]">
-        <li><a href={`/api/admin/broker/ts/login${depth ? '?depth=1' : ''}`} target="_blank" rel="noopener noreferrer" className="text-[var(--accent)] hover:underline">Open TradeStation sign-in</a> and sign in.</li>
+        <li><a href="/api/admin/broker/ts/login" target="_blank" rel="noopener noreferrer" className="text-[var(--accent)] hover:underline">Open TradeStation sign-in</a> and sign in.</li>
         <li>You land on a page that won&apos;t load. That&apos;s expected. Copy its whole address.</li>
         <li>Paste it here within a minute or so:</li>
       </ol>

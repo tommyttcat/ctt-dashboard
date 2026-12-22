@@ -94,6 +94,7 @@ const LAYERS: [keyof Toggles, string, string][] = [
   ['amd', 'AMD', 'Untested · pre-market box (accumulation), M = stop run past it that closes back inside, D = break of the other side · intraday'],
   ['closeBreak', '1:55 break', 'SOXL / SOXS only · the 3:55 ET minute (1:55 Mountain) moving 0.5%+: "1:55" over the bar when it rose, under it when it fell. 2026: following it to 3:59 was right 73%, +0.55% a trade; flat 2022-25; the next day reversed 11 of 18 moves of 1%+ · untested live'],
   ['imbLean', 'Imbalance lean', 'SOXL / SOXS only, past days (to 14 Dec 2026, no live feed): which side the 9 Nasdaq chips\' closing imbalance was on at 3:54 ET (1:54 Mountain). S↑ = sell side, next day leaned up; B↓ = buy side, leaned down (arrows flip on SOXS). Tested 2022-26: after a sell side SOXL\'s next day +1.0-1.5% avg, after a buy side -0.5%. Does not call the 3:55 minute · untested live'],
+  ['book', 'Big orders', 'Live · the biggest orders waiting near price from TradeStation, with their shares: teal Bids (buyers), amber Asks (sellers). 1,000+ shares, 3× the usual size there, waiting 3+ seconds. Only the closest prices (about 9 a side), not the full book · intraday, selected chart · untested'],
   ['gaps', 'Gaps', 'Daily gaps on intraday charts, each chart’s own on daily and weekly · shaded until price fills them'],
 ];
 
