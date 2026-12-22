@@ -46,9 +46,12 @@ type Quote = { price: number; pct: number; prevClose?: number; vol?: number | nu
 /* Chg% beside Ext%: the regular session's move (owner, 22 Dec 2026: "chg% and EXT% are the same"). Before the open `pct` is the
    pre-market move, which is Ext%'s job, so Chg% takes yesterday's session (dayPct) until the bell. */
 const dayChg = (q?: Quote): number | null => (q ? q.dayPct ?? q.pct : null);
-/* Blue while a ticker is reversing (owner, 22 Dec 2026; lib/chart/turning), else green up, red down. */
-const chgColor = (t: string, q: Quote | undefined, chg: number | null) => (chg == null ? 'var(--faint)' : turning(t, q) ? 'var(--turn)' : chg >= 0 ? 'var(--up)' : 'var(--down)');
+/* Always green up, red down: on a reversing row (TURN_ROW) this is the one number that does not go blue. */
+const chgColor = (chg: number | null) => (chg == null ? 'var(--faint)' : chg >= 0 ? 'var(--up)' : 'var(--down)');
 const turnTip = (t: string, q?: Quote) => { const d = turning(t, q); return d === 'up' ? 'Reversing up: back at least a third of today’s drop' : d === 'down' ? 'Reversing down: gave back at least a third of today’s gain' : undefined; };
+/* A reversing row (lib/chart/turning) is blue, "except chg%" (owner, 22 Dec 2026: "for reversals make everything blue"); its
+   checklist tint and the news star keep their own colours. */
+const TURN_ROW = '[&>span:not([data-chg])]:!text-[var(--turn)]';
 const CRYPTO_T = /^(BTC|ETH|SOL|XRP|DOGE|LTC|AVAX|LINK|ADA)USD$/;   // trades around the clock: no extended session, so no Ext%
 type Fast = { phase: 'rth' | 'pre' | 'post'; at: number; quotes: Record<string, { p: number; v?: number }> };
 const pct2 = (a: number, b: number) => +(((a - b) / b) * 100).toFixed(2);
@@ -474,12 +477,13 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
             }) : rows).filter(c => !only || tierOf(c.ticker) === only).map(c => {
               const q = quotes[c.ticker], tier = tierOf(c.ticker);
               const chg = dayChg(q) ?? c.chg;
-              const on = c.ticker === current;
+              const on = c.ticker === current, turn = turning(c.ticker, q) != null;
+              const gradeC = turn ? 'var(--turn)' : GRADE_COLOR[c.grade], gradeB = turn ? 'color-mix(in srgb, var(--turn) 33%, transparent)' : `${GRADE_COLOR[c.grade]}55`;
               return (
                 /* One line per name; the news is in the hover only (owner, 1 Dec 2026: clicking the headline opened
                    the article instead of the chart). A click anywhere on the row charts it; ↗ opens the source. */
                   <div key={c.ticker} role="button" tabIndex={-1} data-wl-row={c.ticker} data-wl-list="Top Catalysts" onClick={() => onPick(c.ticker)}
-                    className={`px-3 h-[26px] grid ${COLS} items-center gap-1.5 text-[11px] tabular-nums cursor-pointer outline-none transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}
+                    className={`px-3 h-[26px] grid ${COLS} items-center gap-1.5 text-[11px] tabular-nums cursor-pointer outline-none transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''} ${turn ? TURN_ROW : ''}`}
                     style={{ background: on ? 'var(--accent-soft)' : tier && tier !== 'red' ? TINT[tier] : undefined }}>
                     {/* The grade badge opens the filing / article; the rest of the row charts the name. The read opens only over the
                         badge, the full height of the row (owner, 2 Dec 2026: "only when you hover to the left"). */}
@@ -495,13 +499,13 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
                     }>
                     {c.url && !phone
                       ? <a href={c.url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
-                          className="block w-[22px] text-[9px] font-bold text-center rounded border leading-[14px] hover:brightness-150" style={{ color: GRADE_COLOR[c.grade], borderColor: `${GRADE_COLOR[c.grade]}55` }}>{c.grade}</a>
-                      : <span className="block w-[22px] text-[9px] font-bold text-center rounded border leading-[14px]" style={{ color: GRADE_COLOR[c.grade], borderColor: `${GRADE_COLOR[c.grade]}55` }}>{c.grade}</span>}
+                          className="block w-[22px] text-[9px] font-bold text-center rounded border leading-[14px] hover:brightness-150" style={{ color: gradeC, borderColor: gradeB }}>{c.grade}</a>
+                      : <span className="block w-[22px] text-[9px] font-bold text-center rounded border leading-[14px]" style={{ color: gradeC, borderColor: gradeB }}>{c.grade}</span>}
                     </InfoDot>
                     <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{c.ticker}</span>
                     <span className="text-right font-medium" style={{ color: dimCnf(c.ticker) ? 'var(--faint)' : cnfColor(metric(c.ticker, 'cnf')) }}>{metric(c.ticker, 'cnf') ?? '—'}</span>
                     <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
-                    <span className="text-right font-medium" title={turnTip(c.ticker, q)} style={{ color: chgColor(c.ticker, q, chg) }}>{chg == null ? '—' : fmtPct1(chg, phone)}</span>
+                    <span data-chg className="text-right font-medium" title={turnTip(c.ticker, q)} style={{ color: chgColor(chg) }}>{chg == null ? '—' : fmtPct1(chg, phone)}</span>
                     {showExt && <span className="text-right" style={{ color: q?.ext ? (q.ext.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>{q?.ext ? `${q.ext.pct >= 0 ? '+' : ''}${q.ext.pct.toFixed(Math.abs(q.ext.pct) < 10 ? 2 : 1)}%` : '—'}</span>}
                     {!showExt && <span className="text-right text-[var(--muted)]">{fmtBig(metric(c.ticker, 'vol'), phone)}</span>}
                     <span className="text-right text-[var(--muted)]">{fmtBig(metric(c.ticker, 'dvol'), phone)}</span>
@@ -1033,7 +1037,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                       </div>
                     )}
                     <div className={`grid ${ROW_COLS} items-center gap-1.5 px-3 h-6 text-[9px] uppercase tracking-[0.08em] text-[var(--faint)] select-none`}>
-                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['cnf', 'CNF', 'CNF score'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Regular session change (before the open: yesterday’s) · blue = reversing'], ['ext', 'Ext%', 'Extended hours: pre-market vs yesterday’s close, after-hours vs today’s close'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).filter(([k]) => (k !== 'ext' || showExt) && (k !== 'vol' || !showExt)).map(([k, txt, tip]) => {
+                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['cnf', 'CNF', 'CNF score'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Regular session change (before the open: yesterday’s) · blue row = reversing'], ['ext', 'Ext%', 'Extended hours: pre-market vs yesterday’s close, after-hours vs today’s close'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).filter(([k]) => (k !== 'ext' || showExt) && (k !== 'vol' || !showExt)).map(([k, txt, tip]) => {
                         const so = l.label in sorts ? sorts[l.label] : defaultSort(l.label);
                         const arrow = so?.key === k ? (so.dir === 1 ? (k === 'ticker' || k === 'tier' ? ' ↑' : ' ↑') : ' ↓') : '';
                         return (
@@ -1047,7 +1051,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                     {l.label === FAV && l.tickers.length === 0 && <p className="px-3.5 py-2 text-[11px] text-[var(--muted)]">{favTab === 'main' ? (phone ? 'Empty. The ☆ on the Chart adds the stock.' : 'Empty. ⌥W or the ☆ by the ticker adds the charted one.') : `Empty. ${phone ? 'Tap the ☆ on the Chart' : 'Click the flag by the ticker'}, then ${favTab}.`}</p>}
                     {groupRows(l, l.label === FAV ? favRows : ordered(l), t => {
                       const q = quotes[t];
-                      const on = t === current;
+                      const on = t === current, turn = turning(t, q) != null;
                       const tier = l.tiers[t];
                       const star = newsFlags[t] ? <span className="text-[8px] leading-none text-[#facc15]">★</span> : null;
                       /* The news pop-up opens only over the ★, the full height of the row (owner, 2 Dec 2026: the whole-row
@@ -1064,7 +1068,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                         <button key={t} data-wl-row={t} data-wl-list={l.label} onClick={ev => { onPick(t); favSel.current = l.label === FAV ? t : null; atRow.current = { list: l.label, t }; ev.currentTarget.blur(); }} {...(l.label === FAV ? { ...dragProps(t), ...rowDrop(t, favSecOf.get(t) ?? '', favRows) } : {})}
                           onContextMenu={phone ? undefined : ev => { ev.preventDefault(); openFlags(t, ev.clientX, ev.clientY); }}
                           style={{ background: on ? 'var(--accent-soft)' : tier && tier !== 'red' ? TINT[tier] : undefined, ...(l.label === FAV && dragT && dropAt === `row:${t}` ? { boxShadow: LINE } : {}), ...(dragT === t && l.label === FAV ? { opacity: 0.4 } : {}) }}
-                          className={`group/row relative w-full grid ${ROW_COLS} items-center gap-1.5 px-3 h-[26px] text-left outline-none text-[11px] tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
+                          className={`group/row relative w-full grid ${ROW_COLS} items-center gap-1.5 px-3 h-[26px] text-left outline-none text-[11px] tabular-nums transition-[filter] hover:brightness-125 ${on ? 'ring-1 ring-inset ring-[var(--accent)]' : ''} ${turn ? TURN_ROW : ''}`}>
                           {phone ? (flags[t] && <span className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2"><FlagIcon f={flags[t]} size={8} /></span>) : (
                             <span role="button" aria-label={`Coloured lists for ${t}`} title="Coloured lists (or right-click the row)"
                               onClick={e => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); openFlags(t, r.left, r.bottom); }}
@@ -1087,7 +1091,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                           <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{t}</span>
                           <span className="text-right font-medium" style={{ color: dimCnf(t) ? 'var(--faint)' : cnfColor(metric(t, 'cnf')) }}>{metric(t, 'cnf') ?? '—'}</span>
                           <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
-                          <span className="text-right font-medium" title={turnTip(t, q)} style={{ color: chgColor(t, q, dayChg(q)) }}>
+                          <span data-chg className="text-right font-medium" title={turnTip(t, q)} style={{ color: chgColor(dayChg(q)) }}>
                             {q ? fmtPct1(dayChg(q) ?? 0, phone) : '—'}
                           </span>
                           {showExt && <span className="text-right" title={q?.ext ? `Extended hours ${fmt(q.ext.price)}` : 'No extended-hours trade'}
