@@ -54,7 +54,7 @@ import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { amdDays, type AmdDay } from '@/lib/chart/amd';
-import { levelName } from '@/lib/chart/tagRows';
+import { levelName, zoneName } from '@/lib/chart/tagRows';
 import BookLines, { BOOK_COL } from './BookLines';
 import type { Wall } from '@/lib/chart/book';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
@@ -452,7 +452,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   }, [fixture]);
   const paneKeyRef = useRef('');
   /** The RES / SUP zones last drawn, and any that price has since broken through (they flip colour). */
-  const zoneMem = useRef<{ key: string; res: { lo: number; hi: number } | null; sup: { lo: number; hi: number } | null; flipRes: { lo: number; hi: number } | null; flipSup: { lo: number; hi: number } | null }>({ key: '', res: null, sup: null, flipRes: null, flipSup: null });
+  const zoneMem = useRef<{ key: string; res: { lo: number; hi: number; tfs: string[] } | null; sup: { lo: number; hi: number; tfs: string[] } | null; flipRes: { lo: number; hi: number; tfs: string[] } | null; flipSup: { lo: number; hi: number; tfs: string[] } | null }>({ key: '', res: null, sup: null, flipRes: null, flipSup: null });
   /* Pane sizes stay where the owner leaves them (30 Nov 2026): after a divider drag the heights are
      saved per set of panes (same indicators → same sizes, on every chart, across reloads) and put
      back on every rebuild. Saved as fractions of the chart's height. */
@@ -1336,19 +1336,19 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (mem.sup && lastPx < mem.sup.lo && !same(mem.sup, zs.resistance)) mem.flipRes = mem.sup;       // support broken → resistance
       if (mem.flipSup && lastPx < mem.flipSup.lo) mem.flipSup = null;   // crossed back: it is resistance again (or gone)
       if (mem.flipRes && lastPx > mem.flipRes.hi) mem.flipRes = null;
-      if (zs.resistance) mem.res = { lo: zs.resistance.lo, hi: zs.resistance.hi };
-      if (zs.support) mem.sup = { lo: zs.support.lo, hi: zs.support.hi };
-      const bands: [{ lo: number; hi: number } | null, string, string][] = [
+      if (zs.resistance) mem.res = { lo: zs.resistance.lo, hi: zs.resistance.hi, tfs: zs.resistance.tfs };
+      if (zs.support) mem.sup = { lo: zs.support.lo, hi: zs.support.hi, tfs: zs.support.tfs };
+      const bands: [{ lo: number; hi: number; tfs: string[] } | null, string, 'RES' | 'SUP'][] = [
         [zs.resistance, '240,86,106', 'RES'], [zs.support, '59,130,246', 'SUP'],
         [same(mem.flipRes, zs.resistance) ? null : mem.flipRes, '240,86,106', 'RES'], [same(mem.flipSup, zs.support) ? null : mem.flipSup, '59,130,246', 'SUP'],
       ];
       for (const [z, rgb, name] of bands) {
         if (!z) continue;
-        const pad = Math.max(0, lastPx * 0.0006 - (z.hi - z.lo) / 2);
-        const hi = z.hi + pad, lo = z.lo - pad;
-        // Edges only, no fill (owner, 22 Dec 2026: "ditch the background color for support / resistance except for opening range").
-        for (const p of [hi, lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: restyle(`rgba(${rgb},0.22)`, look[name === 'RES' ? 'zR' : 'zS']?.c ? { c: look[name === 'RES' ? 'zR' : 'zS'].c } : undefined), width: 1 });
-        axisLabels.push({ price: (hi + lo) / 2, color: `rgba(${rgb},0.95)`, title: name, col: 1, zone: true });   // RES / SUP (owner, 1 Dec 2026); the right panel has the detail
+        /* Edges only, no fill (owner, 22 Dec 2026: "ditch the background color for support / resistance except for opening range"). The name sits on
+           the edge nearest price, with the zone's timeframes ("shouldnt there be a line?"); a thin zone is one line, not two a hair apart. */
+        const thin = z.hi - z.lo < lastPx * 0.0012, near = thin ? (z.hi + z.lo) / 2 : name === 'SUP' ? z.hi : z.lo;
+        for (const p of thin ? [near] : [z.hi, z.lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: restyle(`rgba(${rgb},${p === near ? 0.4 : 0.22})`, look[name === 'RES' ? 'zR' : 'zS']?.c ? { c: look[name === 'RES' ? 'zR' : 'zS'].c } : undefined), width: 1 });
+        axisLabels.push({ price: near, color: `rgba(${rgb},0.95)`, title: zoneName(name, z.tfs), col: 1, zone: true });
       }
     }
 

@@ -3,9 +3,13 @@
 export interface Tag { y: number; text: string; color: string }
 export interface TagRow { y: number; parts: { text: string; color: string }[] }
 
+/** A timeframe as the dots say it: "3m (chart)", "3m" and "3" are one. */
+const bare = (t: string) => t.replace(' (chart)', '').replace(/^1H5$/, '65').replace(/^(\d+)m$/, '$1');
 /** One level's name: what it is to price now, then its timeframe (owner, 22 Dec 2026: "● SUP · ● BD · ● RD ✕ · 5 RD ✕" was "way too
     wide"). Under the price = SUP, over it = RES, the same rule as its colour, so a broken RD reads SUP. */
-export const levelName = (price: number, last: number, tfs: string[]) => `${price <= last ? 'SUP' : 'RES'} ${tfs.join(' ')}`;
+export const levelName = (price: number, last: number, tfs: string[]) => `${price <= last ? 'SUP' : 'RES'} ${tfs.map(bare).join(' ')}`;
+/** The strongest zone's name: its word first, so it leads its row and sets the colour, then the timeframes in it ("3 (chart)" = this chart's own). */
+export const zoneName = (word: 'SUP' | 'RES', tfs: string[]) => [word, `${word} ${tfs.map(bare).join(' ')}`.trim()].join(' · ');
 const mins = (t: string) => (/^\d+$/.test(t) ? parseInt(t) : /h$/i.test(t) ? parseInt(t) * 60 : t === 'D' ? 1e4 : t === 'W' ? 1e5 : 1e6);
 /** Names on one row as one, a dot and the timeframes (owner, 22 Dec 2026: "I want the dots and it should be (dot) 3/ 5"):
     "SUP" + "SUP 3" + "SUP 3 5" → "● 3/5"; the colour says which side. A zone with no timeframe on its row keeps its word, "● SUP". Shortest timeframe first, at most three, then "+n". The first
