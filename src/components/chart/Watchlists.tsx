@@ -48,7 +48,7 @@ type Quote = { price: number; pct: number; prevClose?: number; vol?: number | nu
 const dayChg = (q?: Quote): number | null => (q ? q.dayPct ?? q.pct : null);
 /* Always green up, red down: on a reversing row (TURN_ROW) this is the one number that does not go blue. */
 const chgColor = (chg: number | null) => (chg == null ? 'var(--faint)' : chg >= 0 ? 'var(--up)' : 'var(--down)');
-const turnTip = (t: string, q?: Quote) => { const d = turning(t, q); return d === 'up' ? 'Reversing up: back at least a third of today’s drop' : d === 'down' ? 'Reversing down: gave back at least a third of today’s gain' : undefined; };
+const turnTip = (t: string, q?: Quote) => (turning(t, q) ? 'Reversing up: back at least a third of today’s drop' : undefined);
 /* A reversing row (lib/chart/turning) is blue, "except chg%" (owner, 22 Dec 2026: "for reversals make everything blue"); its
    checklist tint and the news star keep their own colours. */
 const TURN_ROW = '[&>span:not([data-chg])]:!text-[var(--turn)]';
@@ -477,7 +477,7 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
             }) : rows).filter(c => !only || tierOf(c.ticker) === only).map(c => {
               const q = quotes[c.ticker], tier = tierOf(c.ticker);
               const chg = dayChg(q) ?? c.chg;
-              const on = c.ticker === current, turn = turning(c.ticker, q) != null;
+              const on = c.ticker === current, turn = turning(c.ticker, q);
               const gradeC = turn ? 'var(--turn)' : GRADE_COLOR[c.grade], gradeB = turn ? 'color-mix(in srgb, var(--turn) 33%, transparent)' : `${GRADE_COLOR[c.grade]}55`;
               return (
                 /* One line per name; the news is in the hover only (owner, 1 Dec 2026: clicking the headline opened
@@ -1037,7 +1037,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                       </div>
                     )}
                     <div className={`grid ${ROW_COLS} items-center gap-1.5 px-3 h-6 text-[9px] uppercase tracking-[0.08em] text-[var(--faint)] select-none`}>
-                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['cnf', 'CNF', 'CNF score'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Regular session change (before the open: yesterday’s) · blue row = reversing'], ['ext', 'Ext%', 'Extended hours: pre-market vs yesterday’s close, after-hours vs today’s close'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).filter(([k]) => (k !== 'ext' || showExt) && (k !== 'vol' || !showExt)).map(([k, txt, tip]) => {
+                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['cnf', 'CNF', 'CNF score'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Regular session change (before the open: yesterday’s) · blue row = down today and coming back up'], ['ext', 'Ext%', 'Extended hours: pre-market vs yesterday’s close, after-hours vs today’s close'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).filter(([k]) => (k !== 'ext' || showExt) && (k !== 'vol' || !showExt)).map(([k, txt, tip]) => {
                         const so = l.label in sorts ? sorts[l.label] : defaultSort(l.label);
                         const arrow = so?.key === k ? (so.dir === 1 ? (k === 'ticker' || k === 'tier' ? ' ↑' : ' ↑') : ' ↓') : '';
                         return (
@@ -1051,7 +1051,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                     {l.label === FAV && l.tickers.length === 0 && <p className="px-3.5 py-2 text-[11px] text-[var(--muted)]">{favTab === 'main' ? (phone ? 'Empty. The ☆ on the Chart adds the stock.' : 'Empty. ⌥W or the ☆ by the ticker adds the charted one.') : `Empty. ${phone ? 'Tap the ☆ on the Chart' : 'Click the flag by the ticker'}, then ${favTab}.`}</p>}
                     {groupRows(l, l.label === FAV ? favRows : ordered(l), t => {
                       const q = quotes[t];
-                      const on = t === current, turn = turning(t, q) != null;
+                      const on = t === current, turn = turning(t, q);
                       const tier = l.tiers[t];
                       const star = newsFlags[t] ? <span className="text-[8px] leading-none text-[#facc15]">★</span> : null;
                       /* The news pop-up opens only over the ★, the full height of the row (owner, 2 Dec 2026: the whole-row
