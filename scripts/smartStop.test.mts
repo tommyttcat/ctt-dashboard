@@ -183,3 +183,32 @@ console.log('smart stop: ok');
   assert.ok(near.ok && near.r.stop === 38.63, JSON.stringify(near));
   console.log('smart stop pullback low: ok', p.ok && p.where, 'candle', sm.atrC?.toFixed(2));
 }
+
+// ---- 22 Dec 2026: "smart stops need to see these levels too" — a stop in front of a big waiting order goes just past it ----
+{
+  const { planSmartStop, pastWall, PULL_MAX, WALL_NEAR } = await import('../src/lib/chart/smartStop.ts');
+  const b = (price: number, size = 31000) => ({ side: 'b' as const, price, size }), a = (price: number, size = 31000) => ({ side: 'a' as const, price, size });
+  assert.equal(pastWall(38.47, 'long', 38.86, 0.24, [b(38.4)])!.stop, 38.38);
+  assert.equal(pastWall(38.33, 'long', 38.86, 0.24, [b(38.4)]), null, 'already past it');
+  assert.equal(pastWall(38.63, 'long', 38.86, 0.24, [b(38.2)]), null, 'too far to move');
+  assert.equal(pastWall(38.47, 'long', 38.86, 0.24, [b(38.4, 1200)]), null, 'too small');
+  assert.equal(pastWall(38.47, 'long', 38.86, 0.24, [a(38.4)]), null, 'sellers do not hold up a long');
+  assert.equal(pastWall(38.47, 'long', 38.86, null, [b(38.4)]), null);
+  assert.equal(pastWall(39.22, 'short', 38.86, 0.24, [a(39.3)])!.stop, 39.32);
+  const mk = (stop: number) => ({ ok: true as const, side: 'long' as const, stop, names: ['the last pullback low'], zone: [stop, stop] as [number, number], dist: 38.7 - stop, pct: 1, atrs: 0.1, past: 0 });
+  const plan = (had: number | null, walls: ReturnType<typeof b>[]) => planSmartStop({ smart: { long: mk(38.47), short: mk(38.47), atrC: 0.24, walls: () => walls, steps: { long: [{ n: 2, stop: 38.53 }, { n: 1, stop: 38.63 }], short: [] } }, side: 'long', last: 38.7, avg: 38.2, had });
+  let p = plan(null, [b(38.4)]); assert.ok(p.ok && p.r.stop === 38.38 && /31K buy orders at 38\.40/.test(p.where), JSON.stringify(p));
+  p = plan(null, []); assert.ok(p.ok && p.r.stop === 38.47, 'no book, as before');
+  // The walk: past the order first, then on to the candles; never back, never stuck.
+  const seen: number[] = []; let had = 38.3;
+  for (let i = 0; i < 6; i++) { const q = plan(had, [b(38.5)]); if (!q.ok) break; assert.ok(q.r.stop > had); had = q.r.stop; seen.push(had); }
+  assert.deepEqual(seen, [38.48, 38.63]);
+  const stuck = plan(38.58, [b(38.6)]); assert.ok(stuck.ok && stuck.r.stop === 38.63, 'an order in the way does not block the last step');
+  for (let i = 0; i < 6000; i++) {
+    const side = i % 2 ? 'long' as const : 'short' as const, sg = side === 'long' ? 1 : -1, last = Math.round((2 + (i % 400) * 0.37) * 100) / 100, atrC = last * (0.002 + (i % 13) / 900);
+    const at = Math.round((last - sg * atrC * (0.3 + (i % 11) / 6)) * 100) / 100, w = Math.round((last - sg * atrC * (0.2 + (i % 17) / 8)) * 100) / 100;
+    const r = pastWall(at, side, last, atrC, [side === 'long' ? b(w) : a(w)]);
+    if (r) assert.ok(sg * (at - r.stop) > 0 && sg * (at - r.stop) <= WALL_NEAR * atrC + 1e-9 && sg * (w - r.stop) > 0 && sg * (last - r.stop) <= PULL_MAX * atrC + 1e-9 && Math.round(r.stop * 100) % 5 !== 0, `${side} ${last} ${at} ${w} ${r.stop}`);
+  }
+  console.log('smart stop order book: ok');
+}

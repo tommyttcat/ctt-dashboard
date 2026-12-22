@@ -18,7 +18,7 @@ type Mem = { d: string; s: Record<string, Kept[]> };
 const read = (): Mem => { try { const m = JSON.parse(localStorage.getItem(KEY) || 'null') as Mem | null; if (m?.d === today() && m.s) return m; } catch { /* start clean */ } return { d: today(), s: {} }; };
 const save = (sym: string, k: Kept[]) => { try { const m = read(); m.s[sym] = k; localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* storage full or blocked: this tab still has them */ } };
 
-export default function BookLines({ series, sym, light, bg, tag, active, sample }: { series: RefObject<S | null>; sym: string; light: boolean; bg: string; tag: (color: string, bg: string) => object; active: boolean; sample?: number | null }) {
+export default function BookLines({ series, sym, light, bg, tag, active, sample, out }: { series: RefObject<S | null>; sym: string; light: boolean; bg: string; tag: (color: string, bg: string) => object; active: boolean; sample?: number | null; out: RefObject<Wall[]> }) {
   const sel = useRef(active);
   useEffect(() => { sel.current = active; }, [active]);
   useEffect(() => {
@@ -26,6 +26,7 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample 
     let day = today(), watch = new WallWatch(sample ? [] : read().s[sym] ?? []), memKey = '', walls: Wall[] = [], at = 0, unsub: (() => void) | null = null;
     const off = () => { if (on) { try { on.tags.forEach(l => on!.s.removePriceLine(l)); on.s.detachPrimitive(on.prim); } catch { /* series gone */ } on = null; shownKey = ''; } };
     const draw = () => {
+      out.current = walls;   // ⇧P reads the levels as drawn (lib/chart/smartStop pastWall)
       const s = series.current;
       if (on && on.s !== s) off();   // the chart was rebuilt
       if (!s) return;
@@ -61,7 +62,7 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample 
     };
     // A short wait, so flicking through tickers opens nothing.
     const first = setTimeout(tick, 700), every = setInterval(tick, 1000);
-    return () => { clearTimeout(first); clearInterval(every); unsub?.(); off(); };
-  }, [series, sym, light, bg, tag, sample]);
+    return () => { clearTimeout(first); clearInterval(every); unsub?.(); off(); out.current = []; };
+  }, [series, sym, light, bg, tag, sample, out]);
   return null;
 }

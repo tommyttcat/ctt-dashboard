@@ -55,6 +55,7 @@ import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { amdDays, type AmdDay } from '@/lib/chart/amd';
 import BookLines from './BookLines';
+import type { Wall } from '@/lib/chart/book';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
 import { loadChipImbalance, imbalanceMarks, type ImbalanceDoc } from '@/lib/chart/chipImbalance';
 import { useMkm } from './useMkm';
@@ -306,7 +307,7 @@ export interface PaneInfo {
   bdrdBase: { price: number; broken: boolean }[];
   /** where a smart stop would go now, for a long and for a short (lib/chart/smartStop); null off the active pane */
   /** `typed`: the first stop by trade type (lib/chart/tradeType), for an entry price; null when the type is unclear. */
-  smart: (ReturnType<typeof smartStops> & { typed: (side: 'long' | 'short', entry: number) => TypedStop | null }) | null;
+  smart: (ReturnType<typeof smartStops> & { typed: (side: 'long' | 'short', entry: number) => TypedStop | null; walls: () => Wall[] }) | null;
   /** VPCI's readings for the last bar */
   vpci: (Omit<VpciResult['cells'][number], 'key'> & { key: string })[] | null;
   deleteDrawing: (id: string) => void; selectDrawing: (id: string | null) => void; clearDrawings: () => void;
@@ -2288,6 +2289,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     return n && v > 0 ? v : null;
   }, [view, daily, isDaily]);
   const bdrdBase = useMemo(() => (bdrdOut?.levels ?? []).filter(l => l.active && l.scope === 'base').map(l => ({ price: l.price, broken: l.broken })), [bdrdOut]);
+  const wallsRef = useRef<Wall[]>([]);   // the order levels drawn right now, for the smart stop
   /* Smart stop (owner, 2 Dec 2026): active pane only. Its opening range counts once the 15 minutes are over. */
   const smartPx = lastC == null ? null : lastC >= 1 ? Math.round(lastC * 100) / 100 : lastC;
   const smart = useMemo(() => {
@@ -2305,7 +2307,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     }
     const kind = tf === 'D' || tf === 'W' ? tf : 'intraday';
     const typed = (side: 'long' | 'short', entry: number) => (kind === 'intraday' ? typedFor({ side, view: v, daily, today: t, bdrd, entry, last: smartPx }) : null);
-    return { ...smartStops({ view: v, daily, kind, today: t, bdrd, last: smartPx }), typed };
+    return { ...smartStops({ view: v, daily, kind, today: t, bdrd, last: smartPx }), typed, walls: () => wallsRef.current };
   }, [active, sym, tf, barsKey, view, daily, today, bdrdOut, bdrdBase, smartPx]);
   // No Smart STP line on the chart (owner, 3 Dec 2026: "distracting"); ⇧P still uses `smart` and says where it goes.
   const info = useMemo<PaneInfo>(() => ({
@@ -2334,7 +2336,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       )}
       <div className="relative flex-1 min-h-0">
         {/* Support / resistance from the waiting orders, live (owner, 22 Dec 2026). On every minute chart, selected or not; one feed per ticker (lib/chart/bookFeed). */}
-        {toggles.book !== false && intraday(tf) && !CRYPTO.test(sym) && <BookLines series={candleRef} sym={sym} light={light} bg={pal.chart.bg} tag={quietLabel} active={active} sample={fixture ? last?.c ?? null : null} />}
+        {toggles.book !== false && intraday(tf) && !CRYPTO.test(sym) && <BookLines series={candleRef} sym={sym} light={light} bg={pal.chart.bg} tag={quietLabel} active={active} sample={fixture ? last?.c ?? null : null} out={wallsRef} />}
         {/* VWAP chop, lower right of the price pane (owner, 21 Dec 2026: "move it to lower right"; Day P&L / buys removed the same day).
             Green = the last 10 3m closes all above VWAP (holding above), red = all below, amber = 4+ crosses today, else grey. */}
         {vwapX != null && paneW != null && paneW > 0 && pane0H != null && pane0H > 40 && (() => {
