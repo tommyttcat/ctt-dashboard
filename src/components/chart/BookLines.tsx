@@ -18,11 +18,11 @@ type Mem = { d: string; s: Record<string, Kept[]> };
 const read = (): Mem => { try { const m = JSON.parse(localStorage.getItem(KEY) || 'null') as Mem | null; if (m?.d === today() && m.s) return m; } catch { /* start clean */ } return { d: today(), s: {} }; };
 const save = (sym: string, k: Kept[]) => { try { const m = read(); m.s[sym] = k; localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* storage full or blocked: this tab still has them */ } };
 
-/** The column's width: the chart gives up this much on its left (ChartPane). */
+/** The column's width. It covers the left edge of the price pane only, so volume and the 3/10 keep the full width (owner, 22 Dec 2026). */
 export const BOOK_COL = 30;   // just the count, no dot (owner, 22 Dec 2026)
 const GAP = 13;   // labels closer than this move apart
 
-export default function BookLines({ series, sym, light, bg, tag, active, sample, out }: { series: RefObject<S | null>; sym: string; light: boolean; bg: string; tag: (color: string, bg: string) => object; active: boolean; sample?: number | null; out: RefObject<Wall[]> }) {
+export default function BookLines({ series, sym, light, bg, tag, active, sample, out, height }: { series: RefObject<S | null>; sym: string; light: boolean; bg: string; tag: (color: string, bg: string) => object; active: boolean; sample?: number | null; out: RefObject<Wall[]>; height: number }) {
   const sel = useRef(active), col = useRef<HTMLDivElement>(null);
   useEffect(() => { sel.current = active; }, [active]);
   useEffect(() => {
@@ -83,5 +83,5 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
     const first = setTimeout(tick, 700), every = setInterval(tick, 1000);
     return () => { clearTimeout(first); clearInterval(every); unsub?.(); off(); out.current = []; };
   }, [series, sym, light, bg, tag, sample, out]);
-  return <div ref={col} aria-hidden className="pointer-events-none absolute inset-y-0 z-10 select-none overflow-hidden border-r border-[var(--line)]" style={{ left: -BOOK_COL, width: BOOK_COL, background: bg }} />;
+  return <div ref={col} aria-hidden className="pointer-events-none absolute left-0 top-0 z-10 select-none overflow-hidden" style={{ height, width: BOOK_COL, background: bg }} />;
 }

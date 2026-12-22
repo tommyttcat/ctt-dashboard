@@ -2335,9 +2335,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           {chg != null && <span style={{ color: up ? 'var(--up)' : 'var(--down)' }}>{chg >= 0 ? '+' : ''}{chg.toFixed(2)}%</span>}
         </div>
       )}
-      <div className="relative flex-1 min-h-0" style={{ marginLeft: bookOn ? BOOK_COL : 0 }}>
+      <div className="relative flex-1 min-h-0">
         {/* Support / resistance from the waiting orders, live (owner, 22 Dec 2026). On every minute chart, selected or not; one feed per ticker (lib/chart/bookFeed). */}
-        {bookOn && <BookLines series={candleRef} sym={sym} light={light} bg={pal.chart.bg} tag={quietLabel} active={active} sample={fixture ? last?.c ?? null : null} out={wallsRef} />}
+        {bookOn && <BookLines series={candleRef} sym={sym} light={light} bg={pal.chart.bg} tag={quietLabel} active={active} sample={fixture ? last?.c ?? null : null} out={wallsRef} height={pane0H ?? 0} />}
         {/* VWAP chop, lower right of the price pane (owner, 21 Dec 2026: "move it to lower right"; Day P&L / buys removed the same day).
             Green = the last 10 3m closes all above VWAP (holding above), red = all below, amber = 4+ crosses today, else grey. */}
         {vwapX != null && paneW != null && paneW > 0 && pane0H != null && pane0H > 40 && (() => {
@@ -2358,7 +2358,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           );
         })()}
         {/* Legend */}
-        <div className={`absolute top-2.5 z-10 pointer-events-none select-none leading-[1.6] tabular-nums ${phone ? 'left-2 text-[10px]' : 'left-3 text-[11px]'}`}>
+        <div className={`absolute top-2.5 z-10 pointer-events-none select-none leading-[1.6] tabular-nums ${phone ? 'text-[10px]' : 'text-[11px]'}`} style={{ left: (phone ? 8 : 12) + (bookOn ? BOOK_COL : 0) }}>
           <div className={`flex items-center text-[var(--muted)] ${phone ? 'gap-1.5' : 'gap-3'}`}>
             {!phone && <><span className="font-semibold text-[var(--text)]">{sym}</span><span>{tf}</span></>}
             {hb && <>
