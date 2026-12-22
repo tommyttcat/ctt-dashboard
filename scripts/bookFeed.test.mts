@@ -36,4 +36,22 @@ const refuse = (why: string) => made.find(e => e.readyState !== 2)!.on.refused({
 refuse('busy'); pass(14_000); assert.equal(live(), ''); pass(2000); assert.equal(live(), 'SOXS');        // too many streams: 15 seconds
 refuse('none'); pass(300_000); assert.deepEqual([made.length, live()], [m + 1, '']);                       // not in the plan: not again
 u2(); pass(5000); assert.equal(live(), '');
+
+// A connection that brings only part of the book is opened again: twice at most, then the ticker rests (22 Dec 2026).
+const lv = (k: number) => Array.from({ length: k }, (_, i) => [10 + i / 100, 500]), bookOf = (k: number) => ({ data: JSON.stringify({ b: lv(k), a: lv(k) }) });
+const cur = (t: string) => made.filter(e => e.url.endsWith(`=${t}`)).at(-1)!, opened = (t: string) => made.filter(e => e.url.endsWith(`=${t}`)).length;
+const run = (t: string, k: number, ms: number) => { for (let i = 0; i < ms; i += 1000) { cur(t).onmessage!(bookOf(k)); pass(1000); } };
+let got = 0;
+const d1 = subscribeBook('AAA', x => { if (x) got++; }, yes);
+run('AAA', 7, 9000); assert.equal(opened('AAA'), 1);                 // not judged before it has settled
+run('AAA', 7, 5000); assert.equal(opened('AAA'), 2);                 // shallow: again, in place of the old one
+assert.equal(live(), 'AAA'); const g0 = got; run('AAA', 22, 60_000); assert.ok(got > g0);
+assert.equal(opened('AAA'), 2);                                      // deep: left alone
+(cur('AAA') as unknown as { onopen: () => void }).onopen(); run('AAA', 7, 14_000); assert.equal(opened('AAA'), 3);   // the browser's own reconnect came back shallow: judged afresh, tries started over
+run('AAA', 7, 14_000); assert.equal(opened('AAA'), 4); run('AAA', 7, 300_000); assert.equal(opened('AAA'), 4);        // two tries, then it stops
+(cur('AAA') as unknown as { onopen: () => void }).onopen(); run('AAA', 7, 60_000); assert.equal(opened('AAA'), 4);    // still resting on the next connection
+run('AAA', 7, 15 * 60_000); (cur('AAA') as unknown as { onopen: () => void }).onopen(); run('AAA', 7, 14_000); assert.equal(opened('AAA'), 5);   // rested
+const seenOpen = opened('AAA'); cur('AAA').on.refused({ data: 'busy' }); pass(16_000); assert.equal(opened('AAA'), seenOpen + 1);
+run('AAA', 7, 60_000); assert.equal(opened('AAA'), seenOpen + 1);    // TradeStation said too many streams: no tries on top
+d1(); pass(5000); assert.equal(live(), '');
 console.log('bookFeed ok');
