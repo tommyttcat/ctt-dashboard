@@ -1137,11 +1137,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         const lastT = shown[shown.length - 1].t;
         const di = view.findIndex(b => etClock(b.t).date === d.date);
         const dayStart = di >= 0 ? shown[di].t : lastT;
-        if (d.orh != null && d.orl != null && d.orStart != null && d.orh > d.orl) {
-          const px = shown[shown.length - 1].c;
-          const col = px > d.orh ? 'rgba(61,220,151,0.018)' : px < d.orl ? 'rgba(240,86,106,0.018)' : 'rgba(148,163,184,0.03)';   // lighter (owner, 4 Dec 2026: "lighten all shades")
-          if (timeSet.has(T(d.orStart))) shapes.push({ kind: 'rect', t1: T(d.orStart), t2: lastT, p1: d.orh, p2: d.orl, color: col });
-        }
+        // No fill between ORH and ORL (owner, 22 Dec 2026: "remove the color for opening range too"); their lines stay.
         for (const l of levelLines(d)) {
           const part = l.kind === 'pm' ? (l.name.startsWith('PMH') ? 'orPH' : 'orPL') : l.kind === 'atr' ? 'orA' : 'orL';
           const base = l.kind === 'pm' ? (l.name.startsWith('PMH') ? 'rgba(8,153,129,0.75)' : 'rgba(242,54,69,0.75)') : l.kind === 'atr' ? 'rgba(179,157,219,0.75)' : c.level, color = lk(part, base);
