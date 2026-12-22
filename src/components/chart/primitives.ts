@@ -10,6 +10,7 @@
 
 import type { IChartApi, ISeriesApi, ISeriesPrimitive, ISeriesPrimitiveAxisView, IPrimitivePaneView, IPrimitivePaneRenderer, SeriesType, Time, UTCTimestamp } from 'lightweight-charts';
 import type { CanvasRenderingTarget2D } from 'fancy-canvas';
+import { tagRows } from '@/lib/chart/tagRows';
 
 export type Shape =
   | { kind: 'band'; pts: { t: number; a: number; b: number; color: string }[] }
@@ -186,19 +187,28 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
           ctx.textBaseline = 'middle';
           /* Two straight columns (owner, 2 Dec 2026): col 0 the day's levels, col 1 BDRD, starting past the widest name in
              col 0. Names too close together in a column spread down a little; one that would end up 14+ px from its own
-             level is left out (a zoomed-out chart squeezes the day's levels into a few pixels). */
+             level is left out (a zoomed-out chart squeezes the day's levels into a few pixels). BDRD names that would overlap
+             share one row, each in its own colour (lib/chart/tagRows, owner 22 Dec 2026). */
           const vis = s.items.map(it => ({ it, y0: Y(it.p) })).filter((v): v is { it: typeof v.it; y0: NonNullable<typeof v.y0> } => v.y0 != null && v.y0 >= 0 && v.y0 <= mediaSize.height);
           const wide = Math.max(38, ...vis.filter(v => v.it.col === 0).map(v => ctx.measureText(v.it.text).width));
           for (const col of [0, 1] as const) {
             const x = x0 + 14 + (col ? wide + 14 : 0);
             let last = -Infinity;
-            for (const { it, y0 } of vis.filter(v => v.it.col === col).sort((m, n) => m.y0 - n.y0)) {
-              const at = it.above ? y0 - 8 : y0, y = Math.max(at, last + 9.5);
-              const w = ctx.measureText(it.text).width;
-              if (y - at > 14 || x + w > mediaSize.width - 2) continue;
-              if (it.bg) { ctx.fillStyle = it.bg; ctx.fillRect(x - 3, y - 6, w + 6, 12); }
-              ctx.fillStyle = it.color;
-              ctx.fillText(it.text, x, y);
+            const mine = vis.filter(v => v.it.col === col), room = mediaSize.width - 2 - x, SEP = ' · ';
+            const widthOf = (parts: { text: string }[]) => ctx.measureText(parts.map(q => q.text).join(SEP)).width;
+            const one = ({ it, y0 }: (typeof mine)[number]) => ({ at: it.above ? y0 - 8 : y0, parts: [{ text: it.text, color: it.color }], bg: it.bg });
+            const own = col === 1 ? mine.filter(v => v.it.bg || v.it.above) : mine;
+            const shared = col === 1 ? tagRows(mine.filter(v => !own.includes(v)).map(v => ({ y: v.y0, text: v.it.text, color: v.it.color })), q => widthOf(q) <= room) : [];
+            const rows = [...own.map(one), ...shared.map(r => ({ at: r.y, parts: r.parts, bg: undefined }))].sort((m, n) => m.at - n.at);
+            for (const { at, parts, bg } of rows) {
+              const y = Math.max(at, last + 9.5), w = widthOf(parts);
+              if (y - at > 14 || w > room) continue;
+              if (bg) { ctx.fillStyle = bg; ctx.fillRect(x - 3, y - 6, w + 6, 12); }
+              let px = x;
+              parts.forEach((q, i) => {
+                const text = i ? SEP + q.text : q.text;
+                ctx.fillStyle = q.color; ctx.fillText(text, px, y); px += ctx.measureText(text).width;
+              });
               last = y;
             }
           }
