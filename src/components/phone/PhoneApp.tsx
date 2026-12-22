@@ -310,7 +310,7 @@ export default function PhoneApp() {
     if (b === getBroker() && !fresh) return brk.current;
     /* A refused read is not "no position" (owner, 19 Dec 2026: stops "werent always firing" in TS+WB): Webull allows 2 position
        reads per 2 s, shared with the Trades tab's refresh right after an order, so a refused read is tried once more 1.1 s later. */
-    const read = () => brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }, true).then(x => (x.ok ? x.json() : null)).catch(() => null);
+    const read = () => brokerFetch(bq(b === 'wb' ? '/api/admin/broker?fast=1' : '/api/admin/broker', b), { cache: 'no-store' }, true).then(x => (x.ok ? x.json() : null)).catch(() => null);
     let j = await read();
     if (!j || !Array.isArray(j.positions)) { await new Promise(r => setTimeout(r, 1100)); j = await read(); }
     if (!j || !Array.isArray(j.positions)) return null;

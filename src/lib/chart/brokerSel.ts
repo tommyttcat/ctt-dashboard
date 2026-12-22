@@ -83,11 +83,12 @@ export function brokerFetch(url: string, init?: RequestInit, priority = false): 
 /** One read of a broker account for a hotkey (⇧P, ⇧T, a dragged stop in Both mode). Webull answers 429 when its 2-reads-per-2-s
  *  window is used up (another TapeDeck tab, the trailer, the panel), and that answer used to read as "no position", so the Webull
  *  leg was skipped without a word (owner, 15 Dec 2026: "TS stop moved but WB didn't", 11:51:50 ET). A failed read is tried again
- *  after 0.7 s and 1.4 s; null only when all three fail, and callers then say the account couldn't be read. */
+ *  after 0.7 s and 1.4 s; null only when all three fail, and callers then say the account couldn't be read. Webull: ?fast=1 —
+ *  positions and orders only, no balances, from a read made in the last 2.5 s when there is one (22 Dec 2026, slow stops). */
 export async function readAccount<T = Record<string, unknown>>(b: BrokerId, priority = true): Promise<T | null> {
   for (let i = 0; i < 3; i++) {
     if (i) await pause(700 * i);
-    const j = await brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }, priority).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const j = await brokerFetch(bq(b === 'wb' ? '/api/admin/broker?fast=1' : '/api/admin/broker', b), { cache: 'no-store' }, priority).then(r => (r.ok ? r.json() : null)).catch(() => null);
     if (j && (j as { account?: unknown }).account) return j as T;
   }
   return null;

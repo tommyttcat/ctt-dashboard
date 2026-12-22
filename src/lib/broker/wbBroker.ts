@@ -173,8 +173,8 @@ async function get(uri: string, q: Row = {}, retries = RETRY): Promise<unknown> 
 /** Every stock position now (one read, retried on 429): the trade-events stream's starting book. */
 export async function wbHeld() { return wbPositions(await get('/trading/assets/positions/list')); }
 export async function wbPosition(sym: string): Promise<{ qty: number; avg: number | null }> {
-  const all = wbPositions(await get('/trading/assets/positions/list'));
-  keepPositions(all);
+  const began = Date.now(), all = wbPositions(await get('/trading/assets/positions/list'));
+  keepPositions(all, began);
   const p = all.find(x => x.symbol === sym);
   return { qty: p?.qty ?? 0, avg: p?.avg ?? null };
 }
@@ -182,13 +182,73 @@ export async function wbPosition(sym: string): Promise<{ qty: number; avg: numbe
    more than a short: when Webull refuses the read (its 2-per-2-s limit, shared with every panel read), the buy goes out on this
    instead of waiting 0.6 s per retry. Short, or nothing under a minute old → the full read with retries, as before. */
 const POS_KEY = 'wb_positions_v1';
-function keepPositions(all: { symbol: string; qty: number }[]) {
-  void kv.set(POS_KEY, { at: Date.now(), pos: all.map(p => ({ symbol: p.symbol, qty: p.qty })) }, { ex: 3600 }).catch(() => {});
+type Held = ReturnType<typeof wbPositions>;
+function keepPositions(pos: Held, at: number) { void kv.set(POS_KEY, { at, pos }, { ex: 3600 }).catch(() => {}); }
+
+/* Stops were slow (owner, 22 Dec 2026: "webull is dragging a little on stops"; 0.8-3.4 s in the logs, buys 0.1-0.2 s). One stop read
+   the account twice — the page to work out the price, then this file before sending — on top of the panel's read after the buy, and
+   Webull allows 2 reads per 2 s, so the stop sat in 0.6 s retries. Now a stop reuses the read the page made a moment ago:
+     - at most FRESH_MS old, or OLD_MS when Webull refuses a new one; otherwise a live read with retries, as before;
+     - never from before the last order, and after an entry only once the position shows the new shares (`expect`), so a stop right
+       after an add can't cover the old shares alone;
+     - only for a LONG: with nothing held Webull refuses a SELL, but a BUY stop on a short that has closed would open a position.
+   KV: orders are kept in the same command as positions (mset), so the panel's 15 s reads cost nothing more; plus one write per order,
+   move or cancel (the mark) and one read per stop. Owner only. */
+const ORD_KEY = 'wb_orders_v1', MARK_KEY = 'wb_order_mark_v1';
+const FRESH_MS = 2_500, OLD_MS = 8_000;
+type Mark = { at: number; symbol: string; expect: number | null };   // expect: the position once this ENTRY has filled; null for anything else
+type Kept = { pos: { at: number; pos: Held } | null; ord: { at: number; orders: TsOrder[] } | null; mark: Mark | null };
+const mark = (symbol: string, expect: number | null) => kv.set(MARK_KEY, { at: Date.now(), symbol, expect } satisfies Mark, { ex: 3600 }).catch(() => {});
+const readKept = async (): Promise<Kept> => {
+  const [pos, ord, m] = await kv.mget<[Kept['pos'], Kept['ord'], Mark | null]>(POS_KEY, ORD_KEY, MARK_KEY).catch(() => [null, null, null] as const);
+  return { pos: pos && Array.isArray(pos.pos) ? pos : null, ord: ord && Array.isArray(ord.orders) ? ord : null, mark: m };
+};
+/** Is a read that began at `at` still the truth? Nothing sent since (3 s are left for Webull to list a cancel, move or exit). */
+const after = (at: number, m: Mark | null, ms: number) => Date.now() - at <= ms && (!m || at > m.at + (m.expect == null ? 3_000 : 0));
+function keptPositions(k: Kept, ms: number): Held | null {
+  if (!k.pos || !after(k.pos.at, k.mark, ms)) return null;
+  const e = k.mark?.expect;
+  if (e != null && Date.now() - k.mark!.at < 60_000) {
+    const q = k.pos.pos.find(p => p.symbol === k.mark!.symbol)?.qty ?? 0;
+    if (Math.sign(q) !== Math.sign(e) || Math.abs(q) < Math.abs(e)) return null;   // the entry isn't in this read yet
+  }
+  return k.pos.pos;
+}
+const keptOrders = (k: Kept, ms: number): TsOrder[] | null => (k.ord && after(k.ord.at, k.mark, ms) ? k.ord.orders : null);
+/** The position and open orders a stop / take profit needs. `kept`: the position came from an earlier read. */
+async function bookForExit(sym: string): Promise<{ qty: number; avg: number | null; orders: TsOrder[]; kept: boolean }> {
+  const k = await readKept();
+  // A buy still working in the earlier read may have filled since (it would add shares the stop has to cover): then only a live read.
+  // The order list must itself be from after the last order: two quick buys can show as one fill and an older, empty list.
+  const listed = keptOrders(k, OLD_MS), adding = !listed || listed.some(o => o.symbol === sym && o.side === 'buy');
+  const long = (all: Held | null) => { const p = adding ? null : all?.find(x => x.symbol === sym); return p && p.qty > 0 ? p : null; };
+  const mine = (l: TsOrder[]) => l.filter(o => o.symbol === sym);
+  const position = async () => {
+    let p = long(keptPositions(k, FRESH_MS));
+    if (p) return { qty: p.qty, avg: p.avg, kept: true };
+    try {
+      const began = Date.now(), all = wbPositions(await get('/trading/assets/positions/list', {}, 0));
+      keepPositions(all, began);
+      const x = all.find(y => y.symbol === sym);
+      return { qty: x?.qty ?? 0, avg: x?.avg ?? null, kept: false };
+    } catch {
+      p = long(keptPositions(k, OLD_MS));
+      return p ? { qty: p.qty, avg: p.avg, kept: true } : { ...(await wbPosition(sym)), kept: false };
+    }
+  };
+  const orders = async () => {
+    const f = keptOrders(k, FRESH_MS);
+    if (f) return mine(f);
+    try { return mine(wbOrders(await get('/trading/orders/open-orders/list', {}, 0))); }
+    catch { const o = keptOrders(k, OLD_MS); return o ? mine(o) : openOrders(sym); }
+  };
+  const [p, o] = await Promise.all([position(), orders()]);
+  return { ...p, orders: o };
 }
 async function wbPositionForBuy(sym: string): Promise<{ qty: number; avg: number | null }> {
   try {
-    const all = wbPositions(await get('/trading/assets/positions/list', {}, 0));
-    keepPositions(all);
+    const began = Date.now(), all = wbPositions(await get('/trading/assets/positions/list', {}, 0));
+    keepPositions(all, began);
     const p = all.find(x => x.symbol === sym);
     return { qty: p?.qty ?? 0, avg: p?.avg ?? null };
   } catch {
@@ -209,19 +269,24 @@ async function lastPrice(sym: string): Promise<number | null> {
   return (s === 'Open' ? q.price : q.extPrice ?? q.price) || null;
 }
 
-async function place(body: Row): Promise<string> {
+/** `expect`: for an entry (it adds to or opens a position), the position once it has filled. */
+async function place(body: Row, expect: number | null = null): Promise<string> {
   const acct = await wbAccount();
-  const r = await webullTrade<Row>('POST', '/trading/orders/place', {}, { account_id: acct, ...body }, EQUITY, 8000, RETRY);
+  const [r] = await Promise.all([
+    webullTrade<Row>('POST', '/trading/orders/place', {}, { account_id: acct, ...body }, EQUITY, 8000, RETRY),
+    mark(String((body.new_orders as Row[] | undefined)?.[0]?.symbol ?? ''), expect),
+  ]);
   if (!r.ok) throw new Error(wbError(r));
   const orders = (body.new_orders as Row[]) ?? [];
   console.log('[wb/order]', orders.map(o => `${o.symbol} ${o.side} ${o.quantity} ${o.order_type} ${o.limit_price ?? ''}${o.stop_price ?? ''} ${o.combo_type}`).join(' | '), String(r.data?.order_id ?? r.data?.combo_order_id ?? ''));
   return String(r.data?.client_order_id ?? r.data?.client_combo_order_id ?? '');
 }
-const one = (o: Row) => place({ new_orders: [o] });
+const one = (o: Row, expect: number | null = null) => place({ new_orders: [o] }, expect);
 const pair = (tp: Row, sl: Row) => place({ client_combo_order_id: cid(), new_orders: [tp, sl] });
 
 export async function wbCancel(id: string): Promise<void> {
-  const r = await webullTrade('POST', '/trading/orders/cancel', {}, { account_id: await wbAccount(), client_order_id: id }, {}, 8000, RETRY);
+  const acct = await wbAccount();
+  const [r] = await Promise.all([webullTrade('POST', '/trading/orders/cancel', {}, { account_id: acct, client_order_id: id }, {}, 8000, RETRY), mark('', null)]);
   if (!r.ok) throw new Error(wbError(r));
 }
 const wait = (ms: number) => new Promise(res => setTimeout(res, ms));
@@ -239,18 +304,40 @@ async function modify(o: TsOrder, p: { limit?: number; stop?: number }): Promise
   const m: Row = { client_order_id: o.id, quantity: String(o.qty ?? '') };
   if (p.limit) m.limit_price = px(p.limit);
   if (p.stop) m.stop_price = px(p.stop);
-  const r = await webullTrade('POST', '/trading/orders/replace', {}, { account_id: await wbAccount(), modify_orders: [m] }, EQUITY, 8000, RETRY);
+  const acct = await wbAccount();
+  const [r] = await Promise.all([webullTrade('POST', '/trading/orders/replace', {}, { account_id: acct, modify_orders: [m] }, EQUITY, 8000, RETRY), mark('', null)]);
   if (!r.ok) throw new Error(wbError(r));
   console.log('[wb/move]', o.symbol, p.limit ?? p.stop, o.id);
 }
 export async function wbReplace(id: string, p: { limit?: number; stop?: number }): Promise<void> {
-  const o = (await openOrders()).find(x => x.id === id);
+  /* A dragged line: the order is known by its id, and only its size and side are needed, which a move never changes. So a read up to
+     30 s old will do (a filled or cancelled order is refused by Webull itself). */
+  const kept = await kv.get<Kept['ord']>(ORD_KEY).catch(() => null);
+  const o = (kept && Date.now() - kept.at < 30_000 ? kept.orders?.find(x => x.id === id && !x.filled) : undefined) ?? (await openOrders()).find(x => x.id === id);
   if (!o) throw new Error('That order is no longer open at Webull');
   await modify(o, p.stop ? { ...p, stop: offRound(r2(p.stop), o.side === 'buy' ? 'short' : 'long') } : p);
 }
 
 /** The whole Trade panel, in the TradeStation route's shape. */
-export async function wbSnapshot(opts: { orders?: boolean } = {}) {
+export async function wbSnapshot(opts: { orders?: boolean; fast?: boolean } = {}) {
+  const began = Date.now();
+  if (opts.fast) {
+    /* ?fast=1: the page's read just before a stop. Positions and orders only (no balances), from a read made a moment ago when one
+       will do (see FRESH_MS above), else live; refused → the kept one up to OLD_MS, else the caller tries again as before. */
+    const k = await readKept();
+    let pos = keptPositions(k, FRESH_MS), orders = keptOrders(k, FRESH_MS);
+    const [lp, lo] = await Promise.all([
+      pos ? null : get('/trading/assets/positions/list', {}, 0).then(wbPositions).catch(e => { const o = keptPositions(k, OLD_MS); if (!o) throw e; pos = o; return null; }),
+      orders ? null : get('/trading/orders/open-orders/list', {}, 0).then(wbOrders).catch(e => { const o = keptOrders(k, OLD_MS); if (!o) throw e; orders = o; return null; }),
+    ]);
+    if (lp && lo) void kv.mset({ [POS_KEY]: { at: began, pos: lp }, [ORD_KEY]: { at: began, orders: lo } }).catch(() => {});
+    else if (lp) keepPositions(lp, began);
+    return {
+      configured: true, broker: 'webull', env: 'live', paper: false, maxOrderUsd: maxUsd(), acctTail: tailMem,
+      account: { equity: null, lastEquity: null, cash: null, buyingPower: null, status: null, blocked: false },
+      positions: lp ?? pos ?? [], orders: lo ?? orders ?? [], fills: [],
+    };
+  }
   // The panel's read never retries (tried 14 Dec 2026: the retries took Webull's 2-per-2-s reads from orders, which then waited 1.4 s);
   // a refused read keeps what is on screen (TradePanel).
   // `orders: false` (Both mode's Webull line, which shows no orders) leaves Webull's open-orders allowance to the hotkeys.
@@ -261,7 +348,12 @@ export async function wbSnapshot(opts: { orders?: boolean } = {}) {
   return {
     configured: true, broker: 'webull', env: 'live', paper: false, maxOrderUsd: maxUsd(), acctTail: tailMem,
     account: { equity, lastEquity: equity != null && today != null ? equity - today : null, cash: num(b.total_cash_balance), buyingPower: num(usd.day_buying_power ?? usd.buying_power), status: null, blocked: false },
-    positions: (() => { const all = wbPositions(pos); keepPositions(all); return all; })(), orders: wbOrders(ord), fills: [],
+    ...(() => {
+      const positions = wbPositions(pos), orders = wbOrders(ord);
+      if (opts.orders === false) keepPositions(positions, began);
+      else void kv.mset({ [POS_KEY]: { at: began, pos: positions }, [ORD_KEY]: { at: began, orders } }).catch(() => {});
+      return { positions, orders };
+    })(), fills: [],
   };
 }
 
@@ -277,7 +369,8 @@ export async function wbPlace(input: Partial<OrderInput>): Promise<string> {
   const price = type === 'limit' || type === 'stop_limit' ? Number(input.limit) : type === 'stop' ? Number(input.stop) : last;
   const cap = capProblem('live', maxUsd(), act.opening, qty, price);
   if (cap) throw new Error(cap.replace('TS_MAX_ORDER_USD', 'WEBULL_MAX_ORDER_USD (or TS_MAX_ORDER_USD)'));
-  await one(wbOrder(sym, act.side, qty, { type, limit: input.limit, stop: input.stop, tif: input.tif === 'gtc' && !input.ext ? 'GTC' : 'DAY', ext: !!input.ext }));
+  const will = pos.qty + (side === 'buy' ? qty : -qty);
+  await one(wbOrder(sym, act.side, qty, { type, limit: input.limit, stop: input.stop, tif: input.tif === 'gtc' && !input.ext ? 'GTC' : 'DAY', ext: !!input.ext }), Math.abs(will) > Math.abs(pos.qty) ? will : null);
   return `${TAG}${act.side} ${qty} ${sym} sent`;
 }
 
@@ -293,7 +386,10 @@ export async function wbHotkey(b: Row): Promise<{ ok: boolean; message: string }
   try {
     const last = Number(b.price);
     const marketClose = intent === 'flatten' && rth;
-    const [ref, pos, working] = await Promise.all([marketClose ? null : lastPrice(sym), intent === 'buy' ? wbPositionForBuy(sym) : wbPosition(sym), intent === 'flatten' ? openOrders(sym) : null]);
+    const isExit = intent === 'sl' || intent === 'tp' || intent === 'stop';
+    const [ref, book, pos0, working] = await Promise.all([marketClose ? null : lastPrice(sym), isExit ? bookForExit(sym) : null,
+      isExit ? null : intent === 'buy' ? wbPositionForBuy(sym) : wbPosition(sym), intent === 'flatten' ? openOrders(sym) : null]);
+    const pos = book ?? pos0 ?? { qty: 0, avg: null };
     if (!marketClose) {
       if (!(Number.isFinite(last) && last > 0)) return no(`No chart price for ${sym} — not sent`);
       if (!ref) return no(`Couldn't confirm ${sym}'s price with Webull — not sent`);
@@ -353,7 +449,7 @@ export async function wbHotkey(b: Row): Promise<{ ok: boolean; message: string }
       if (smart && smart.side !== (long ? 'long' : 'short')) return no(`Your ${sym} position changed — press ⇧P again`);
       const wrong = exit === 'sl' ? (long ? at >= last : at <= last) : (long ? at <= last : at >= last);
       if (wrong) return no(`${name} has to be ${(exit === 'sl') === long ? 'below' : 'above'} the last price (${last.toFixed(2)})`);
-      const exits = (await openOrders(sym)).filter(o => o.side === exitSide);
+      const exits = (book?.orders ?? await openOrders(sym)).filter(o => o.side === exitSide);
       const had = exits.find(o => o.type === 'stop' || o.type === 'stop_limit')?.stop ?? null;
       if (smart && had != null && (long ? had >= at : had <= at)) return no(`Your ${sym} stop at ${had.toFixed(2)} is already as tight or tighter — left alone`);
       // A lone working stop for the whole position is moved in one call; refused → the cancel + new way below.
@@ -373,7 +469,8 @@ export async function wbHotkey(b: Row): Promise<{ ok: boolean; message: string }
       await cancelAll(working2, sym);
       /* Re-read the position only when an order was cancelled (a stop may have filled meanwhile). With none, the read above is
          a moment old: a second one inside Webull's 2-reads-per-2-s window was what made the first stop after a buy wait (14 Dec 2026). */
-      const left = working2.length ? Math.abs((await wbPosition(sym)).qty) : Math.abs(held);
+      // Also when a move was refused on a position from an earlier read: the stop may have just filled.
+      const left = working2.length || (lone && book?.kept) ? Math.abs((await wbPosition(sym)).qty) : Math.abs(held);
       if (!left) return no(`The ${sym} position closed while its orders were being replaced`);
       // A take profit + stop loss pair on a position already held: STOP_PROFIT + STOP_LOSS under one combo id, no MASTER (Webull's rule).
       const slO = sl != null ? wbOrder(sym, exitWb, left, { type: 'stop', stop: sl, tif: 'GTC' }, tp != null ? 'STOP_LOSS' : 'NORMAL') : null;
@@ -402,7 +499,8 @@ export async function wbHotkey(b: Row): Promise<{ ok: boolean; message: string }
     const limit = !!b.limit || !rth ? limitFromLast(last, side) : null;
     const cap = capProblem('live', maxUsd(), act.opening, qty, limit ?? last);
     if (cap) return no(cap.replace('TS_MAX_ORDER_USD', 'WEBULL_MAX_ORDER_USD (or TS_MAX_ORDER_USD)'));
-    await one(wbOrder(sym, act.side, qty, limit != null ? { type: 'limit', limit, tif: 'DAY', ext: !rth } : { type: 'market', tif: 'DAY' }));
+    const will = held + (side === 'buy' ? qty : -qty);
+    await one(wbOrder(sym, act.side, qty, limit != null ? { type: 'limit', limit, tif: 'DAY', ext: !rth } : { type: 'market', tif: 'DAY' }), Math.abs(will) > Math.abs(held) ? will : null);
     const word = act.side === 'SHORT' ? 'Sell short' : act.side === 'SELL' ? 'Sell' : held < 0 ? 'Cover' : 'Buy';
     return { ok: true, message: `${TAG}${word} ${qty} ${sym} ${limit != null ? `limit ${px(limit)}${rth ? '' : ' ext'}` : 'at market'}` };
   } catch (e) {
