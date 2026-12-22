@@ -66,10 +66,12 @@ export class WallWatch {
         if (age >= BOOK.holdMs) cand.push({ key, side, price: x.price, size: x.size, earlier: false });
       }
       for (const [key, v] of this.kept) if (v.side === side && !cand.some(c => c.key === key)) cand.push({ key, side, price: v.price, size: v.size, earlier: true });
-      /* One level a side (owner, 22 Dec 2026: "one level above and below so it lessens clutter"): the NEAREST big one, so it moves with price;
+      /* One level a side (owner, 22 Dec 2026: "one level above and below so it lessens clutter"): the NEAREST big one, so it moves with price, unless a far bigger one waits;
          with none big, the biggest there is. The one already drawn counts as big down to half the size, so it doesn't jump about. */
       const near = cand.filter(c => c.size >= (c.key === this.drawn[side] ? BOOK.keepShares / 2 : BOOK.keepShares)).sort((x, y) => Math.abs(x.price - mid) - Math.abs(y.price - mid));
-      const pick = near[0] ?? cand.sort((x, y) => y.size - x.size)[0];
+      // A wall 3x the nearest one's size wins (owner, 22 Dec 2026: 2.6K at 36.12 drawn while Atlas had 95K at 36, "important to see"); once drawn, down to 2x.
+      const most = [...cand].sort((x, y) => y.size - x.size)[0];
+      const pick = near[0] && most.size < near[0].size * (most.key === this.drawn[side] ? 2 : 3) ? near[0] : most;
       this.drawn[side] = pick?.key ?? '';
       if (pick) out.push(pick);
     }

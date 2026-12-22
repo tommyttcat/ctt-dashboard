@@ -17,12 +17,16 @@ const lower: Book = { b: [[36.9, 900], [36.7, 900]], a: [[36.92, 500], [37.05, 9
 const e = w.next(lower, 20_000).find(x => x.earlier)!;
 assert.deepEqual([e.side, e.price, e.size], ['a', 37.32, 7000]);
 // One a side: the nearest big one, then the next when it is pulled.
-const two: Book = { b: [[36.9, 900], [36.7, 9000], [36.45, 3000], [36.2, 40000]], a: [[36.92, 500], [37.05, 2500], [37.35, 30000]] };
+const two: Book = { b: [[36.9, 900], [36.7, 9000], [36.45, 3000], [36.2, 20000]], a: [[36.92, 500], [37.05, 2500], [37.35, 6000]] };
 const d = new WallWatch(); d.next(two, 0);
 assert.deepEqual(d.next(two, 5000).map(x => [x.side, x.price]), [['b', 36.7], ['a', 37.05]]);
-const dip = { b: two.b, a: two.a.map(([p, z]) => [p, p === 37.05 ? 1200 : z] as [number, number]) };
+const dip = { b: two.b, a: two.a.map(([p, z]) => [p, p === 37.05 ? 2400 : z] as [number, number]) };
 assert.equal(d.next(dip, 6000)[1].price, 37.05);                                              // shrinks a little: no jump
 assert.equal(d.next({ b: two.b, a: two.a.filter(([p]) => p !== 37.05) }, 7000)[1].price, 37.35);   // pulled: the next one up
+// A far bigger wall behind a small level wins, and stays until it is under twice the size.
+const wall = (z: number): Book => ({ b: [[36.22, 300], [36.12, 2600], [36.0, z]], a: [[36.24, 300], [36.34, 8700]] });
+const g = new WallWatch(); g.next(wall(95000), 0);
+assert.deepEqual([g.next(wall(95000), 5000)[0].price, g.next(wall(6000), 6000)[0].price, g.next(wall(5000), 7000)[0].price, g.next(wall(6000), 8000)[0].price], [36, 36, 36.12, 36.12]);
 // A reload keeps it; back in view with the order gone, or price through it, it goes.
 const kept = JSON.parse(JSON.stringify(w.memory()));
 const back: Book = { b: [[37.2, 900]], a: [[37.22, 400], [37.32, 200], [37.45, 900]] };
