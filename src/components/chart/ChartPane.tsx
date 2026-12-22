@@ -44,6 +44,7 @@ import { computeStageDetail } from '@/lib/indicators/stage';
 import { cleanDrawings, TOOL_POINTS, defaultTarget, type Drawing, type DrawKind, type DrawPoint, type AlertStore } from '@/lib/chart/drawings';
 import { DrawLayer } from './drawLayer';
 import { steadyAxis } from '@/lib/chart/steadyAxis';
+import { Flip310Tag } from './Flip310Tag';
 import { drawStudy, computeInst, instLabel, lastValues, type StudyInst } from './studiesUi';
 import { restyle, type Looks } from '@/lib/chart/look';
 import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/lib/chart/fixture';
@@ -2339,6 +2340,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       <div className="relative flex-1 min-h-0">
         {/* Support / resistance from the waiting orders, live (owner, 22 Dec 2026). On every minute chart, selected or not; one feed per ticker (lib/chart/bookFeed). */}
         {bookOn && <BookLines series={candleRef} sym={sym} light={light} bg={pal.chart.bg} tag={quietLabel} active={active} sample={fixture ? last?.c ?? null : null} out={wallsRef} height={pane0H ?? 0} />}
+        {/* The 3/10's flip prices (owner, 22 Dec 2026: "yes add the flip price"). Its default source is the close; any other can't be solved this way. */}
+        {paneW != null && paneW > 0 && chartType !== 'ha' && studies.filter(x => x.id === 'ctt-310' && !x.hidden && (x.inputs.src ?? 'close') === 'close').map(x => (
+          <Flip310Tag key={x.uid} chart={chartRef} bars={barsRef} series={studyBySeries} uid={x.uid} short={Number(x.inputs.fast ?? 3)} long={Number(x.inputs.slow ?? 10)} width={paneW} phone={!!phone} />
+        ))}
         {/* VWAP chop, lower right of the price pane (owner, 21 Dec 2026: "move it to lower right"; Day P&L / buys removed the same day).
             Shown only IN chop: 4+ crosses today and no hold yet; gone once 10 3m closes in a row stay on one side of VWAP
             (owner, 22 Dec 2026: "this should go away once we are out of VWAP chop"). */}
