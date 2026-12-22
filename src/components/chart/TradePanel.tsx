@@ -23,7 +23,7 @@ import { bq, brokerFetch, getBroker, getTabBroker, serverBroker, serverTabBroker
 type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: string | null; blocked: boolean };
 type Pos = { symbol: string; qty: number | null; side: string; avg: number | null; last: number | null; value: number | null; pl: number | null; plPct: number | null; dayPl: number | null; pending?: boolean; closing?: boolean };   // closing: an exit filled, TradeStation's list not caught up (lib/broker/exitLag)   // pending: from the fill, before TradeStation's positions list posts it (lib/broker/tsBroker pendingLongs)
 type Ord = { id: string; symbol: string; side: string; qty: number | null; filled: number | null; type: string; limit: number | null; stop: number | null; tif: string; ext: boolean; status: string };
-type Data = { build?: string; configured: boolean; broker?: string; env?: string; connected?: boolean; maxOrderUsd?: number | null; acctTail?: string; error?: string; account?: Acct; positions?: Pos[]; orders?: Ord[]; fills?: Fill[] };
+type Data = { build?: string; ageMs?: number; configured: boolean; broker?: string; env?: string; connected?: boolean; maxOrderUsd?: number | null; acctTail?: string; error?: string; account?: Acct; positions?: Pos[]; orders?: Ord[]; fills?: Fill[] };
 
 const money = (v: number | null | undefined, dp = 2) => (v == null ? '—' : `${v < 0 ? '−' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })}`);
 const signed = (v: number | null | undefined) => (v == null ? '—' : `${v >= 0 ? '+' : '−'}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
@@ -134,12 +134,15 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
      each account is kept, shown the moment the tab switches back (if under 45 s old; the other account is read every 15 s), and the first read after the switch skips
      the Webull spacing queue (brokerFetch priority) instead of waiting behind the Both-mode reads. */
   const delayFirst = useRef(false), jumpQueue = useRef(false), retryLeft = useRef(0), loadRef = useRef<() => void>(() => {});
-  const load = useCallback(() => {
+  /* Webull: a plain read may be one another device made up to 4 s ago (the 15 s refresh, a tab flip); after an order or a fill (`live`, the
+     default) it is asked anew. A refused one is tried once more 2.2 s later, not left to the next 15 s refresh (22 Dec 2026). */
+  const again = useRef(false);
+  const load = useCallback((live = true) => {
     if (fixture) return;
     const began = Date.now(), seq = ++seqRef.current.sent;
     const b = broker, pri = jumpQueue.current;
     jumpQueue.current = false;
-    brokerFetch(bq('/api/admin/broker', b), { cache: 'no-store' }, pri).then(r => r.json()).then((raw: Data) => {
+    brokerFetch(bq(live && b === 'wb' ? '/api/admin/broker?live=1' : '/api/admin/broker', b), { cache: 'no-store' }, pri).then(r => r.json()).then((raw: Data) => {
       // Reads overlap after an order: an older answer arriving last must not undo a newer one.
       if (seq < seqRef.current.shown || b !== getBroker()) return;   // or the tab moved to the other broker meanwhile
       // Webull allows 2 account reads per 2 s: a refused read keeps what is on screen rather than blanking the panel.
@@ -147,9 +150,10 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
         console.warn('[wb] read refused', raw.error);
         // Just switched to Webull and refused: try again in 1.2 s (up to 4 times) rather than wait for the 15 s refresh.
         if (pri && retryLeft.current-- > 0) { jumpQueue.current = true; setTimeout(() => loadRef.current(), 1200); }
+        else if (!pri && !again.current) { again.current = true; setTimeout(() => loadRef.current(), 2200); }
         return;
       }
-      seqRef.current.shown = seq;
+      seqRef.current.shown = seq; again.current = false;
       let j = raw;
       if (raw.account && raw.positions) {
         const adj = (exitLag.current ??= new ExitLag()).apply(new Map(raw.positions.map(p => [p.symbol, p.qty ?? 0])), raw.fills ?? []);
@@ -168,7 +172,7 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
       }
       restRef.current = j;
       if (j.account) lastRead.current[b] = { j, at: Date.now() };
-      show(j, began);
+      show(j, began - (raw.ageMs ?? 0));   // as old as it really is: the order stream's newer word stands
     }).catch(() => { if (b === getBroker()) setD(prev => prev ?? { configured: true, error: 'no answer' }); });
   }, [fixture, show, broker]);
   // Broker switched: forget everything the other account showed (positions, orders, stream corrections, sounds' memory).
@@ -217,10 +221,11 @@ export default function TradePanel({ sym, last, fixture, onPick, slid = false, a
   useEffect(() => () => { if (burst.current?.t) clearTimeout(burst.current.t); burst.current = null; if (expectT.current) clearTimeout(expectT.current); }, []);
   useEffect(() => { loadRef.current = load; }, [load]);
   useEffect(() => {
-    const later = delayFirst.current ? setTimeout(load, 1500) : null;
+    const plain = () => load(false);
+    const later = delayFirst.current ? setTimeout(plain, 1500) : null;
     delayFirst.current = false;
-    if (!later) load();
-    const stop = poll(load, 15_000);
+    if (!later) plain();
+    const stop = poll(plain, 15_000);
     return () => { if (later) clearTimeout(later); stop(); };
   }, [load]);
   /* Each held stock's last price, once a second, in the charts' one shared request: the positions' value and profit move with

@@ -194,14 +194,14 @@ function keepPositions(pos: Held, at: number) { void kv.set(POS_KEY, { at, pos }
      - only for a LONG: with nothing held Webull refuses a SELL, but a BUY stop on a short that has closed would open a position.
    KV: orders are kept in the same command as positions (mset), so the panel's 15 s reads cost nothing more; plus one write per order,
    move or cancel (the mark) and one read per stop. Owner only. */
-const ORD_KEY = 'wb_orders_v1', MARK_KEY = 'wb_order_mark_v1';
-const FRESH_MS = 2_500, OLD_MS = 8_000;
+const ORD_KEY = 'wb_orders_v1', MARK_KEY = 'wb_order_mark_v1', BAL_KEY = 'wb_balance_v1';
+const FRESH_MS = 2_500, OLD_MS = 8_000, SHARE_MS = 4_000;
 type Mark = { at: number; symbol: string; expect: number | null };   // expect: the position once this ENTRY has filled; null for anything else
-type Kept = { pos: { at: number; pos: Held } | null; ord: { at: number; orders: TsOrder[] } | null; mark: Mark | null };
+type Kept = { pos: { at: number; pos: Held } | null; ord: { at: number; orders: TsOrder[] } | null; mark: Mark | null; bal: { at: number; acct: Acct } | null };
 const mark = (symbol: string, expect: number | null) => kv.set(MARK_KEY, { at: Date.now(), symbol, expect } satisfies Mark, { ex: 3600 }).catch(() => {});
 const readKept = async (): Promise<Kept> => {
-  const [pos, ord, m] = await kv.mget<[Kept['pos'], Kept['ord'], Mark | null]>(POS_KEY, ORD_KEY, MARK_KEY).catch(() => [null, null, null] as const);
-  return { pos: pos && Array.isArray(pos.pos) ? pos : null, ord: ord && Array.isArray(ord.orders) ? ord : null, mark: m };
+  const [pos, ord, m, bal] = await kv.mget<[Kept['pos'], Kept['ord'], Mark | null, Kept['bal']]>(POS_KEY, ORD_KEY, MARK_KEY, BAL_KEY).catch(() => [null, null, null, null] as const);
+  return { pos: pos && Array.isArray(pos.pos) ? pos : null, ord: ord && Array.isArray(ord.orders) ? ord : null, mark: m, bal: bal?.acct ? bal : null };
 };
 /** Is a read that began at `at` still the truth? Nothing sent since (3 s are left for Webull to list a cancel, move or exit). */
 const after = (at: number, m: Mark | null, ms: number) => Date.now() - at <= ms && (!m || at > m.at + (m.expect == null ? 3_000 : 0));
@@ -352,7 +352,13 @@ export async function wbReplace(id: string, p: { limit?: number; stop?: number }
 }
 
 /** The whole Trade panel, in the TradeStation route's shape. */
-export async function wbSnapshot(opts: { orders?: boolean; fast?: boolean } = {}) {
+type Acct = { equity: number | null; lastEquity: number | null; cash: number | null; buyingPower: number | null; status: null; blocked: false };
+function wbAcct(raw: unknown): Acct {
+  const b = (raw ?? {}) as Row, usd = ((Array.isArray(b.account_currency_assets) ? b.account_currency_assets : []) as Row[]).find(x => x.currency === 'USD') ?? {};
+  const equity = num(b.total_net_liquidation_value), today = num(b.total_day_profit_loss);
+  return { equity, lastEquity: equity != null && today != null ? equity - today : null, cash: num(b.total_cash_balance), buyingPower: num(usd.day_buying_power ?? usd.buying_power), status: null, blocked: false };
+}
+export async function wbSnapshot(opts: { orders?: boolean; fast?: boolean; live?: boolean } = {}) {
   const began = Date.now();
   if (opts.fast) {
     /* ?fast=1: the page's read just before a stop. Positions and orders only (no balances), from a read made a moment ago when one
@@ -371,22 +377,38 @@ export async function wbSnapshot(opts: { orders?: boolean; fast?: boolean } = {}
       positions: lp ?? pos ?? [], orders: lo ?? orders ?? [], fills: [],
     };
   }
-  // The panel's read never retries (tried 14 Dec 2026: the retries took Webull's 2-per-2-s reads from orders, which then waited 1.4 s);
-  // a refused read keeps what is on screen (TradePanel).
-  // `orders: false` (Both mode's Webull line, which shows no orders) leaves Webull's open-orders allowance to the hotkeys.
-  const [bal, pos, ord] = await Promise.all([get('/trading/assets/balances/get', {}, 0), get('/trading/assets/positions/list', {}, 0), opts.orders === false ? [] : get('/trading/orders/open-orders/list', {}, 0)]);
+  /* The panel's read never retries (tried 14 Dec 2026: the retries took Webull's 2-per-2-s reads from orders, which then waited 1.4 s).
+     Each part stands on its own (22 Dec 2026: 35 refused screen reads in 40 min, with 2-3 devices open; one refused part threw away the
+     others): a read any device made under SHARE_MS ago is shared, unless `live` (after an order or a fill); a refused part falls back
+     to the last good one, up to 20 s old, never from before the last order. Neither → refused, and the page keeps what it shows.
+     `ageMs`: how old the oldest part is, so the page can't take it for newer than its own order stream. Balances: 10 s, shown only.
+     KV per read: 1 mget + at most 1 mset (was 1 mset). `orders: false` skips the open orders. */
+  const k = await readKept(), share = opts.live ? 0 : SHARE_MS;
+  const part = async <T>(kept: (ms: number) => T | null, at: number | undefined, uri: string, parse: (v: unknown) => T): Promise<{ v: T; at: number; live: boolean }> => {
+    const now = share ? kept(share) : null;
+    if (now) return { v: now, at: at!, live: false };
+    try { return { v: parse(await get(uri, {}, 0)), at: began, live: true }; }
+    catch (e) { const old = kept(20_000); if (!old) throw e; return { v: old, at: at!, live: false }; }
+  };
+  const account = async (): Promise<{ v: Acct; live: boolean }> => {
+    if (k.bal && Date.now() - k.bal.at < 10_000) return { v: k.bal.acct, live: false };
+    try { return { v: wbAcct(await get('/trading/assets/balances/get', {}, 0)), live: true }; }
+    catch { return { v: k.bal && Date.now() - k.bal.at < 600_000 ? k.bal.acct : wbAcct(null), live: false }; }
+  };
+  const [bal, pos, ord] = await Promise.all([
+    account(),
+    part(ms => keptPositions(k, ms), k.pos?.at, '/trading/assets/positions/list', wbPositions),
+    opts.orders === false ? null : part(ms => keptOrders(k, ms), k.ord?.at, '/trading/orders/open-orders/list', wbOrders),
+  ]);
+  const save: Record<string, unknown> = {};
+  if (bal.live) save[BAL_KEY] = { at: began, acct: bal.v };
+  if (pos.live) save[POS_KEY] = { at: began, pos: pos.v };
+  if (ord?.live) save[ORD_KEY] = { at: began, orders: ord.v };
+  if (Object.keys(save).length) void kv.mset(save).catch(() => {});
   if (!tailMem) await acctTail().catch(() => null);
-  const b = (bal ?? {}) as Row, usd = ((Array.isArray(b.account_currency_assets) ? b.account_currency_assets : []) as Row[]).find(x => x.currency === 'USD') ?? {};
-  const equity = num(b.total_net_liquidation_value), today = num(b.total_day_profit_loss);
   return {
     configured: true, broker: 'webull', env: 'live', paper: false, maxOrderUsd: maxUsd(), acctTail: tailMem,
-    account: { equity, lastEquity: equity != null && today != null ? equity - today : null, cash: num(b.total_cash_balance), buyingPower: num(usd.day_buying_power ?? usd.buying_power), status: null, blocked: false },
-    ...(() => {
-      const positions = wbPositions(pos), orders = wbOrders(ord);
-      if (opts.orders === false) keepPositions(positions, began);
-      else void kv.mset({ [POS_KEY]: { at: began, pos: positions }, [ORD_KEY]: { at: began, orders } }).catch(() => {});
-      return { positions, orders };
-    })(), fills: [],
+    account: bal.v, positions: pos.v, orders: ord?.v ?? [], fills: [], ageMs: Math.max(0, began - Math.min(pos.at, ord?.at ?? began)),
   };
 }
 
