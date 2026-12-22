@@ -41,6 +41,7 @@ import type { AlertStore } from '@/lib/chart/drawings';
 import { AlertToasts, useAlertFiring } from '@/components/chart/AlertToasts';
 import { CloseBreakToast, useCloseBreak } from '@/components/chart/CloseBreak';
 import { ConfirmHost, ask } from './confirm';
+import TickerStrip from './TickerStrip';
 
 /** Wall clock for order bookkeeping in event handlers (kept out of render by name for the React compiler's purity check). */
 const clockMs = () => Date.now();
@@ -498,6 +499,7 @@ export default function PhoneApp() {
           {/* Market, Movers and Favorites are one list component, so the swipe order runs through both. */}
           <div className={`absolute inset-0 ${scroll} ${tab === 'market' || tab === 'favs' || tab === 'movers' ? '' : 'invisible pointer-events-none'}`}>
             {/* ATHI / ATLO with BRD Mom on top of Market (owner, 15 Dec 2026). Mounted only while Market shows, so it polls only then. */}
+            {tab === 'market' && <TickerStrip fixture={fixture} />}
             {tab === 'market' && (
               <div className="flex h-[240px] flex-col border-b border-[var(--line)]">
                 <BreadthPane id="phone-athi" sym="ATHI" tf="5m" active multi={false} onActivate={noop} pal={pal} fixture={fixture} phone />
