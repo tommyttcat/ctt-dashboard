@@ -24,10 +24,12 @@ type Env = 'sim' | 'live';
 interface Stored { refresh: string; access?: string; exp?: number; accounts?: Partial<Record<Env, string>> }
 let mem: Stored | null = null;   // per warm function instance: saves a KV read per call
 
-export function authorizeUrl(redirectUri: string, state: string): string {
+/** depth: also ask for Matrix, TradeStation's permission for the order book (22 Dec 2026: depth answered 403 "Missing required
+ *  scope"). Separate until the owner's key is known to have it, so a refusal can't block the ordinary sign-in. */
+export function authorizeUrl(redirectUri: string, state: string, depth = false): string {
   const q = new URLSearchParams({
     response_type: 'code', client_id: process.env.TS_CLIENT_ID ?? '', audience: 'https://api.tradestation.com',
-    redirect_uri: redirectUri, scope: TS_SCOPES, state,
+    redirect_uri: redirectUri, scope: depth ? `${TS_SCOPES} Matrix` : TS_SCOPES, state,
   });
   return `${AUTH}/authorize?${q}`;
 }
@@ -51,6 +53,9 @@ export async function exchangeCode(code: string, redirectUri: string): Promise<v
   await kv.set(KEY, { refresh: mem.refresh });
 }
 
+/** Read the saved sign-in again (another instance may hold an older one). */
+export function forgetMemory(): void { mem = null; }
+
 export async function disconnect(): Promise<void> { mem = null; await kv.del(KEY); }
 
 async function stored(): Promise<Stored | null> {
@@ -69,6 +74,12 @@ async function access(): Promise<string> {
   return signing;
 }
 async function signIn(s: Stored): Promise<string> {
+  // The owner may have signed in again on another instance: take that one, or this would write the old sign-in back over it.
+  const cur = await kv.get<Stored>(KEY).catch(() => null);
+  if (cur?.refresh && cur.refresh !== s.refresh) {
+    s.refresh = cur.refresh; s.accounts = cur.accounts ?? s.accounts; s.access = cur.access; s.exp = cur.exp;
+    if (s.access && s.exp && s.exp > Date.now() + 60_000) return s.access;
+  }
   const t = await tokenCall({ grant_type: 'refresh_token', refresh_token: s.refresh });
   s.access = t.access_token; s.exp = Date.now() + (t.expires_in ?? 1200) * 1000;
   if (t.refresh_token) s.refresh = t.refresh_token;   // rotating refresh tokens

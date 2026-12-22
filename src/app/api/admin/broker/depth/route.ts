@@ -6,7 +6,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifySession, SESSION_COOKIE } from '@/lib/auth';
 import { JsonObjects } from '@/lib/broker/streamParse';
-import { NotConnected, num, openStream, tsEnv } from '@/lib/broker/tradestation';
+import { NotConnected, forgetMemory, num, openStream, tsEnv } from '@/lib/broker/tradestation';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 20;
@@ -49,6 +49,7 @@ export async function GET(req: NextRequest) {
   if (!/^[A-Z][A-Z.]{0,7}$/.test(s)) return NextResponse.json({ error: 'ticker looks wrong' }, { status: 400 });
   const noStore = { headers: { 'Cache-Control': 'no-store' } };
   try {
+    forgetMemory();   // use the newest sign-in
     const { book, books, error } = await read(`/marketdata/stream/marketdepth/aggregates/${encodeURIComponent(s)}?maxlevels=100`);
     const out = { symbol: s, env: tsEnv(), depth: !!book, messages: books, error, bids: side(book?.Bids), asks: side(book?.Asks), sample: book?.Bids?.[0] ?? book?.Asks?.[0] ?? null };
     console.log('[ts/depth]', JSON.stringify(out));
