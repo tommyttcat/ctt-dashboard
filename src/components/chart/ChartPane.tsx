@@ -2347,13 +2347,16 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
             Green = the last 10 3m closes all above VWAP (holding above), red = all below, amber = 4+ crosses today, else grey. */}
         {vwapX != null && paneW != null && paneW > 0 && pane0H != null && pane0H > 40 && (() => {
           const { crosses: n, holding } = vwapX;
-          const cls = holding === 'above' ? 'bg-[var(--up)] text-white' : holding === 'below' ? 'bg-[var(--down)] text-white' : n >= VWAP_CHOP_AT ? 'bg-[var(--warn)] text-black' : 'text-[var(--muted)]';
+          // Coloured words on a dark tint (owner, 22 Dec 2026: white on solid green was "hard to read. maybe too bright?").
+          const hue = holding === 'above' ? 'var(--up)' : holding === 'below' ? 'var(--down)' : n >= VWAP_CHOP_AT ? 'var(--warn)' : null;
+          const look = hue ? { color: `color-mix(in srgb, ${hue} 70%, var(--text))`, background: `color-mix(in srgb, ${hue} 14%, var(--bg))`, border: `1px solid color-mix(in srgb, ${hue} 40%, var(--bg))` }
+            : { color: 'var(--muted)', background: 'var(--bg)', border: '1px solid var(--line2)' };
           const word = holding ? ` \u00b7 holding ${holding}` : n >= VWAP_CHOP_AT ? ' chop' : '';
           return (
             <div className={`absolute z-10 flex justify-end pointer-events-none select-none leading-[1.6] tabular-nums ${phone ? 'pr-2 text-[10px]' : 'pr-3 text-[11px]'}`}
               style={{ left: 0, width: paneW, top: pane0H - (phone ? 22 : 26) }}>
               <span title={`Today's 3-minute closes crossed VWAP ${n} time${n === 1 ? '' : 's'}. ${VWAP_CHOP_AT}+ = VWAP chop, the days your overtrading lost (one week of trades; untested beyond it). Green / red = the last ${HOLD_BARS} closes (30 min) all above / below VWAP.`}
-                className={`pointer-events-auto whitespace-nowrap rounded px-1 font-medium ${cls}`}>
+                className="pointer-events-auto whitespace-nowrap rounded px-1.5 font-medium" style={look}>
                 VWAP ×{n}{word}
               </span>
             </div>
