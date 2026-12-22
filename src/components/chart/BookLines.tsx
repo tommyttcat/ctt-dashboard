@@ -19,8 +19,8 @@ const read = (): Mem => { try { const m = JSON.parse(localStorage.getItem(KEY) |
 const save = (sym: string, k: Kept[]) => { try { const m = read(); m.s[sym] = k; localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* storage full or blocked: this tab still has them */ } };
 
 /** The column's width. It covers the left edge of the price pane only, so volume and the 3/10 keep the full width (owner, 22 Dec 2026). */
-export const BOOK_COL = 30;   // just the count, no dot (owner, 22 Dec 2026)
-const GAP = 13;   // labels closer than this move apart
+export const BOOK_COL = 44;   // the count in its bubble, no dot (owner, 22 Dec 2026)
+const GAP = 19;   // labels closer than this move apart
 
 export default function BookLines({ series, sym, light, bg, tag, active, sample, out, height }: { series: RefObject<S | null>; sym: string; light: boolean; bg: string; tag: (color: string, bg: string) => object; active: boolean; sample?: number | null; out: RefObject<Wall[]>; height: number }) {
   const sel = useRef(active), col = useRef<HTMLDivElement>(null);
@@ -45,7 +45,7 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
       if (!on) { const prim = new ShapesPrimitive('normal'); prim.onLevels = place; s.attachPrimitive(prim); on = { s, prim, tags: [] }; }
       const shapes: Shape[] = walls.map(w => ({ kind: 'level', p: w.price, rgb: RGB[w.side], faint: w.earlier }));
       const labels = walls.map(w => ({
-        text: shares(w.size), ink: `rgba(${light ? (w.side === 'b' ? '21,128,61' : '185,28,28') : (w.side === 'b' ? '74,222,128' : '248,113,113')},${w.earlier ? 0.5 : 0.82})`,
+        text: shares(w.size), rgb: RGB[w.side], faint: w.earlier, ink: `rgba(${light ? (w.side === 'b' ? '21,128,61' : '185,28,28') : (w.side === 'b' ? '74,222,128' : '248,113,113')},${w.earlier ? 0.5 : 0.82})`,
       }));
       const key = JSON.stringify([shapes, labels]);
       if (key === shownKey) return;
@@ -53,8 +53,8 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
       // Just the shares: green / red says which side (owner: "ditch the dot"). Placed when the chart draws.
       col.current?.replaceChildren(...labels.map(l => {
         const e = document.createElement('div');
-        e.className = 'absolute inset-x-0 -translate-y-1/2 justify-center text-[10px] font-semibold leading-none tabular-nums';
-        e.style.color = l.ink; e.style.display = 'none'; e.textContent = l.text;
+        e.className = 'absolute inset-x-1 h-4 -translate-y-1/2 items-center justify-center rounded-full border text-[10px] font-semibold leading-none tracking-tight tabular-nums';
+        e.style.color = l.ink; e.style.background = `rgba(${l.rgb},${l.faint ? 0.04 : 0.08})`; e.style.borderColor = `rgba(${l.rgb},${l.faint ? 0.14 : 0.28})`; e.style.display = 'none'; e.textContent = l.text;
         return e;
       }));
       on.prim.set(shapes);
