@@ -34,6 +34,8 @@ export type CatalystItem = {
   mktCap: number | null;   // USD
   url: string | null;      // filing or article the read came from
   isNew?: boolean;         // first seen this run (set by the save route)
+  sector?: string | null;  // set by the save route (lib/catalystMeta); undefined = saved before 22 Dec 2026
+  avgVol?: number | null;  // usual daily shares, 20 sessions; the page divides live volume by it
 };
 
 export type CatalystsPayload = {

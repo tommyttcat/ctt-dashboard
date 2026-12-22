@@ -10,6 +10,7 @@ import TickerChartHover, { WatchlistBtn } from './TickerChartHover';
 import type { CatalystItem, CatalystsPayload, Grade } from '@/lib/catalysts';
 import type { LiveQuotesPayload } from '@/app/api/live-quotes/route';
 import { poll, pollMs } from '@/lib/poll';
+import { etMinuteNow, paceOf } from '@/lib/scans/checklist';
 
 const LABEL = 'text-[11px] font-bold tracking-[0.14em] uppercase';
 const PILL = 'inline-flex items-center gap-1 rounded-full border px-2.5 py-[3px] text-[11px] font-bold tracking-[0.06em] uppercase leading-[1.3] whitespace-nowrap';
@@ -37,6 +38,10 @@ const fmtBig = (v: number | null, money = false) => {
   const p = money ? '$' : '';
   return v >= 1e12 ? `${p}${(v / 1e12).toFixed(1)}T` : v >= 1e9 ? `${p}${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `${p}${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${p}${Math.round(v / 1e3)}K` : `${p}${Math.round(v)}`;
 };
+/* RVOL as in TapeDeck: live volume over the usual day's, scaled to the time of day (lib/scans/checklist paceOf). */
+const rvolOf = (vol: number | null, avg: number | null | undefined) => (vol != null && avg ? paceOf(vol / avg, etMinuteNow()) : null);
+const fmtX = (v: number | null) => (v == null ? '—' : `${v >= 100 ? Math.round(v).toLocaleString('en-US') : v.toFixed(1)}x`);
+const rvolCls = (v: number | null) => (v == null ? 'text-slate-500' : v >= 2 ? 'text-emerald-400' : v >= 1.2 ? 'text-slate-200' : 'text-slate-400');
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }) + ' ET';
 const etDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 
@@ -57,6 +62,7 @@ function Row({ r, i, runAt, lq, size = 'md', showNew = true }: { r: CatalystItem
   const sm = size === 'sm';
   const chg = lq ? lq.pct : r.chg;
   const vol = lq?.vol ?? r.vol;
+  const rvol = rvolOf(lq?.vol ?? null, r.avgVol);   // live volume only: the run's own is as old as the run
   return (
     <div className={`flex gap-3 ${z.pad} border-t border-[#1e293b] first:border-t-0`}>
       <span className={`w-5 shrink-0 ${z.idx} text-slate-500 tabular-nums pt-[2px]`}>{i}</span>
@@ -67,7 +73,8 @@ function Row({ r, i, runAt, lq, size = 'md', showNew = true }: { r: CatalystItem
             <span className={`inline-block ${z.chip} font-bold tracking-wider rounded border leading-none text-slate-200 bg-slate-500/10 border-white/10`}>{r.ticker}</span>
           </TickerChartHover>
         </div>
-        {r.name && <div className={`${z.name} text-slate-500 truncate mt-1`}>{r.name}</div>}
+        {/* Sector, not the company name (owner, 22 Dec 2026); the name is its hover. */}
+        <div className={`${z.name} leading-snug text-slate-500 mt-1`} title={r.name || undefined}>{r.sector || '—'}</div>
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-start gap-2">
@@ -85,10 +92,11 @@ function Row({ r, i, runAt, lq, size = 'md', showNew = true }: { r: CatalystItem
         </div>
       </div>
       <div className="shrink-0 text-right tabular-nums">
-        <div className={`${z.chg} font-bold ${chgCls(chg)}`}>{fmtChg(chg)}</div>
+        <div className={`${z.chg} font-bold whitespace-nowrap ${chgCls(chg)}`}>{sm && <span className={`${z.meta} font-semibold mr-1.5 ${rvolCls(rvol)}`} title="RVOL: volume so far against what is usual by this time of day">{fmtX(rvol)}</span>}{fmtChg(chg)}</div>
         {sm
           ? <div className={`${z.meta} text-slate-500 whitespace-nowrap mt-1`}>{fmtBig(vol)} vol · {fmtBig(r.mktCap, true)} cap</div>
           : <>
+              <div className={`${z.meta} font-semibold ${rvolCls(rvol)}`} title="RVOL: volume so far against what is usual by this time of day">{fmtX(rvol)} RVOL</div>
               <div className={`${z.meta} text-slate-500`}>{fmtBig(vol)} vol</div>
               <div className={`${z.meta} text-slate-500`}>{fmtBig(r.mktCap, true)}</div>
             </>}
@@ -198,7 +206,7 @@ export default function CatalystList({ reloadKey }: { reloadKey: number }) {
   const ranked = data.ranked.filter(keep);
   const passed = data.passed.filter(keep);
   const old = etDay(data.runAt) !== etDay(new Date().toISOString());
-  const info = 'A scheduled Claude routine reads today’s gappers and earnings reporters with their SEC 8-K filings and news, then writes one line on what happened and grades it. Re-read every 30 minutes from 7:30 to 12:30 ET, then at 2:00 and 3:30 PM, on weekdays. Moves are ranked against each stock’s usual daily range, counting the move from the open as well as from yesterday’s close. % change and volume are live (real-time, refreshed every 30 seconds); market cap is as of the run. Grades are a read of the news, not a buy signal and not a tested edge.';
+  const info = 'A scheduled Claude routine reads today’s gappers and earnings reporters with their SEC 8-K filings and news, then writes one line on what happened and grades it. Re-read every 30 minutes from 7:30 to 12:30 ET, then at 2:00 and 3:30 PM, on weekdays. Moves are ranked against each stock’s usual daily range, counting the move from the open as well as from yesterday’s close. % change, volume and RVOL are live (real-time, refreshed every 30 seconds); RVOL is volume so far against what is usual by this time of day; market cap is as of the run. Grades are a read of the news, not a buy signal and not a tested edge.';
 
   return (
     <section className="space-y-3">
