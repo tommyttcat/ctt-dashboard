@@ -25,7 +25,7 @@ export type Shape =
   | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number;
       /* Value area: rows outside it drawn fainter; VAH / VAL / POC as dashed lines across the whole chart, named at the left. */
       vah?: number | null; val?: number | null; lineColor?: string }
-  /* A dashed, see-through level (fainter when `faint`), with a small rounded tag at its LEFT end and nothing on the price scale (owner,
+  /* A dashed level fading left to right (fainter when `faint`), with a small rounded tag at its LEFT end and nothing on the price scale (owner,
      22 Dec 2026: "the right side is too busy and the labels cover the price", "it needs to look prettier"). */
   | { kind: 'level'; p: number; rgb: string; faint: boolean; text: string; bg: string; ink: string }
   /* A paper position / order, drawn like TradingView's (owner, 2 Dec 2026): a solid qty box joined to a dark box
@@ -226,7 +226,10 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
           let x = 6;
           for (const r of tagBoxes) if (Math.abs(r.y - y) < H + 2 && x < r.x2 + 4) x = r.x2 + 4;
           tagBoxes.push({ y, x2: x + W });
-          ctx.strokeStyle = `rgba(${s.rgb},${s.faint ? 0.22 : 0.42})`; ctx.lineWidth = 1; ctx.setLineDash([5, 4]);   // all dashed and see-through (owner, 22 Dec 2026)
+          // Dashed, fading left to right (owner, 22 Dec 2026: "I liked the fading line").
+          const a = s.faint ? 0.4 : 0.8, g = ctx.createLinearGradient(x + W, 0, mediaSize.width, 0);
+          g.addColorStop(0, `rgba(${s.rgb},${a})`); g.addColorStop(0.55, `rgba(${s.rgb},${a * 0.5})`); g.addColorStop(1, `rgba(${s.rgb},${a * 0.12})`);
+          ctx.strokeStyle = g; ctx.lineWidth = 1; ctx.setLineDash([5, 4]);
           ctx.beginPath(); ctx.moveTo(x + W, y); ctx.lineTo(mediaSize.width, y); ctx.stroke(); ctx.setLineDash([]);
           ctx.beginPath(); ctx.roundRect(x, y - H / 2, W, H, H / 2);
           ctx.fillStyle = s.bg; ctx.fill(); ctx.fillStyle = `rgba(${s.rgb},0.10)`; ctx.fill();
