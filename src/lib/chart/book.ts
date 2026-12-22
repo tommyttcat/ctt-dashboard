@@ -75,4 +75,3 @@ export class WallWatch {
 }
 
 export const shares = (s: number) => (s >= 1e6 ? `${(s / 1e6).toFixed(1)}M` : s >= 1000 ? `${(s / 1000).toFixed(s >= 10_000 ? 0 : 1).replace(/\.0$/, '')}K` : String(s));
-export const wallTitle = (w: Wall) => `${w.side === 'b' ? 'Support' : 'Resistance'} ${shares(w.size)}${w.earlier ? ' earlier' : ''}`;

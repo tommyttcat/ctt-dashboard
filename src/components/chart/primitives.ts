@@ -25,9 +25,9 @@ export type Shape =
   | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number;
       /* Value area: rows outside it drawn fainter; VAH / VAL / POC as dashed lines across the whole chart, named at the left. */
       vah?: number | null; val?: number | null; lineColor?: string }
-  /* A level across the whole chart with small text at its LEFT end, nothing on the price scale (owner, 22 Dec 2026: "the right side is
-     too busy and the labels cover the price"). */
-  | { kind: 'level'; p: number; color: string; width: number; dash: number[]; text: string; textColor: string }
+  /* A level that fades out toward the price side, with a small rounded tag at its LEFT end and nothing on the price scale (owner,
+     22 Dec 2026: "the right side is too busy and the labels cover the price", "it needs to look prettier"). */
+  | { kind: 'level'; p: number; rgb: string; faint: boolean; name: string; size: string; note: string; bg: string; ink: string; muted: string }
   /* A paper position / order, drawn like TradingView's (owner, 2 Dec 2026): a solid qty box joined to a dark box
      with the P&L or "Sell stop"; the line runs either side of the tag. */
   | { kind: 'trade'; id: string; p: number; color: string; line: string; dash: number[]; qty: string; text: string; textColor: string; fill: string; pos: boolean; hover?: boolean };
@@ -77,6 +77,7 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
     const Y = (p: number) => series.priceToCoordinate(p);
     if (this.shapes.some(s => s.kind === 'trade')) this.tradeHits = [];
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
+      const tagBoxes: { y: number; x2: number }[] = [];   // 'level' tags already placed
       for (const s of this.shapes) {
         if (s.kind === 'band') {
           for (let i = 1; i < s.pts.length; i++) {
@@ -216,13 +217,28 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
             }
           }
         } else if (s.kind === 'level') {
-          const y = Y(s.p);
-          if (y == null) continue;
-          ctx.strokeStyle = s.color; ctx.lineWidth = s.width; ctx.setLineDash(s.dash);
-          ctx.beginPath(); ctx.moveTo(0, Math.round(y) + (s.width % 2) / 2); ctx.lineTo(mediaSize.width, Math.round(y) + (s.width % 2) / 2); ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.font = '10px -apple-system, BlinkMacSystemFont, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = s.textColor;
-          ctx.fillText(s.text, 6, y - s.width / 2 - 1);
+          const y0 = Y(s.p);
+          if (y0 == null || y0 < 0 || y0 > mediaSize.height) continue;
+          const y = Math.round(y0) + 0.5, a = s.faint ? 0.45 : 0.85, H = 16;
+          // The tag: dot, name, shares; never the price (owner). One that would touch another slides to its right.
+          const parts = [{ t: s.name, c: s.muted, f: '500 10px' }, { t: s.size, c: s.ink, f: '600 10px' }, ...(s.note ? [{ t: s.note, c: s.muted, f: '400 10px' }] : [])];
+          const FONT = ' -apple-system, BlinkMacSystemFont, "Inter", sans-serif';
+          const w = parts.map(q => { ctx.font = q.f + FONT; return ctx.measureText(q.t).width; });
+          const W = 18 + w.reduce((m, x) => m + x, 0) + 5 * (parts.length - 1) + 7;
+          let x = 6;
+          for (const r of tagBoxes) if (Math.abs(r.y - y) < H + 2 && x < r.x2 + 4) x = r.x2 + 4;
+          tagBoxes.push({ y, x2: x + W });
+          const g = ctx.createLinearGradient(0, 0, mediaSize.width, 0);
+          g.addColorStop(0, `rgba(${s.rgb},${a})`); g.addColorStop(0.55, `rgba(${s.rgb},${a * 0.55})`); g.addColorStop(1, `rgba(${s.rgb},${a * 0.12})`);
+          ctx.strokeStyle = g; ctx.lineWidth = 1; ctx.setLineDash(s.faint ? [3, 4] : []);
+          ctx.beginPath(); ctx.moveTo(x + W, y); ctx.lineTo(mediaSize.width, y); ctx.stroke(); ctx.setLineDash([]);
+          ctx.beginPath(); ctx.roundRect(x, y - H / 2, W, H, H / 2);
+          ctx.fillStyle = s.bg; ctx.fill(); ctx.fillStyle = `rgba(${s.rgb},0.10)`; ctx.fill();
+          ctx.strokeStyle = `rgba(${s.rgb},${s.faint ? 0.25 : 0.45})`; ctx.stroke();
+          ctx.beginPath(); ctx.arc(x + 9, y, 2.5, 0, Math.PI * 2); ctx.fillStyle = `rgba(${s.rgb},${a})`; ctx.fill();
+          ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+          let tx = x + 16;
+          parts.forEach((q, k) => { ctx.font = q.f + FONT; ctx.fillStyle = q.c; ctx.fillText(q.t, tx, y + 0.5); tx += w[k] + 5; });
         } else if (s.kind === 'glyph') {
           const x = X(s.t), y = Y(s.p);
           if (x == null || y == null) continue;

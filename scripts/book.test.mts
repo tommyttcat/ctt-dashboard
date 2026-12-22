@@ -1,6 +1,6 @@
 // Support / resistance from waiting orders. Run: npx tsx scripts/book.test.mts
 import assert from 'node:assert/strict';
-import { BOOK, WallWatch, shares, slimBook, stepFor, wallTitle, type Book } from '../src/lib/chart/book';
+import { BOOK, WallWatch, shares, slimBook, stepFor, type Book } from '../src/lib/chart/book';
 assert.deepEqual(slimBook({ Bids: [{ Price: '37.21', TotalSize: '1800' }, { Price: '', TotalSize: '5' }], Asks: [] }), { b: [[37.21, 1800]], a: [] });
 assert.equal(slimBook({ Heartbeat: 1 }), null);
 assert.deepEqual([stepFor(4), stepFor(37), stepFor(190), stepFor(640)], [0.01, 0.1, 0.5, 2.5]);
@@ -10,13 +10,12 @@ const w = new WallWatch();
 assert.deepEqual(w.next(real, 0), []);                                                   // just seen: not yet
 const a = w.next(real, BOOK.holdMs);
 assert.deepEqual(a.map(x => [x.side, x.price, x.size, x.earlier]), [['b', 37.1, 1200, false], ['a', 37.32, 7000, false]]);   // the quote (37.21 / 37.22) is not a level
-assert.equal(wallTitle(a[1]), 'Resistance 7K');
 w.next(real, BOOK.keepMs);
 assert.deepEqual(w.memory().map(k => [k.side, k.price, k.size]), [['a', 37.32, 7000]]);
 // Price drops: 37.3-37.4 leaves the feed, and stays as "earlier".
 const lower: Book = { b: [[36.9, 900], [36.7, 900]], a: [[36.92, 500], [37.05, 900], [37.15, 100]] };
 const e = w.next(lower, 20_000).find(x => x.earlier)!;
-assert.deepEqual([e.price, wallTitle(e)], [37.32, 'Resistance 7K earlier']);
+assert.deepEqual([e.side, e.price, e.size], ['a', 37.32, 7000]);
 // A reload keeps it; back in view with the order gone, or price through it, it goes.
 const kept = JSON.parse(JSON.stringify(w.memory()));
 const back: Book = { b: [[37.2, 900]], a: [[37.22, 400], [37.32, 200], [37.45, 900]] };

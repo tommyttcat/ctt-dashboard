@@ -6,7 +6,7 @@
 
 import { useEffect, type RefObject } from 'react';
 import type { ISeriesApi, SeriesType } from 'lightweight-charts';
-import { BOOK, WallWatch, wallTitle, type Book, type Kept, type Wall } from '@/lib/chart/book';
+import { BOOK, WallWatch, shares, type Book, type Kept, type Wall } from '@/lib/chart/book';
 import { ShapesPrimitive, type Shape } from './primitives';
 import { tickSession } from '@/lib/chart/liveTicks';
 
@@ -28,10 +28,10 @@ export default function BookLines({ series, sym, light, sample }: { series: RefO
       if (on && on.s !== s) off();   // the chart was rebuilt
       if (!s) return;
       if (!on) { const prim = new ShapesPrimitive('normal'); s.attachPrimitive(prim); on = { s, prim }; }
-      const shapes: Shape[] = walls.map(w => {
-        const rgb = RGB[w.side];
-        return { kind: 'level', p: w.price, color: `rgba(${rgb},${w.earlier ? 0.35 : 0.65})`, width: 1, dash: w.earlier ? [5, 4] : [], text: `${wallTitle(w)} · ${w.price.toFixed(2)}`, textColor: light && w.side === 'b' ? '#15803d' : `rgba(${rgb},${w.earlier ? 0.7 : 1})` };
-      });
+      const shapes: Shape[] = walls.map(w => ({
+        kind: 'level', p: w.price, rgb: RGB[w.side], faint: w.earlier, name: w.side === 'b' ? 'Support' : 'Resistance', size: shares(w.size),
+        note: w.earlier ? 'earlier' : '', bg: light ? 'rgba(255,255,255,0.88)' : 'rgba(13,17,28,0.86)', ink: light ? '#0f172a' : '#f1f5f9', muted: light ? '#64748b' : '#94a3b8',
+      }));
       const key = JSON.stringify(shapes);
       if (key !== shownKey) { shownKey = key; on.prim.set(shapes); }
     };
