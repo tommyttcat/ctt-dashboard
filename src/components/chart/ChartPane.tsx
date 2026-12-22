@@ -1355,7 +1355,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         if (!z) continue;
         const pad = Math.max(0, lastPx * 0.0006 - (z.hi - z.lo) / 2);
         const hi = z.hi + pad, lo = z.lo - pad;
-        shapes.push({ kind: 'rect', t1: firstT, t2: lastT, p1: hi, p2: lo, color: lk(name === 'RES' ? 'zR' : 'zS', `rgba(${rgb},0.025)`) });   // halved (owner, 1 Dec 2026), lighter again 4 Dec
+        // Edges only, no fill (owner, 22 Dec 2026: "ditch the background color for support / resistance except for opening range").
         for (const p of [hi, lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: restyle(`rgba(${rgb},0.22)`, look[name === 'RES' ? 'zR' : 'zS']?.c ? { c: look[name === 'RES' ? 'zR' : 'zS'].c } : undefined), width: 1 });
         axisLabels.push({ price: (hi + lo) / 2, color: `rgba(${rgb},0.95)`, title: `● ${name}`, col: 1, zone: true });   // RES / SUP (owner, 1 Dec 2026); the right panel has the detail
       }
@@ -2344,8 +2344,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         </div>
       )}
       <div className="relative flex-1 min-h-0">
-        {/* Support / resistance from the waiting orders, live (owner, 22 Dec 2026). Selected chart only: one stream per window. */}
-        {active && toggles.book !== false && intraday(tf) && !CRYPTO.test(sym) && <BookLines series={candleRef} sym={sym} light={light} bg={pal.chart.bg} tag={quietLabel} sample={fixture ? last?.c ?? null : null} />}
+        {/* Support / resistance from the waiting orders, live (owner, 22 Dec 2026). On every minute chart, selected or not; one feed per ticker (lib/chart/bookFeed). */}
+        {toggles.book !== false && intraday(tf) && !CRYPTO.test(sym) && <BookLines series={candleRef} sym={sym} light={light} bg={pal.chart.bg} tag={quietLabel} active={active} sample={fixture ? last?.c ?? null : null} />}
         {/* VWAP chop, lower right of the price pane (owner, 21 Dec 2026: "move it to lower right"; Day P&L / buys removed the same day).
             Green = the last 10 3m closes all above VWAP (holding above), red = all below, amber = 4+ crosses today, else grey. */}
         {vwapX != null && paneW != null && paneW > 0 && pane0H != null && pane0H > 40 && (() => {

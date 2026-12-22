@@ -64,6 +64,6 @@ export const LAYER_PARTS: Record<string, Part[]> = {
   gaps: [{ key: 'gapU', label: 'Gap up', def: 'rgba(61,220,151,0.02)' }, { key: 'gapD', label: 'Gap down', def: 'rgba(240,86,106,0.02)' }],
   bdrd: [
     { key: 'bd', label: 'Buy dots and levels', def: '#2b5bf9' }, { key: 'rd', label: 'Red dots and levels', def: '#ef4444' }, { key: 'glb', label: 'Weekly green line', def: 'rgba(34,197,94,0.85)' },
-    { key: 'zR', label: 'Resistance zone', def: 'rgba(240,86,106,0.025)' }, { key: 'zS', label: 'Support zone', def: 'rgba(59,130,246,0.025)' },
+    { key: 'zR', label: 'Resistance zone', def: 'rgba(240,86,106,0.22)' }, { key: 'zS', label: 'Support zone', def: 'rgba(59,130,246,0.22)' },
   ],
 };

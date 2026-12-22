@@ -4,11 +4,11 @@
  * so a new book each second never re-renders the pane. The shares are at the left end, the price is a quiet tag on the scale. Lines go when the order goes, or the feed goes
  * quiet. Steps remembered from earlier today are fainter, and kept in this browser per ticker (a reload or another timeframe keeps them). */
 
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import type { IPriceLine, ISeriesApi, SeriesType } from 'lightweight-charts';
 import { BOOK, WallWatch, shares, type Book, type Kept, type Wall } from '@/lib/chart/book';
 import { ShapesPrimitive, type Shape } from './primitives';
-import { tickSession } from '@/lib/chart/liveTicks';
+import { subscribeBook } from '@/lib/chart/bookFeed';
 
 type S = ISeriesApi<SeriesType>;
 const RGB = { b: '34,197,94', a: '239,68,68' };   // support green, resistance red, all lines thin (owner, 22 Dec 2026)
@@ -18,10 +18,12 @@ type Mem = { d: string; s: Record<string, Kept[]> };
 const read = (): Mem => { try { const m = JSON.parse(localStorage.getItem(KEY) || 'null') as Mem | null; if (m?.d === today() && m.s) return m; } catch { /* start clean */ } return { d: today(), s: {} }; };
 const save = (sym: string, k: Kept[]) => { try { const m = read(); m.s[sym] = k; localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* storage full or blocked: this tab still has them */ } };
 
-export default function BookLines({ series, sym, light, bg, tag, sample }: { series: RefObject<S | null>; sym: string; light: boolean; bg: string; tag: (color: string, bg: string) => object; sample?: number | null }) {
+export default function BookLines({ series, sym, light, bg, tag, active, sample }: { series: RefObject<S | null>; sym: string; light: boolean; bg: string; tag: (color: string, bg: string) => object; active: boolean; sample?: number | null }) {
+  const sel = useRef(active);
+  useEffect(() => { sel.current = active; }, [active]);
   useEffect(() => {
     let on: { s: S; prim: ShapesPrimitive; tags: IPriceLine[] } | null = null, shownKey = '';
-    let day = today(), watch = new WallWatch(sample ? [] : read().s[sym] ?? []), memKey = '', es: EventSource | null = null, walls: Wall[] = [], at = 0, fails = 0, retryAt = 0;
+    let day = today(), watch = new WallWatch(sample ? [] : read().s[sym] ?? []), memKey = '', walls: Wall[] = [], at = 0, unsub: (() => void) | null = null;
     const off = () => { if (on) { try { on.tags.forEach(l => on!.s.removePriceLine(l)); on.s.detachPrimitive(on.prim); } catch { /* series gone */ } on = null; shownKey = ''; } };
     const draw = () => {
       const s = series.current;
@@ -47,29 +49,19 @@ export default function BookLines({ series, sym, light, bg, tag, sample }: { ser
       const kept = watch.memory(), k = JSON.stringify(kept);
       if (!sample && k !== memKey) { memKey = k; save(sym, kept); }
     };
-    const close = () => { es?.close(); es = null; };
-    const open = () => {
-      const me = new EventSource(`/api/admin/broker/depth/stream?s=${encodeURIComponent(sym)}`);
-      es = me;
-      me.onmessage = e => { if (es !== me) return; fails = 0; try { feed(JSON.parse(e.data as string) as Book); } catch { /* skip it */ } };
-      me.addEventListener('beat', () => { if (es === me) at = Date.now(); });
-      me.onerror = () => { if (es === me && (me.readyState === EventSource.CLOSED || ++fails > 5)) { close(); fails = 0; retryAt = Date.now() + 60_000; } };   // refused: once a minute
-    };
     const tick = () => {
       if (sample) {
         const c = (d: number) => Math.round(sample * (1 + d / 37) * 100) / 100;
         feed({ b: [[c(-0.01), 1800], [c(-0.12), 6200], [c(-0.16), 500], [c(-0.2), 400], [c(-0.25), 300]], a: [[c(0.01), 700], [c(0.05), 2500], [c(0.11), 28000], [c(0.2), 800], [c(0.3), 600]] });
         return;
       }
-      const live = !document.hidden && tickSession();
-      if (!live) close(); else if (!es && Date.now() >= retryAt) open();
+      unsub ??= subscribeBook(sym, b => { if (b) feed(b); else at = Date.now(); }, () => sel.current);   // one feed per ticker, shared by the charts
       if (walls.length && Date.now() - at > BOOK.staleMs) { walls = []; watch.pause(); }
       draw();
     };
     // A short wait, so flicking through tickers opens nothing.
     const first = setTimeout(tick, 700), every = setInterval(tick, 1000);
-    document.addEventListener('visibilitychange', tick);
-    return () => { clearTimeout(first); clearInterval(every); document.removeEventListener('visibilitychange', tick); close(); off(); };
+    return () => { clearTimeout(first); clearInterval(every); unsub?.(); off(); };
   }, [series, sym, light, bg, tag, sample]);
   return null;
 }

@@ -1,7 +1,7 @@
 // app/api/admin/broker/depth/stream/route.ts — the order book of one ticker, pushed from TradeStation (owner, 22 Dec 2026). Admin
 // only, listens only: one GET to TradeStation's market-depth stream (Matrix permission). At most one message a second.
 //
-// Cost: one open function per TapeDeck window in sight, for its selected chart, 4 am-8 pm ET; reopened every ~4.5 minutes.
+// Cost: one open function per TapeDeck window in sight, per ticker charted (at most 4, lib/chart/bookFeed), 4 am-8 pm ET; reopened every ~4.5 minutes.
 // KV: the sign-in token when a new instance starts. No FMP, no Webull. Owner only, flat in subscribers.
 
 import { type NextRequest } from 'next/server';
