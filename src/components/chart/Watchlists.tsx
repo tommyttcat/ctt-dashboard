@@ -41,7 +41,11 @@ const SCANS = [
   dynamic(() => import('@/components/DollarVolumeScanner'), { ssr: false }),
 ];
 
-type Quote = { price: number; pct: number; prevClose?: number; vol?: number | null; ext?: { price: number; pct: number } | null };
+type Quote = { price: number; pct: number; prevClose?: number; vol?: number | null; ext?: { price: number; pct: number } | null; dayPct?: number };
+/* Chg% beside Ext%: the regular session's move (owner, 22 Dec 2026: "chg% and EXT% are the same"). Before the open `pct` is the
+   pre-market move, which is Ext%'s job, so Chg% takes yesterday's session (dayPct) until the bell. */
+const dayChg = (q?: Quote): number | null => (q ? q.dayPct ?? q.pct : null);
+const CRYPTO_T = /^(BTC|ETH|SOL|XRP|DOGE|LTC|AVAX|LINK|ADA)USD$/;   // trades around the clock: no extended session, so no Ext%
 type Fast = { phase: 'rth' | 'pre' | 'post'; at: number; quotes: Record<string, { p: number; v?: number }> };
 const pct2 = (a: number, b: number) => +(((a - b) / b) * 100).toFixed(2);
 /* Webull's 30 s base with the 2 s FMP price on top (api/admin/chart/list-quotes): in hours the price, change and volume; before the
@@ -52,7 +56,8 @@ function overlay(base: Record<string, Quote>, fast: Fast | null): Record<string,
   for (const [t, f] of Object.entries(fast.quotes)) {
     const b = base[t], pc = b?.prevClose;
     if (!b || !pc || !(pc > 0)) continue;
-    if (fast.phase === 'rth') out[t] = { ...b, price: f.p, pct: pct2(f.p, pc), vol: f.v ?? b.vol };
+    if (CRYPTO_T.test(t)) out[t] = { ...b, price: f.p, pct: pct2(f.p, pc), ext: null };
+    else if (fast.phase === 'rth') out[t] = { ...b, price: f.p, pct: pct2(f.p, pc), vol: f.v ?? b.vol, dayPct: undefined };   // from the bell Chg% is today's, even on a pre-market base
     else if (fast.phase === 'pre') out[t] = { ...b, price: f.p, pct: pct2(f.p, pc), ext: { price: f.p, pct: pct2(f.p, pc) } };
     else if (b.price > 0) out[t] = { ...b, ext: { price: f.p, pct: pct2(f.p, b.price) } };
   }
@@ -458,13 +463,13 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
               ))}
             </div>
             {(sort ? [...rows].sort((a, b) => {
-              const va = sort.key === 'ticker' ? a.ticker : sort.key === 'chg' ? (quotes[a.ticker]?.pct ?? a.chg) : metric(a.ticker, sort.key);
-              const vb = sort.key === 'ticker' ? b.ticker : sort.key === 'chg' ? (quotes[b.ticker]?.pct ?? b.chg) : metric(b.ticker, sort.key);
+              const va = sort.key === 'ticker' ? a.ticker : sort.key === 'chg' ? (dayChg(quotes[a.ticker]) ?? a.chg) : metric(a.ticker, sort.key);
+              const vb = sort.key === 'ticker' ? b.ticker : sort.key === 'chg' ? (dayChg(quotes[b.ticker]) ?? b.chg) : metric(b.ticker, sort.key);
               if (va == null || vb == null) return va == null ? (vb == null ? 0 : 1) : -1;
               return (typeof va === 'string' ? va.localeCompare(vb as string) : (va as number) - (vb as number)) * sort.dir;
             }) : rows).filter(c => !only || tierOf(c.ticker) === only).map(c => {
               const q = quotes[c.ticker], tier = tierOf(c.ticker);
-              const chg = q?.pct ?? c.chg;
+              const chg = dayChg(q) ?? c.chg;
               const on = c.ticker === current;
               return (
                 /* One line per name; the news is in the hover only (owner, 1 Dec 2026: clicking the headline opened
@@ -529,8 +534,10 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
      gainers on top in every list — except Top Movers · Losers, which opens with the heaviest red first. */
   // Favorites keep the dragged order once there is one (owner, 15 Dec 2026); a column click still sorts.
   /* $Vol lists sort by $Vol high to low (owner, 19 Dec 2026: "$Vol on both phone and desktop should be sorted by $VOl by default"). */
-  const defaultSort = (label: string): Sort => (label === FAV && favOrder?.length ? null : label === 'Top Movers · Losers' ? { key: 'chg', dir: 1 }
-    : label.startsWith('$Vol') ? { key: 'dvol', dir: -1 } : { key: 'chg', dir: -1 });
+  /* Before the open the default column is Ext%, this morning's move; Chg% is yesterday's session then (22 Dec 2026). */
+  const moveKey: SortKey = session === 'Pre-Market' ? 'ext' : 'chg';
+  const defaultSort = (label: string): Sort => (label === FAV && favOrder?.length ? null : label === 'Top Movers · Losers' ? { key: moveKey, dir: 1 }
+    : label.startsWith('$Vol') ? { key: 'dvol', dir: -1 } : { key: moveKey, dir: -1 });
   const [sorts, setSorts] = useState<Record<string, Sort>>({});
   /* Colour filter per list (owner, 1 Dec 2026): click the green / yellow / red count in a list's header
      to show only those rows; click it again for all. Remembered in this browser. */
@@ -582,7 +589,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     if (k === 'cnf') return cnfAll[t] ?? cnfLive[t] ?? null;
     const q = quotes[t];
     if (k === 'price') return q?.price ?? null;
-    if (k === 'chg') return q?.pct ?? null;
+    if (k === 'chg') return dayChg(q);
     if (k === 'ext') return q?.ext?.pct ?? null;
     if (k === 'vol') return q?.vol ?? null;
     if (k === 'dvol') return q?.vol != null && q.price ? q.vol * q.price : null;
@@ -1020,7 +1027,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                       </div>
                     )}
                     <div className={`grid ${ROW_COLS} items-center gap-1.5 px-3 h-6 text-[9px] uppercase tracking-[0.08em] text-[var(--faint)] select-none`}>
-                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['cnf', 'CNF', 'CNF score'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Change'], ['ext', 'Ext%', 'Extended hours: pre-market vs yesterday’s close, after-hours vs today’s close'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).filter(([k]) => (k !== 'ext' || showExt) && (k !== 'vol' || !showExt)).map(([k, txt, tip]) => {
+                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['cnf', 'CNF', 'CNF score'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Regular session change (before the open: yesterday’s)'], ['ext', 'Ext%', 'Extended hours: pre-market vs yesterday’s close, after-hours vs today’s close'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).filter(([k]) => (k !== 'ext' || showExt) && (k !== 'vol' || !showExt)).map(([k, txt, tip]) => {
                         const so = l.label in sorts ? sorts[l.label] : defaultSort(l.label);
                         const arrow = so?.key === k ? (so.dir === 1 ? (k === 'ticker' || k === 'tier' ? ' ↑' : ' ↑') : ' ↓') : '';
                         return (
@@ -1074,8 +1081,8 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                           <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{t}</span>
                           <span className="text-right font-medium" style={{ color: dimCnf(t) ? 'var(--faint)' : cnfColor(metric(t, 'cnf')) }}>{metric(t, 'cnf') ?? '—'}</span>
                           <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
-                          <span className="text-right font-medium" style={{ color: q ? (q.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
-                            {q ? fmtPct1(q.pct, phone) : '—'}
+                          <span className="text-right font-medium" style={{ color: q ? ((dayChg(q) ?? 0) >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
+                            {q ? fmtPct1(dayChg(q) ?? 0, phone) : '—'}
                           </span>
                           {showExt && <span className="text-right" title={q?.ext ? `Extended hours ${fmt(q.ext.price)}` : 'No extended-hours trade'}
                             style={{ color: q?.ext ? (q.ext.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>

@@ -38,7 +38,9 @@ const EDGE = { sMaxAge: 15, swr: 30 };
  *  open, the pre-market price vs yesterday's close; after the close (and overnight), the after-hours
  *  price vs today's close. Null in regular hours or without an extended-hours trade. From 8 pm to 4 am ET it is the
  *  overnight price once one has traded (2 Dec 2026: it sat frozen on the 7:59 pm print while TradingView moved on). */
-export type LiveQuote = { price: number; pct: number; prevClose: number; vol: number | null; ext?: { price: number; pct: number } | null };
+/** `dayPct`: before the open only, the last regular session's own change (yesterday's close vs the close before it), where `pct` is
+ *  already the pre-market move. The watchlists' Chg% shows it so Chg% and Ext% differ (owner, 22 Dec 2026). Same Webull call. */
+export type LiveQuote = { price: number; pct: number; prevClose: number; vol: number | null; ext?: { price: number; pct: number } | null; dayPct?: number };
 export type LiveQuotesPayload = {
   live: boolean;
   asOf: number;
@@ -105,7 +107,8 @@ export async function GET(req: Request) {
       const ext = ovn ? { price: q.ovnPrice as number, pct: +((q.ovnChangeRatio as number) * 100).toFixed(2) } : mkt === 'Open' || xp == null || !(xp > 0) ? null
         : preMarket ? { price: xp, pct: +(((xp - prevClose) / prevClose) * 100).toFixed(2) }
         : regClose > 0 ? { price: xp, pct: +(((xp - regClose) / regClose) * 100).toFixed(2) } : null;
-      quotes[q.symbol] = { price, prevClose, pct: +(((price - prevClose) / prevClose) * 100).toFixed(2), vol: vol != null && vol > 0 ? vol : null, ext };
+      quotes[q.symbol] = { price, prevClose, pct: +(((price - prevClose) / prevClose) * 100).toFixed(2), vol: vol != null && vol > 0 ? vol : null, ext,
+        ...(preMarket && q.preClose > 0 && Number.isFinite(q.change) ? { dayPct: +((q.change / q.preClose) * 100).toFixed(2) } : {}) };
     }
     const live = Object.keys(quotes).length > 0;
     Object.assign(quotes, await backupQuotes(symbols.filter(t => !quotes[t])));
