@@ -340,9 +340,13 @@ export async function webullCapitalFlow(symbol: string, count = 5): Promise<Webu
     27 Oct: CART 56.44 + 4.44 = 60.88, CLRO 3.25 + 1.72 = 4.97, SPY 759.97 + 5.40 = 765.37, all
     yesterday's closes. Measuring against `pre_close` alone counted yesterday's move twice
     (CART +7.80% for a -0.07% morning, CLRO +82.9% for +19.5%). Outside pre-market `pre_close` is
-    yesterday's close already. */
-export function dayBase(q: { price: number; preClose: number; open?: number; change?: number }, preMarket: boolean): number {
+    yesterday's close already.
+    `close` is read first (22 Dec 2026): from about 9:25 ET Webull drops `change` (and open / high / low) until the bell, so
+    pre_close + change fell back to the close two days ago. `close` holds yesterday's close through that gap (NVDA at 9:24 and
+    9:29: close 141.44, pre_close 141.22, change 0.22 then missing). */
+export function dayBase(q: { price: number; preClose: number; open?: number; change?: number; close?: number | null }, preMarket: boolean): number {
   const fallback = q.preClose || q.open || q.price;
+  if (preMarket && q.close != null && q.close > 0) return q.close;
   if (!preMarket || !(q.preClose > 0) || q.change == null || !Number.isFinite(q.change)) return fallback;
   const yclose = +(q.preClose + q.change).toFixed(4);
   return yclose > 0 ? yclose : fallback;

@@ -108,7 +108,7 @@ export async function GET(req: Request) {
         : preMarket ? { price: xp, pct: +(((xp - prevClose) / prevClose) * 100).toFixed(2) }
         : regClose > 0 ? { price: xp, pct: +(((xp - regClose) / regClose) * 100).toFixed(2) } : null;
       quotes[q.symbol] = { price, prevClose, pct: +(((price - prevClose) / prevClose) * 100).toFixed(2), vol: vol != null && vol > 0 ? vol : null, ext,
-        ...(preMarket && q.preClose > 0 && Number.isFinite(q.change) ? { dayPct: +((q.change / q.preClose) * 100).toFixed(2) } : {}) };
+        ...(preMarket && q.preClose > 0 && ((q.close ?? 0) > 0 || q.change) ? { dayPct: +(((prevClose - q.preClose) / q.preClose) * 100).toFixed(2) } : {}) };
     }
     const live = Object.keys(quotes).length > 0;
     Object.assign(quotes, await backupQuotes(symbols.filter(t => !quotes[t])));
