@@ -85,6 +85,8 @@ export const fixtureBars = (s: string, t: Tf): Bar[] =>
 const fade = (c: string, k: number) => c.replace(/rgba\(([^)]+),\s*([\d.]+)\)/, (_, rgb, al) => `rgba(${rgb},${Math.round(Number(al) * k * 100) / 100})`);
 /** Every level line is drawn in the ATR line's small dash (owner, 1 Dec 2026). */
 const SMALL_DASH = [2, 3];
+/** BDRD levels: short dashes, not dots (owner, 22 Dec 2026: "make the BDRD lines small dashed vs dots"). */
+const BDRD_DASH = [5, 3];
 const LINE_FADE = 0.65;
 /** Crypto symbols (Coinbase feed, lib/chart/feed isCrypto). */
 const CRYPTO = /^(BTC|ETH|SOL|XRP|DOGE|LTC|AVAX|LINK|ADA)USD$/;
@@ -1313,12 +1315,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         const through = l.active ? (l.kind === 'RD' ? px > l.price : px < l.price) : l.broken;
         const flip = through ? (l.kind === 'RD' ? 'rgba(34,197,94,0.9)' : 'rgba(239,68,68,0.9)') : null;
         const part = l.kind === 'BD' ? 'bd' : 'rd', base = l.kind === 'BD' ? 'rgba(43,91,249,0.9)' : 'rgba(239,68,68,0.9)', col = flip ?? lk(part, base);
-        topShapes.push({ kind: 'seg', t1, p1: l.price, t2, p2: l.price, color: flip ? fade(flip, LINE_FADE) : lineOf(part, base), width: l.active ? 1.5 : 1, dash: SMALL_DASH });
+        topShapes.push({ kind: 'seg', t1, p1: l.price, t2, p2: l.price, color: flip ? fade(flip, LINE_FADE) : lineOf(part, base), width: l.active ? 1.5 : 1, dash: BDRD_DASH });
         if (l.active) axisLabels.push({ price: l.price, color: col, title: l.label === '' ? '' : levelName(l.price, px, l.group ?? [l.tf]), col: 1 });
       }
       const g = bdrdOut.glb;
       if (g?.visible) {
-        topShapes.push({ kind: 'seg', t1: Math.max(firstT, T(g.fromT)), p1: g.price, t2: lastT, p2: g.price, color: lk('glb', 'rgba(34,197,94,0.85)'), width: 1, dash: SMALL_DASH });
+        topShapes.push({ kind: 'seg', t1: Math.max(firstT, T(g.fromT)), p1: g.price, t2: lastT, p2: g.price, color: lk('glb', 'rgba(34,197,94,0.85)'), width: 1, dash: BDRD_DASH });
         axisLabels.push({ price: g.price, color: lk('glb', 'rgba(34,197,94,0.85)'), title: g.label || 'GLB', col: 1 });
       }
       /* The strongest support and resistance (the right panel's BDRD summary), marked on the chart
