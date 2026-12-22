@@ -264,7 +264,7 @@ let noOvernightUntil = 0;
    regular-session last; `extPrice` carries the pre/post print when one exists. */
 export async function webullSnapshot(
   symbols: string[],
-  category: 'US_STOCK' | 'US_ETF' | 'US_INDEX',   // US_INDEX: SPX etc. (checked 21 Dec 2026: SPX answers with price, close, pre_close)
+  category: 'US_STOCK' | 'US_ETF',
   opts: { extendedHours?: boolean; overnight?: boolean } = {},
 ): Promise<WebullSnapshot[]> {
   const skip = refused.get(category) ?? new Set<string>();

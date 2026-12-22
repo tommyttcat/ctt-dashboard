@@ -32,9 +32,6 @@ export const dynamic = 'force-dynamic';
 const MAX_SYMBOLS = 100;
 const SYMBOL = /^[A-Z][A-Z0-9.\-]{0,9}$/;
 const EDGE = { sMaxAge: 15, swr: 30 };
-/* Indexes go to Webull's US_INDEX snapshot, a second call only when the list holds one (owner, 21 Dec 2026: SPX on the phone's
-   Market tab). No extended hours for indexes. */
-const INDEXES = new Set(['SPX', 'NDX', 'DJI', 'RUT']);
 
 /** `vol` is the session's share volume so far (pre-market: the extended session's) — Early Movers' pace. */
 /** `ext`: the extended-hours print (owner, 1 Dec 2026 — the chart's watchlists show it): before the
@@ -86,12 +83,7 @@ export async function GET(req: Request) {
   try {
     const etHour = Number(new Date().toLocaleString('en-US', { timeZone: 'America/New_York', hour: '2-digit', hour12: false })) % 24;
     const overnight = mkt === 'Closed' && (etHour >= 20 || etHour < 4);   // falls back to after-hours while our Webull key has no night-trading data (lib/webull)
-    const stocks = symbols.filter(s => !INDEXES.has(s)), idx = symbols.filter(s => INDEXES.has(s));
-    const [stockSnaps, idxSnaps] = await Promise.all([
-      stocks.length ? webullSnapshot(stocks, 'US_STOCK', { extendedHours: mkt !== 'Open', overnight }) : Promise.resolve([]),   // same single call; adds the extended-hours fields
-      idx.length ? webullSnapshot(idx, 'US_INDEX').catch(() => []) : Promise.resolve([]),
-    ]);
-    const snaps = [...stockSnaps, ...idxSnaps];
+    const snaps = await webullSnapshot(symbols, 'US_STOCK', { extendedHours: mkt !== 'Open', overnight });   // same single call; adds the extended-hours fields
     /* ?raw=1 (signed in): the snapshot fields behind each change, to check the pre-market base. */
     if (new URL(req.url).searchParams.get('raw') === '1') {
       return NextResponse.json({ session: mkt, now: Date.now(), raw: snaps.map(q => ({ s: q.symbol, price: q.price, preClose: q.preClose, open: q.open, extPrice: q.extPrice, lastTradeTime: q.lastTradeTime, extLastTradeTime: q.extLastTradeTime, ovnPrice: q.ovnPrice, ovnChangeRatio: q.ovnChangeRatio, ovnLastTradeTime: q.ovnLastTradeTime, change: q.change, changeRatio: q.changeRatio, base: dayBase(q, preMarket) })) }, { headers: noCacheHeaders() });
