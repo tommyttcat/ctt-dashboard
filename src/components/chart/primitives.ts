@@ -21,7 +21,7 @@ export type Shape =
   | { kind: 'glyph'; t: number; p: number; text: string; color: string; below: boolean; size?: number; gap?: number | 'marker' }   // gap: px off the bar (default 3); 'marker': past a BD / RD dot on that bar
   /* Level names as quiet text right of the last bar (like TradingView's Pine labels), not as tags on
      the price axis. col 0 (the day's levels) sits nearer the bars than col 1 (BDRD). */
-  | { kind: 'tags'; t: number; items: { p: number; text: string; color: string; col: 0 | 1; bg?: string; above?: boolean }[] }   // above: sit just over the price (a trade line would strike through it)
+  | { kind: 'tags'; t: number; items: { p: number; text: string; color: string; col: 0 | 1; bg?: string; above?: boolean; lead?: { color: string; from: number; dash: number[] } }[] }   // above: sit just over the price (a trade line would strike through it)
   | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number;
       /* Value area: rows outside it drawn fainter; VAH / VAL / POC as dashed lines across the whole chart, named at the left. */
       vah?: number | null; val?: number | null; lineColor?: string }
@@ -199,6 +199,14 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
              share one row, each in its own colour (lib/chart/tagRows, owner 22 Dec 2026). */
           const vis = s.items.map(it => ({ it, y0: Y(it.p) })).filter((v): v is { it: typeof v.it; y0: NonNullable<typeof v.y0> } => v.y0 != null && v.y0 >= 0 && v.y0 <= mediaSize.height);
           const wide = Math.max(38, ...vis.filter(v => v.it.col === 0).map(v => ctx.measureText(v.it.text).width));
+          /* A BDRD line runs on from the last bar to its name, in step with its own dashes; past a day name standing on it. */
+          const xName = x0 + wide + 28;
+          for (const { it, y0 } of vis) {
+            if (!it.lead || !it.text || ctx.measureText(it.text).width > mediaSize.width - 2 - xName) continue;
+            const from = vis.some(v => v.it.col === 0 && Math.abs(v.y0 - y0) < 7) ? x0 + wide + 18 : x0, start = X(it.lead.from) ?? x0;
+            ctx.strokeStyle = it.lead.color; ctx.lineWidth = 1; ctx.setLineDash(it.lead.dash); ctx.lineDashOffset = from - start;
+            ctx.beginPath(); ctx.moveTo(from, y0); ctx.lineTo(xName - 5, y0); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+          }
           for (const col of [0, 1] as const) {
             const x = x0 + 14 + (col ? wide + 14 : 0);
             let last = -Infinity;
