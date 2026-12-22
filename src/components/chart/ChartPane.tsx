@@ -2340,18 +2340,16 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         {/* Support / resistance from the waiting orders, live (owner, 22 Dec 2026). On every minute chart, selected or not; one feed per ticker (lib/chart/bookFeed). */}
         {bookOn && <BookLines series={candleRef} sym={sym} light={light} bg={pal.chart.bg} tag={quietLabel} active={active} sample={fixture ? last?.c ?? null : null} out={wallsRef} height={pane0H ?? 0} />}
         {/* VWAP chop, lower right of the price pane (owner, 21 Dec 2026: "move it to lower right"; Day P&L / buys removed the same day).
-            Green = the last 10 3m closes all above VWAP (holding above), red = all below, amber = 4+ crosses today, else grey. */}
-        {vwapX != null && paneW != null && paneW > 0 && pane0H != null && pane0H > 40 && (() => {
-          const { crosses: n, holding } = vwapX;
-          // Coloured words on a dark tint (owner, 22 Dec 2026: white on solid green was "hard to read. maybe too bright?"), then as soft as the order tags ("make these lighter").
-          const hue = holding === 'above' ? 'var(--up)' : holding === 'below' ? 'var(--down)' : n >= VWAP_CHOP_AT ? 'var(--warn)' : null;
-          const look = hue ? { color: `color-mix(in srgb, ${hue} 65%, var(--bg))`, background: `color-mix(in srgb, ${hue} 5%, var(--bg))`, border: `1px solid color-mix(in srgb, ${hue} 18%, var(--bg))` }
-            : { color: 'var(--muted)', background: 'var(--bg)', border: '1px solid var(--line2)' };
-          // No words: the colour says above / below / chop (owner, 22 Dec 2026: "VWAP X10 in red tells me its below VWAP"); the hover spells it out.
+            Shown only IN chop: 4+ crosses today and no hold yet; gone once 10 3m closes in a row stay on one side of VWAP
+            (owner, 22 Dec 2026: "this should go away once we are out of VWAP chop"). */}
+        {vwapX != null && vwapX.crosses >= VWAP_CHOP_AT && !vwapX.holding && paneW != null && paneW > 0 && pane0H != null && pane0H > 40 && (() => {
+          const n = vwapX.crosses, hue = 'var(--warn)';
+          // As soft as the order tags (owner: "make these lighter").
+          const look = { color: `color-mix(in srgb, ${hue} 65%, var(--bg))`, background: `color-mix(in srgb, ${hue} 5%, var(--bg))`, border: `1px solid color-mix(in srgb, ${hue} 18%, var(--bg))` };
           return (
             <div className={`absolute z-10 flex justify-end pointer-events-none select-none leading-[1.6] tabular-nums ${phone ? 'pr-2 text-[9px]' : 'pr-3 text-[10px]'}`}
               style={{ left: 0, width: paneW, top: pane0H - (phone ? 22 : 26) }}>
-              <span title={`Today's 3-minute closes crossed VWAP ${n} time${n === 1 ? '' : 's'}. ${VWAP_CHOP_AT}+ = VWAP chop, the days your overtrading lost (one week of trades; untested beyond it). Green / red = the last ${HOLD_BARS} closes (30 min) all above / below VWAP, amber = chop.`}
+              <span title={`VWAP chop: today's 3-minute closes crossed VWAP ${n} times. ${VWAP_CHOP_AT}+ are the days your overtrading lost (one week of trades; untested beyond it). Goes away once ${HOLD_BARS} closes in a row (30 min) stay on one side.`}
                 className="pointer-events-auto whitespace-nowrap rounded px-1 font-medium" style={look}>
                 VWAP X{n}
               </span>
