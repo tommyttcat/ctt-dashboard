@@ -2,7 +2,7 @@
 
 /* components/chart/BookLines.tsx — support and resistance from the waiting orders (lib/chart/book, owner 22 Dec 2026). Its own component
  * so a new book each second never re-renders the pane. The text is at the left end, off the price scale. Lines go when the order goes, or the feed goes
- * quiet. Steps remembered from earlier today are dashed, and kept in this browser per ticker (a reload or another timeframe keeps them). */
+ * quiet. Steps remembered from earlier today are fainter, and kept in this browser per ticker (a reload or another timeframe keeps them). */
 
 import { useEffect, type RefObject } from 'react';
 import type { ISeriesApi, SeriesType } from 'lightweight-charts';
@@ -29,8 +29,8 @@ export default function BookLines({ series, sym, light, sample }: { series: RefO
       if (!s) return;
       if (!on) { const prim = new ShapesPrimitive('normal'); s.attachPrimitive(prim); on = { s, prim }; }
       const shapes: Shape[] = walls.map(w => ({
-        kind: 'level', p: w.price, rgb: RGB[w.side], faint: w.earlier, name: w.side === 'b' ? 'Support' : 'Resistance', size: shares(w.size),
-        note: w.earlier ? 'earlier' : '', bg: light ? 'rgba(255,255,255,0.88)' : 'rgba(13,17,28,0.86)', ink: light ? '#0f172a' : '#f1f5f9', muted: light ? '#64748b' : '#94a3b8',
+        kind: 'level', p: w.price, rgb: RGB[w.side], faint: w.earlier, text: `${shares(w.size)} · ${w.price.toFixed(2)}`, bg: light ? 'rgba(255,255,255,0.88)' : 'rgba(13,17,28,0.86)',
+        ink: `rgba(${light ? (w.side === 'b' ? '21,128,61' : '185,28,28') : (w.side === 'b' ? '74,222,128' : '248,113,113')},${w.earlier ? 0.6 : 1})`,
       }));
       const key = JSON.stringify(shapes);
       if (key !== shownKey) { shownKey = key; on.prim.set(shapes); }

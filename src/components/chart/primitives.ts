@@ -25,9 +25,9 @@ export type Shape =
   | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number;
       /* Value area: rows outside it drawn fainter; VAH / VAL / POC as dashed lines across the whole chart, named at the left. */
       vah?: number | null; val?: number | null; lineColor?: string }
-  /* A level that fades out toward the price side, with a small rounded tag at its LEFT end and nothing on the price scale (owner,
+  /* A dashed, see-through level (fainter when `faint`), with a small rounded tag at its LEFT end and nothing on the price scale (owner,
      22 Dec 2026: "the right side is too busy and the labels cover the price", "it needs to look prettier"). */
-  | { kind: 'level'; p: number; rgb: string; faint: boolean; name: string; size: string; note: string; bg: string; ink: string; muted: string }
+  | { kind: 'level'; p: number; rgb: string; faint: boolean; text: string; bg: string; ink: string }
   /* A paper position / order, drawn like TradingView's (owner, 2 Dec 2026): a solid qty box joined to a dark box
      with the P&L or "Sell stop"; the line runs either side of the tag. */
   | { kind: 'trade'; id: string; p: number; color: string; line: string; dash: number[]; qty: string; text: string; textColor: string; fill: string; pos: boolean; hover?: boolean };
@@ -219,26 +219,20 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
         } else if (s.kind === 'level') {
           const y0 = Y(s.p);
           if (y0 == null || y0 < 0 || y0 > mediaSize.height) continue;
-          const y = Math.round(y0) + 0.5, a = s.faint ? 0.45 : 0.85, H = 16;
-          // The tag: dot, name, shares; never the price (owner). One that would touch another slides to its right.
-          const parts = [{ t: s.name, c: s.muted, f: '500 10px' }, { t: s.size, c: s.ink, f: '600 10px' }, ...(s.note ? [{ t: s.note, c: s.muted, f: '400 10px' }] : [])];
-          const FONT = ' -apple-system, BlinkMacSystemFont, "Inter", sans-serif';
-          const w = parts.map(q => { ctx.font = q.f + FONT; return ctx.measureText(q.t).width; });
-          const W = 18 + w.reduce((m, x) => m + x, 0) + 5 * (parts.length - 1) + 7;
+          const y = Math.round(y0) + 0.5, H = 16;
+          // The tag: shares and price, no words; green / red says which side (owner, 22 Dec 2026). One that would touch another slides to its right.
+          ctx.font = '600 10px -apple-system, BlinkMacSystemFont, "Inter", sans-serif';
+          const W = ctx.measureText(s.text).width + 14;
           let x = 6;
           for (const r of tagBoxes) if (Math.abs(r.y - y) < H + 2 && x < r.x2 + 4) x = r.x2 + 4;
           tagBoxes.push({ y, x2: x + W });
-          const g = ctx.createLinearGradient(0, 0, mediaSize.width, 0);
-          g.addColorStop(0, `rgba(${s.rgb},${a})`); g.addColorStop(0.55, `rgba(${s.rgb},${a * 0.55})`); g.addColorStop(1, `rgba(${s.rgb},${a * 0.12})`);
-          ctx.strokeStyle = g; ctx.lineWidth = 1; ctx.setLineDash(s.faint ? [3, 4] : []);
+          ctx.strokeStyle = `rgba(${s.rgb},${s.faint ? 0.22 : 0.42})`; ctx.lineWidth = 1; ctx.setLineDash([5, 4]);   // all dashed and see-through (owner, 22 Dec 2026)
           ctx.beginPath(); ctx.moveTo(x + W, y); ctx.lineTo(mediaSize.width, y); ctx.stroke(); ctx.setLineDash([]);
           ctx.beginPath(); ctx.roundRect(x, y - H / 2, W, H, H / 2);
           ctx.fillStyle = s.bg; ctx.fill(); ctx.fillStyle = `rgba(${s.rgb},0.10)`; ctx.fill();
           ctx.strokeStyle = `rgba(${s.rgb},${s.faint ? 0.25 : 0.45})`; ctx.stroke();
-          ctx.beginPath(); ctx.arc(x + 9, y, 2.5, 0, Math.PI * 2); ctx.fillStyle = `rgba(${s.rgb},${a})`; ctx.fill();
-          ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-          let tx = x + 16;
-          parts.forEach((q, k) => { ctx.font = q.f + FONT; ctx.fillStyle = q.c; ctx.fillText(q.t, tx, y + 0.5); tx += w[k] + 5; });
+          ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = s.ink;
+          ctx.fillText(s.text, x + 7, y + 0.5);
         } else if (s.kind === 'glyph') {
           const x = X(s.t), y = Y(s.p);
           if (x == null || y == null) continue;
