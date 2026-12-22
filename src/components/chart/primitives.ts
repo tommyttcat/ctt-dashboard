@@ -220,9 +220,9 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
           const y0 = Y(s.p);
           if (y0 == null || y0 < 0 || y0 > mediaSize.height) continue;
           const y = Math.round(y0) + 0.5, H = 16;
-          // The tag: shares and price, no words; green / red says which side (owner, 22 Dec 2026). One that would touch another slides to its right.
+          // The tag: a dot, shares and price, no words; green / red says which side (owner, 22 Dec 2026). One that would touch another slides to its right.
           ctx.font = '600 10px -apple-system, BlinkMacSystemFont, "Inter", sans-serif';
-          const W = ctx.measureText(s.text).width + 14;
+          const W = ctx.measureText(s.text).width + 23;
           let x = 6;
           for (const r of tagBoxes) if (Math.abs(r.y - y) < H + 2 && x < r.x2 + 4) x = r.x2 + 4;
           tagBoxes.push({ y, x2: x + W });
@@ -232,7 +232,8 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
           ctx.fillStyle = s.bg; ctx.fill(); ctx.fillStyle = `rgba(${s.rgb},0.10)`; ctx.fill();
           ctx.strokeStyle = `rgba(${s.rgb},${s.faint ? 0.25 : 0.45})`; ctx.stroke();
           ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = s.ink;
-          ctx.fillText(s.text, x + 7, y + 0.5);
+          ctx.beginPath(); ctx.arc(x + 9, y, 2.5, 0, Math.PI * 2); ctx.fill();   // the dot, in the text's green / red
+          ctx.fillText(s.text, x + 16, y + 0.5);
         } else if (s.kind === 'glyph') {
           const x = X(s.t), y = Y(s.p);
           if (x == null || y == null) continue;
