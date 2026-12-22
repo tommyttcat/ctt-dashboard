@@ -35,6 +35,7 @@ export async function GET(req: NextRequest) {
   const body = new ReadableStream<Uint8Array>({
     async start(c) {
       const send = (x: string) => { try { c.enqueue(enc.encode(x)); } catch { ctl.abort(); } };
+      const from = Date.now();
       let last: Book | null = null, timer: ReturnType<typeof setTimeout> | null = null, logged = false;
       const flush = () => { timer = null; if (last) { send(`data: ${JSON.stringify(last)}\n\n`); last = null; } };
       send('retry: 3000\n\n');
@@ -46,7 +47,12 @@ export async function GET(req: NextRequest) {
           for (const o of objs.push(dec.decode(value, { stream: true }))) {
             const book = slimBook(o);
             if (book) {
-              if (!logged) { logged = true; console.log('[ts/book]', s, book.b.length, 'bids', book.a.length, 'asks'); }
+              // 10 s in: the first message can be a part-filled book. Levels, how far they reach, the 3 biggest a side.
+              if (!logged && Date.now() - from > 10_000) {
+                logged = true;
+                const say = (l: Book['b']) => `${l.length} (${l[0]?.[0]} to ${l[l.length - 1]?.[0]}; big ${[...l].sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => `${x[1]}@${x[0]}`).join(' ')})`;
+                console.log('[ts/book]', s, 'bids', say(book.b), 'asks', say(book.a));
+              }
               last = book;
               timer ??= setTimeout(flush, FLUSH_MS);
             } else if (o.Error) { console.warn('[ts/book]', s, JSON.stringify(o).slice(0, 200)); ctl.abort(); } else send('event: beat\ndata: 1\n\n');
