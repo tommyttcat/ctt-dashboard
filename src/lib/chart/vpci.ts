@@ -1279,9 +1279,9 @@ export function vpci(input: VpciInput): VpciResult {
 
     /* No GO against the basics (owner, 22 Dec 2026, SOXL 1m: "VPCI is telling me to go but all other signals say dont" -> "Hold it back"):
        with 3 or 4 of them down (all 3 on daily / weekly) MST shows its arrows instead, whatever the setup. TapeDeck only, not in the
-       Pine. It hides day-low bounces too; not shown to improve results. STP is unchanged. */
-    const goHeld = bsBear >= 3;
-    if (isSetup && side === 1 && goHeld) clear();
+       Pine. It hides day-low bounces too; not shown to improve results. STP works the same way round (owner, 22 Dec: "Build both"). */
+    const goHeld = bsBear >= 3, stpHeld = bsBull >= 3;
+    if (isSetup && ((side === 1 && goHeld) || (side === -1 && stpHeld))) clear();
 
     const bull = side === 1;
     const setupStr = (): string => {
@@ -1387,7 +1387,7 @@ export function vpci(input: VpciInput): VpciResult {
     // held signal (3 bars), dropped on giveback (V11.7) or a basics flip the other way
     if (isSetup && newSetupPrinted) { heldText = mstText; heldTone = mstTone; heldBar = i; heldBull = side === 1; heldClose = c; heldTip = `${mstWord} — ${activeSetupStr}`; }
     if (!isSetup && !isNa(heldBar) && (liveFire || isConfirmed) && (heldBull ? c < heldClose : c > heldClose)) heldBar = NaN;
-    if (!isSetup && !isNa(heldBar) && ((bsGo && !heldBull) || ((bsStp || goHeld) && heldBull))) heldBar = NaN;
+    if (!isSetup && !isNa(heldBar) && (((bsGo || stpHeld) && !heldBull) || ((bsStp || goHeld) && heldBull))) heldBar = NaN;
     let mstHeldTip = '';
     const heldAgo = isNa(heldBar) ? 999 : i - heldBar;
     if (!isSetup && heldAgo >= 1 && heldAgo <= 3) {
