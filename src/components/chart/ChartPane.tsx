@@ -54,6 +54,7 @@ import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { amdDays, type AmdDay } from '@/lib/chart/amd';
+import { levelName } from '@/lib/chart/tagRows';
 import BookLines, { BOOK_COL } from './BookLines';
 import type { Wall } from '@/lib/chart/book';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
@@ -1312,7 +1313,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         const flip = through ? (l.kind === 'RD' ? 'rgba(34,197,94,0.9)' : 'rgba(239,68,68,0.9)') : null;
         const part = l.kind === 'BD' ? 'bd' : 'rd', base = l.kind === 'BD' ? 'rgba(43,91,249,0.9)' : 'rgba(239,68,68,0.9)', col = flip ?? lk(part, base);
         topShapes.push({ kind: 'seg', t1, p1: l.price, t2, p2: l.price, color: flip ? fade(flip, LINE_FADE) : lineOf(part, base), width: l.active ? 1.5 : 1, dash: SMALL_DASH });
-        if (l.active) axisLabels.push({ price: l.price, color: col, title: l.label ?? `${l.tf} ${l.kind}`, col: 1 });
+        if (l.active) axisLabels.push({ price: l.price, color: col, title: l.label === '' ? '' : levelName(l.price, px, l.group ?? [l.tf]), col: 1 });
       }
       const g = bdrdOut.glb;
       if (g?.visible) {
@@ -1347,7 +1348,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         const hi = z.hi + pad, lo = z.lo - pad;
         // Edges only, no fill (owner, 22 Dec 2026: "ditch the background color for support / resistance except for opening range").
         for (const p of [hi, lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: restyle(`rgba(${rgb},0.22)`, look[name === 'RES' ? 'zR' : 'zS']?.c ? { c: look[name === 'RES' ? 'zR' : 'zS'].c } : undefined), width: 1 });
-        axisLabels.push({ price: (hi + lo) / 2, color: `rgba(${rgb},0.95)`, title: `● ${name}`, col: 1, zone: true });   // RES / SUP (owner, 1 Dec 2026); the right panel has the detail
+        axisLabels.push({ price: (hi + lo) / 2, color: `rgba(${rgb},0.95)`, title: name, col: 1, zone: true });   // RES / SUP (owner, 1 Dec 2026); the right panel has the detail
       }
     }
 

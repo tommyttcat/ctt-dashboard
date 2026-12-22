@@ -1,13 +1,15 @@
 // scripts/tagRows.test.mts — lib/chart/tagRows: overlapping level names share a row, and no name is lost.
 import assert from 'node:assert/strict';
-import { tagRows } from '../src/lib/chart/tagRows.ts';
+import { joinNames, levelName, tagRows } from '../src/lib/chart/tagRows.ts';
 const show = (r: ReturnType<typeof tagRows>) => r.map(x => x.parts.map(p => p.text).join(' · '));
 const T = (y: number, text: string, color = text) => ({ y, text, color });
-// the owner's SOXL screenshot: 2 BD 36.06, SUP 36.04, BD 36.03, with RD 36.44 well above
-const shot = [T(352, '2 BD', 'blue'), T(362, '● SUP', 'sup'), T(373, '● BD', 'bd'), T(270, '● RD', 'red')].map(t => ({ ...t, y: t.y === 270 ? 135 : 176 + (t.y - 352) / 2 }));
-assert.deepEqual(show(tagRows(shot)), ['● RD', '● SUP · BD · 2 BD']);
-assert.deepEqual(tagRows(shot)[1].parts.map(p => p.color), ['sup', 'bd', 'blue']);          // each keeps its colour
-assert.deepEqual(show(tagRows(shot, () => false)), ['● RD', '2 BD', '● SUP', '● BD']);      // no room: as before
+// the owner's screenshot of 22 Dec: "● SUP · ● BD · ● RD ✕ · 5 RD ✕" on a 3-minute chart
+const at = 37.5, shot = [T(270, levelName(37.9, at, ['2']), 'red'), T(100, 'RES', 'res'), T(176, levelName(37.2, at, ['3']), 'bd'), T(178, 'SUP', 'sup'), T(181, levelName(37.19, at, ['3']), 'green'), T(183, levelName(37.18, at, ['5']), 'green')];
+assert.deepEqual(show(tagRows(shot)), ['RES', 'SUP 3m 5m', 'RES 2m']);
+assert.deepEqual(tagRows(shot)[1].parts, [{ text: 'SUP 3m 5m', color: 'sup' }]);             // the zone sets the colour
+assert.deepEqual(show(tagRows(shot.slice(2), () => false)), ['SUP 3m', 'SUP', 'SUP 3m', 'SUP 5m']);   // no room: one by one, none lost
+assert.deepEqual(show([{ y: 0, parts: joinNames([{ text: 'SUP · SUP W · SUP 45m 3m', color: 'x' }, { text: 'SUP D 15m', color: 'y' }, { text: '● GLB', color: 'g' }, { text: 'RES 5m', color: 'r' }]) }]), ['SUP 3m 15m 45m +2 · ● GLB · RES 5m']);
+assert.equal(levelName(38, 38, ['5', 'D']), 'SUP 5m D');
 assert.deepEqual(show(tagRows([T(0, 'a'), T(9.5, 'b')])), ['a', 'b']);                       // far enough apart: untouched
 assert.equal(tagRows([0, 5, 10, 15, 20, 25].map(y => T(y, `n${y}`))).flatMap(r => r.parts).length, 6);   // a long chain splits, loses none
 assert.ok(tagRows([0, 5, 10, 15, 20, 25].map(y => T(y, `n${y}`))).length > 1);

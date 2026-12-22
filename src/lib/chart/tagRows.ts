@@ -3,6 +3,27 @@
 export interface Tag { y: number; text: string; color: string }
 export interface TagRow { y: number; parts: { text: string; color: string }[] }
 
+/** One level's name: what it is to price now, then its timeframe (owner, 22 Dec 2026: "● SUP · ● BD · ● RD ✕ · 5 RD ✕" was "way too
+    wide"). Under the price = SUP, over it = RES, the same rule as its colour, so a broken RD reads SUP. */
+export const levelName = (price: number, last: number, tfs: string[]) => `${price <= last ? 'SUP' : 'RES'} ${tfs.map(t => (/^\d+$/.test(t) ? `${t}m` : t)).join(' ')}`;
+const mins = (t: string) => (/^\d+m$/.test(t) ? parseInt(t) : /h$/i.test(t) ? parseInt(t) * 60 : t === 'D' ? 1e4 : t === 'W' ? 1e5 : 1e6);
+/** Names on one row as one: "SUP" + "SUP 3m" + "SUP 3m 5m" → "SUP 3m 5m". Shortest timeframe first, at most three, then "+n". The first
+    name of a side sets its colour; anything that isn't SUP / RES is kept as it is. */
+export function joinNames(parts: TagRow['parts']): TagRow['parts'] {
+  const out: { text: string; color: string; tfs?: Set<string> }[] = [];
+  for (const p of parts.flatMap(q => q.text.split(' · ').map(text => ({ text, color: q.color })))) {
+    if (!p.text.trim()) continue;
+    const [word, ...tfs] = p.text.split(' ');
+    if (word !== 'SUP' && word !== 'RES') { out.push(p); continue; }
+    const had = out.find(o => o.tfs && o.text === word);
+    if (had) tfs.forEach(t => had.tfs!.add(t)); else out.push({ text: word, color: p.color, tfs: new Set(tfs) });
+  }
+  return out.map(o => {
+    const l = [...(o.tfs ?? [])].sort((a, b) => mins(a) - mins(b));
+    return { text: [o.text, ...l.slice(0, 3), ...(l.length > 3 ? [`+${l.length - 3}`] : [])].join(' '), color: o.color };
+  });
+}
+
 /** `tags` in any order. A name joins the row above when it is under `gap` px from it and the row spans `span` px at most. A row that
     `fits` turns down (a phone has little room on the right) stays as separate names. */
 export function tagRows(tags: Tag[], fits: (parts: TagRow['parts']) => boolean = () => true, gap = 9.5, span = 14): TagRow[] {
@@ -11,11 +32,12 @@ export function tagRows(tags: Tag[], fits: (parts: TagRow['parts']) => boolean =
     const g = groups[groups.length - 1];
     if (g && t.y - g[g.length - 1].y < gap && t.y - g[0].y <= span) g.push(t); else groups.push([t]);
   }
-  // A SUP / RES zone leads, then the chart's own dot line (●), then the other timeframes, top to bottom.
-  const rank = (t: string) => (/\b(SUP|RES)\b/.test(t) ? 0 : t.startsWith('●') ? 1 : 2);
+  // The strongest zone (a bare SUP / RES) leads, then the levels, top to bottom.
+  const rank = (t: string) => (/^(SUP|RES)( ·|$)/.test(t) ? 0 : 1);
   return groups.flatMap((g): TagRow[] => {
-    const parts = [...g].sort((a, b) => rank(a.text) - rank(b.text)).map((t, i) => ({ text: i ? t.text.replace(/^●\s*/, '') : t.text, color: t.color }));
-    if (g.length > 1 && !fits(parts)) return g.map(t => ({ y: t.y, parts: [{ text: t.text, color: t.color }] }));
-    return [{ y: g.reduce((s, t) => s + t.y, 0) / g.length, parts }];
+    const parts = [...g].sort((a, b) => rank(a.text) - rank(b.text)).map(t => ({ text: t.text, color: t.color }));
+    const short = joinNames(parts);
+    if (g.length > 1 && !fits(short)) return g.map(t => ({ y: t.y, parts: joinNames([{ text: t.text, color: t.color }]) }));
+    return [{ y: g.reduce((s, t) => s + t.y, 0) / g.length, parts: short }];
   });
 }
