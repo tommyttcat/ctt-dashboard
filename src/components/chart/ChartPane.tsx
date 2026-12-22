@@ -22,7 +22,7 @@
  */
 
 import { subscribeData } from '@/lib/cardsBus';
-import { getPl, subscribeBroker, subscribePl, type BrokerState } from '@/lib/chart/brokerBus';
+import { getDays, getPl, subscribeBroker, subscribeDay, subscribePl, type BrokerState } from '@/lib/chart/brokerBus';
 import { dailyGapsOn, findGaps } from '@/lib/chart/gaps';
 import { adrPct } from '@/lib/chart/adr';
 import { vpci as runVpci, VPCI_TONE_COLOR, type VpciResult } from '@/lib/chart/vpci';
@@ -49,6 +49,7 @@ import { drawStudy, computeInst, instLabel, lastValues, type StudyInst } from '.
 import { restyle, type Looks } from '@/lib/chart/look';
 import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/lib/chart/fixture';
 import { RESAMPLED, resampleIntraday, bucketStart, clockText, secondsLeft } from '@/lib/chart/resample';
+import { vwapCrosses, VWAP_CHOP_AT } from '@/lib/chart/vwapChop';
 import { getMarketDay } from '@/lib/marketCalendar';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
@@ -84,6 +85,8 @@ const SMALL_DASH = [2, 3];
 const LINE_FADE = 0.65;
 /** Crypto symbols (Coinbase feed, lib/chart/feed isCrypto). */
 const CRYPTO = /^(BTC|ETH|SOL|XRP|DOGE|LTC|AVAX|LINK|ADA)USD$/;
+/** +$1,234 / −$56 for the chart's Day line. */
+const money = (v: number) => `${v >= 0 ? '+' : '−'}$${Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
 const PHONE_SUB_PANE = 35;   // px: each pane under the price on the phone (fixSubPanes)
 const PANE_SIZES_KEY = 'ctt_chart_pane_sizes_v2';   // v1 also saved on plain clicks: dropped
 function readPaneSizes(): Record<string, number[]> {
@@ -519,7 +522,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const [m5, setM5] = useState<Bar[]>([]);
   useEffect(() => {
     setM1([]); setM5([]);
-    if (!toggles.bdrd && !toggles.vpci && !(toggles.closeBreak && CLOSE_SYM.test(sym))) return;
+    // VWAP chop badge (lib/chart/vwapChop) reads the 1m bars too: the active intraday stock chart loads them (owner only, 1 call a minute).
+    if (!toggles.bdrd && !toggles.vpci && !(toggles.closeBreak && CLOSE_SYM.test(sym)) && !(active && intraday(tf) && !CRYPTO.test(sym))) return;
     let stale = false;
     const load = () => {
       for (const [t, set] of [['1m', setM1], ['5m', setM5]] as const) {
@@ -679,6 +683,17 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   }, [toggles.amd, isDaily, sym, view, daily]);
   // Bounce marks and bounce levels: removed (owner, 16 Dec 2026: "take them out"). lib/chart/bounce is unused.
   /* 1:55 break (lib/chart/closeBreak, owner 15 Dec 2026): the 3:55 ET minute moving 0.5%+ on SOXL / SOXS, from the minute bars. */
+  /* The day so far (owner, 21 Dec 2026): P&L since yesterday's close on each account and today's buys, on the active pane only. */
+  const dayStats = useSyncExternalStore(subscribeDay, getDays, getDays);
+  const dayLine = useMemo(() => {
+    const fresh = (x?: { at: number }) => !!x;   // the Trade panel re-publishes every read (15 s)
+    const ts = fresh(dayStats.ts) ? dayStats.ts! : null, wb = fresh(dayStats.wb) ? dayStats.wb! : null;
+    if (!ts && !wb) return null;
+    const pls = [ts?.pl, wb?.pl].filter((v): v is number => v != null);
+    return { pl: pls.length ? pls.reduce((a, b) => a + b, 0) : null, ts: ts?.pl ?? null, wb: wb?.pl ?? null, buys: ts?.buys ?? null };
+  }, [dayStats]);
+  /* VWAP chop (owner, 21 Dec 2026): today's 3m closes crossing VWAP; amber at 4+, the line his losing days crossed. */
+  const vwapX = useMemo(() => (!intraday(tf) || CRYPTO.test(sym) ? null : vwapCrosses(tf === '1m' ? view : m1)), [sym, tf, view, m1]);
   const closeOut = useMemo<CloseBreakMark[] | null>(() => {
     if (!toggles.closeBreak || isDaily || !CLOSE_SYM.test(sym)) return null;
     const src = tf === '1m' ? view : m1;
@@ -2353,6 +2368,21 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
               <span>Vol <b className="inline-block min-w-[6ch] font-medium text-[var(--text)]">{fmtVol(hb.v)}</b></span>
             </>}
           </div>
+          {/* The day so far and VWAP chop on their own line, so the price readout above keeps its width (owner, 21 Dec 2026). */}
+          {((active && dayLine && dayLine.pl != null) || vwapX != null) && <div className={`flex items-center ${phone ? 'gap-1.5' : 'gap-3'}`}>
+            {active && dayLine && dayLine.pl != null && (
+              <span title={`Today: ${[dayLine.ts != null ? `TradeStation ${money(dayLine.ts)}` : '', dayLine.wb != null ? `Webull ${money(dayLine.wb)}` : ''].filter(Boolean).join(' · ')}${dayLine.buys != null ? ` · ${dayLine.buys} buys filled (TradeStation)` : ''}`}
+                className="pointer-events-auto font-medium" style={{ color: dayLine.pl >= 0 ? 'var(--up)' : 'var(--down)' }}>
+                Day {money(dayLine.pl)}{dayLine.buys != null ? <span className="text-[var(--muted)]"> · {dayLine.buys} buy{dayLine.buys === 1 ? '' : 's'}</span> : null}
+              </span>
+            )}
+            {vwapX != null && (
+              <span title={`Today's 3-minute closes crossed VWAP ${vwapX} time${vwapX === 1 ? '' : 's'}. ${VWAP_CHOP_AT}+ = VWAP chop, the days your overtrading lost (one week of trades; untested beyond it).`}
+                className={`pointer-events-auto rounded px-1 font-medium ${vwapX >= VWAP_CHOP_AT ? 'bg-[var(--warn)] text-black' : 'text-[var(--muted)]'}`}>
+                VWAP ×{vwapX}{vwapX >= VWAP_CHOP_AT ? ' chop' : ''}
+              </span>
+            )}
+          </div>}
           {compares.length > 0 && (
             <div className="flex items-center gap-3">
               {compares.map((cs, i) => (

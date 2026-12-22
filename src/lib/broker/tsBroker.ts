@@ -171,6 +171,13 @@ export async function tsSnapshot() {
   const pending = pendingLongs(ordRaw, new Set(held.map(p => p.symbol)), Date.now());
   for (const p of pending) console.log('[ts/lag]', p.symbol, p.qty, `filled ${Math.round(p.ageMs / 100) / 10}s ago, not in TradeStation's positions yet`);
   const fills = recentFills(ordRaw, Date.now());
+  /* Buys filled today (ET), for the chart's "Day +$X · N buys" line (owner, 21 Dec 2026: overtrading on chop days). TradeStation's
+     orders list already holds today's filled orders, so this costs no extra call. */
+  const etDay = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(ms), today0 = etDay(Date.now());
+  const buysToday = ordRaw.filter(o => {
+    const leg = (Array.isArray(o.Legs) ? o.Legs[0] : null) as Row | null, at = Date.parse(String(o.ClosedDateTime ?? ''));
+    return String(o.Status ?? '').toUpperCase() === 'FLL' && /^buy/i.test(String(leg?.BuyOrSell ?? '')) && Number.isFinite(at) && etDay(at) === today0;
+  }).length;
   // Evidence for the exit lag (10 Dec 2026): an exit fill while the list still shows the ticker, and orders stuck cancelling.
   for (const f of fills) { const h = held.find(p => p.symbol === f.symbol); if (h && (h.qty > 0) === (f.side === 'sell')) console.log('[ts/lag] exit', f.symbol, f.side, f.qty, `filled ${Math.round((Date.now() - f.at) / 100) / 10}s ago; positions show ${h.qty}`); }
   for (const o of orders) if (o.status === 'pending_cancel') console.log('[ts/lag] cancelling', o.symbol, o.id, o.type);
@@ -179,7 +186,7 @@ export async function tsSnapshot() {
     configured: true, broker: 'tradestation', env, paper: env === 'sim', maxOrderUsd: maxUsd(), acctTail: decodeURIComponent(a).slice(-4),   // which account, on screen (3 Dec 2026)
     account: { equity, lastEquity: open ?? (equity != null && today != null ? equity - today : null), cash: num(b.CashBalance), buyingPower: num(b.BuyingPower), status: null, blocked: false },
     positions: [...held, ...pending.map(p => ({ symbol: p.symbol, qty: p.qty, side: 'long', avg: p.avg, last: p.avg, value: r2(p.qty * p.avg), pl: 0, plPct: 0, dayPl: null, pending: true }))],
-    orders, fills,
+    orders, fills, buysToday,
   };
 }
 

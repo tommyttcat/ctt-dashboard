@@ -29,6 +29,18 @@ export function subscribeBroker(fn: (s: BrokerState) => void): () => void {
   return () => { subs.delete(fn); };
 }
 
+/* Each account's day: P&L since yesterday's close and buys filled today (TradeStation only; Webull keeps no list we read),
+   from the Trade panel's reads, for the active chart's "Day" line (owner, 21 Dec 2026). */
+export type DayStat = { pl: number | null; buys: number | null; at: number };
+const days = new Map<'ts' | 'wb', DayStat>();
+const daySubs = new Set<() => void>();
+let daySnap: Partial<Record<'ts' | 'wb', DayStat>> = {};
+export const publishDay = (b: 'ts' | 'wb', d: { pl: number | null; buys: number | null }) => {
+  days.set(b, { ...d, at: Date.now() }); daySnap = Object.fromEntries(days); daySubs.forEach(f => f());
+};
+export const getDays = () => daySnap;
+export const subscribeDay = (f: () => void) => { daySubs.add(f); return () => { daySubs.delete(f); }; };
+
 /* Which account the Trade panel is on ("TradeStation LIVE ··6696"), for the phone's chart Buy / Sell / Stop confirm sheet. */
 let acct = '';
 export const publishAcct = (s: string) => { acct = s; };
