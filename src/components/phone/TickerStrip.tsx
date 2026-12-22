@@ -1,10 +1,10 @@
 'use client';
-/* components/phone/TickerStrip.tsx — BTCUSD, ETHUSD, QQQ and SPX across the top of the phone's Market tab
+/* components/phone/TickerStrip.tsx — BTCUSD, ETHUSD, QQQ and SPY across the top of the phone's Market tab
  * (owner, 21 Dec 2026: "can we add BTCUSD, ETHUSD QQQ AND SPX to the Market tab on the phone?").
  *
  *   - BTC / ETH: Coinbase's public ticker websocket, straight from the phone (the dashboard Scorecard does the same).
  *     Change is vs the 24-hour open. No Vercel call, no KV.
- *   - QQQ / SPX: /api/live-quotes?s=QQQ,SPX (Webull, SPX via its US_INDEX snapshot), edge-cached 15 s, 0 KV, every 15 s
+ *   - QQQ / SPY: /api/live-quotes?s=QQQ,SPY (Webull, one snapshot call; SPY in place of SPX, owner 21 Dec 2026), edge-cached 15 s, 0 KV, every 15 s
  *     through lib/poll, so a hidden tab asks nothing. One fixed sorted list, so every phone shares one cache entry.
  * Mounted only while the Market tab shows (PhoneApp), so the socket and the poll stop when it does.
  */
@@ -16,9 +16,9 @@ const CELLS = [
   { id: 'BTC-USD', label: 'BTCUSD', dp: 0 },
   { id: 'ETH-USD', label: 'ETHUSD', dp: 2 },
   { id: 'QQQ', label: 'QQQ', dp: 2 },
-  { id: 'SPX', label: 'SPX', dp: 2 },
+  { id: 'SPY', label: 'SPY', dp: 2 },
 ] as const;
-const SAMPLE: Record<string, Q> = { 'BTC-USD': { price: 45024.4, pct: -2.97 }, 'ETH-USD': { price: 1487.27, pct: -3.43 }, QQQ: { price: 612.48, pct: 0.71 }, SPX: { price: 7349.16, pct: 0.66 } };
+const SAMPLE: Record<string, Q> = { 'BTC-USD': { price: 45024.4, pct: -2.97 }, 'ETH-USD': { price: 1487.27, pct: -3.43 }, QQQ: { price: 612.48, pct: 0.71 }, SPY: { price: 731.3, pct: 0.54 } };
 
 export default function TickerStrip({ fixture = false }: { fixture?: boolean }) {
   const [q, setQ] = useState<Record<string, Q>>(fixture ? SAMPLE : {});
@@ -44,14 +44,14 @@ export default function TickerStrip({ fixture = false }: { fixture?: boolean }) 
     return () => { alive = false; if (retry) clearTimeout(retry); ws?.close(); };
   }, [fixture]);
 
-  // QQQ / SPX: the shared live-quotes route.
+  // QQQ / SPY: the shared live-quotes route.
   useEffect(() => {
     if (fixture) return;
     let alive = true;
-    const load = () => fetch('/api/live-quotes?s=QQQ,SPX').then(r => (r.ok ? r.json() : null)).then(j => {
+    const load = () => fetch('/api/live-quotes?s=QQQ,SPY').then(r => (r.ok ? r.json() : null)).then(j => {
       if (!alive || !j?.quotes) return;
       const next: Record<string, Q> = {};
-      for (const s of ['QQQ', 'SPX']) { const x = j.quotes[s]; if (x && x.price > 0) next[s] = { price: x.price, pct: x.pct }; }
+      for (const s of ['QQQ', 'SPY']) { const x = j.quotes[s]; if (x && x.price > 0) next[s] = { price: x.price, pct: x.pct }; }
       setQ(p => ({ ...p, ...next }));
     }).catch(() => {});
     load();
