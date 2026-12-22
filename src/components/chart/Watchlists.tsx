@@ -1037,7 +1037,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                       </div>
                     )}
                     <div className={`grid ${ROW_COLS} items-center gap-1.5 px-3 h-6 text-[9px] uppercase tracking-[0.08em] text-[var(--faint)] select-none`}>
-                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['cnf', 'CNF', 'CNF score'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Regular session change (before the open: yesterday’s) · blue row = down today and coming back up'], ['ext', 'Ext%', 'Extended hours: pre-market vs yesterday’s close, after-hours vs today’s close'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).filter(([k]) => (k !== 'ext' || showExt) && (k !== 'vol' || !showExt)).map(([k, txt, tip]) => {
+                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['cnf', 'CNF', 'CNF score'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Regular session change (before the open: yesterday’s) · blue row = was down today and is coming back up'], ['ext', 'Ext%', 'Extended hours: pre-market vs yesterday’s close, after-hours vs today’s close'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).filter(([k]) => (k !== 'ext' || showExt) && (k !== 'vol' || !showExt)).map(([k, txt, tip]) => {
                         const so = l.label in sorts ? sorts[l.label] : defaultSort(l.label);
                         const arrow = so?.key === k ? (so.dir === 1 ? (k === 'ticker' || k === 'tier' ? ' ↑' : ' ↑') : ' ↓') : '';
                         return (

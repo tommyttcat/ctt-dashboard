@@ -11,5 +11,9 @@ assert.equal(turning('QQQ', q(99.5, 100, 98.5)), true);
 assert.equal(turning('A', q(93, 100, 94)), false);      // a new low the 30 s high / low has not caught
 assert.equal(turning('A', q(96)), false); assert.equal(turning('A', undefined), false);
 assert.equal(turning('A', q(96, 100, 94, { dayPct: -1 })), false);
+assert.equal(turning('A', q(101, 101.5, 94)), true);   // red to green: stays blue
+assert.equal(turning('A', q(106, 106, 97)), true);
+assert.equal(turning('A', q(103, 106, 97)), false);    // ... until it gives back a third of the gain
 assert.equal(turning('A', q(100, 106, 94)), false);
+assert.equal(turning('A', q(106, 106, 99)), false);    // never down 2%: just a green stock
 console.log('turning: all pass');
