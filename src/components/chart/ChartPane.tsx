@@ -2354,6 +2354,24 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         </div>
       )}
       <div className="relative flex-1 min-h-0">
+        {/* The day so far and VWAP chop, top right of the price pane (owner, 21 Dec 2026: "move it over to the top right"). */}
+        {((active && dayLine && dayLine.pl != null) || vwapX != null) && paneW != null && paneW > 0 && (
+          <div className={`absolute z-10 flex justify-end pointer-events-none select-none leading-[1.6] tabular-nums ${phone ? 'gap-1.5 pr-2 text-[10px]' : 'gap-3 pr-3 text-[11px]'}`}
+            style={{ left: 0, width: paneW, top: paneW < 600 ? (phone ? 28 : 30) : 10 }}>   {/* narrow pane / phone: one line down, clear of the O H L C readout */}
+            {active && dayLine && dayLine.pl != null && (
+              <span title={`Today: ${[dayLine.ts != null ? `TradeStation ${money(dayLine.ts)}` : '', dayLine.wb != null ? `Webull ${money(dayLine.wb)}` : ''].filter(Boolean).join(' · ')}${dayLine.buys != null ? ` · ${dayLine.buys} buys filled (TradeStation)` : ''}`}
+                className="pointer-events-auto font-medium" style={{ color: dayLine.pl >= 0 ? 'var(--up)' : 'var(--down)' }}>
+                Day {money(dayLine.pl)}{dayLine.buys != null ? <span className="text-[var(--muted)]"> · {dayLine.buys} buy{dayLine.buys === 1 ? '' : 's'}</span> : null}
+              </span>
+            )}
+            {vwapX != null && (
+              <span title={`Today's 3-minute closes crossed VWAP ${vwapX} time${vwapX === 1 ? '' : 's'}. ${VWAP_CHOP_AT}+ = VWAP chop, the days your overtrading lost (one week of trades; untested beyond it).`}
+                className={`pointer-events-auto rounded px-1 font-medium ${vwapX >= VWAP_CHOP_AT ? 'bg-[var(--warn)] text-black' : 'text-[var(--muted)]'}`}>
+                VWAP ×{vwapX}{vwapX >= VWAP_CHOP_AT ? ' chop' : ''}
+              </span>
+            )}
+                    </div>
+        )}
         {/* Legend */}
         <div className={`absolute top-2.5 z-10 pointer-events-none select-none leading-[1.6] tabular-nums ${phone ? 'left-2 text-[10px]' : 'left-3 text-[11px]'}`}>
           <div className={`flex items-center text-[var(--muted)] ${phone ? 'gap-1.5' : 'gap-3'}`}>
@@ -2368,21 +2386,6 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
               <span>Vol <b className="inline-block min-w-[6ch] font-medium text-[var(--text)]">{fmtVol(hb.v)}</b></span>
             </>}
           </div>
-          {/* The day so far and VWAP chop on their own line, so the price readout above keeps its width (owner, 21 Dec 2026). */}
-          {((active && dayLine && dayLine.pl != null) || vwapX != null) && <div className={`flex items-center ${phone ? 'gap-1.5' : 'gap-3'}`}>
-            {active && dayLine && dayLine.pl != null && (
-              <span title={`Today: ${[dayLine.ts != null ? `TradeStation ${money(dayLine.ts)}` : '', dayLine.wb != null ? `Webull ${money(dayLine.wb)}` : ''].filter(Boolean).join(' · ')}${dayLine.buys != null ? ` · ${dayLine.buys} buys filled (TradeStation)` : ''}`}
-                className="pointer-events-auto font-medium" style={{ color: dayLine.pl >= 0 ? 'var(--up)' : 'var(--down)' }}>
-                Day {money(dayLine.pl)}{dayLine.buys != null ? <span className="text-[var(--muted)]"> · {dayLine.buys} buy{dayLine.buys === 1 ? '' : 's'}</span> : null}
-              </span>
-            )}
-            {vwapX != null && (
-              <span title={`Today's 3-minute closes crossed VWAP ${vwapX} time${vwapX === 1 ? '' : 's'}. ${VWAP_CHOP_AT}+ = VWAP chop, the days your overtrading lost (one week of trades; untested beyond it).`}
-                className={`pointer-events-auto rounded px-1 font-medium ${vwapX >= VWAP_CHOP_AT ? 'bg-[var(--warn)] text-black' : 'text-[var(--muted)]'}`}>
-                VWAP ×{vwapX}{vwapX >= VWAP_CHOP_AT ? ' chop' : ''}
-              </span>
-            )}
-          </div>}
           {compares.length > 0 && (
             <div className="flex items-center gap-3">
               {compares.map((cs, i) => (
