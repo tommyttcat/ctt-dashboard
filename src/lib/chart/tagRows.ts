@@ -5,9 +5,10 @@ export interface TagRow { y: number; parts: { text: string; color: string }[] }
 
 /** One level's name: what it is to price now, then its timeframe (owner, 22 Dec 2026: "● SUP · ● BD · ● RD ✕ · 5 RD ✕" was "way too
     wide"). Under the price = SUP, over it = RES, the same rule as its colour, so a broken RD reads SUP. */
-export const levelName = (price: number, last: number, tfs: string[]) => `${price <= last ? 'SUP' : 'RES'} ${tfs.map(t => (/^\d+$/.test(t) ? `${t}m` : t)).join(' ')}`;
-const mins = (t: string) => (/^\d+m$/.test(t) ? parseInt(t) : /h$/i.test(t) ? parseInt(t) * 60 : t === 'D' ? 1e4 : t === 'W' ? 1e5 : 1e6);
-/** Names on one row as one: "SUP" + "SUP 3m" + "SUP 3m 5m" → "SUP 3m 5m". Shortest timeframe first, at most three, then "+n". The first
+export const levelName = (price: number, last: number, tfs: string[]) => `${price <= last ? 'SUP' : 'RES'} ${tfs.join(' ')}`;
+const mins = (t: string) => (/^\d+$/.test(t) ? parseInt(t) : /h$/i.test(t) ? parseInt(t) * 60 : t === 'D' ? 1e4 : t === 'W' ? 1e5 : 1e6);
+/** Names on one row as one, a dot and the timeframes (owner, 22 Dec 2026: "I want the dots and it should be (dot) 3/ 5"):
+    "SUP" + "SUP 3" + "SUP 3 5" → "● 3/5"; the colour says which side. A zone with no timeframe on its row keeps its word, "● SUP". Shortest timeframe first, at most three, then "+n". The first
     name of a side sets its colour; anything that isn't SUP / RES is kept as it is. */
 export function joinNames(parts: TagRow['parts']): TagRow['parts'] {
   const out: { text: string; color: string; tfs?: Set<string> }[] = [];
@@ -20,7 +21,7 @@ export function joinNames(parts: TagRow['parts']): TagRow['parts'] {
   }
   return out.map(o => {
     const l = [...(o.tfs ?? [])].sort((a, b) => mins(a) - mins(b));
-    return { text: [o.text, ...l.slice(0, 3), ...(l.length > 3 ? [`+${l.length - 3}`] : [])].join(' '), color: o.color };
+    return { text: !o.tfs ? o.text : `● ${l.length ? l.slice(0, 3).join('/') : o.text}${l.length > 3 ? ` +${l.length - 3}` : ''}`, color: o.color };
   });
 }
 
