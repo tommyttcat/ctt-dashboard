@@ -85,8 +85,6 @@ export const fixtureBars = (s: string, t: Tf): Bar[] =>
 const fade = (c: string, k: number) => c.replace(/rgba\(([^)]+),\s*([\d.]+)\)/, (_, rgb, al) => `rgba(${rgb},${Math.round(Number(al) * k * 100) / 100})`);
 /** Every level line is drawn in the ATR line's small dash (owner, 1 Dec 2026). */
 const SMALL_DASH = [2, 3];
-/** BDRD levels: short dashes, not dots (owner, 22 Dec 2026: "make the BDRD lines small dashed vs dots"). */
-const BDRD_DASH = [3, 3];   // was [5, 3]: "make the dashed line for BDRD smaller"
 const LINE_FADE = 0.65;
 /** Crypto symbols (Coinbase feed, lib/chart/feed isCrypto). */
 const CRYPTO = /^(BTC|ETH|SOL|XRP|DOGE|LTC|AVAX|LINK|ADA)USD$/;
@@ -1051,7 +1049,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     alertLines.current = [];
     chart.timeScale().applyOptions({ timeVisible: !isDaily, secondsVisible: false });
 
-    const axisLabels: { price: number; color: string; title: string; col?: 0 | 1; zone?: boolean; lead?: { color: string; from: number; dash: number[] } }[] = [];   // level names, drawn right of the last bar
+    const axisLabels: { price: number; color: string; title: string; col?: 0 | 1; zone?: boolean }[] = [];   // level names, drawn right of the last bar
     const dayExt: { price: number; color: string; title: string }[] = [];   // HOD / LOD: full-width lines with their own price tag
     const T = (ms: number) => toChartTime(ms, isDaily);
     // `view` is empty until bars for this ticker and timeframe arrive, and strictly ordered.
@@ -1305,8 +1303,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         marks.push({ time: t as UTCTimestamp, position: d.kind === 'BD' ? 'belowBar' : 'aboveBar', shape: 'circle', color: d.kind === 'BD' ? (look.bd ? BD : 'rgba(96,165,250,0.75)') : look.rd ? RD : 'rgba(248,113,113,0.75)', size: 0.4 });
         addMarkTip(t, d.tip);
       }
-      /* Live levels only, one weight, each running to its name (owner, 22 Dec 2026: "the BDRD lines look sloppy theres a green line with
-         no label"): a level price has finished with is gone, its dot stays. */
+      // Live levels only: an ended one was a line with no name (owner, 22 Dec 2026: "theres a green line with no label"). Its dot stays.
       for (const l of bdrdOut.levels) {
         if (!l.visible || !l.active) continue;
         const t1 = Math.max(firstT, T(l.fromT)), t2 = l.toT != null ? Math.min(lastT, T(l.toT)) : lastT;
@@ -1316,14 +1313,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         const px = shown[shown.length - 1].c;
         const through = l.active ? (l.kind === 'RD' ? px > l.price : px < l.price) : l.broken;
         const flip = through ? (l.kind === 'RD' ? 'rgba(34,197,94,0.9)' : 'rgba(239,68,68,0.9)') : null;
-        const part = l.kind === 'BD' ? 'bd' : 'rd', base = l.kind === 'BD' ? 'rgba(43,91,249,0.9)' : 'rgba(239,68,68,0.9)', col = flip ?? lk(part, base), lineCol = flip ? fade(flip, LINE_FADE) : lineOf(part, base);
-        topShapes.push({ kind: 'seg', t1, p1: l.price, t2, p2: l.price, color: lineCol, width: 1, dash: BDRD_DASH });
-        axisLabels.push({ price: l.price, color: col, title: l.label === '' ? '' : levelName(l.price, px, l.group ?? [l.tf]), col: 1, lead: { color: lineCol, from: t1, dash: BDRD_DASH } });
+        const part = l.kind === 'BD' ? 'bd' : 'rd', base = l.kind === 'BD' ? 'rgba(43,91,249,0.9)' : 'rgba(239,68,68,0.9)', col = flip ?? lk(part, base);
+        topShapes.push({ kind: 'seg', t1, p1: l.price, t2, p2: l.price, color: flip ? fade(flip, LINE_FADE) : lineOf(part, base), width: l.active ? 1.5 : 1, dash: SMALL_DASH });
+        if (l.active) axisLabels.push({ price: l.price, color: col, title: l.label === '' ? '' : levelName(l.price, px, l.group ?? [l.tf]), col: 1 });
       }
       const g = bdrdOut.glb;
       if (g?.visible) {
-        topShapes.push({ kind: 'seg', t1: Math.max(firstT, T(g.fromT)), p1: g.price, t2: lastT, p2: g.price, color: lk('glb', 'rgba(34,197,94,0.85)'), width: 1, dash: BDRD_DASH });
-        axisLabels.push({ price: g.price, color: lk('glb', 'rgba(34,197,94,0.85)'), title: g.label || 'GLB', col: 1, lead: { color: lk('glb', 'rgba(34,197,94,0.85)'), from: Math.max(firstT, T(g.fromT)), dash: BDRD_DASH } });
+        topShapes.push({ kind: 'seg', t1: Math.max(firstT, T(g.fromT)), p1: g.price, t2: lastT, p2: g.price, color: lk('glb', 'rgba(34,197,94,0.85)'), width: 1, dash: SMALL_DASH });
+        axisLabels.push({ price: g.price, color: lk('glb', 'rgba(34,197,94,0.85)'), title: g.label || 'GLB', col: 1 });
       }
       /* The strongest support and resistance (the right panel's BDRD summary), marked on the chart
          as a shaded band with edge lines across the whole view (owner, 30 Nov 2026). A one-level
@@ -1349,14 +1346,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       ];
       for (const [z, rgb, name] of bands) {
         if (!z) continue;
-        /* One line, no fill (owner, 22 Dec 2026: "ditch the background color for support / resistance", then no lines without a label): the
-           edge nearest price, with the zone's timeframes; a thin zone's middle. */
+        /* Edges only, no fill (owner, 22 Dec 2026: "ditch the background color for support / resistance except for opening range"). The name sits on
+           the edge nearest price, with the zone's timeframes ("shouldnt there be a line?"); a thin zone is one line, not two a hair apart. */
         const thin = z.hi - z.lo < lastPx * 0.0012, near = thin ? (z.hi + z.lo) / 2 : name === 'SUP' ? z.hi : z.lo;
-        const zCol = restyle(`rgba(${rgb},0.45)`, look[name === 'RES' ? 'zR' : 'zS']?.c ? { c: look[name === 'RES' ? 'zR' : 'zS'].c } : undefined);
-        // On a level's own price the zone's solid line replaces the dashed one, not both.
-        for (let i = topShapes.length - 1; i >= 0; i--) { const x = topShapes[i]; if (x.kind === 'seg' && x.dash === BDRD_DASH && x.p1.toFixed(2) === near.toFixed(2)) topShapes.splice(i, 1); }
-        topShapes.push({ kind: 'seg', t1: firstT, p1: near, t2: lastT, p2: near, color: zCol, width: 1 });
-        axisLabels.push({ price: near, color: `rgba(${rgb},0.95)`, title: zoneName(name, z.tfs), col: 1, zone: true, lead: { color: zCol, from: firstT, dash: [] } });
+        for (const p of thin ? [near] : [z.hi, z.lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: restyle(`rgba(${rgb},${p === near ? 0.4 : 0.22})`, look[name === 'RES' ? 'zR' : 'zS']?.c ? { c: look[name === 'RES' ? 'zR' : 'zS'].c } : undefined), width: 1 });
+        axisLabels.push({ price: near, color: `rgba(${rgb},0.95)`, title: zoneName(name, z.tfs), col: 1, zone: true });
       }
     }
 
@@ -1402,12 +1396,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
        (owner, 30 Nov 2026: a tag per level made a wall down the axis). Same price → one name. */
     if (axisLabels.length && shown.length) {
       // Two columns (owner, 2 Dec 2026): the day's levels on the left, BDRD on the right. One name per price in each.
-      const merged = new Map<string, { p: number; text: string; color: string; col: 0 | 1; lead?: (typeof axisLabels)[number]['lead'] }>();
+      const merged = new Map<string, { p: number; text: string; color: string; col: 0 | 1 }>();
       for (const a of axisLabels) {
         const k = `${a.col ?? 0}|${a.price.toFixed(2)}`, m = merged.get(k);
         // A Support / Resistance zone leads its tag and sets the colour: red resistance, blue support.
-        if (m) { if (a.zone) { m.text = `${a.title} · ${m.text}`; m.color = a.color; m.lead = a.lead; } else m.text = `${m.text} · ${a.title}`; }
-        else merged.set(k, { p: a.price, text: a.title, color: a.color, col: a.col ?? 0, lead: a.lead });
+        if (m) { if (a.zone) { m.text = `${a.title} · ${m.text}`; m.color = a.color; } else m.text = `${m.text} · ${a.title}`; }
+        else merged.set(k, { p: a.price, text: a.title, color: a.color, col: a.col ?? 0 });
       }
       /* Every level NAME is quiet text right of the last bar. The two nearest levels each way (30 Nov 2026: "two
          levels up and down") keep their PRICE on the axis, in their tint, with no name box there (owner, 1 Dec 2026:
