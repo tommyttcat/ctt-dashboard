@@ -146,6 +146,43 @@ export function breakEvenStep(had: number, next: number, avg: number | null | un
   return s * (be - had) > 0.004 && s * (next - be) > 0.004 ? be : null;
 }
 
+/** The first stop is never wide (owner, 22 Dec 2026: "initial stop is too wide … should be under that range"; SOXS 3m 11:14 ET,
+ *  bought 38.86: 37.63, halfway into the pre-market range, when the pullback just before it bottomed at 38.465). When the stop
+ *  the rules pick is further away than the last pullback's low, it goes just under that low instead (pullbackEdge). No such
+ *  pullback → at most FIRST_MAX of the chart's own candles (14-bar ATR) from the price. A nearer stop is left alone.
+ *  Replayed on the owner's own 497 trades, 3-22 Dec: the widest tenth went from 3.4% away to 2.0%, stopped out a little more often
+ *  (34% vs 32%), and the result per trade was no worse (not proven better). */
+export const FIRST_MAX = 1.25, PULL_MIN = 0.5, PULL_MAX = 2;
+/** The newest pullback low of today (high for a short) in the last 12 finished candles: no higher than the two candles before it,
+ *  under both finished candles after it, and not undercut since, the forming candle included. With its stop PULL_MIN to PULL_MAX
+ *  candles from the price. */
+export function pullbackEdge(view: Bar[], atrC: number | null, side: StopSide, last: number): number | null {
+  if (!(atrC != null && atrC > 0) || !(last > 0) || view.length < 6) return null;
+  const s = side === 'long' ? 1 : -1, day = etClock(view[view.length - 1].t).date, at = (i: number) => s * (side === 'long' ? view[i].l : view[i].h);
+  const end = view.length - 2;   // the last finished candle
+  let since = at(view.length - 1);
+  for (let j = end; j > end - 12 && j >= 2 && etClock(view[j - 2].t).date === day; j--) {
+    const p = at(j);
+    if (end - j >= 2 && p < since && p <= at(j - 1) && p <= at(j - 2)) {
+      const dist = s * last - p + Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01);
+      if (dist >= PULL_MIN * atrC && dist <= PULL_MAX * atrC) return s * p;
+    }
+    since = Math.min(since, p);
+  }
+  return null;
+}
+export function capFirst<T extends SmartStop>(r: T, last: number, atrC: number | null | undefined, pull?: number | null): T {
+  if (!(atrC != null && atrC > 0) || !(last > 0)) return r;
+  const long = r.side === 'long', s = long ? 1 : -1, far = FIRST_MAX * atrC;
+  if (pull == null && s * (last - r.stop) <= far) return r;
+  const raw = pull != null ? pull - s * Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01) : last - s * far;
+  const stop = dodgeRound(stopTick(raw, s), r.side), dist = s * (last - stop);
+  // Only ever nearer than the rules' own stop.
+  if (!(stop > 0) || dist < last * 0.001 || s * (stop - r.stop) <= 0.004) return r;
+  const names = pull != null ? [`the last pullback ${long ? 'low' : 'high'}`] : [`${FIRST_MAX} candles, nearer than ${r.names.join(' + ')}`];
+  return { ...r, stop, names, zone: [stop, stop], dist, pct: (dist / last) * 100, atrs: r.dist > 0 ? r.atrs * (dist / r.dist) : 0, past: 0 };
+}
+
 /** ⇧P's whole choice, shared by the big chart and the phone's Stop button (owner, 9 Dec 2026: "something to set fast stops").
  *  No stop working yet → the first stop by the kind of trade (`typed`), else the rules. A stop working → the candle walk, then
  *  break-even when it lies between. `where` is the price and its reason, as the flash and the confirm sheet say it. */
@@ -153,7 +190,7 @@ export type StopPlan =
   | { ok: true; r: SmartStop; kind: string | null; be: number | null; where: string }
   | { ok: false; why: string; already?: boolean };
 export function planSmartStop(x: {
-  smart: { long: SmartResult; short: SmartResult; steps: Record<StopSide, { n: number; stop: number }[]>; typed?: (side: StopSide, entry: number) => (SmartStop & { kind: string }) | null };
+  smart: { long: SmartResult; short: SmartResult; steps: Record<StopSide, { n: number; stop: number }[]>; atrC?: number | null; pull?: Record<StopSide, number | null>; typed?: (side: StopSide, entry: number) => (SmartStop & { kind: string }) | null };
   side: StopSide; last: number; avg: number | null | undefined; had: number | null;
 }): StopPlan {
   const { smart, side, last, avg, had } = x;
@@ -178,6 +215,7 @@ export function planSmartStop(x: {
   if (had == null) {
     const typed = smart.typed?.(side, avg && avg > 0 ? avg : last);
     if (typed) { r = typed; kind = typed.kind; }
+    if (r.ok) r = capFirst(r, last, smart.atrC, smart.pull?.[side]);
   }
   const be = had != null && r.ok ? breakEvenStep(had, r.stop, avg, side) : null;
   if (be != null) r = { ok: true, side, stop: be, names: ['break-even'], zone: [be, be], dist: Math.abs(last - be), pct: (Math.abs(last - be) / last) * 100, atrs: 0, past: 0 };
@@ -297,14 +335,14 @@ export function collectLevels(side: StopSide, x: {
 }
 
 /** Both sides for a chart. The daily ATR uses finished days only. */
-export function smartStops(x: { view: Bar[]; daily: Bar[]; kind: keyof typeof STOP_RANGE; today: DayLevels | null | undefined; bdrd: { p: number; tf: string; w: number }[]; last: number | null }): { long: SmartResult; short: SmartResult; steps: Record<StopSide, { n: number; stop: number }[]> } {
+export function smartStops(x: { view: Bar[]; daily: Bar[]; kind: keyof typeof STOP_RANGE; today: DayLevels | null | undefined; bdrd: { p: number; tf: string; w: number }[]; last: number | null }): { long: SmartResult; short: SmartResult; steps: Record<StopSide, { n: number; stop: number }[]>; atrC: number | null; pull: Record<StopSide, number | null> } {
   const done = x.daily.slice(0, -1);
   const end = (a: (number | null)[]) => (a.length ? a[a.length - 1] : null);
   const atrD = done.length >= 20 ? end(atrOf(done, 14)) : null, atrC = x.view.length >= 20 ? end(atrOf(x.view, 14)) : null;
   const m = x.view.length && x.kind === 'intraday' ? etClock(x.view[x.view.length - 1].t).mins : 720, early = m < 600 || m >= 960;
   const of = (side: StopSide) => smartStop({ side, range: x.kind === 'intraday' ? tightRange(x.view, atrC, side, x.last ?? 0) : null, recent: x.kind === 'intraday' ? recentEdge(x.view, atrC, side, x.last ?? 0) : null, last: x.last ?? 0, atrD, atrC, kind: x.kind, early, levels: collectLevels(side, { view: x.view, daily: done, intraday: x.kind === 'intraday', today: x.today, bdrd: x.bdrd }) });
   const steps = (side: StopSide) => (x.kind === 'intraday' ? withForming(candleStops(x.view.slice(0, -1), atrC, side, x.last ?? 0), x.view[x.view.length - 1], atrC, side, x.last ?? 0) : []);
-  return { long: of('long'), short: of('short'), steps: { long: steps('long'), short: steps('short') } };
+  return { long: of('long'), short: of('short'), steps: { long: steps('long'), short: steps('short') }, atrC: x.kind === 'intraday' ? atrC : null, pull: x.kind === 'intraday' ? { long: pullbackEdge(x.view, atrC, 'long', x.last ?? 0), short: pullbackEdge(x.view, atrC, 'short', x.last ?? 0) } : { long: null, short: null } };
 }
 
 /** Both accounts (owner, 15 Dec 2026: "if theres a stop set on one account and not the other, when the new one is set should

@@ -134,3 +134,52 @@ console.log('smart stop: ok');
   assert.ok(r.ok && r.stop < 35.72 && r.names.includes('PDH'), JSON.stringify(r));
   console.log('smart stop key levels: ok', r.ok && r.stop, r.ok && r.names.join(' + '));
 }
+
+// ---- 22 Dec 2026: the first stop is at most FIRST_MAX candles away ("initial stop is too wide") ----
+{
+  const { planSmartStop, capFirst, FIRST_MAX } = await import('../src/lib/chart/smartStop.ts');
+  const mk = (side: 'long' | 'short', last: number, stop: number) => ({ ok: true as const, side, stop, names: ['halfway into the opening range'], zone: [stop, stop] as [number, number], dist: Math.abs(last - stop), pct: (Math.abs(last - stop) / last) * 100, atrs: 0.3, past: 0 });
+  const plan = (side: 'long' | 'short', last: number, stop: number, atrC: number | null, had: number | null = null, steps: { n: number; stop: number }[] = []) =>
+    planSmartStop({ smart: { long: mk('long', last, stop), short: mk('short', last, stop), steps: { long: steps, short: steps }, atrC, typed: () => ({ ...mk(side, last, stop), kind: 'break' }) }, side, last, avg: last, had });
+  let p = plan('long', 44, 42.5, 0.4);
+  assert.ok(p.ok && p.r.stop === 43.48 && p.kind === 'break' && /1\.25 candles/.test(p.where), JSON.stringify(p));   // 44 − 0.50, off the round price
+  p = plan('short', 44, 45.5, 0.4);
+  assert.ok(p.ok && p.r.stop === 44.52, JSON.stringify(p));
+  p = plan('long', 44, 43.73, 0.4); assert.ok(p.ok && p.r.stop === 43.73 && /halfway/.test(p.r.names[0]), 'a nearer level is kept');
+  p = plan('long', 44, 42.5, null); assert.ok(p.ok && p.r.stop === 42.5, 'daily and weekly charts are not capped');
+  p = plan('long', 44, 42.5, 0.4, 42.6, [{ n: 2, stop: 42.93 }]); assert.ok(p.ok && p.r.stop === 42.93, 'a working stop still walks by candles');
+  // Never wider than before, never on the wrong side, never on a nickel or dime, any price.
+  for (let i = 0; i < 4000; i++) {
+    const side = i % 2 ? 'long' as const : 'short' as const, sg = side === 'long' ? 1 : -1, last = Math.round((0.6 + (i % 400) * 0.37) * 100) / 100;
+    const wide = Math.round((last - sg * last * (0.005 + (i % 17) / 300)) * 100) / 100, atrC = last * (0.001 + (i % 13) / 500), was = mk(side, last, wide);
+    if (sg * (last - wide) <= 0) continue;
+    const c = capFirst(was, last, atrC);
+    assert.ok(sg * (last - c.stop) > 0 && sg * (c.stop - wide) >= -1e-9, `${side} ${last} ${wide} ${c.stop}`);
+    if (c.stop !== wide) assert.ok(Math.round(c.stop * 100) % 5 !== 0 && sg * (last - c.stop) <= FIRST_MAX * atrC + 0.05, `${side} ${last} ${c.stop}`);
+  }
+  console.log('smart stop first cap: ok');
+}
+
+// ---- 22 Dec 2026: "should be under that range" — SOXS 3-minute, 11:14 ET, bought 38.86; the owner drew it just under 38.465 ----
+{
+  const { smartStops, planSmartStop, pullbackEdge } = await import('../src/lib/chart/smartStop.ts');
+  const t1 = Date.parse('2026-12-22T14:30:00Z');   // 9:30 ET; h/l/c as the feeds had them, 11:00 on from Webull's 1-minute bars
+  const rows = [[37.95, 39.04, 37.94, 38.51], [38.51, 38.87, 38.44, 38.49], [38.48, 38.51, 37.81, 38.23], [38.23, 38.59, 38.17, 38.55], [38.54, 38.83, 38.4, 38.53], [38.53, 38.77, 38.37, 38.67], [38.67, 38.97, 38.62, 38.9], [38.89, 39.07, 38.42, 39], [39, 39.3, 38.91, 38.94], [38.94, 38.99, 38.7, 38.89], [38.89, 39.29, 38.86, 39.16], [39.16, 39.41, 39.13, 39.32], [39.33, 39.44, 39.09, 39.41], [39.41, 39.42, 39.17, 39.19], [39.17, 39.56, 39.09, 39.31], [39.31, 39.32, 38.86, 38.87], [38.88, 38.97, 38.76, 38.83], [38.83, 38.86, 38.4, 38.66], [38.65, 38.87, 38.55, 38.61], [38.61, 38.7, 38.44, 38.56], [38.59, 38.75, 38.52, 38.56], [38.56, 38.9, 38.52, 38.87], [38.87, 38.93, 38.67, 38.68], [38.68, 38.86, 38.59, 38.71], [38.71, 38.77, 38.67, 38.7], [38.7, 38.78, 38.31, 38.35], [38.34, 38.35, 38.15, 38.34], [38.35, 38.67, 38.32, 38.52], [38.54, 38.84, 38.52, 38.78], [38.79, 38.9, 38.74, 38.82], [38.8, 38.86, 38.51, 38.62], [38.63, 38.67, 38.465, 38.57], [38.6, 38.8, 38.57, 38.76], [38.76, 38.87, 38.74, 38.84], [38.84, 38.89, 38.77, 38.86]];
+  const view = rows.map(([o, h, l, c], i) => ({ t: t1 + i * 180_000, o, h, l, c, v: 1000 }));
+  const daily = Array.from({ length: 40 }, (_, i) => ({ t: t1 - (40 - i) * 86_400_000, o: 38, h: 42, l: 34, c: 38, v: 1 }));
+  const sm = smartStops({ view, daily, kind: 'intraday', today: null, bdrd: [], last: 38.86 });
+  const typed = () => ({ ok: true as const, side: 'long' as const, stop: 37.63, names: ['halfway into the pre-market range'], zone: [37.6, 37.7] as [number, number], dist: 1.23, pct: 3.17, atrs: 0.14, past: 0, kind: 'break' });
+  const p = planSmartStop({ smart: { ...sm, typed }, side: 'long', last: 38.86, avg: 38.86, had: null });
+  assert.equal(sm.pull.long, 38.465);
+  assert.ok(p.ok && p.r.stop === 38.43 && /pullback low/.test(p.where), JSON.stringify(p));
+  // Undercut by the forming candle: that low is gone, so the candle cap decides.
+  const cut = [...view.slice(0, -1), { ...view[view.length - 1], l: 38.4 }];
+  assert.notEqual(pullbackEdge(cut, sm.atrC, 'long', 38.86), 38.465);
+  // Upside down, a short gets the mirror image.
+  const flip = view.map(b => ({ ...b, o: 80 - b.o, c: 80 - b.c, h: 80 - b.l, l: 80 - b.h }));
+  assert.ok(Math.abs(pullbackEdge(flip, sm.atrC, 'short', 80 - 38.86)! - (80 - 38.465)) < 1e-9);
+  // The rules' own stop is kept when it is nearer.
+  const near = planSmartStop({ smart: { ...sm, typed: () => ({ ...typed(), stop: 38.63, dist: 0.23 }) }, side: 'long', last: 38.86, avg: 38.86, had: null });
+  assert.ok(near.ok && near.r.stop === 38.63, JSON.stringify(near));
+  console.log('smart stop pullback low: ok', p.ok && p.where, 'candle', sm.atrC?.toFixed(2));
+}
