@@ -20,12 +20,17 @@ export async function GET(req: NextRequest) {
   if (!tsConfigured()) return new Response('not TradeStation', { status: 404 });
   const s = (req.nextUrl.searchParams.get('s') || '').trim().toUpperCase();
   if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(s)) return new Response('ticker looks wrong', { status: 400 });
-  const ctl = new AbortController();
+  const ctl = new AbortController();   // needs supportsCancellation in vercel.json: without it a left chart's stream ran on to LIFE_MS and used up TradeStation's quota (22 Dec 2026)
   req.signal.addEventListener('abort', () => ctl.abort());
   const life = setTimeout(() => ctl.abort(), LIFE_MS);
   let up: Response;
   try { up = await openStream(`/marketdata/stream/marketdepth/aggregates/${encodeURIComponent(s.replace('-', '.'))}?maxlevels=100`, ctl.signal); }
-  catch (e) { clearTimeout(life); const why = (e as Error).message.slice(0, 200); console.warn('[ts/book]', s, why); return new Response(why, { status: 502, headers: { 'Cache-Control': 'no-store' } }); }
+  catch (e) { clearTimeout(life); const why = (e as Error).message.slice(0, 200); console.warn('[ts/book]', s, why);
+    // Told to the browser as an event (it can't read a failed stream's status): `none` = this ticker isn't in the data plan, `busy` = too many streams.
+    const kind = /not entitled/i.test(why) ? 'none' : / 429:/.test(why) ? 'busy' : null;
+    if (kind) return new Response(`event: refused\ndata: ${kind}\n\n`, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform' } });
+    return new Response(why, { status: 502, headers: { 'Cache-Control': 'no-store' } });
+  }
   const enc = new TextEncoder(), dec = new TextDecoder(), objs = new JsonObjects();
   const body = new ReadableStream<Uint8Array>({
     async start(c) {

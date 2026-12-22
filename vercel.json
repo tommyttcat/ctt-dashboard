@@ -1,4 +1,7 @@
 {
+  "functions": {
+    "src/app/api/admin/broker/depth/stream/route.ts": { "supportsCancellation": true }
+  },
   "git": { "deploymentEnabled": { "dev": false } },
   "crons": [
     {

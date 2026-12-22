@@ -4,7 +4,7 @@ import { mock } from 'node:test';
 mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: Date.parse('2026-12-22T17:00:00Z') });   // noon ET, a Tuesday
 const made: FakeES[] = [];
 class FakeES { readyState = 1; onmessage: ((e: { data: string }) => void) | null = null; onerror: (() => void) | null = null; url: string;
-  constructor(u: string) { this.url = u; made.push(this); } addEventListener() {} close() { this.readyState = 2; } }
+  constructor(u: string) { this.url = u; made.push(this); } on: Record<string, (e: { data: string }) => void> = {}; addEventListener(k: string, f: (e: { data: string }) => void) { this.on[k] = f; } close() { this.readyState = 2; } }
 const doc = { hidden: false, addEventListener() {}, removeEventListener() {} };
 Object.assign(globalThis, { EventSource: FakeES, document: doc });
 const { subscribeBook, MAX } = await import('../src/lib/chart/bookFeed');
@@ -32,5 +32,8 @@ const n = made.length, s = made.find(e => e.readyState !== 2)!; s.readyState = 2
 pass(55_000); assert.equal(made.length, n); pass(10_000); assert.equal(made.length, n + 1);   // refused: a minute
 doc.hidden = true; pass(1000); assert.equal(live(), '');
 doc.hidden = false; pass(1000); assert.equal(live(), 'SOXS');
+const refuse = (why: string) => made.find(e => e.readyState !== 2)!.on.refused({ data: why }), m = made.length;
+refuse('busy'); pass(14_000); assert.equal(live(), ''); pass(2000); assert.equal(live(), 'SOXS');        // too many streams: 15 seconds
+refuse('none'); pass(300_000); assert.deepEqual([made.length, live()], [m + 1, '']);                       // not in the plan: not again
 u2(); pass(5000); assert.equal(live(), '');
 console.log('bookFeed ok');
