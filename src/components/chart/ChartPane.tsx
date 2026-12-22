@@ -2344,7 +2344,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         </div>
       )}
       <div className="relative flex-1 min-h-0">
-        {/* The biggest resting orders near price, live (owner, 22 Dec 2026). Selected chart only: one stream per window. */}
+        {/* Support / resistance from the waiting orders, live (owner, 22 Dec 2026). Selected chart only: one stream per window. */}
         {active && toggles.book !== false && intraday(tf) && !CRYPTO.test(sym) && <BookLines series={candleRef} sym={sym} light={light} sample={fixture ? last?.c ?? null : null} />}
         {/* VWAP chop, lower right of the price pane (owner, 21 Dec 2026: "move it to lower right"; Day P&L / buys removed the same day).
             Green = the last 10 3m closes all above VWAP (holding above), red = all below, amber = 4+ crosses today, else grey. */}

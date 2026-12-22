@@ -1,13 +1,16 @@
-/* lib/chart/book.ts — which resting orders are worth a line on the chart (owner, 22 Dec 2026: "I want this data levels in TD", then
- * "add what you can"). Pure. TradeStation's plan sent ~9 prices a side for SOXL, not the full book, so these are the biggest orders
- * NEAR price, never "the" walls. With the full-depth packages the same rules see further. The cut-offs are mine, untested as a signal. */
+/* lib/chart/book.ts — support and resistance from the orders waiting in the book (owner, 22 Dec 2026: "I want this data levels in TD",
+ * "add what you can", "I want to see support and resistance orders", then a picture of Atlas's 10-cent steps with "yellow and red line").
+ * Pure. Shares are added up in steps (10 cents at $37); below price = support, above = resistance; red = the biggest, yellow = the rest.
+ * TradeStation's plan sends ~9 prices a side (~0.7%), not the full book, so a big step price moves away from is REMEMBERED, marked
+ * "earlier", until price comes back and it is gone, or trades through it. The cut-offs are mine, untested as a signal. */
 
 export type Level = [price: number, size: number];
 export interface Book { b: Level[]; a: Level[] }
-export interface Wall { side: 'b' | 'a'; price: number; size: number }
+export interface Wall { key: string; side: 'b' | 'a'; price: number; size: number; top: boolean; earlier: boolean }
+/** A step worth remembering: where its line sits and how many shares it had. */
+export interface Kept { side: 'b' | 'a'; i: number; step: number; price: number; size: number }
 
-export const BOOK = { perSide: 2, minShares: 1000, times: 3, holdMs: 3000, staleMs: 20_000 };   // 3× the side's middle size, there for 3 s
-const STAY = 0.6;   // once drawn, a line stays until it falls under 60% of the bar it had to clear (stops flicker)
+export const BOOK = { perSide: 2, minShares: 500, keepShares: 2000, holdMs: 3000, keepMs: 15_000, staleMs: 20_000, nearPct: 0.1, maxKept: 12 };
 
 const n = (v: unknown) => { const x = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN; return Number.isFinite(x) && x > 0 ? x : null; };
 
@@ -18,27 +21,61 @@ export function slimBook(o: Record<string, unknown>): Book | null {
   return { b: side(o.Bids), a: side(o.Asks) };
 }
 
-/** Remembers how long each big order has been there. Feed it every book; it answers the lines to draw. */
+/** The size of a step: about 0.2-0.5% of price, a round number (10 cents at $37). */
+export function stepFor(price: number): number {
+  return [0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10].find(s => s >= price * 0.002) ?? 25;
+}
+
 export class WallWatch {
   private since = new Map<string, number>();
-  private shown = new Set<string>();
+  private kept = new Map<string, Kept>();
+  constructor(kept: Kept[] = []) { for (const k of kept) this.kept.set(`${k.side}${k.i}`, k); }
+  memory(): Kept[] { return [...this.kept.values()]; }
+  /** The feed paused: big orders must prove themselves again; the remembered ones stay. */
+  pause(): void { this.since.clear(); }
+
   next(book: Book, now: number): Wall[] {
+    if (!book.b.length || !book.a.length) return [];
+    const bid = Math.max(...book.b.map(r => r[0])), ask = Math.min(...book.a.map(r => r[0])), mid = (bid + ask) / 2, step = stepFor(mid);
+    for (const [k, v] of this.kept) if (v.step !== step) this.kept.delete(k);   // the steps changed size: old ones don't line up
     const out: Wall[] = [], live = new Set<string>();
     for (const side of ['b', 'a'] as const) {
-      const rows = book[side];
-      if (rows.length < 3) continue;   // too few prices to call one big
-      const sizes = rows.map(r => r[1]).sort((x, y) => x - y), mid = sizes[Math.floor((sizes.length - 1) / 2)];
-      const bar = Math.max(BOOK.minShares, mid * BOOK.times);
-      const big = rows.map(([price, size]) => ({ side, price, size, key: `${side}${price}` })).filter(r => r.size >= (this.shown.has(r.key) ? bar * STAY : bar));
-      for (const r of big) { live.add(r.key); if (!this.since.has(r.key)) this.since.set(r.key, now); }
-      out.push(...big.filter(r => now - this.since.get(r.key)! >= BOOK.holdMs).sort((x, y) => y.size - x.size).slice(0, BOOK.perSide).map(({ side, price, size }) => ({ side, price, size })));
+      const rows = book[side], far = side === 'b' ? Math.min(...rows.map(r => r[0])) : Math.max(...rows.map(r => r[0]));
+      const now_ = new Map<string, { i: number; size: number; price: number; best: number }>();
+      for (const [price, size] of rows) {
+        if (Math.abs(price - mid) < mid * BOOK.nearPct / 100) continue;   // the quote itself, not a level
+        const i = Math.floor(price / step + 1e-6), key = `${side}${i}`, x = now_.get(key) ?? { i, size: 0, price, best: 0 };
+        x.size += size; if (size > x.best) { x.best = size; x.price = price; }
+        now_.set(key, x);
+      }
+      for (const [key, v] of this.kept) {
+        if (v.side !== side) continue;
+        const lo = v.i * step, hi = lo + step, past = side === 'b' ? mid < lo : mid > hi;
+        const inView = side === 'b' ? far <= lo + 1e-6 : far >= hi - 0.011;   // the whole step is in the book: believe the book
+        const x = now_.get(key);
+        if (past || (inView && (x?.size ?? 0) < BOOK.keepShares * 0.5)) this.kept.delete(key);
+      }
+      const cand: Wall[] = [];
+      for (const [key, x] of now_) {
+        if (x.size < BOOK.minShares) continue;
+        live.add(key);
+        if (!this.since.has(key)) this.since.set(key, now);
+        const age = now - this.since.get(key)!, old = this.kept.get(key);
+        if (age >= BOOK.keepMs && x.size >= BOOK.keepShares && x.size >= (old?.size ?? 0) * 0.5) this.kept.set(key, { side, i: x.i, step, price: x.price, size: x.size });
+        if (age >= BOOK.holdMs) cand.push({ key, side, price: x.price, size: x.size, top: false, earlier: false });
+      }
+      for (const [key, v] of this.kept) if (v.side === side && !cand.some(c => c.key === key)) cand.push({ key, side, price: v.price, size: v.size, top: false, earlier: true });
+      cand.sort((x, y) => y.size - x.size);
+      out.push(...cand.filter((c, i) => i === 0 || (i < BOOK.perSide && c.size >= BOOK.keepShares)));   // always the biggest each side; more only when big
     }
     for (const k of this.since.keys()) if (!live.has(k)) this.since.delete(k);
-    this.shown = new Set(out.map(w => `${w.side}${w.price}`));
+    while (this.kept.size > BOOK.maxKept) this.kept.delete([...this.kept].sort((x, y) => x[1].size - y[1].size)[0][0]);
+    const big = out.reduce<Wall | null>((m, w) => (!m || w.size > m.size ? w : m), null);
+    if (big) big.top = true;
     return out;
   }
 }
 
 export const shares = (s: number) => (s >= 1e6 ? `${(s / 1e6).toFixed(1)}M` : s >= 1000 ? `${(s / 1000).toFixed(s >= 10_000 ? 0 : 1).replace(/\.0$/, '')}K` : String(s));
-export const wallTitle = (w: Wall) => `${w.side === 'b' ? 'Bids' : 'Asks'} ${shares(w.size)}`;
-export const wallWidth = (w: Wall): 1 | 2 | 3 => (w.size >= 25_000 ? 3 : w.size >= 5000 ? 2 : 1);
+export const wallTitle = (w: Wall) => `${w.side === 'b' ? 'Support' : 'Resistance'} ${shares(w.size)}${w.earlier ? ' earlier' : ''}`;
+export const wallWidth = (w: Wall): 1 | 2 | 3 => (w.size >= 25_000 ? 3 : w.top || w.size >= 5000 ? 2 : 1);

@@ -25,6 +25,9 @@ export type Shape =
   | { kind: 'profile'; bins: { lo: number; hi: number; vol: number; upVol: number }[]; poc: number | null; up: string; down: string; pocColor: string; frac?: number;
       /* Value area: rows outside it drawn fainter; VAH / VAL / POC as dashed lines across the whole chart, named at the left. */
       vah?: number | null; val?: number | null; lineColor?: string }
+  /* A level across the whole chart with small text at its LEFT end, nothing on the price scale (owner, 22 Dec 2026: "the right side is
+     too busy and the labels cover the price"). */
+  | { kind: 'level'; p: number; color: string; width: number; dash: number[]; text: string; textColor: string }
   /* A paper position / order, drawn like TradingView's (owner, 2 Dec 2026): a solid qty box joined to a dark box
      with the P&L or "Sell stop"; the line runs either side of the tag. */
   | { kind: 'trade'; id: string; p: number; color: string; line: string; dash: number[]; qty: string; text: string; textColor: string; fill: string; pos: boolean; hover?: boolean };
@@ -212,6 +215,14 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
               last = y;
             }
           }
+        } else if (s.kind === 'level') {
+          const y = Y(s.p);
+          if (y == null) continue;
+          ctx.strokeStyle = s.color; ctx.lineWidth = s.width; ctx.setLineDash(s.dash);
+          ctx.beginPath(); ctx.moveTo(0, Math.round(y) + (s.width % 2) / 2); ctx.lineTo(mediaSize.width, Math.round(y) + (s.width % 2) / 2); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.font = '10px -apple-system, BlinkMacSystemFont, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = s.textColor;
+          ctx.fillText(s.text, 6, y - s.width / 2 - 1);
         } else if (s.kind === 'glyph') {
           const x = X(s.t), y = Y(s.p);
           if (x == null || y == null) continue;
