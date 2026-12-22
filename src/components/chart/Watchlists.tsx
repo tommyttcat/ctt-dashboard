@@ -121,7 +121,7 @@ const isMover = (label: string) => MOVER_TABS.some(([k]) => k === label);
 const openKey = (label: string) => (isMover(label) ? 'Top Movers' : label);
 const rvolColor = (v: number | null) => (v == null ? 'var(--faint)' : v >= 2 ? 'var(--up)' : v >= 1.2 ? 'var(--text)' : 'var(--muted)');
 
-const fmt = (v: number) => (v >= 1000 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : v.toFixed(4));
+const fmt = (v: number) => (v >= 10_000 ? v.toFixed(0) : v >= 1000 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : v.toFixed(4));
 
 /** The dashboard's summary cards and the Scanners page's tables, rendered hidden with every card open so each publishes its list
  *  (lib/cardsBus). Mount once per page; costs what an open dashboard tab costs (CDN-cached). */
@@ -591,6 +591,8 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     if (k === 'price') return q?.price ?? null;
     if (k === 'chg') return dayChg(q);
     if (k === 'ext') return q?.ext?.pct ?? null;
+    /* Crypto volume arrives in dollars already (FMP; 22 Dec 2026: BTC 6.09B, and only 21M coins exist), so $Vol is it as sent and Vol is coins. */
+    if (CRYPTO_T.test(t) && (k === 'vol' || k === 'dvol')) return q?.vol != null && q.price ? (k === 'dvol' ? q.vol : q.vol / q.price) : null;
     if (k === 'vol') return q?.vol ?? null;
     if (k === 'dvol') return q?.vol != null && q.price ? q.vol * q.price : null;
     if (k === 'rvol') {
