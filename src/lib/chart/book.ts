@@ -10,7 +10,7 @@ export interface Wall { key: string; side: 'b' | 'a'; price: number; size: numbe
 /** A step worth remembering: where its line sits and how many shares it had. */
 export interface Kept { side: 'b' | 'a'; i: number; step: number; price: number; size: number }
 
-export const BOOK = { perSide: 2, minShares: 500, keepShares: 2000, holdMs: 3000, keepMs: 15_000, staleMs: 20_000, nearPct: 0.1, maxKept: 12 };
+export const BOOK = { minShares: 500, keepShares: 2000, holdMs: 3000, keepMs: 15_000, staleMs: 20_000, nearPct: 0.1, maxKept: 12 };
 
 const n = (v: unknown) => { const x = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN; return Number.isFinite(x) && x > 0 ? x : null; };
 
@@ -29,6 +29,7 @@ export function stepFor(price: number): number {
 export class WallWatch {
   private since = new Map<string, number>();
   private kept = new Map<string, Kept>();
+  private drawn = { b: '', a: '' };
   constructor(kept: Kept[] = []) { for (const k of kept) this.kept.set(`${k.side}${k.i}`, k); }
   memory(): Kept[] { return [...this.kept.values()]; }
   /** The feed paused: big orders must prove themselves again; the remembered ones stay. */
@@ -65,8 +66,12 @@ export class WallWatch {
         if (age >= BOOK.holdMs) cand.push({ key, side, price: x.price, size: x.size, earlier: false });
       }
       for (const [key, v] of this.kept) if (v.side === side && !cand.some(c => c.key === key)) cand.push({ key, side, price: v.price, size: v.size, earlier: true });
-      cand.sort((x, y) => y.size - x.size);
-      out.push(...cand.filter((c, i) => i === 0 || (i < BOOK.perSide && c.size >= BOOK.keepShares)));   // always the biggest each side; more only when big
+      /* One level a side (owner, 22 Dec 2026: "one level above and below so it lessens clutter"): the NEAREST big one, so it moves with price;
+         with none big, the biggest there is. The one already drawn counts as big down to half the size, so it doesn't jump about. */
+      const near = cand.filter(c => c.size >= (c.key === this.drawn[side] ? BOOK.keepShares / 2 : BOOK.keepShares)).sort((x, y) => Math.abs(x.price - mid) - Math.abs(y.price - mid));
+      const pick = near[0] ?? cand.sort((x, y) => y.size - x.size)[0];
+      this.drawn[side] = pick?.key ?? '';
+      if (pick) out.push(pick);
     }
     for (const k of this.since.keys()) if (!live.has(k)) this.since.delete(k);
     while (this.kept.size > BOOK.maxKept) this.kept.delete([...this.kept].sort((x, y) => x[1].size - y[1].size)[0][0]);
