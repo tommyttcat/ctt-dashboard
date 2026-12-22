@@ -203,7 +203,31 @@ console.log('smart stop: ok');
   const seen: number[] = []; let had = 38.3;
   for (let i = 0; i < 6; i++) { const q = plan(had, [b(38.5)]); if (!q.ok) break; assert.ok(q.r.stop > had); had = q.r.stop; seen.push(had); }
   assert.deepEqual(seen, [38.48, 38.63]);
-  const stuck = plan(38.58, [b(38.6)]); assert.ok(stuck.ok && stuck.r.stop === 38.63, 'an order in the way does not block the last step');
+  // "smart stops still skipping order levels" (owner, 22 Dec 2026): a stop behind a big order is not walked up in front of it.
+  const stuck = plan(38.58, [b(38.6)]); assert.ok(!stuck.ok && stuck.already && /38\.58 stays behind 31K buy orders at 38\.60/.test(stuck.why), JSON.stringify(stuck));
+  // SOXS, 12:54 MT: long from 37.98 / 37.97, stop 37.93, 34K buyers at 37.96, last about 38.05. It went to break-even, in front of them.
+  const soxs = (had: number, avg: number, last: number, walls: ReturnType<typeof b>[], steps: { n: number; stop: number }[]) => planSmartStop({ smart: { long: mk(37.83), short: mk(37.83), atrC: 0.15, walls: () => walls, steps: { long: steps, short: [] } }, side: 'long', last, avg, had });
+  for (const avg of [37.98, 37.97]) {
+    const q = soxs(37.93, avg, 38.05, [b(37.96, 33716)], [{ n: 2, stop: 37.88 }, { n: 1, stop: 37.98 }]);
+    assert.ok(!q.ok && /34K buy orders at 37\.96/.test(q.why), JSON.stringify(q));
+    const free = soxs(37.93, avg, 38.05, [], [{ n: 2, stop: 37.88 }, { n: 1, stop: 38.03 }]); assert.ok(free.ok && free.r.stop === avg, 'no order there: break-even as before');
+  }
+  // An order level is a step of its own on the way up; the candle after it comes next.
+  const via = soxs(37.93, 37.9, 38.24, [b(38.04, 71000)], [{ n: 2, stop: 38.13 }]); assert.ok(via.ok && via.r.stop === 38.03 && /71K buy orders at 38\.04/.test(via.where), JSON.stringify(via));
+  const on = soxs(38.03, 37.9, 38.24, [b(38.04, 71000)], [{ n: 2, stop: 38.13 }]); assert.ok(on.ok && on.r.stop === 38.13);
+  // Any book, any walk: every press is closer, never past the price, and the walk ends.
+  for (let i = 0; i < 4000; i++) {
+    const c = (x: number) => Math.round(x * 100) / 100, last = 38 + (i % 97) / 50, w = [b(c(last - 0.03 - (i % 23) / 60)), b(c(last - 0.05 - (i % 41) / 50))];
+    const st = [{ n: 2, stop: dodgeRound(c(last - 0.12 - (i % 7) / 40), 'long') }, { n: 1, stop: dodgeRound(c(last - 0.06 - (i % 5) / 90), 'long') }];
+    let h = c(last - 0.6);
+    for (let k = 0; ; k++) {
+      assert.ok(k < 12);
+      const q = soxs(h, c(last - 0.3 + (i % 31) / 60), last, w, st);
+      if (!q.ok) break;
+      assert.ok(q.r.stop > h && q.r.stop < last, `${i} ${h} ${q.r.stop}`);
+      h = q.r.stop;
+    }
+  }
   for (let i = 0; i < 6000; i++) {
     const side = i % 2 ? 'long' as const : 'short' as const, sg = side === 'long' ? 1 : -1, last = Math.round((2 + (i % 400) * 0.37) * 100) / 100, atrC = last * (0.002 + (i % 13) / 900);
     const at = Math.round((last - sg * atrC * (0.3 + (i % 11) / 6)) * 100) / 100, w = Math.round((last - sg * atrC * (0.2 + (i % 17) / 8)) * 100) / 100;
