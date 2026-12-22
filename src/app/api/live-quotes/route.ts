@@ -38,9 +38,10 @@ const EDGE = { sMaxAge: 15, swr: 30 };
  *  open, the pre-market price vs yesterday's close; after the close (and overnight), the after-hours
  *  price vs today's close. Null in regular hours or without an extended-hours trade. From 8 pm to 4 am ET it is the
  *  overnight price once one has traded (2 Dec 2026: it sat frozen on the 7:59 pm print while TradingView moved on). */
+/** `hi` / `lo`: the session's high and low, absent before the open (the watchlists' blue "reversing" Chg%, lib/chart/turning). Same Webull call. */
 /** `dayPct`: before the open only, the last regular session's own change (yesterday's close vs the close before it), where `pct` is
  *  already the pre-market move. The watchlists' Chg% shows it so Chg% and Ext% differ (owner, 22 Dec 2026). Same Webull call. */
-export type LiveQuote = { price: number; pct: number; prevClose: number; vol: number | null; ext?: { price: number; pct: number } | null; dayPct?: number };
+export type LiveQuote = { price: number; pct: number; prevClose: number; vol: number | null; ext?: { price: number; pct: number } | null; dayPct?: number; hi?: number; lo?: number };
 export type LiveQuotesPayload = {
   live: boolean;
   asOf: number;
@@ -52,7 +53,7 @@ export type LiveQuotesPayload = {
 /* The last price and day change for names Webull did not answer for (owner, 2 Dec 2026: a failed call left every price blank;
    "these need to show last price at close"). FMP's batch quote: its price is the close once the session is over. Asked only for
    the missing names, so it costs nothing while Webull answers. */
-async function backupQuotes(symbols: string[]): Promise<Record<string, LiveQuote>> {
+async function backupQuotes(symbols: string[], preMarket: boolean): Promise<Record<string, LiveQuote>> {
   const key = (process.env.FMP_API_KEY || '').trim(), out: Record<string, LiveQuote> = {};
   if (!key || !symbols.length) return out;
   try {
@@ -61,7 +62,8 @@ async function backupQuotes(symbols: string[]): Promise<Record<string, LiveQuote
     for (const q of Array.isArray(j) ? j : []) {
       const price = Number(q?.price), prevClose = Number(q?.previousClose);
       if (!(price > 0) || !(prevClose > 0)) continue;
-      out[String(q.symbol)] = { price, prevClose, pct: +(((price - prevClose) / prevClose) * 100).toFixed(2), vol: Number(q.volume) > 0 ? Number(q.volume) : null, ext: null };
+      out[String(q.symbol)] = { price, prevClose, pct: +(((price - prevClose) / prevClose) * 100).toFixed(2), vol: Number(q.volume) > 0 ? Number(q.volume) : null, ext: null,
+        ...(!preMarket && Number(q.dayHigh) > 0 && Number(q.dayLow) > 0 ? { hi: Number(q.dayHigh), lo: Number(q.dayLow) } : {}) };
     }
   } catch { /* none */ }
   return out;
@@ -108,14 +110,15 @@ export async function GET(req: Request) {
         : preMarket ? { price: xp, pct: +(((xp - prevClose) / prevClose) * 100).toFixed(2) }
         : regClose > 0 ? { price: xp, pct: +(((xp - regClose) / regClose) * 100).toFixed(2) } : null;
       quotes[q.symbol] = { price, prevClose, pct: +(((price - prevClose) / prevClose) * 100).toFixed(2), vol: vol != null && vol > 0 ? vol : null, ext,
+        ...(!preMarket && q.high > 0 && q.low > 0 ? { hi: q.high, lo: q.low } : {}),
         ...(preMarket && q.preClose > 0 && ((q.close ?? 0) > 0 || q.change) ? { dayPct: +(((prevClose - q.preClose) / q.preClose) * 100).toFixed(2) } : {}) };
     }
     const live = Object.keys(quotes).length > 0;
-    Object.assign(quotes, await backupQuotes(symbols.filter(t => !quotes[t])));
+    Object.assign(quotes, await backupQuotes(symbols.filter(t => !quotes[t]), preMarket));
     return NextResponse.json({ ...base, live, quotes }, { headers: cacheHeaders(EDGE) });
   } catch (e) {
     const error = String((e as Error)?.message || e).slice(0, 160);
     console.error('LIVE_QUOTES_ERROR', error);
-    return NextResponse.json({ ...base, quotes: await backupQuotes(symbols), error }, { headers: cacheHeaders(EDGE) });
+    return NextResponse.json({ ...base, quotes: await backupQuotes(symbols, preMarket), error }, { headers: cacheHeaders(EDGE) });
   }
 }

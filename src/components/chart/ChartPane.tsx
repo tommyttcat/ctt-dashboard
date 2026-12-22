@@ -117,7 +117,7 @@ export const PALETTE = {
     vars: {
       '--bg': '#070b14', '--panel': '#0a101c', '--raise': '#111a2b', '--line': 'rgba(255,255,255,0.06)', '--line2': 'rgba(255,255,255,0.10)',
       '--text': '#e7eaf3', '--muted': '#8a94a8', '--faint': '#566074', '--accent': '#8b7cf6', '--accent-soft': 'rgba(139,124,246,0.14)',
-      '--up': '#3ddc97', '--down': '#f0566a', '--warn': '#f5b94a', '--brief': '#b4a7ff',
+      '--up': '#3ddc97', '--down': '#f0566a', '--warn': '#f5b94a', '--turn': '#4da3ff', '--brief': '#b4a7ff',
     },
     chart: { bg: '#0d131f', text: '#7f8aa0', grid: 'rgba(148,163,184,0.022)', border: 'rgba(255,255,255,0.06)', up: '#3ddc97', down: '#f0566a', cross: 'rgba(160,150,255,0.45)', crossLabel: '#1b2236', ext: 'rgba(148,163,184,0.02)', level: 'rgba(226,232,240,0.55)', volUp: 'rgba(77,141,255,0.30)', volDn: 'rgba(138,148,168,0.26)', candleUp: '#2f66c8', candleDown: '#7c879b' },
   },
@@ -125,7 +125,7 @@ export const PALETTE = {
     vars: {
       '--bg': '#f6f7fb', '--panel': '#ffffff', '--raise': '#eef0f6', '--line': 'rgba(15,23,42,0.08)', '--line2': 'rgba(15,23,42,0.14)',
       '--text': '#111827', '--muted': '#5b6577', '--faint': '#98a1b1', '--accent': '#6355f5', '--accent-soft': 'rgba(99,85,245,0.10)',
-      '--up': '#0e9f6e', '--down': '#e0455a', '--warn': '#c98a12', '--brief': '#6d5ce8',
+      '--up': '#0e9f6e', '--down': '#e0455a', '--warn': '#c98a12', '--turn': '#1f6fd6', '--brief': '#6d5ce8',
     },
     chart: { bg: '#ffffff', text: '#5b6577', grid: 'rgba(15,23,42,0.05)', border: 'rgba(15,23,42,0.08)', up: '#0e9f6e', down: '#e0455a', cross: 'rgba(99,85,245,0.4)', crossLabel: '#4f46e5', ext: 'rgba(15,23,42,0.02)', level: 'rgba(30,41,59,0.5)', volUp: 'rgba(37,99,235,0.24)', volDn: 'rgba(100,116,139,0.22)', candleUp: '#2563eb', candleDown: '#94a3b8' },
   },

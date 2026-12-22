@@ -18,6 +18,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExtern
 import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import { CardsHarvestCtx, subscribeCards, subscribeData, type CardList, type Tier } from '@/lib/cardsBus';
+import { turning } from '@/lib/chart/turning';
 import { poll, pollMs } from '@/lib/poll';
 import { getListings, getServerListings, publishListingQuotes, subscribeListings } from '@/lib/chart/newListings';
 import InfoDot from '@/components/InfoDot';
@@ -41,10 +42,13 @@ const SCANS = [
   dynamic(() => import('@/components/DollarVolumeScanner'), { ssr: false }),
 ];
 
-type Quote = { price: number; pct: number; prevClose?: number; vol?: number | null; ext?: { price: number; pct: number } | null; dayPct?: number };
+type Quote = { price: number; pct: number; prevClose?: number; vol?: number | null; ext?: { price: number; pct: number } | null; dayPct?: number; hi?: number; lo?: number };
 /* Chg% beside Ext%: the regular session's move (owner, 22 Dec 2026: "chg% and EXT% are the same"). Before the open `pct` is the
    pre-market move, which is Ext%'s job, so Chg% takes yesterday's session (dayPct) until the bell. */
 const dayChg = (q?: Quote): number | null => (q ? q.dayPct ?? q.pct : null);
+/* Blue while a ticker is reversing (owner, 22 Dec 2026; lib/chart/turning), else green up, red down. */
+const chgColor = (t: string, q: Quote | undefined, chg: number | null) => (chg == null ? 'var(--faint)' : turning(t, q) ? 'var(--turn)' : chg >= 0 ? 'var(--up)' : 'var(--down)');
+const turnTip = (t: string, q?: Quote) => { const d = turning(t, q); return d === 'up' ? 'Reversing up: back at least a third of today’s drop' : d === 'down' ? 'Reversing down: gave back at least a third of today’s gain' : undefined; };
 const CRYPTO_T = /^(BTC|ETH|SOL|XRP|DOGE|LTC|AVAX|LINK|ADA)USD$/;   // trades around the clock: no extended session, so no Ext%
 type Fast = { phase: 'rth' | 'pre' | 'post'; at: number; quotes: Record<string, { p: number; v?: number }> };
 const pct2 = (a: number, b: number) => +(((a - b) / b) * 100).toFixed(2);
@@ -497,7 +501,7 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
                     <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{c.ticker}</span>
                     <span className="text-right font-medium" style={{ color: dimCnf(c.ticker) ? 'var(--faint)' : cnfColor(metric(c.ticker, 'cnf')) }}>{metric(c.ticker, 'cnf') ?? '—'}</span>
                     <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
-                    <span className="text-right font-medium" style={{ color: chg == null ? 'var(--faint)' : chg >= 0 ? 'var(--up)' : 'var(--down)' }}>{chg == null ? '—' : fmtPct1(chg, phone)}</span>
+                    <span className="text-right font-medium" title={turnTip(c.ticker, q)} style={{ color: chgColor(c.ticker, q, chg) }}>{chg == null ? '—' : fmtPct1(chg, phone)}</span>
                     {showExt && <span className="text-right" style={{ color: q?.ext ? (q.ext.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>{q?.ext ? `${q.ext.pct >= 0 ? '+' : ''}${q.ext.pct.toFixed(Math.abs(q.ext.pct) < 10 ? 2 : 1)}%` : '—'}</span>}
                     {!showExt && <span className="text-right text-[var(--muted)]">{fmtBig(metric(c.ticker, 'vol'), phone)}</span>}
                     <span className="text-right text-[var(--muted)]">{fmtBig(metric(c.ticker, 'dvol'), phone)}</span>
@@ -1029,7 +1033,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                       </div>
                     )}
                     <div className={`grid ${ROW_COLS} items-center gap-1.5 px-3 h-6 text-[9px] uppercase tracking-[0.08em] text-[var(--faint)] select-none`}>
-                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['cnf', 'CNF', 'CNF score'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Regular session change (before the open: yesterday’s)'], ['ext', 'Ext%', 'Extended hours: pre-market vs yesterday’s close, after-hours vs today’s close'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).filter(([k]) => (k !== 'ext' || showExt) && (k !== 'vol' || !showExt)).map(([k, txt, tip]) => {
+                      {([['tier', '', 'Colour'], ['ticker', 'Ticker', 'Ticker'], ['cnf', 'CNF', 'CNF score'], ['price', 'Price', 'Price'], ['chg', 'Chg%', 'Regular session change (before the open: yesterday’s) · blue = reversing'], ['ext', 'Ext%', 'Extended hours: pre-market vs yesterday’s close, after-hours vs today’s close'], ['vol', 'Vol', 'Volume today'], ['dvol', '$Vol', 'Dollar volume today'], ['rvol', 'RVol', 'Relative volume']] as [SortKey, string, string][]).filter(([k]) => (k !== 'ext' || showExt) && (k !== 'vol' || !showExt)).map(([k, txt, tip]) => {
                         const so = l.label in sorts ? sorts[l.label] : defaultSort(l.label);
                         const arrow = so?.key === k ? (so.dir === 1 ? (k === 'ticker' || k === 'tier' ? ' ↑' : ' ↑') : ' ↓') : '';
                         return (
@@ -1083,7 +1087,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                           <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{t}</span>
                           <span className="text-right font-medium" style={{ color: dimCnf(t) ? 'var(--faint)' : cnfColor(metric(t, 'cnf')) }}>{metric(t, 'cnf') ?? '—'}</span>
                           <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
-                          <span className="text-right font-medium" style={{ color: q ? ((dayChg(q) ?? 0) >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>
+                          <span className="text-right font-medium" title={turnTip(t, q)} style={{ color: chgColor(t, q, dayChg(q)) }}>
                             {q ? fmtPct1(dayChg(q) ?? 0, phone) : '—'}
                           </span>
                           {showExt && <span className="text-right" title={q?.ext ? `Extended hours ${fmt(q.ext.price)}` : 'No extended-hours trade'}
