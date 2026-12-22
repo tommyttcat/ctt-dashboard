@@ -29,8 +29,8 @@ export default function BookLines({ series, sym, light, bg, tag, sample }: { ser
       if (!s) return;
       if (!on) { const prim = new ShapesPrimitive('normal'); s.attachPrimitive(prim); on = { s, prim, tags: [] }; }
       const shapes: Shape[] = walls.map(w => ({
-        kind: 'level', p: w.price, rgb: RGB[w.side], faint: w.earlier, text: shares(w.size), bg: light ? 'rgba(255,255,255,0.88)' : 'rgba(13,17,28,0.86)',
-        ink: `rgba(${light ? (w.side === 'b' ? '21,128,61' : '185,28,28') : (w.side === 'b' ? '74,222,128' : '248,113,113')},${w.earlier ? 0.6 : 1})`,
+        kind: 'level', p: w.price, rgb: RGB[w.side], faint: w.earlier, text: shares(w.size), bg: light ? 'rgba(255,255,255,0.7)' : 'rgba(13,17,28,0.6)',
+        ink: `rgba(${light ? (w.side === 'b' ? '21,128,61' : '185,28,28') : (w.side === 'b' ? '74,222,128' : '248,113,113')},${w.earlier ? 0.4 : 0.65})`,
       }));
       const key = JSON.stringify(shapes);
       if (key === shownKey) return;

@@ -227,13 +227,13 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
           for (const r of tagBoxes) if (Math.abs(r.y - y) < H + 2 && x < r.x2 + 4) x = r.x2 + 4;
           tagBoxes.push({ y, x2: x + W });
           // Dashed, fading left to right (owner, 22 Dec 2026: "I liked the fading line").
-          const a = s.faint ? 0.4 : 0.8, g = ctx.createLinearGradient(x + W, 0, mediaSize.width, 0);
+          const a = s.faint ? 0.25 : 0.5, g = ctx.createLinearGradient(x + W, 0, mediaSize.width, 0);
           g.addColorStop(0, `rgba(${s.rgb},${a})`); g.addColorStop(0.55, `rgba(${s.rgb},${a * 0.5})`); g.addColorStop(1, `rgba(${s.rgb},${a * 0.12})`);
           ctx.strokeStyle = g; ctx.lineWidth = 1; ctx.setLineDash([5, 4]);
           ctx.beginPath(); ctx.moveTo(x + W, y); ctx.lineTo(mediaSize.width, y); ctx.stroke(); ctx.setLineDash([]);
           ctx.beginPath(); ctx.roundRect(x, y - H / 2, W, H, H / 2);
-          ctx.fillStyle = s.bg; ctx.fill(); ctx.fillStyle = `rgba(${s.rgb},0.10)`; ctx.fill();
-          ctx.strokeStyle = `rgba(${s.rgb},${s.faint ? 0.25 : 0.45})`; ctx.stroke();
+          ctx.fillStyle = s.bg; ctx.fill(); ctx.fillStyle = `rgba(${s.rgb},0.04)`; ctx.fill();   // softer (owner, 22 Dec 2026: "lighten this more")
+          ctx.strokeStyle = `rgba(${s.rgb},${s.faint ? 0.1 : 0.18})`; ctx.stroke();
           ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = s.ink;
           ctx.beginPath(); ctx.arc(x + 9, y, 2.5, 0, Math.PI * 2); ctx.fill();   // the dot, in the text's green / red
           ctx.fillText(s.text, x + 16, y + 0.5);
