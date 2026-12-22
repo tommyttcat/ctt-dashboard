@@ -49,7 +49,7 @@ import { drawStudy, computeInst, instLabel, lastValues, type StudyInst } from '.
 import { restyle, type Looks } from '@/lib/chart/look';
 import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/lib/chart/fixture';
 import { RESAMPLED, resampleIntraday, bucketStart, clockText, secondsLeft } from '@/lib/chart/resample';
-import { vwapCrosses, VWAP_CHOP_AT } from '@/lib/chart/vwapChop';
+import { vwapChop, VWAP_CHOP_AT, HOLD_BARS } from '@/lib/chart/vwapChop';
 import { getMarketDay } from '@/lib/marketCalendar';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
@@ -682,7 +682,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   // Bounce marks and bounce levels: removed (owner, 16 Dec 2026: "take them out"). lib/chart/bounce is unused.
   /* 1:55 break (lib/chart/closeBreak, owner 15 Dec 2026): the 3:55 ET minute moving 0.5%+ on SOXL / SOXS, from the minute bars. */
   /* VWAP chop (owner, 21 Dec 2026): today's 3m closes crossing VWAP; amber at 4+, the line his losing days crossed. */
-  const vwapX = useMemo(() => (!intraday(tf) || CRYPTO.test(sym) ? null : vwapCrosses(tf === '1m' ? view : m1)), [sym, tf, view, m1]);
+  const vwapX = useMemo(() => (!intraday(tf) || CRYPTO.test(sym) ? null : vwapChop(tf === '1m' ? view : m1)), [sym, tf, view, m1]);
   const closeOut = useMemo<CloseBreakMark[] | null>(() => {
     if (!toggles.closeBreak || isDaily || !CLOSE_SYM.test(sym)) return null;
     const src = tf === '1m' ? view : m1;
@@ -2343,18 +2343,22 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         </div>
       )}
       <div className="relative flex-1 min-h-0">
-        {/* VWAP chop, top right of the price pane (owner, 21 Dec 2026: "move it over to the top right"; Day P&L / buys removed the same day). */}
-        {vwapX != null && paneW != null && paneW > 0 && (
-          <div className={`absolute z-10 flex justify-end pointer-events-none select-none leading-[1.6] tabular-nums ${phone ? 'gap-1.5 pr-2 text-[10px]' : 'gap-3 pr-3 text-[11px]'}`}
-            style={{ left: 0, width: paneW, top: paneW < 600 ? (phone ? 28 : 30) : 10 }}>   {/* narrow pane / phone: one line down, clear of the O H L C readout */}
-            {vwapX != null && (
-              <span title={`Today's 3-minute closes crossed VWAP ${vwapX} time${vwapX === 1 ? '' : 's'}. ${VWAP_CHOP_AT}+ = VWAP chop, the days your overtrading lost (one week of trades; untested beyond it).`}
-                className={`pointer-events-auto rounded px-1 font-medium ${vwapX >= VWAP_CHOP_AT ? 'bg-[var(--warn)] text-black' : 'text-[var(--muted)]'}`}>
-                VWAP ×{vwapX}{vwapX >= VWAP_CHOP_AT ? ' chop' : ''}
+        {/* VWAP chop, lower right of the price pane (owner, 21 Dec 2026: "move it to lower right"; Day P&L / buys removed the same day).
+            Green = the last 10 3m closes all above VWAP (holding above), red = all below, amber = 4+ crosses today, else grey. */}
+        {vwapX != null && paneW != null && paneW > 0 && pane0H != null && pane0H > 40 && (() => {
+          const { crosses: n, holding } = vwapX;
+          const cls = holding === 'above' ? 'bg-[var(--up)] text-white' : holding === 'below' ? 'bg-[var(--down)] text-white' : n >= VWAP_CHOP_AT ? 'bg-[var(--warn)] text-black' : 'text-[var(--muted)]';
+          const word = holding ? ` \u00b7 holding ${holding}` : n >= VWAP_CHOP_AT ? ' chop' : '';
+          return (
+            <div className={`absolute z-10 flex justify-end pointer-events-none select-none leading-[1.6] tabular-nums ${phone ? 'pr-2 text-[10px]' : 'pr-3 text-[11px]'}`}
+              style={{ left: 0, width: paneW, top: pane0H - (phone ? 22 : 26) }}>
+              <span title={`Today's 3-minute closes crossed VWAP ${n} time${n === 1 ? '' : 's'}. ${VWAP_CHOP_AT}+ = VWAP chop, the days your overtrading lost (one week of trades; untested beyond it). Green / red = the last ${HOLD_BARS} closes (30 min) all above / below VWAP.`}
+                className={`pointer-events-auto whitespace-nowrap rounded px-1 font-medium ${cls}`}>
+                VWAP ×{n}{word}
               </span>
-            )}
-                    </div>
-        )}
+            </div>
+          );
+        })()}
         {/* Legend */}
         <div className={`absolute top-2.5 z-10 pointer-events-none select-none leading-[1.6] tabular-nums ${phone ? 'left-2 text-[10px]' : 'left-3 text-[11px]'}`}>
           <div className={`flex items-center text-[var(--muted)] ${phone ? 'gap-1.5' : 'gap-3'}`}>
