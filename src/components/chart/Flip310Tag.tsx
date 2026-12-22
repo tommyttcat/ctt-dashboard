@@ -1,6 +1,7 @@
 'use client';
 /* The 3/10's flip prices, top right of its own pane (owner, 22 Dec 2026). "↑ 38.12": a close above it turns the bars, in the colour
  * they turn to; "0 at 38.40": where the 3/10 crosses zero. Read from the chart's own live bars twice a second: no requests. */
+import { poll } from '@/lib/poll';
 import { useEffect, useState, type RefObject } from 'react';
 import type { IChartApi, ISeriesApi, SeriesType } from 'lightweight-charts';
 import { flip310, type Flip } from '@/lib/chart/flip310';
@@ -24,8 +25,7 @@ export function Flip310Tag({ chart, bars, series, uid, short, long, width, phone
       setAt(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     };
     read();
-    const id = setInterval(read, 500);
-    return () => clearInterval(id);
+    return poll(read, 500);
   }, [chart, bars, series, uid, short, long]);
   if (!at) return null;
   const { f, top, dp } = at, up = f.dir === 'up', turn = f.turn.toFixed(dp), zero = f.zero.toFixed(dp);

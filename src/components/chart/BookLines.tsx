@@ -8,6 +8,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import type { IPriceLine, ISeriesApi, SeriesType } from 'lightweight-charts';
 import { BOOK, WallWatch, shares, type Book, type Kept, type Wall } from '@/lib/chart/book';
 import { ShapesPrimitive, type Shape } from './primitives';
+import { poll } from '@/lib/poll';
 import { subscribeBook } from '@/lib/chart/bookFeed';
 
 type S = ISeriesApi<SeriesType>;
@@ -80,8 +81,8 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
       draw();
     };
     // A short wait, so flicking through tickers opens nothing.
-    const first = setTimeout(tick, 700), every = setInterval(tick, 1000);
-    return () => { clearTimeout(first); clearInterval(every); unsub?.(); off(); out.current = []; };
+    const first = setTimeout(tick, 700), every = poll(tick, 1000);
+    return () => { clearTimeout(first); every(); unsub?.(); off(); out.current = []; };
   }, [series, sym, light, bg, tag, sample, out]);
   return <div ref={col} aria-hidden className="pointer-events-none absolute left-0 top-0 z-10 select-none overflow-hidden" style={{ height, width: BOOK_COL, background: bg }} />;
 }

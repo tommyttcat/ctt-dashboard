@@ -1,6 +1,6 @@
 // scripts/lastTen.test.mts — the last-ten-minutes strip (lib/chart/lastTen). npx tsx scripts/lastTen.test.mts
 import assert from 'node:assert/strict';
-import { lastTenLine, readBars, toBell, pctFrom } from '../src/lib/chart/lastTen';
+import { lastTenLine, lastTenPop, readBars, toBell, pctFrom } from '../src/lib/chart/lastTen';
 
 const at = (hms: string) => Date.parse(`2026-12-21T${hms}-05:00`);
 // SOXL 21 Dec 2026, Webull 1-minute bars 15:40-15:59 [open, close, volume].
@@ -34,4 +34,12 @@ const late = lastTenLine(S(15, 58), null, null, 1.32, 1); assert.equal(late.lean
 assert.match(lastTenLine(S(16, 0, 5), up, null, 1.32, 3.92).text, /↑3.9%/);
 assert.equal(lastTenLine(S(16, 1), null, null, null, 0.4).small, undefined);
 assert.equal(toBell(S(15, 50)), '10:00'); assert.equal(toBell(S(15, 59, 55)), '0:05');
+// The pop-up: 3:50, then the call; a GO until 3:59, a NO GO for a minute, nothing in between or after.
+assert.equal(lastTenPop(S(15, 49, 59), null, null), null);
+assert.equal(lastTenPop(S(15, 50, 1), null, null)!.id, 'start'); assert.equal(lastTenPop(S(15, 51), null, null), null);
+assert.equal(lastTenPop(S(15, 55, 59), null, null), null);
+assert.deepEqual([lastTenPop(S(15, 56), up, null)!.call, lastTenPop(S(15, 58, 59), up, 1.32)!.id], ['POSSIBLE GO: SOXL', 'go']);
+assert.equal(lastTenPop(S(15, 59), up, 1.32), null);
+assert.equal(lastTenPop(S(15, 56, 5), null, 0.1)!.id, 'nogo'); assert.equal(lastTenPop(S(15, 57), null, 0.1), null);
+assert.equal(lastTenPop(S(15, 56, 30), null, 1.3), null);
 console.log('lastTen: all pass');

@@ -39,7 +39,7 @@ import { VPCI_TONE_COLOR } from '@/lib/chart/vpci';
 import { peelQty } from '@/lib/broker/peel';
 import type { AlertStore } from '@/lib/chart/drawings';
 import { AlertToasts, useAlertFiring } from '@/components/chart/AlertToasts';
-import { LastTenStrip } from '@/components/chart/CloseBreak';
+import { LastTenStrip, TEST_EVENT } from '@/components/chart/CloseBreak';
 import { ConfirmHost, ask } from './confirm';
 import TickerStrip from './TickerStrip';
 
@@ -646,6 +646,7 @@ export default function PhoneApp() {
                       <button onClick={() => delAlert(a.id)} aria-label={`Delete the ${a.s} alert`} className="ml-auto h-11 w-11 text-[18px] text-[var(--faint)]">×</button>
                     </div>
                   ))}
+                  <button onClick={() => { window.dispatchEvent(new Event(TEST_EVENT)); }} className="mt-2 min-h-11 text-[var(--accent)]">Test the 1:50 pop-up</button>
                   {alerts.fired.length > 0 && <p className="mt-3 text-[var(--faint)]">Last hit: {alerts.fired.slice(0, 5).map(f => `${f.s} ${f.price}`).join(' · ')}</p>}
                 </div>
               )}

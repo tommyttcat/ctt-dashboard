@@ -58,5 +58,16 @@ export function lastTenLine(sec: number, note: CloseBreakNote | null, soFar: num
     : { call: 'NO GO', text: `Quiet 1:55 minute: SOXL ${arrow(m355)}, needed ${CLOSE_BREAK.minPct}%` };
 }
 
+/** The pop-up over the page: at 1:50, then the call at 1:56 (a GO stays until its 1:59 exit). The strip alone was missed on its first
+ *  day (owner, 22 Dec 2026: "no strip and alerts at all"; it was running, and that day's call was a GO). */
+export interface LastTenPop { id: 'start' | 'go' | 'nogo'; call: string; text: string; small?: string; lean?: 'up' | 'down'; bell: boolean }
+export function lastTenPop(sec: number, note: CloseBreakNote | null, m355: number | null): LastTenPop | null {
+  if (sec >= LAST_TEN.from && sec < LAST_TEN.from + 60) return { id: 'start', call: 'LAST 10 MINUTES', text: 'SOXL / SOXS. The GO / NO GO call comes at 1:56', bell: true };
+  if (sec < CLOSE_BREAK.closeAt || sec >= CLOSE_BREAK.until) return null;
+  const l = lastTenLine(sec, note, null, m355, null);
+  if (note) return { id: 'go', call: l.call!, text: l.text, small: l.small, lean: l.lean, bell: true };
+  return l.call === 'NO GO' && sec < CLOSE_BREAK.closeAt + 60 ? { id: 'nogo', call: l.call, text: l.text, bell: false } : null;
+}
+
 /** Time left to the bell, "6:12". */
 export const toBell = (sec: number) => { const s = Math.max(0, LAST_TEN.to - sec); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };

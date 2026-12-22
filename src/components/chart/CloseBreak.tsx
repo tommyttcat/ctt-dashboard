@@ -1,7 +1,8 @@
 'use client';
 /* components/chart/CloseBreak.tsx — the last ten minutes on SOXL / SOXS, 3:50-4:00 ET, on the desktop chart and the phone
  * (lib/chart/lastTen; owner, 22 Dec 2026). A slim strip in the page's own layout, so it covers neither the chart nor an order button.
- * It carries the 3:55 heads-up (lib/chart/closeBreak, 15 Dec), which was a pop-up of its own. Gone at 4:05 ET. Full days only.
+ * It carries the 3:55 heads-up (lib/chart/closeBreak, 15 Dec), and a pop-up with a bell at 3:50 and for the 3:56 call (the strip alone
+ * was missed). Gone at 4:05 ET. Full days only. The Alerts menu's test button plays a made-up GO (TEST_EVENT), asking for nothing.
  *
  * Cost, per open and visible TapeDeck tab, owner only, no KV, nothing outside 3:50-4:01 ET:
  *   1-minute bars for both tickers once a minute: 24 Webull calls a day, at most 2 a minute of the shared 60
@@ -10,7 +11,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CLOSE_BREAK, etClock, freshState, stepCloseBreak, type CloseBreakNote } from '@/lib/chart/closeBreak';
-import { LAST_TEN, arrow, lastTenLine, pctFrom, readBars, toBell, type LastTenBars, type MinBar } from '@/lib/chart/lastTen';
+import { LAST_TEN, arrow, lastTenLine, lastTenPop, pctFrom, readBars, toBell, type LastTenBars, type MinBar } from '@/lib/chart/lastTen';
 import { tapTicks } from '@/lib/chart/liveTicks';
 import { getMarketDay } from '@/lib/marketCalendar';
 import { playAlert } from '@/lib/chart/fillSound';
@@ -42,7 +43,7 @@ function useLastTen(fixture: boolean, ready = true) {
     if (c.sec < LAST_TEN.from + 15) from.current[s] ??= p;
     const r = stepCloseBreak(st.current, s, p, ms);
     st.current = r.st;
-    if (r.note) { note.current = r.note; setHidden(false); playAlert(`close-break-${r.st.day}`); }
+    if (r.note) { note.current = r.note; setHidden(false); }
   }, [newDay]);
 
   const paint = useCallback((ms: number) => {
@@ -98,13 +99,60 @@ function useLastTen(fixture: boolean, ready = true) {
     return () => { delete w.__cttCloseTick; delete w.__cttCloseBars; };
   }, [fixture, feed, paint, newDay]);
 
-  return { live: hidden ? null : live, dismiss: useCallback(() => setHidden(true), []) };
+  return { live: hidden ? null : live, all: live, dismiss: useCallback(() => setHidden(true), []) };
+}
+
+export const TEST_EVENT = 'ctt-last-ten-test';
+const TEST_MS = 20_000;
+/** The test: 22 Dec 2026's close in 20 seconds. */
+function useTest(): Live | null {
+  const [live, setLive] = useState<Live | null>(null);
+  useEffect(() => {
+    let stop: (() => void) | null = null;
+    const end = () => { stop?.(); stop = null; setLive(null); };
+    const run = () => {
+      end();
+      const t0 = Date.now(), from = { SOXL: 37.56, SOXS: 37.6 };
+      const step = () => {
+        const s = (Date.now() - t0) / 1000;
+        if (s * 1000 >= TEST_MS) return end();
+        const go = s >= 9, late = s >= 5;
+        setLive({ day: `test${t0}`, sec: Math.floor(go ? CLOSE_BREAK.closeAt + s - 9 : late ? CLOSE_BREAK.openAt + 40 + s - 5 : LAST_TEN.from + s),
+          px: late ? { SOXL: 38.21, SOXS: 36.95 } : from, from, bars: {}, open355: 37.54,
+          note: go ? { s: 'SOXL', pct: 1.8, from: 37.54, to: 38.21, at: t0 } : null });
+      };
+      step(); stop = poll(step, 500);
+    };
+    window.addEventListener(TEST_EVENT, run);
+    return () => { end(); window.removeEventListener(TEST_EVENT, run); };
+  }, []);
+  return live;
+}
+
+/** Top middle, clear of the order buttons and the price scale. */
+function Pop({ live, onPick, phone }: { live: Live; onPick: (s: string) => void; phone: boolean }) {
+  const [shut, setShut] = useState('');
+  const pop = lastTenPop(live.sec, live.note, live.bars.SOXL?.m355 ?? null), key = pop ? `${live.day}-${pop.id}` : '', bell = !!pop?.bell;
+  useEffect(() => { if (key && bell) playAlert(`last-ten-${key}`); }, [key, bell]);
+  if (!pop || shut === key) return null;
+  const c = pop.lean === 'up' ? 'var(--up)' : pop.lean === 'down' ? 'var(--down)' : 'var(--warn)', buy = pop.lean === 'down' ? 'SOXS' : 'SOXL';
+  return (
+    <div data-last-ten-pop role="alert" className={`fixed z-[9998] flex items-start gap-3 rounded-xl border-2 bg-[var(--panel)] p-4 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.6)] ${phone ? 'inset-x-3 top-[calc(env(safe-area-inset-top)+8px)]' : 'left-1/2 top-24 w-[400px] max-w-[92vw] -translate-x-1/2'}`} style={{ borderColor: c }}>
+      <button onClick={() => { onPick(buy); setShut(key); }} className="min-w-0 flex-1 text-left">
+        <div className="text-[20px] font-bold leading-tight" style={{ color: c }}>{live.day.startsWith('test') ? 'TEST · ' : ''}{pop.call}</div>
+        <div className="mt-1 text-[14px]">{pop.text}</div>
+        {pop.small && <div className="mt-1 text-[11px] text-[var(--muted)]">{pop.small}</div>}
+      </button>
+      <button onClick={() => setShut(key)} aria-label="Close the last 10 minutes pop-up" className={`${phone ? 'h-11 w-11 -m-2' : 'h-6 w-6'} shrink-0 text-[18px] leading-none text-[var(--faint)] hover:text-[var(--text)]`}>×</button>
+    </div>
+  );
 }
 
 /** Holds its own state: it repaints every second, and the chart page around it must not. */
 export function LastTenStrip({ fixture, ready, onPick, phone = false }: { fixture: boolean; ready: boolean; onPick: (s: string) => void; phone?: boolean }) {
-  const { live, dismiss } = useLastTen(fixture, ready);
-  if (!live) return null;
+  const { live: real, all, dismiss } = useLastTen(fixture, ready), test = useTest(), live = test ?? real;
+  const pop = (test ?? all) && <Pop live={(test ?? all)!} onPick={onPick} phone={phone} />;
+  if (!live) return pop;
   const { sec } = live, over = sec >= LAST_TEN.to;
   const row = SYMS.map(s => {
     const b = live.bars[s], p = (over ? b?.close : null) ?? live.px[s] ?? null;
@@ -113,9 +161,10 @@ export function LastTenStrip({ fixture, ready, onPick, phone = false }: { fixtur
   const line = lastTenLine(sec, live.note, pctFrom(live.open355, live.px.SOXL), live.bars.SOXL?.m355 ?? null, row[0].pct);
   const vol = live.bars.SOXL?.vol ?? null;
   const col = (x: number | null) => (!x ? 'var(--text)' : x > 0 ? 'var(--up)' : 'var(--down)');
-  const edge = line.lean ? (line.lean === 'up' ? 'var(--up)' : 'var(--down)') : 'var(--line2)';
-  return (
-    <div data-last-ten role="region" aria-label="Last 10 minutes, SOXL and SOXS" className="relative z-20 flex shrink-0 items-center gap-3 border-b border-[var(--line)] bg-[var(--panel)] py-1 pl-3 pr-1 text-[12px]" style={{ borderLeft: `3px solid ${edge}` }}>
+  const edge = line.lean ? (line.lean === 'up' ? 'var(--up)' : 'var(--down)') : over ? 'var(--line2)' : 'var(--warn)';
+  return (<>
+    {pop}
+    <div data-last-ten role="region" aria-label="Last 10 minutes, SOXL and SOXS" className="relative z-20 flex shrink-0 items-center gap-3 border-b border-[var(--line)] bg-[var(--panel)] py-1.5 pl-3 pr-1 text-[13px]" style={{ borderLeft: `5px solid ${edge}`, backgroundImage: `linear-gradient(color-mix(in srgb, ${edge} 14%, transparent), color-mix(in srgb, ${edge} 14%, transparent))` }}>
       <div className={`min-w-0 flex-1 ${phone ? '' : 'flex flex-wrap items-baseline gap-x-4'}`}>
         <div className={`flex flex-wrap items-baseline ${phone ? 'gap-x-2 text-[11px]' : 'gap-x-3'} tabular-nums`}>
           <span className="font-semibold">{over ? 'Closed' : `${toBell(sec)} left`}</span>
@@ -134,5 +183,5 @@ export function LastTenStrip({ fixture, ready, onPick, phone = false }: { fixtur
       </div>
       <button onClick={dismiss} aria-label="Close the last 10 minutes strip" className={`${phone ? 'h-11 w-11' : 'h-6 w-6'} shrink-0 text-[16px] leading-none text-[var(--faint)] hover:text-[var(--text)]`}>×</button>
     </div>
-  );
+  </>);
 }

@@ -60,7 +60,7 @@ import type { AlertStore } from '@/lib/chart/drawings';
 import { squeeze, fmtShares } from '@/lib/chart/squeeze';
 import { useFloat } from '@/components/chart/useFloat';
 import { AlertToasts, useAlertFiring } from '@/components/chart/AlertToasts';
-import { LastTenStrip } from '@/components/chart/CloseBreak';
+import { LastTenStrip, TEST_EVENT } from '@/components/chart/CloseBreak';
 import { IndicatorDialog, LayerDialog, SettingsDialog, newInst, type StudyInst } from './studiesUi';
 import { cleanLooks, LAYER_PARTS, type Looks } from '@/lib/chart/look';
 import { studyById } from '@/lib/chart/studies';
@@ -1518,6 +1518,7 @@ export default function CttChart() {
                     <span className="tabular-nums" style={{ color: 'var(--warn)' }}>{a.dir === 'above' ? '↑' : '↓'} {fmt(a.price)}</span>
                   </Row>
                 ))}
+                <button onClick={() => { setMenu(null); window.dispatchEvent(new Event(TEST_EVENT)); }} className="mt-2 text-[var(--accent)] hover:underline">Test the 1:50 pop-up</button>
                 {alerts.fired.length > 0 && <p className="mt-1.5 text-[var(--faint)]">Last fired: {alerts.fired.slice(0, 3).map(f => `${f.s} ${f.price}`).join(' · ')}</p>}
               </div>
             )}
