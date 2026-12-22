@@ -220,7 +220,7 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
           const y0 = Y(s.p);
           if (y0 == null || y0 < 0 || y0 > mediaSize.height) continue;
           const y = Math.round(y0) + 0.5, H = 16;
-          // The tag: a dot, shares and price, no words; green / red says which side (owner, 22 Dec 2026). One that would touch another slides to its right.
+          // The tag: a dot and the shares, no words; green / red says which side (owner, 22 Dec 2026). One that would touch another slides to its right.
           ctx.font = '600 10px -apple-system, BlinkMacSystemFont, "Inter", sans-serif';
           const W = ctx.measureText(s.text).width + 23;
           let x = 6;
