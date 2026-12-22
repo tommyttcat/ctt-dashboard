@@ -1349,7 +1349,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         /* Edges only, no fill (owner, 22 Dec 2026: "ditch the background color for support / resistance except for opening range"). The name sits on
            the edge nearest price, with the zone's timeframes ("shouldnt there be a line?"); a thin zone is one line, not two a hair apart. */
         const thin = z.hi - z.lo < lastPx * 0.0012, near = thin ? (z.hi + z.lo) / 2 : name === 'SUP' ? z.hi : z.lo;
-        for (const p of thin ? [near] : [z.hi, z.lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: restyle(`rgba(${rgb},${p === near ? 0.4 : 0.22})`, look[name === 'RES' ? 'zR' : 'zS']?.c ? { c: look[name === 'RES' ? 'zR' : 'zS'].c } : undefined), width: 1 });
+        for (const p of thin ? [near] : [z.hi, z.lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: restyle(`rgba(${rgb},${p === near ? 0.22 : 0.12})`, look[name === 'RES' ? 'zR' : 'zS']?.c ? { c: look[name === 'RES' ? 'zR' : 'zS'].c } : undefined), width: 1 });
         axisLabels.push({ price: near, color: `rgba(${rgb},0.95)`, title: zoneName(name, z.tfs), col: 1, zone: true });
       }
     }
