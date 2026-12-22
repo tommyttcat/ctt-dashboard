@@ -27,7 +27,7 @@ export type Shape =
       vah?: number | null; val?: number | null; lineColor?: string }
   /* A dashed level fading left to right (fainter when `faint`), with a small rounded tag at its LEFT end and nothing on the price scale (owner,
      22 Dec 2026: "the right side is too busy and the labels cover the price", "it needs to look prettier"). */
-  | { kind: 'level'; p: number; rgb: string; faint: boolean; text: string; bg: string; ink: string }
+  | { kind: 'level'; p: number; rgb: string; faint: boolean }
   /* A paper position / order, drawn like TradingView's (owner, 2 Dec 2026): a solid qty box joined to a dark box
      with the P&L or "Sell stop"; the line runs either side of the tag. */
   | { kind: 'trade'; id: string; p: number; color: string; line: string; dash: number[]; qty: string; text: string; textColor: string; fill: string; pos: boolean; hover?: boolean };
@@ -58,6 +58,10 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
   paneViews() { return this.views; }
   updateAllViews() {}
 
+  /** Where each 'level' was last drawn (CSS px, null = off the pane), told after every draw so its label can follow a pan or zoom. */
+  levelYs: (number | null)[] = [];
+  onLevels: ((ys: (number | null)[]) => void) | null = null;
+
   set(shapes: Shape[]) { this.shapes = shapes; this.request?.(); }
 
   /* Where the trade tags and their hover buttons were last drawn (CSS px), for the pane's pointer handlers. */
@@ -77,7 +81,7 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
     const Y = (p: number) => series.priceToCoordinate(p);
     if (this.shapes.some(s => s.kind === 'trade')) this.tradeHits = [];
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
-      const tagBoxes: { y: number; x2: number }[] = [];   // 'level' tags already placed
+      this.levelYs = this.shapes.map(() => null);
       for (const s of this.shapes) {
         if (s.kind === 'band') {
           for (let i = 1; i < s.pts.length; i++) {
@@ -219,24 +223,13 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
         } else if (s.kind === 'level') {
           const y0 = Y(s.p);
           if (y0 == null || y0 < 0 || y0 > mediaSize.height) continue;
-          const y = Math.round(y0) + 0.5, H = 16;
-          // The tag: a dot and the shares, no words; green / red says which side (owner, 22 Dec 2026). One that would touch another slides to its right.
-          ctx.font = '600 10px -apple-system, BlinkMacSystemFont, "Inter", sans-serif';
-          const W = ctx.measureText(s.text).width + 23;
-          let x = 6;
-          for (const r of tagBoxes) if (Math.abs(r.y - y) < H + 2 && x < r.x2 + 4) x = r.x2 + 4;
-          tagBoxes.push({ y, x2: x + W });
+          const y = Math.round(y0) + 0.5;
+          this.levelYs[this.shapes.indexOf(s)] = y;   // its share count sits in the column left of the candles (BookLines)
           // Dashed, fading left to right (owner, 22 Dec 2026: "I liked the fading line").
-          const a = s.faint ? 0.25 : 0.5, g = ctx.createLinearGradient(x + W, 0, mediaSize.width, 0);
+          const a = s.faint ? 0.25 : 0.5, g = ctx.createLinearGradient(0, 0, mediaSize.width, 0);
           g.addColorStop(0, `rgba(${s.rgb},${a})`); g.addColorStop(0.55, `rgba(${s.rgb},${a * 0.5})`); g.addColorStop(1, `rgba(${s.rgb},${a * 0.12})`);
           ctx.strokeStyle = g; ctx.lineWidth = 1; ctx.setLineDash([5, 4]);
-          ctx.beginPath(); ctx.moveTo(x + W, y); ctx.lineTo(mediaSize.width, y); ctx.stroke(); ctx.setLineDash([]);
-          ctx.beginPath(); ctx.roundRect(x, y - H / 2, W, H, H / 2);
-          ctx.fillStyle = s.bg; ctx.fill(); ctx.fillStyle = `rgba(${s.rgb},0.04)`; ctx.fill();   // softer (owner, 22 Dec 2026: "lighten this more")
-          ctx.strokeStyle = `rgba(${s.rgb},${s.faint ? 0.1 : 0.18})`; ctx.stroke();
-          ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = s.ink;
-          ctx.beginPath(); ctx.arc(x + 9, y, 2.5, 0, Math.PI * 2); ctx.fill();   // the dot, in the text's green / red
-          ctx.fillText(s.text, x + 16, y + 0.5);
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(mediaSize.width, y); ctx.stroke(); ctx.setLineDash([]);
         } else if (s.kind === 'glyph') {
           const x = X(s.t), y = Y(s.p);
           if (x == null || y == null) continue;
@@ -258,6 +251,7 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
         }
       }
     });
+    this.onLevels?.(this.levelYs);
   }
 }
 

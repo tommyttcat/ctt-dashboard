@@ -1,7 +1,7 @@
 'use client';
 
 /* components/chart/BookLines.tsx — support and resistance from the waiting orders (lib/chart/book, owner 22 Dec 2026). Its own component
- * so a new book each second never re-renders the pane. The shares are at the left end, the price is a quiet tag on the scale. Lines go when the order goes, or the feed goes
+ * so a new book each second never re-renders the pane. The shares have their own column left of the candles (owner: "a left column separate from the candles so its clean"), the price is a quiet tag on the scale. Lines go when the order goes, or the feed goes
  * quiet. Steps remembered from earlier today are fainter, and kept in this browser per ticker (a reload or another timeframe keeps them). */
 
 import { useEffect, useRef, type RefObject } from 'react';
@@ -18,26 +18,45 @@ type Mem = { d: string; s: Record<string, Kept[]> };
 const read = (): Mem => { try { const m = JSON.parse(localStorage.getItem(KEY) || 'null') as Mem | null; if (m?.d === today() && m.s) return m; } catch { /* start clean */ } return { d: today(), s: {} }; };
 const save = (sym: string, k: Kept[]) => { try { const m = read(); m.s[sym] = k; localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* storage full or blocked: this tab still has them */ } };
 
+/** The column's width: the chart gives up this much on its left (ChartPane). */
+export const BOOK_COL = 30;   // just the count, no dot (owner, 22 Dec 2026)
+const GAP = 13;   // labels closer than this move apart
+
 export default function BookLines({ series, sym, light, bg, tag, active, sample, out }: { series: RefObject<S | null>; sym: string; light: boolean; bg: string; tag: (color: string, bg: string) => object; active: boolean; sample?: number | null; out: RefObject<Wall[]> }) {
-  const sel = useRef(active);
+  const sel = useRef(active), col = useRef<HTMLDivElement>(null);
   useEffect(() => { sel.current = active; }, [active]);
   useEffect(() => {
     let on: { s: S; prim: ShapesPrimitive; tags: IPriceLine[] } | null = null, shownKey = '';
     let day = today(), watch = new WallWatch(sample ? [] : read().s[sym] ?? []), memKey = '', walls: Wall[] = [], at = 0, unsub: (() => void) | null = null;
-    const off = () => { if (on) { try { on.tags.forEach(l => on!.s.removePriceLine(l)); on.s.detachPrimitive(on.prim); } catch { /* series gone */ } on = null; shownKey = ''; } };
+    const off = () => { if (on) { try { on.tags.forEach(l => on!.s.removePriceLine(l)); on.s.detachPrimitive(on.prim); } catch { /* series gone */ } on = null; shownKey = ''; col.current?.replaceChildren(); } };
+    const place = (ys: (number | null)[]) => {
+      const els = col.current ? [...col.current.children] as HTMLElement[] : [];
+      let prev = -Infinity;
+      for (const { e, y } of els.map((e, i) => ({ e, y: ys[i] ?? null })).sort((a, b) => (a.y ?? 1e9) - (b.y ?? 1e9))) {
+        e.style.display = y == null ? 'none' : 'flex';
+        if (y != null) { prev = Math.max(y, prev + GAP); e.style.top = `${prev}px`; }
+      }
+    };
     const draw = () => {
       out.current = walls;   // ⇧P reads the levels as drawn (lib/chart/smartStop pastWall)
       const s = series.current;
       if (on && on.s !== s) off();   // the chart was rebuilt
       if (!s) return;
-      if (!on) { const prim = new ShapesPrimitive('normal'); s.attachPrimitive(prim); on = { s, prim, tags: [] }; }
-      const shapes: Shape[] = walls.map(w => ({
-        kind: 'level', p: w.price, rgb: RGB[w.side], faint: w.earlier, text: shares(w.size), bg: light ? 'rgba(255,255,255,0.7)' : 'rgba(13,17,28,0.6)',
-        ink: `rgba(${light ? (w.side === 'b' ? '21,128,61' : '185,28,28') : (w.side === 'b' ? '74,222,128' : '248,113,113')},${w.earlier ? 0.5 : 0.82})`,
+      if (!on) { const prim = new ShapesPrimitive('normal'); prim.onLevels = place; s.attachPrimitive(prim); on = { s, prim, tags: [] }; }
+      const shapes: Shape[] = walls.map(w => ({ kind: 'level', p: w.price, rgb: RGB[w.side], faint: w.earlier }));
+      const labels = walls.map(w => ({
+        text: shares(w.size), ink: `rgba(${light ? (w.side === 'b' ? '21,128,61' : '185,28,28') : (w.side === 'b' ? '74,222,128' : '248,113,113')},${w.earlier ? 0.5 : 0.82})`,
       }));
-      const key = JSON.stringify(shapes);
+      const key = JSON.stringify([shapes, labels]);
       if (key === shownKey) return;
       shownKey = key;
+      // Just the shares: green / red says which side (owner: "ditch the dot"). Placed when the chart draws.
+      col.current?.replaceChildren(...labels.map(l => {
+        const e = document.createElement('div');
+        e.className = 'absolute inset-x-0 -translate-y-1/2 justify-center text-[10px] font-semibold leading-none tabular-nums';
+        e.style.color = l.ink; e.style.display = 'none'; e.textContent = l.text;
+        return e;
+      }));
       on.prim.set(shapes);
       // The price: a quiet tag on the scale, like the other levels' (owner, 22 Dec 2026: "move the price to here").
       for (const l of on.tags) s.removePriceLine(l);
@@ -64,5 +83,5 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
     const first = setTimeout(tick, 700), every = setInterval(tick, 1000);
     return () => { clearTimeout(first); clearInterval(every); unsub?.(); off(); out.current = []; };
   }, [series, sym, light, bg, tag, sample, out]);
-  return null;
+  return <div ref={col} aria-hidden className="pointer-events-none absolute inset-y-0 z-10 select-none overflow-hidden border-r border-[var(--line)]" style={{ left: -BOOK_COL, width: BOOK_COL, background: bg }} />;
 }

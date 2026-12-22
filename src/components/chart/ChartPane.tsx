@@ -54,7 +54,7 @@ import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { amdDays, type AmdDay } from '@/lib/chart/amd';
-import BookLines from './BookLines';
+import BookLines, { BOOK_COL } from './BookLines';
 import type { Wall } from '@/lib/chart/book';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
 import { loadChipImbalance, imbalanceMarks, type ImbalanceDoc } from '@/lib/chart/chipImbalance';
@@ -2289,6 +2289,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     return n && v > 0 ? v : null;
   }, [view, daily, isDaily]);
   const bdrdBase = useMemo(() => (bdrdOut?.levels ?? []).filter(l => l.active && l.scope === 'base').map(l => ({ price: l.price, broken: l.broken })), [bdrdOut]);
+  const bookOn = toggles.book !== false && intraday(tf) && !CRYPTO.test(sym);   // also keeps the share-count column on the left
   const wallsRef = useRef<Wall[]>([]);   // the order levels drawn right now, for the smart stop
   /* Smart stop (owner, 2 Dec 2026): active pane only. Its opening range counts once the 15 minutes are over. */
   const smartPx = lastC == null ? null : lastC >= 1 ? Math.round(lastC * 100) / 100 : lastC;
@@ -2334,9 +2335,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           {chg != null && <span style={{ color: up ? 'var(--up)' : 'var(--down)' }}>{chg >= 0 ? '+' : ''}{chg.toFixed(2)}%</span>}
         </div>
       )}
-      <div className="relative flex-1 min-h-0">
+      <div className="relative flex-1 min-h-0" style={{ marginLeft: bookOn ? BOOK_COL : 0 }}>
         {/* Support / resistance from the waiting orders, live (owner, 22 Dec 2026). On every minute chart, selected or not; one feed per ticker (lib/chart/bookFeed). */}
-        {toggles.book !== false && intraday(tf) && !CRYPTO.test(sym) && <BookLines series={candleRef} sym={sym} light={light} bg={pal.chart.bg} tag={quietLabel} active={active} sample={fixture ? last?.c ?? null : null} out={wallsRef} />}
+        {bookOn && <BookLines series={candleRef} sym={sym} light={light} bg={pal.chart.bg} tag={quietLabel} active={active} sample={fixture ? last?.c ?? null : null} out={wallsRef} />}
         {/* VWAP chop, lower right of the price pane (owner, 21 Dec 2026: "move it to lower right"; Day P&L / buys removed the same day).
             Green = the last 10 3m closes all above VWAP (holding above), red = all below, amber = 4+ crosses today, else grey. */}
         {vwapX != null && paneW != null && paneW > 0 && pane0H != null && pane0H > 40 && (() => {
