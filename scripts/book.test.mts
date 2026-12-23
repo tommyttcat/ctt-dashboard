@@ -73,6 +73,9 @@ console.log('book ok');
   // Price trades through it: gone.
   v = L.next({ b: [[37.6, 900], [37.4, 4000]], a: [[37.62, 400], [37.8, 5000]] }, t += 1000);
   assert.ok(!v.rungs.some(r => r.key === 'a371') && line(v, 'a') !== 37.15);
+  // Traded through inside its own step (buyers at 36.78, price now 36.73): the line and the bar go at once.
+  { const T = new Ladder(); assert.equal(line(T.next({ b: [[36.79, 100], [36.78, 12000], [36.5, 4000]], a: [[36.81, 400], [37.1, 5000]] }, 0), 'b'), 36.78);
+    const w = T.next({ b: [[36.68, 300], [36.5, 4000]], a: [[36.74, 400], [37.1, 5000]] }, 1000); assert.notEqual(line(w, 'b'), 36.78); assert.ok(!w.rungs.some(r => r.key === 'b367')); }
   assert.deepEqual(new Ladder().next({ b: [], a: [] }, 0).rungs, []);
   console.log('ladder ok');
 }

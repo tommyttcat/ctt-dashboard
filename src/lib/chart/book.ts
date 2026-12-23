@@ -132,7 +132,8 @@ export class Ladder {
         if (r.side !== side) continue;
         const lo = r.i * step, hi = lo + step, x = live.get(key)?.size ?? 0;
         const past = side === 'b' ? mid < lo : mid > hi, inView = side === 'b' ? far <= lo + 1e-6 : far >= hi - 0.011;
-        if (past) { this.rows.delete(key); continue; }
+        // Traded through: gone at once, not only when price has left the whole step (owner, 23 Dec 2026: "should the orders clear if price goes past it?").
+        if (past || (!live.has(key) && s * (r.price - mid) < 0)) { this.rows.delete(key); continue; }
         if (inView || x >= r.size) { r.size += (x - r.size) * ease; r.seen = now; r.earlier = false; if (live.has(key)) r.price = live.get(key)!.price; }
         else r.earlier = x < r.size * 0.5;   // out of the feed's reach: what it last had stays, fainter
         if ((r.size < 100 && !x) || now - r.seen > LADDER.forgetMs) { this.rows.delete(key); continue; }
@@ -143,7 +144,7 @@ export class Ladder {
       const best = [...this.rows].filter(([, r]) => r.side === side && r.size >= BOOK.keepShares && (this.fresh || now - r.born >= LADDER.lineAge)).sort((x, y) => weight(y[1]) - weight(x[1]))[0];
       let h = this.held[side];
       const hr = h && this.rows.get(h.key);
-      if (h && (!hr || hr.size < h.peak * LADDER.letGo)) h = null;
+      if (h && (!hr || hr.size < h.peak * LADDER.letGo || s * (h.price - mid) < 0)) h = null;
       if (h && hr && best && best[0] !== h.key && weight(best[1]) >= weight(hr) * LADDER.takeover) {
         if (this.rival[side]?.key !== best[0]) this.rival[side] = { key: best[0], at: now };
         if (now - this.rival[side]!.at >= LADDER.takeoverMs) h = null;
