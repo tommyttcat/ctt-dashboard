@@ -24,8 +24,16 @@ assert.deepEqual([px(t, 'b'), px(t, 'a')], [[36.7, 36.2], [37.05, 37.35]]);
 const swap = (p0: number, z0: number): Book => ({ b: two.b, a: two.a.map(([p, z]) => [p, p === p0 ? z0 : z] as [number, number]) });
 assert.deepEqual(px(d.next(swap(37.05, 1200), 6000), 'a'), [37.05, 37.35]);     // shrinks: no jump
 assert.deepEqual(px(d.next(swap(37.25, 8000), 7000), 'a'), [37.05, 37.35]);     // another a little bigger: no jump
-assert.deepEqual(px(d.next(swap(37.25, 9500), 8000), 'a'), [37.05, 37.25]);     // half as big again: it takes over
+assert.deepEqual(px(d.next(swap(37.25, 9500), 8000), 'a'), [37.05, 37.25, 37.35]);     // half as big again: it takes over, the other is now the one further out
 assert.deepEqual(px(d.next({ b: two.b, a: two.a.filter(([p]) => p !== 37.05) }, 9000), 'a'), [37.25, 37.35]);   // pulled
+// A third a side: the biggest one further out than both, never a small one, a nearer one, or one past farPct.
+const deep: Book = { b: [[36.9, 2500], [36.7, 9000], [36.5, 3000], [36.2, 5000], [36.0, 4000], [33, 8000]], a: [[36.92, 500], [37.05, 2500], [37.25, 3000], [37.35, 6000], [37.6, 900]] };
+const f = new WallWatch(); f.next(deep, 0); const f1 = f.next(deep, 5000);
+assert.deepEqual([px(f1, 'b'), px(f1, 'a')], [[36.7, 36.2, 36], [37.05, 37.35]]);
+f.next(deep, BOOK.keepMs + 1);
+const near: Book = { b: [[36.88, 2500], [36.7, 9000], [36.6, 700]], a: deep.a };   // the feed now stops at 36.6
+const f2 = f.next(near, BOOK.keepMs + 2000).filter(x => x.side === 'b');
+assert.deepEqual(f2.map(x => [x.price, x.earlier]).at(-1), [36, true]);   // the far one is remembered
 // The wall behind a small level shows beside it.
 const wall: Book = { b: [[36.22, 300], [36.12, 2600], [36.0, 95000]], a: [[36.24, 300], [36.34, 8700]] };
 const g = new WallWatch(); g.next(wall, 0); assert.deepEqual(px(g.next(wall, 5000), 'b'), [36.12, 36]);

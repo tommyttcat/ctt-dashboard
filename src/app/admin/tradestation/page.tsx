@@ -14,7 +14,7 @@ export default function Page() {
     setMsg('Connected. Checking the order book…');
     try {
       const j = await (await fetch('/api/admin/broker/depth?s=SOXL', { cache: 'no-store' })).json();
-      setMsg(j.depth ? `Order book works: ${j.bids.levels} buy and ${j.asks.levels} sell prices for SOXL.` : `No order book: ${j.error || 'nothing arrived. Try while the market is open.'}`);
+      setMsg(j.depth ? `Order book works: ${j.bids.levels} buy and ${j.asks.levels} sell prices for SOXL, ${j.bids.furthest} to ${j.asks.furthest}. Second feed: ${j.quotes?.depth ? `${j.quotes.bids.levels} buy and ${j.quotes.asks.levels} sell prices, ${j.quotes.bids.furthest} to ${j.quotes.asks.furthest}` : `nothing (${j.quotes?.error || 'no answer'})`}.` : `No order book: ${j.error || 'nothing arrived. Try while the market is open.'}`);
     } catch { setMsg('Connected, but the check did not finish. Try again.'); }
   };
   return (

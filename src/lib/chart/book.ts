@@ -10,7 +10,7 @@ export interface Wall { key: string; side: 'b' | 'a'; price: number; size: numbe
 /** A step worth remembering: where its line sits and how many shares it had. */
 export interface Kept { side: 'b' | 'a'; i: number; step: number; price: number; size: number }
 
-export const BOOK = { minShares: 500, keepShares: 2000, holdMs: 3000, keepMs: 15_000, staleMs: 20_000, nearPct: 0.1, maxKept: 12 };
+export const BOOK = { minShares: 500, keepShares: 2000, holdMs: 3000, keepMs: 15_000, staleMs: 20_000, nearPct: 0.1, farPct: 5, maxKept: 12 };
 
 const n = (v: unknown) => { const x = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN; return Number.isFinite(x) && x > 0 ? x : null; };
 
@@ -44,7 +44,8 @@ export class WallWatch {
       const rows = book[side], far = side === 'b' ? Math.min(...rows.map(r => r[0])) : Math.max(...rows.map(r => r[0]));
       const now_ = new Map<string, { i: number; size: number; price: number; best: number }>();
       for (const [price, size] of rows) {
-        if (Math.abs(price - mid) < mid * BOOK.nearPct / 100) continue;   // the quote itself, not a level
+        const gap = Math.abs(price - mid) / mid * 100;
+        if (gap < BOOK.nearPct || gap > BOOK.farPct) continue;   // the quote itself, or a stray order nowhere near the chart: not a level
         const i = Math.floor(price / step + 1e-6), key = `${side}${i}`, x = now_.get(key) ?? { i, size: 0, price, best: 0 };
         x.size += size; if (size > x.best) { x.best = size; x.price = price; }
         now_.set(key, x);
@@ -72,7 +73,10 @@ export class WallWatch {
       const was = this.drawn[side], held = (c: Wall) => was.includes(c.key), dist = (c: Wall) => Math.abs(c.price - mid), bySize = (x: Wall, y: Wall) => y.size * (held(y) ? 1.5 : 1) - x.size * (held(x) ? 1.5 : 1);
       const first = cand.filter(c => c.size >= BOOK.keepShares / (held(c) ? 2 : 1)).sort((x, y) => dist(x) - dist(y))[0] ?? [...cand].sort(bySize)[0];
       const second = cand.filter(c => c !== first).sort(bySize)[0];
-      const picks = [first, second].filter(Boolean).sort((x, y) => dist(x) - dist(y));
+      /* And the biggest one further out than both (owner, 23 Dec 2026: "add the bigger levels further away"), remembered ones too. Only a big one. */
+      const edge = Math.max(first ? dist(first) : 0, second ? dist(second) : 0);
+      const far3 = cand.filter(c => c !== first && c !== second && dist(c) > edge && c.size >= BOOK.keepShares / (held(c) ? 2 : 1)).sort(bySize)[0];
+      const picks = [first, second, far3].filter(Boolean).sort((x, y) => dist(x) - dist(y));
       this.drawn[side] = picks.map(c => c.key);
       out.push(...picks);
     }

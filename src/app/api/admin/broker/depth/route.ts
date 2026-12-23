@@ -9,7 +9,7 @@ import { JsonObjects } from '@/lib/broker/streamParse';
 import { NotConnected, forgetMemory, num, openStream, tsEnv } from '@/lib/broker/tradestation';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 20;
+export const maxDuration = 30;
 
 type Side = Record<string, unknown>[];
 type Book = { Bids?: Side; Asks?: Side; Error?: string; Message?: string };
@@ -39,7 +39,7 @@ async function read(path: string): Promise<{ book: Book | null; books: number; e
 
 const side = (rows: Side | undefined) => {
   const l = (rows ?? []).map(r => ({ price: num(r.Price), size: num(r.TotalSize) ?? num(r.Size) })).filter((x): x is { price: number; size: number } => x.price != null && x.size != null);
-  return { levels: l.length, nearest: l[0]?.price ?? null, furthest: l[l.length - 1]?.price ?? null, biggest: [...l].sort((a, b) => b.size - a.size).slice(0, 5) };
+  return { levels: new Set(l.map(x => x.price)).size, rows: l.length, nearest: l[0]?.price ?? null, furthest: l[l.length - 1]?.price ?? null, biggest: [...l].sort((a, b) => b.size - a.size).slice(0, 5) };
 };
 
 export async function GET(req: NextRequest) {
@@ -51,7 +51,10 @@ export async function GET(req: NextRequest) {
   try {
     forgetMemory();   // use the newest sign-in
     const { book, books, error } = await read(`/marketdata/stream/marketdepth/aggregates/${encodeURIComponent(s)}?maxlevels=100`);
-    const out = { symbol: s, env: tsEnv(), depth: !!book, messages: books, error, bids: side(book?.Bids), asks: side(book?.Asks), sample: book?.Bids?.[0] ?? book?.Asks?.[0] ?? null };
+    // TradeStation's other depth feed, one row per exchange: does it reach further (23 Dec 2026)? After the first, so only one more stream is open.
+    const q = await read(`/marketdata/stream/marketdepth/quotes/${encodeURIComponent(s)}?maxlevels=100`);
+    const quotes = { depth: !!q.book, error: q.error, bids: side(q.book?.Bids), asks: side(q.book?.Asks), names: [...new Set([...(q.book?.Bids ?? []), ...(q.book?.Asks ?? [])].map(r => String(r.Name ?? '')))].slice(0, 20) };
+    const out = { symbol: s, quotes, env: tsEnv(), depth: !!book, messages: books, error, bids: side(book?.Bids), asks: side(book?.Asks), sample: book?.Bids?.[0] ?? book?.Asks?.[0] ?? null };
     console.log('[ts/depth]', JSON.stringify(out));
     return NextResponse.json(out, noStore);
   } catch (e) {
