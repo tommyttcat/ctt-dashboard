@@ -61,7 +61,7 @@ import type { Wall } from '@/lib/chart/book';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
 import { loadChipImbalance, imbalanceMarks, type ImbalanceDoc } from '@/lib/chart/chipImbalance';
 import { useMkm } from './useMkm';
-import { bdrdLevels, bdrdZones } from '@/lib/chart/bdrdZones';
+import { bdrdLevels, bdrdZones, tfsAt } from '@/lib/chart/bdrdZones';
 import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
 import EarningsMarks from './EarningsMarks';
 import { offRound, smartStops } from '@/lib/chart/smartStop';
@@ -1326,7 +1326,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
          as a shaded band with edge lines across the whole view (owner, 30 Nov 2026). A one-level
          zone gets a thin band so it still reads as a zone. */
       const lastPx = shown[shown.length - 1].c;
-      const zs = bdrdZones(bdrdOut.cluster ?? [], (bdrdOut.levels ?? []).filter(l => l.active && l.scope === 'base').map(l => ({ price: l.price, broken: l.broken })), tf, lastPx, calc?.or?.today?.atr ?? null);
+      const zBase = (bdrdOut.levels ?? []).filter(l => l.active && l.scope === 'base').map(l => ({ price: l.price, broken: l.broken }));
+      const zs = bdrdZones(bdrdOut.cluster ?? [], zBase, tf, lastPx, calc?.or?.today?.atr ?? null);
       /* A zone price breaks through flips (owner, 1 Dec 2026): broken resistance stays on the chart as
          support (blue), broken support as resistance (red) — even when it is no longer the strongest
          on its new side — until price crosses back. One flipped zone per side, per ticker and timeframe. */
@@ -1347,10 +1348,11 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       for (const [z, rgb, name] of bands) {
         if (!z) continue;
         /* Edges only, no fill (owner, 22 Dec 2026: "ditch the background color for support / resistance except for opening range"). The name sits on
-           the edge nearest price, with the zone's timeframes ("shouldnt there be a line?"); a thin zone is one line, not two a hair apart. */
-        const thin = z.hi - z.lo < lastPx * 0.0012, near = thin ? (z.hi + z.lo) / 2 : name === 'SUP' ? z.hi : z.lo;
+           the edge nearest price ("shouldnt there be a line?"), with only the timeframes at that price (23 Dec 2026); a thin zone is one line,
+           on that level, not two a hair apart. */
+        const thin = z.hi - z.lo < lastPx * 0.0012, near = name === 'SUP' ? z.hi : z.lo;
         for (const p of thin ? [near] : [z.hi, z.lo]) topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: restyle(`rgba(${rgb},${p === near ? 0.22 : 0.12})`, look[name === 'RES' ? 'zR' : 'zS']?.c ? { c: look[name === 'RES' ? 'zR' : 'zS'].c } : undefined), width: 1 });
-        axisLabels.push({ price: near, color: `rgba(${rgb},0.95)`, title: zoneName(name, z.tfs), col: 1, zone: true });
+        axisLabels.push({ price: near, color: `rgba(${rgb},0.95)`, title: zoneName(name, tfsAt(bdrdOut.cluster ?? [], zBase, tf, near)), col: 1, zone: true });
       }
     }
 

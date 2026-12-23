@@ -22,6 +22,12 @@ export function bdrdLevels(rows: BdrdRow[], base: { price: number; broken: boole
   }
   return lv;
 }
+/** The timeframes whose latest BD or RD, broken or not, is at `price` now (owner, 23 Dec 2026: "why are there multiple same time frame BDs or
+    RDs?"). Names a zone's label: the zone's other timeframes have a label at their own price. */
+export function tfsAt(rows: BdrdRow[], base: { price: number }[], chartTf: string, price: number): string[] {
+  const at = (p: number | null) => p != null && Math.abs(p - price) < 1e-6;
+  return [...new Set([...(base.some(b => at(b.price)) ? [chartTf] : []), ...rows.filter(r => r.role !== 'off' && (at(r.bdLevel) || at(r.rdLevel))).map(r => r.tf)])];
+}
 export function bdrdZones(rows: { tf: string; role: string; bdLevel: number | null; rdLevel: number | null; bdBroken: boolean; rdBroken: boolean }[], base: { price: number; broken: boolean }[], chartTf: string, last: number | null, atr: number | null): { support: Zone | null; resistance: Zone | null } {
   if (!last) return { support: null, resistance: null };
   const lv = bdrdLevels(rows, base, chartTf);
