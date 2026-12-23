@@ -10,7 +10,7 @@ export async function GET(req: NextRequest) {
   if (denied) return denied;
   if (!tsConfigured()) return NextResponse.json({ error: 'TS_CLIENT_ID / TS_CLIENT_SECRET are not set' }, { status: 500 });
   const state = crypto.randomUUID();
-  const res = NextResponse.redirect(authorizeUrl(TS_REDIRECT, state, req.nextUrl.searchParams.get('options') === '1'));
+  const res = NextResponse.redirect(authorizeUrl(TS_REDIRECT, state));
   res.cookies.set('ts_oauth_state', state, { httpOnly: true, secure: true, sameSite: 'lax', path: '/api/admin/broker', maxAge: 600 });
   return res;
 }

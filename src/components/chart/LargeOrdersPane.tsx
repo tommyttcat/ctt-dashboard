@@ -8,6 +8,7 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { poll, pollMs } from '@/lib/poll';
 import { getListings, getServerListings, subscribeListings } from '@/lib/chart/newListings';
+import OptionsFlow from './OptionsFlow';
 import type { LoPayload, LoRow } from '@/lib/largeOrders';
 
 const size = (v: number) => { const a = Math.abs(v); return a >= 1e9 ? `$${(a / 1e9).toFixed(1)}B` : a >= 1e7 ? `$${Math.round(a / 1e6)}M` : `$${(a / 1e6).toFixed(1)}M`; };
@@ -25,7 +26,12 @@ const SAMPLE: LoPayload = {
   sell: [sampleRow('INTC', 'sell', 100e6, 541e6, 1), sampleRow('NVDA', 'sell', 1298e6, 1637e6, 2)],
 };
 
-export default function LargeOrdersBody({ current, onPick, fixture }: { current: string; onPick: (s: string) => void; fixture: boolean }) {
+/** The tab: the charted ticker's busiest options, then the large stock orders. */
+export default function LargeOrdersTab(p: { current: string; onPick: (s: string) => void; fixture: boolean }) {
+  return <><OptionsFlow sym={p.current} fixture={p.fixture} /><LargeOrdersBody {...p} /></>;
+}
+
+function LargeOrdersBody({ current, onPick, fixture }: { current: string; onPick: (s: string) => void; fixture: boolean }) {
   const [data, setData] = useState<LoPayload | null>(null);
   const [failed, setFailed] = useState(false);
   const { quotes } = useSyncExternalStore(subscribeListings, getListings, getServerListings);

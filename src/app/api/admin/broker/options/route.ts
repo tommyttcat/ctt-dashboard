@@ -4,34 +4,13 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { NO_STORE, brokerGuard } from '@/lib/broker/guard';
-import { JsonObjects } from '@/lib/broker/streamParse';
-import { NotConnected, api, openStream, tsConfigured, tsEnv } from '@/lib/broker/tradestation';
-import { gexReady, nextExpiry, optionsVerdict, slimOption, type OptCheck, type OptRow } from '@/lib/broker/options';
+import { readChain } from '@/lib/broker/optionChain';
+import { NotConnected, api, tsConfigured, tsEnv } from '@/lib/broker/tradestation';
+import { gexReady, nextExpiry, optionsVerdict, type OptCheck, type OptRow } from '@/lib/broker/options';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 45;
 const OPEN_MS = 6_000, NEAR = 25;   // strikes each side of the price
-
-async function chain(path: string): Promise<{ rows: OptRow[]; error: string | null }> {
-  const ac = new AbortController(), timer = setTimeout(() => ac.abort(), OPEN_MS), rows = new Map<string, OptRow>();
-  let error: string | null = null;
-  try {
-    const rd = (await openStream(path, ac.signal)).body!.getReader(), dec = new TextDecoder(), parse = new JsonObjects();
-    while (!error) {
-      const { done, value } = await rd.read();
-      if (done) break;
-      for (const o of parse.push(dec.decode(value, { stream: true }))) {
-        const r = slimOption(o);
-        if (r) rows.set(r.symbol, r);
-        else if (o.Error) error = `${o.Error}${o.Message ? `: ${o.Message}` : ''}`.slice(0, 200);
-      }
-    }
-  } catch (e) {
-    if (e instanceof NotConnected) throw e;
-    if (!ac.signal.aborted) error = String((e as Error)?.message ?? e).slice(0, 200);
-  } finally { clearTimeout(timer); ac.abort(); }
-  return { rows: [...rows.values()], error };
-}
 
 export async function GET(req: NextRequest) {
   const bad = await brokerGuard(req, false);
@@ -44,7 +23,7 @@ export async function GET(req: NextRequest) {
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
     out.expiry = nextExpiry((await api<{ Expirations?: unknown }>(`/marketdata/options/expirations/${encodeURIComponent(s)}`)).Expirations, today);
     if (out.expiry) {
-      const { rows, error } = await chain(`/marketdata/stream/options/chains/${encodeURIComponent(s)}?expiration=${out.expiry}&strikeProximity=${NEAR}&enableGreeks=true`);
+      const { rows, error } = await readChain(s, out.expiry, NEAR, OPEN_MS);
       const priced = rows.filter(r => r.bid != null && r.ask != null && r.ask > 0);
       Object.assign(out, { contracts: rows.length, quoted: priced.length, greeks: priced.some(r => r.delta != null && r.delta !== 0), gexReady: gexReady(rows), strikes: new Set(rows.map(r => r.strike)).size, error, sample: [...priced].sort((a, b) => (b.oi ?? 0) - (a.oi ?? 0))[0] ?? rows[0] ?? null });
       if (out.sample) {

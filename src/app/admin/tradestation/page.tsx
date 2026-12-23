@@ -32,7 +32,7 @@ export default function Page() {
     <main style={VARS} className="mx-auto min-h-screen max-w-md space-y-3 bg-black p-5 text-[13px] text-zinc-100">
       <h1 className="text-base font-semibold">TradeStation order book</h1>
       <p className="text-[var(--muted)]">Sign in once more so TapeDeck may read the order book and options. Your current connection stays until this one works.</p>
-      <ConnectTradeStation env="live" depth options onDone={check} />
+      <ConnectTradeStation env="live" depth onDone={check} />
       <button onClick={check} className="text-[12px] text-[var(--accent)] hover:underline">Check again</button>
       {msg && <p role="status" className="break-words">{msg}</p>}
       <h2 className="border-t border-[var(--line)] pt-4 text-base font-semibold">TradeStation options and GEX</h2>

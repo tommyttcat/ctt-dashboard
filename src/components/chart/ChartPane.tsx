@@ -55,6 +55,7 @@ import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { amdDays, type AmdDay } from '@/lib/chart/amd';
+import { subscribeGex, type Gex } from '@/lib/chart/gexFeed';
 import { levelName, zoneName } from '@/lib/chart/tagRows';
 import BookLines, { BOOK_COL } from './BookLines';
 import type { Wall } from '@/lib/chart/book';
@@ -107,10 +108,10 @@ export const RANGES: { label: string; tf: Tf; span: number | 'ytd' | 'all' }[] =
 export type Range = (typeof RANGES)[number];
 export const COMPARE_COLORS = ['#f5b94a', '#38bdf8', '#e879f9', '#a3e635'];
 
-export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean; amd: boolean; bounce: boolean; closeBreak: boolean; imbLean: boolean; book: boolean };
+export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean; amd: boolean; bounce: boolean; closeBreak: boolean; imbLean: boolean; book: boolean; gex: boolean };
 /** Height of the desktop VPCI row under the chart (px). */
 const VPCI_STRIP_H = 38;
-export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true, amd: true, bounce: true, closeBreak: true, imbLean: true, book: true };
+export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true, amd: true, bounce: true, closeBreak: true, imbLean: true, book: true, gex: true };
 
 /* 'stop': ⇧X, the next click sets a paper stop order's price (owner, 1 Dec 2026). */
 export type Tool = 'none' | 'alert' | 'stop' | DrawKind;
@@ -677,6 +678,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
      edge moves by a cent, not on every quote. */
   const em = useMemo(() => expectedMove(sym, mktQuotes), [sym, mktQuotes]);
   const emKey = em && toggles.or ? `${em.up.toFixed(2)}|${em.dn.toFixed(2)}` : '';
+  /* GEX (lib/chart/gex, owner 23 Dec 2026): call wall, put wall and gamma flip from TradeStation's option chain. The lines redraw only when one moves. */
+  const [gex, setGex] = useState<{ sym: string; g: Gex } | null>(null);
+  const gexOn = toggles.gex !== false && tf !== 'W' && !CRYPTO.test(sym);
+  useEffect(() => { if (gexOn && !fixture) return subscribeGex(sym, g => setGex(g && { sym, g })); }, [gexOn, fixture, sym]);
+  const sampleC = fixture && gexOn ? Math.round(view[view.length - 1]?.c ?? 0) : 0;
+  const gexNow = !gexOn ? null : sampleC ? { callWall: sampleC + 1, putWall: sampleC - 1, flip: sampleC - 0.4 } : gex?.sym === sym ? gex.g : null;
+  const gexKey = gexNow ? [gexNow.callWall, gexNow.putWall, gexNow.flip].map(x => x?.toFixed(2) ?? '').join('|') : '';
   /* AMD (lib/chart/amd, owner 13 Dec 2026): the pre-market box, the M (stop run back inside) and the D (break of the other side). */
   const amdOut = useMemo<AmdDay[] | null>(() => {
     if (!toggles.amd || isDaily || CRYPTO.test(sym) || !view.length) return null;
@@ -1356,6 +1364,17 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       }
     }
 
+    // GEX: one colour for all three, so they never read as an order level or a BD / RD.
+    if (gexKey && shown.length) {
+      const firstT = shown[0].t, lastT = shown[shown.length - 1].t, col = light ? 'rgba(14,116,144,0.75)' : 'rgba(34,211,238,0.7)';
+      const at = new Map<string, string[]>();
+      gexKey.split('|').forEach((x, i) => { if (x) at.set(x, [...(at.get(x) ?? []), ['Call wall', 'Put wall', 'Gamma flip'][i]]); });
+      for (const [x, names] of at) {
+        topShapes.push({ kind: 'seg', t1: firstT, p1: Number(x), t2: lastT, p2: Number(x), color: fade(col, LINE_FADE), width: 1, dash: SMALL_DASH });
+        axisLabels.push({ price: Number(x), color: col, title: names.join(' / ') });
+      }
+    }
+
     if (toggles.brief) {
       for (const l of bLevels) {
         const bc = lk('brf', light ? 'rgba(109,92,232,0.7)' : 'rgba(180,167,255,0.7)');
@@ -1463,7 +1482,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       chart.timeScale().setVisibleLogicalRange({ from, to: n + pad });
       fitFromRef.current = from; touchedRef.current = false;
     }
-  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look, daily, emKey, amdOut, closeOut, wantImb, imbDoc]);
+  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look, daily, emKey, gexKey, amdOut, closeOut, wantImb, imbDoc]);
 
   /* Crypto ticks in real time (owner, 1 Dec 2026: "it should be real time"): Coinbase's public
      WebSocket ticker, straight from the browser (no key, no server, no KV). Each trade updates the
