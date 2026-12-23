@@ -17,19 +17,19 @@ const lower: Book = { b: [[36.9, 900], [36.7, 900]], a: [[36.92, 500], [37.05, 9
 const e = w.next(lower, 20_000).find(x => x.earlier)!;
 assert.deepEqual([e.side, e.price, e.size], ['a', 37.32, 7000]);
 // Two a side: the nearest big one and the biggest of the rest; when one is pulled, the next takes its place.
-const two: Book = { b: [[36.9, 900], [36.7, 9000], [36.45, 3000], [36.2, 20000]], a: [[36.92, 500], [37.05, 2500], [37.25, 3000], [37.35, 6000]] };
+const two: Book = { b: [[36.9, 900], [36.7, 9000], [36.45, 3000], [36.2, 20000]], a: [[36.92, 500], [37.05, 2500], [37.25, 3000], [37.35, 6000], [37.45, 2100]] };
 const px = (x: ReturnType<WallWatch['next']>, s: string) => x.filter(y => y.side === s).map(y => y.price);
 const d = new WallWatch(); d.next(two, 0); const t = d.next(two, 5000);
-assert.deepEqual([px(t, 'b'), px(t, 'a')], [[36.7, 36.2], [37.05, 37.35]]);
+assert.deepEqual([px(t, 'b'), px(t, 'a')], [[36.7, 36.45, 36.2], [37.05, 37.35, 37.45]]);   // bids: nothing big past 36.2, so the next biggest fills in
 const swap = (p0: number, z0: number): Book => ({ b: two.b, a: two.a.map(([p, z]) => [p, p === p0 ? z0 : z] as [number, number]) });
-assert.deepEqual(px(d.next(swap(37.05, 1200), 6000), 'a'), [37.05, 37.35]);     // shrinks: no jump
-assert.deepEqual(px(d.next(swap(37.25, 8000), 7000), 'a'), [37.05, 37.35]);     // another a little bigger: no jump
+assert.deepEqual(px(d.next(swap(37.05, 1200), 6000), 'a'), [37.05, 37.35, 37.45]);     // shrinks: no jump
+assert.deepEqual(px(d.next(swap(37.25, 8000), 7000), 'a'), [37.05, 37.35, 37.45]);     // another a little bigger: no jump
 assert.deepEqual(px(d.next(swap(37.25, 9500), 8000), 'a'), [37.05, 37.25, 37.35]);     // half as big again: it takes over, the other is now the one further out
-assert.deepEqual(px(d.next({ b: two.b, a: two.a.filter(([p]) => p !== 37.05) }, 9000), 'a'), [37.25, 37.35]);   // pulled
-// A third a side: the biggest one further out than both, never a small one, a nearer one, or one past farPct.
+assert.deepEqual(px(d.next({ b: two.b, a: two.a.filter(([p]) => p !== 37.05) }, 9000), 'a'), [37.25, 37.35, 37.45]);   // pulled
+// A third a side: the biggest one further out than both; with no big one out there, the next biggest; never one past farPct.
 const deep: Book = { b: [[36.9, 2500], [36.7, 9000], [36.5, 3000], [36.2, 5000], [36.0, 4000], [33, 8000]], a: [[36.92, 500], [37.05, 2500], [37.25, 3000], [37.35, 6000], [37.6, 900]] };
 const f = new WallWatch(); f.next(deep, 0); const f1 = f.next(deep, 5000);
-assert.deepEqual([px(f1, 'b'), px(f1, 'a')], [[36.7, 36.2, 36], [37.05, 37.35]]);
+assert.deepEqual([px(f1, 'b'), px(f1, 'a')], [[36.7, 36.2, 36], [37.05, 37.25, 37.35]]);
 f.next(deep, BOOK.keepMs + 1);
 const near: Book = { b: [[36.88, 2500], [36.7, 9000], [36.6, 700]], a: deep.a };   // the feed now stops at 36.6
 const f2 = f.next(near, BOOK.keepMs + 2000).filter(x => x.side === 'b');

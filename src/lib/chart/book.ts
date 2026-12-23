@@ -73,9 +73,10 @@ export class WallWatch {
       const was = this.drawn[side], held = (c: Wall) => was.includes(c.key), dist = (c: Wall) => Math.abs(c.price - mid), bySize = (x: Wall, y: Wall) => y.size * (held(y) ? 1.5 : 1) - x.size * (held(x) ? 1.5 : 1);
       const first = cand.filter(c => c.size >= BOOK.keepShares / (held(c) ? 2 : 1)).sort((x, y) => dist(x) - dist(y))[0] ?? [...cand].sort(bySize)[0];
       const second = cand.filter(c => c !== first).sort(bySize)[0];
-      /* And the biggest one further out than both (owner, 23 Dec 2026: "add the bigger levels further away"), remembered ones too. Only a big one. */
-      const edge = Math.max(first ? dist(first) : 0, second ? dist(second) : 0);
-      const far3 = cand.filter(c => c !== first && c !== second && dist(c) > edge && c.size >= BOOK.keepShares / (held(c) ? 2 : 1)).sort(bySize)[0];
+      /* And the biggest one further out than both (owner, 23 Dec 2026: "add the bigger levels further away"), remembered ones too. */
+      const edge = Math.max(first ? dist(first) : 0, second ? dist(second) : 0), rest = cand.filter(c => c !== first && c !== second);
+      const far3 = rest.filter(c => dist(c) > edge && c.size >= BOOK.keepShares / (held(c) ? 2 : 1)).sort(bySize)[0]
+        ?? rest.sort(bySize)[0];   // none out there: the next biggest, so there are three whenever the book has three (owner: "I only see two per side")
       const picks = [first, second, far3].filter(Boolean).sort((x, y) => dist(x) - dist(y));
       this.drawn[side] = picks.map(c => c.key);
       out.push(...picks);
