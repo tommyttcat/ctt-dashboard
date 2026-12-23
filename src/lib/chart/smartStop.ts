@@ -258,14 +258,18 @@ export function planSmartStop(x: {
      front of it, because only half a candle was checked). Break-even too. */
   const levels = wallSteps(side, last, smart.atrC, walls).filter(w => smart.atrC != null && s * (last - w.stop) <= PULL_MAX * smart.atrC).sort((m, n) => s * (n.stop - m.stop));
   const behind = (stop: number) => pastWall(stop, side, last, smart.atrC, walls) ?? levels.find(w => s * (stop - w.stop) > 0.004) ?? null;
-  /* A working stop: the big order first, then the smaller bars and key levels between it and the price, one a press; the candles after. */
+  /* A working stop, one step a press, the furthest from the price first: under the last candles, behind an order or key level between them,
+     then under this candle. A level never puts the stop inside this candle (owner, 23 Dec 2026: "smart stops skipped the candles": 39.38
+     behind 29K while the candle's low was 39.33). A price JUMP candles past the stop goes straight under the last candle. */
   const jump = had != null && smart.atrC != null && s * (last - had) > JUMP * smart.atrC;
+  const cap = smart.steps[side].reduce<number | null>((m, x) => (m == null || s * (x.stop - m) > 0 ? x.stop : m), null);
   const mine = drawn.filter(w => w.side === (side === 'long' ? 'b' : 'a')).map(w => ({ price: w.price, name: wallName(w) }));
-  const near = had == null ? [] : levelSteps(side, last, smart.atrC, [...mine, ...(smart.keys ?? [])], had).filter(l => closer(l.stop) && s * (last - l.stop) <= PULL_MAX * smart.atrC!);
-  const big = levels.filter(w => closer(w.stop)).at(-1);
-  const level = jump ? near.at(-1) : big ? { stop: big.stop, name: wallName(big.wall) } : near[0];
-  if (level) r = { ok: true, side, stop: level.stop, names: [level.name], zone: [level.stop, level.stop], dist: Math.abs(last - level.stop), pct: (Math.abs(last - level.stop) / last) * 100, atrs: 0, past: 0 };
-  else if (had != null && smart.steps[side].length) {
+  const inside = (stop: number) => cap == null || s * (stop - cap) > 0.004;
+  const near = had == null || jump ? [] : levelSteps(side, last, smart.atrC, [...mine, ...(smart.keys ?? [])], had).filter(l => closer(l.stop) && !inside(l.stop) && s * (last - l.stop) <= PULL_MAX * smart.atrC!);
+  const big = jump ? undefined : wallSteps(side, last, smart.atrC, walls).find(w => closer(w.stop) && !inside(w.stop));
+  const level = big ? { stop: big.stop, name: wallName(big.wall) } : near[0];
+  let named: string | null = null;
+  if (had != null && smart.steps[side].length) {
     /* Each step goes past a big order right behind it, and an order level between the working stop and that step comes first. A step
        that would only be closer by sitting in front of a big order is not taken (22 Dec 2026: 37.93 → 37.98 in front of 34K at 37.96). */
     const moved = new Map<number, OrderWall>();
@@ -277,15 +281,15 @@ export function planSmartStop(x: {
       if (closer(x.stop) && !closer(w.stop)) held = w.wall;
       return { n: x.n, stop: w.stop };
     });
-    let next = nextCandleStop(steps, had, side);
-    const wall = wallSteps(side, last, smart.atrC, walls).find(x => closer(x.stop) && (!next || s * (next.stop - x.stop) > 0.004));
-    if (wall) { next = { n: -1, stop: wall.stop }; moved.set(-1, wall.wall); }
-    if (!next && r.ok && closer(r.stop)) {
+    let next = (jump ? steps.find(x => x.n === 1 && closer(x.stop)) : null) ?? nextCandleStop(steps, had, side);
+    if (level && (!next || s * (next.stop - level.stop) > 0.004)) { next = { n: -1, stop: level.stop }; named = level.name; }
+    const own = r.ok && closer(r.stop) && !inside(r.stop);
+    if (!next && r.ok && own) {
       const w = behind(r.stop);
       if (w && !closer(w.stop)) held = w.wall;
       else if (w) { next = { n: -1, stop: w.stop }; moved.set(-1, w.wall); }
     }
-    if (!next && (held || !(r.ok && closer(r.stop)))) {
+    if (!next && (held || !own)) {
       /* Nothing closer by candles → break even, when the average cost is still past the stop on the winning side and the price is
          past it too (owner, 16 Dec 2026: "when that happens it should go to break even"), and not in front of a big order. Else the message. */
       const cost = avg != null && avg > 0 ? offRound((side === 'long' ? Math.ceil(avg * 100 - 1e-6) : Math.floor(avg * 100 + 1e-6)) / 100, side) : null;
@@ -301,7 +305,7 @@ export function planSmartStop(x: {
         return { ok: false, why: `stop ${had.toFixed(2)} is already as close as this candle allows${cost != null && s * (cost - had) <= 0.004 ? ' (at or past break-even)' : ''}`, already: true };
       }
     }
-    if (next) r = { ok: true, side, stop: next.stop, names: [...(next.n < 0 ? [] : [next.n === 0 ? 'this candle' : next.n === 1 ? 'the last candle' : `the last ${next.n} candles`]), ...(moved.has(next.n) ? [wallName(moved.get(next.n)!)] : [])], zone: [next.stop, next.stop], dist: Math.abs(last - next.stop), pct: (Math.abs(last - next.stop) / last) * 100, atrs: 0, past: 0 };
+    if (next) r = { ok: true, side, stop: next.stop, names: named ? [named] : [...(next.n < 0 ? [] : [next.n === 0 ? 'this candle' : next.n === 1 ? 'the last candle' : `the last ${next.n} candles`]), ...(moved.has(next.n) ? [wallName(moved.get(next.n)!)] : [])], zone: [next.stop, next.stop], dist: Math.abs(last - next.stop), pct: (Math.abs(last - next.stop) / last) * 100, atrs: 0, past: 0 };
   }
   let kind: string | null = null;
   if (had == null) {
@@ -311,7 +315,7 @@ export function planSmartStop(x: {
     const w = r.ok ? pastWall(r.stop, side, last, smart.atrC, walls) : null;
     if (r.ok && w) { const dist = Math.abs(last - w.stop); r = { ...r, stop: w.stop, names: [...r.names, wallName(w.wall)], dist, pct: (dist / last) * 100, atrs: r.dist > 0 ? r.atrs * (dist / r.dist) : 0 }; }
   }
-  let be = had != null && r.ok && !(jump && level) ? breakEvenStep(had, r.stop, avg, side) : null;
+  let be = had != null && r.ok && !jump ? breakEvenStep(had, r.stop, avg, side) : null;
   // Break-even in front of a big order is passed over: the step after it is closer and already behind the orders.
   if (be != null && behind(be)) be = null;
   if (be != null) r = { ok: true, side, stop: be, names: ['break-even'], zone: [be, be], dist: Math.abs(last - be), pct: (Math.abs(last - be) / last) * 100, atrs: 0, past: 0 };

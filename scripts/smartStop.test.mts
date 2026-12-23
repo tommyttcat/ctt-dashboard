@@ -228,14 +228,20 @@ console.log('smart stop: ok');
   // "then the bars / key levels in between": the picture's levels at 38.85, one a press; and "unless its a big jump".
   { const go = (had: number, last: number) => planSmartStop({ smart: { long: mk(38.63), short: mk(38.63), atrC: 0.17, walls: () => [b(38.695, 37000), { ...b(38.6, 1500), small: true }], keys: [{ price: 38.76, name: 'BDRD 2' }, { price: 38.725, name: 'BDRD 3m (chart)' }, { price: 38.7, name: 'BDRD 15' }, { price: 38.58, name: 'PDH' }], steps: { long: [{ n: 0, stop: 38.78 }], short: [] } }, side: 'long', last, avg: 38.3, had });
     const seen: string[] = []; let h = 38.53;
-    for (let k = 0; k < 9; k++) { const q = go(h, 38.88); if (!q.ok) break; assert.ok(q.r.stop > h); h = q.r.stop; seen.push(`${h} ${q.r.names[0]}`); }
+    for (let k = 0; k < 9; k++) { const q = go(h, 38.88); if (!q.ok) break; assert.ok(q.r.stop > h); h = q.r.stop; seen.push(`${h} ${q.r.names.join(' + ')}`); }
     console.log('steps', seen);
-    assert.ok(/^38\.6[78] 37K/.test(seen[0]) && seen.some(x => /BDRD 2$/.test(x)) && seen.at(-1)!.startsWith('38.78'), seen.join());
+    assert.ok(/^38\.6[78] .*37K/.test(seen[0]) && seen.some(x => /BDRD 2$/.test(x)) && seen.at(-1)!.startsWith('38.78'), seen.join());
     const q = go(38.23, 38.88); assert.ok(q.ok && q.r.stop === 38.68, JSON.stringify(q)); }   // far behind: past PDH, straight to the closest group (all within 1-2 cents of the 37K)
   // Two levels well apart: one a press on a normal move, the closest at once on a big one. Longs and shorts, any levels: always closer, never past the price, always ends.
   { const two = (had: number, last: number) => planSmartStop({ smart: { long: mk(37), short: mk(37), atrC: 0.2, walls: () => [], keys: [{ price: 38.52, name: 'BDRD 15' }, { price: 38.72, name: 'BDRD 2' }], steps: { long: [{ n: 0, stop: 38.77 }], short: [] } }, side: 'long', last, avg: 37, had });
     const n = two(38.42, 38.85), j = two(38.1, 38.85);
-    assert.ok(n.ok && /BDRD 15/.test(n.where), JSON.stringify(n)); assert.ok(j.ok && /BDRD 2\b/.test(j.where), JSON.stringify(j)); }
+    assert.ok(n.ok && /BDRD 15/.test(n.where), JSON.stringify(n)); assert.ok(j.ok && j.r.stop === 38.77, JSON.stringify(j)); }
+  // SOXL, 23 Dec 2026 (owner: "smart stops skipped the candles"). 13:52: this candle's low 39.335, buyers at 39.39; 13:56: low 40.163, buyers at 40.19 and 40.30.
+  { const at = (had: number, last: number, atrC: number, w: number[], st: { n: number; stop: number }[]) => planSmartStop({ smart: { long: mk(had), short: mk(had), atrC, walls: () => w.map(p => b(p, 29000)), keys: [], steps: { long: st, short: [] } }, side: 'long', last, avg: 39, had });
+    let q = at(39.23, 39.52, 0.17, [39.39], [{ n: 1, stop: 39.13 }, { n: 0, stop: 39.32 }]); assert.ok(q.ok && q.r.stop === 39.32 && /this candle/.test(q.where), JSON.stringify(q));
+    q = at(39.32, 39.52, 0.17, [39.39], [{ n: 1, stop: 39.13 }, { n: 0, stop: 39.32 }]); assert.ok(!q.ok, JSON.stringify(q));   // as close as the candle allows
+    q = at(39.38, 40.39, 0.2, [40.19, 40.3], [{ n: 1, stop: 39.73 }, { n: 0, stop: 40.13 }]); assert.ok(q.ok && q.r.stop === 39.73 && /last candle/.test(q.where), JSON.stringify(q));   // far behind: under the last candle
+    q = at(39.73, 40.39, 0.2, [40.19, 40.3], [{ n: 1, stop: 39.73 }, { n: 0, stop: 40.13 }]); assert.ok(q.ok && q.r.stop === 40.13, JSON.stringify(q)); }
   for (let i = 0; i < 6000; i++) {
     const long = i % 2 === 0, sg = long ? 1 : -1, c = (x: number) => Math.round(x * 100) / 100, last = c(5 + (i % 311) * 0.41), A = last * (0.002 + (i % 9) / 1200), at = (k: number) => c(last - sg * A * k);
     const W = [0.4 + (i % 7) / 4, 0.9 + (i % 5) / 3, 0.2 + (i % 11) / 5].map((k, m) => ({ side: long ? 'b' as const : 'a' as const, price: at(k), size: 3000 * (m + 1), small: m === 2 }));
@@ -247,6 +253,7 @@ console.log('smart stop: ok');
       const q = planSmartStop({ smart: { long: mk(h), short: { ...mk(h), side: 'short' as const }, atrC: A, walls: () => W, keys, steps: { long: S, short: S } }, side: sd, last, avg: at(1 + (i % 6) / 4), had: h });
       if (!q.ok) break;
       if (sg * (q.r.stop - h) <= 0.004) break;
+      assert.ok(sg * (q.r.stop - S.reduce((m, x) => (sg * (x.stop - m) > 0 ? x.stop : m), S[0].stop)) <= 0.004 || /break-even/.test(q.where), `${i} inside the candle ${q.where}`);
       assert.ok(sg * (last - q.r.stop) > 0, `${i} ${sd} ${last} ${h} ${q.r.stop}`);
       h = q.r.stop;
     }
