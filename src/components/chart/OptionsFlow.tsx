@@ -3,6 +3,7 @@
 /* components/chart/OptionsFlow.tsx — the charted ticker's busiest option contracts, in its own Options tab (owner, 23 Dec 2026).
  * Rides the GEX answer (lib/chart/gexFeed), so it adds no request of its own while the GEX lines are on. */
 import React, { useEffect, useState } from 'react';
+import ControlRead from './ControlRead';
 import { subscribeGex, type Gex } from '@/lib/chart/gexFeed';
 import type { Flow } from '@/lib/chart/optFlow';
 
@@ -21,6 +22,7 @@ export default function OptionsFlow({ sym, fixture }: { sym: string; fixture: bo
   const g = got?.sym === sym ? got.g : null, f = fixture ? SAMPLE : g?.flow, all = f ? f.calls + f.puts : 0;
   return (
     <div className="pb-1 tabular-nums leading-[1.5]">
+      <ControlRead sym={sym} fixture={fixture} />
       <div className="flex flex-wrap justify-between gap-x-2 px-2 pt-1">
         <span className="font-semibold text-[var(--text)]">{sym} options</span>
         {f && all > 0 && <span className="whitespace-nowrap text-[var(--muted)]" title="Dollars traded in calls and in puts today"><span style={{ color: 'var(--up)' }}>C {usd(f.calls)}</span> · <span style={{ color: 'var(--down)' }}>P {usd(f.puts)}</span></span>}
