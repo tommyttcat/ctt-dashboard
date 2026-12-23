@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { hearSquawk, serveSquawk, type PadState } from './squawkRelay';
 
 type Reply = { id?: number; hello?: boolean; version?: string; state?: string; muted?: boolean; volume?: number; detail?: string; talking?: boolean; heardAt?: number | null; panel?: string; link?: string; a?: { total?: number } | null; b?: { total?: number } | null };
-const NEED = [2, 1];   // the add-on version this page expects
+const NEED = [2, 2];   // the add-on version this page expects
 const isOld = (v: string) => { const [a, b] = v.split('.').map(Number); return a < NEED[0] || (a === NEED[0] && (b || 0) < NEED[1]); };
 const TIME = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 const NOTE: Record<string, string> = {

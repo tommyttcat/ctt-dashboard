@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 import type { IPriceLine, ISeriesApi, SeriesType } from 'lightweight-charts';
-import { BOOK, Ladder, WallWatch, shares, type Book, type Kept, type LadderView, type Wall } from '@/lib/chart/book';
+import { BOOK, Ladder, bigLevels, WallWatch, shares, type Book, type Kept, type LadderView, type Wall } from '@/lib/chart/book';
 import { ShapesPrimitive, type Shape } from './primitives';
 import { poll } from '@/lib/poll';
 import { subscribeBook } from '@/lib/chart/bookFeed';
@@ -103,7 +103,7 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
     const feed = (b: Book) => {
       at = Date.now();
       if (day !== today()) { day = today(); watch = new WallWatch(); ladder = new Ladder(); }
-      walls = watch.next(b, at); view = ladder.next(b, at); draw();
+      watch.next(b, at); view = ladder.next(b, at); walls = bigLevels(view); draw();
       const kept = watch.memory(), k = JSON.stringify(kept);
       if (!sample && k !== memKey) { memKey = k; save(sym, kept); }
     };

@@ -191,12 +191,19 @@ export const WALL_SHARES = 2000, WALL_NEAR = 0.5;
  *  would go before that order is even tested, so it moves just past it. Only levels drawn on the chart. Orders can be pulled at any
  *  moment, so this is a nudge, never the reason for a wide stop. Untested on past trades (there is no history of the book). */
 export function pastWall(stop: number, side: StopSide, last: number, atrC: number | null | undefined, walls: OrderWall[]): { stop: number; wall: OrderWall } | null {
+  /* Past one big order can be right in front of the next (37K at 37.31, 35K at 37.25): then past that one too, all within the same limit
+     from where the stop started (23 Dec 2026). Named after the biggest. */
+  let at = pastOne(stop, side, last, atrC, walls, stop), out = at;
+  while (at) { at = pastOne(at.stop, side, last, atrC, walls, stop); if (at && out) out = { stop: at.stop, wall: at.wall.size > out.wall.size ? at.wall : out.wall }; }
+  return out;
+}
+function pastOne(stop: number, side: StopSide, last: number, atrC: number | null | undefined, walls: OrderWall[], from: number): { stop: number; wall: OrderWall } | null {
   if (!(atrC != null && atrC > 0) || !(last > 0)) return null;
   const s = side === 'long' ? 1 : -1, pad = Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01);
   const near = walls.filter(w => w.side === (side === 'long' ? 'b' : 'a') && w.size >= WALL_SHARES && s * (last - w.price) > 0)
     .map(wall => ({ wall, stop: dodgeRound(stopTick(wall.price - s * pad, s), side) }))
     // Not already past it, a short move only, and never too far from the price.
-    .filter(x => x.stop > 0 && s * (stop - x.wall.price) > -0.5 * pad && s * (stop - x.stop) > 0.004 && s * (stop - x.stop) <= WALL_NEAR * atrC && s * (last - x.stop) <= PULL_MAX * atrC);
+    .filter(x => x.stop > 0 && s * (stop - x.wall.price) > -0.5 * pad && s * (stop - x.stop) > 0.004 && s * (from - x.stop) <= WALL_NEAR * atrC && s * (last - x.stop) <= PULL_MAX * atrC);
   return near.sort((a, b) => b.wall.size - a.wall.size)[0] ?? null;
 }
 /** Each drawn order level as a stop of its own, just past it, a quarter candle or more from the price (owner, 22 Dec 2026: "smart stops

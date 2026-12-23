@@ -195,6 +195,9 @@ console.log('smart stop: ok');
   assert.equal(pastWall(38.47, 'long', 38.86, 0.24, [a(38.4)]), null, 'sellers do not hold up a long');
   assert.equal(pastWall(38.47, 'long', 38.86, null, [b(38.4)]), null);
   assert.equal(pastWall(39.22, 'short', 38.86, 0.24, [a(39.3)])!.stop, 39.32);
+  // Two neighbours: past both, never left in front of the second; and still within the limit from where it started.
+  { const w = pastWall(37.33, 'long', 37.5, 0.24, [b(37.31, 37000), b(37.25, 35000)])!; assert.ok(w.stop < 37.25 && 37.33 - w.stop <= WALL_NEAR * 0.24 + 1e-9 && w.wall.size === 37000, JSON.stringify(w)); }
+  { const w = pastWall(37.33, 'long', 37.5, 0.24, [b(37.31, 37000), b(37.15, 35000)])!; assert.ok(w.stop > 37.15 && w.stop < 37.31, JSON.stringify(w)); }
   const mk = (stop: number) => ({ ok: true as const, side: 'long' as const, stop, names: ['the last pullback low'], zone: [stop, stop] as [number, number], dist: 38.7 - stop, pct: 1, atrs: 0.1, past: 0 });
   const plan = (had: number | null, walls: ReturnType<typeof b>[]) => planSmartStop({ smart: { long: mk(38.47), short: mk(38.47), atrC: 0.24, walls: () => walls, steps: { long: [{ n: 2, stop: 38.53 }, { n: 1, stop: 38.63 }], short: [] } }, side: 'long', last: 38.7, avg: 38.2, had });
   let p = plan(null, [b(38.4)]); assert.ok(p.ok && p.r.stop === 38.38 && /31K buy orders at 38\.40/.test(p.where), JSON.stringify(p));

@@ -90,8 +90,8 @@ export class WallWatch {
 /* ---- The ladder (owner, 23 Dec 2026: "these moving up and down doesnt really help. we need a better viewing system") ----
  * Every price step keeps its own place and only its bar grows or shrinks, evened out over several seconds. One line a side, on the strongest
  * step: its price is fixed when it is picked, and it stays until the orders are mostly gone, price trades through, or another step has been
- * half as big again for a while. WallWatch above still picks the levels the smart stop reads. */
-export interface Rung { key: string; side: 'b' | 'a'; i: number; step: number; size: number; shown: number; earlier: boolean; atPrice: boolean }
+ * half as big again for a while. */
+export interface Rung { key: string; side: 'b' | 'a'; i: number; step: number; price: number; size: number; shown: number; earlier: boolean; atPrice: boolean }
 export interface LadderLine { key: string; side: 'b' | 'a'; price: number; earlier: boolean }
 export interface LadderView { rungs: Rung[]; lines: LadderLine[]; scale: number }
 export const LADDER = { smoothMs: 6000, minShares: 300, lineAge: 8000, takeover: 1.5, takeoverMs: 15_000, letGo: 0.4, forgetMs: 30 * 60_000, relabel: 0.15, floor: 5000 };
@@ -156,8 +156,19 @@ export class Ladder {
     const top = Math.max(LADDER.floor, ...[...this.rows.values()].map(r => r.size));
     if (top > this.scale || top < this.scale * 0.6) this.scale = top;   // the ruler holds still too
     const at = Math.floor(mid / step + 1e-6);
-    return { lines, scale: this.scale, rungs: [...this.rows].filter(([, r]) => r.size >= LADDER.minShares).map(([key, r]) => ({ key, side: r.side, i: r.i, step, size: r.size, shown: Math.round(r.shown), earlier: r.earlier, atPrice: r.i === at })) };
+    return { lines, scale: this.scale, rungs: [...this.rows].filter(([, r]) => r.size >= LADDER.minShares).map(([key, r]) => ({ key, side: r.side, i: r.i, step, price: r.price, size: r.size, shown: Math.round(r.shown), earlier: r.earlier, atPrice: r.i === at })) };
   }
+}
+
+/** The levels the smart stop reads: the ones that stand out on the chart, at most three a side, each at least a third of that side's
+ *  biggest (until 23 Dec 2026 it read WallWatch's own picks, which could differ from the bars drawn). A lined one is at its line. */
+export function bigLevels(v: LadderView): Wall[] {
+  const at = new Map(v.lines.map(l => [l.key, l.price])), out: Wall[] = [];
+  for (const side of ['b', 'a'] as const) {
+    const of = v.rungs.filter(r => r.side === side && r.size >= BOOK.keepShares && (!r.atPrice || at.has(r.key))).sort((x, y) => y.size - x.size);
+    out.push(...of.filter(r => r.size >= of[0].size / 3).slice(0, 3).map(r => ({ key: r.key, side, price: at.get(r.key) ?? r.price, size: r.shown, earlier: r.earlier })));
+  }
+  return out;
 }
 
 export const shares = (s: number) => (s >= 1e6 ? `${(s / 1e6).toFixed(1)}M` : s >= 1000 ? `${(s / 1000).toFixed(s >= 10_000 ? 0 : 1).replace(/\.0$/, '')}K` : String(s));

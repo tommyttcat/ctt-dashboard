@@ -17,6 +17,9 @@
     p.addEventListener('icegatheringstatechange', () => p.iceGatheringState === 'complete' && r());
     setTimeout(r, 2000);
   });
+  /* Chrome hides this computer's address behind a made-up .local name; since 23 Dec 2026 looking that name up failed (Chrome 159 or a
+     VPN) and the two tabs never linked. Both are on this computer, so each address is also offered as 127.0.0.1. */
+  const direct = sdp => sdp.replace(/^(a=candidate:.*? )[0-9a-f-]+\.local( .*)$/gm, (line, x, y) => `${line}\r\n${x}127.0.0.1${y}`.replace(/\r\r/g, '\r'));
   const linked = () => pc?.connectionState === 'connected' && !!out && !out.paused;
   function unlink() { energy = null; talking = false; pc?.close(); pc = null; out?.remove(); out = null; }
 
@@ -27,7 +30,7 @@
     out.id = 'ctt-squawk-audio'; out.autoplay = true; out.volume = vol / 100; out.muted = muted;
     document.documentElement.append(out);
     p.ontrack = e => { if (out && p === pc) out.srcObject = e.streams[0] || new MediaStream([e.track]); };
-    await p.setRemoteDescription({ type: 'offer', sdp });
+    await p.setRemoteDescription({ type: 'offer', sdp: direct(sdp) });
     await p.setLocalDescription(await p.createAnswer());
     await gathered(p);
     await bg({ cmd: 'answer', sdp: p.localDescription.sdp });

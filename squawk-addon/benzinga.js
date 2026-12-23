@@ -68,6 +68,9 @@
     p.addEventListener('icegatheringstatechange', () => p.iceGatheringState === 'complete' && r());
     setTimeout(r, 2000);
   });
+  /* Chrome hides this computer's address behind a made-up .local name; since 23 Dec 2026 looking that name up failed (Chrome 159 or a
+     VPN) and the two tabs never linked. Both are on this computer, so each address is also offered as 127.0.0.1. */
+  const direct = sdp => sdp.replace(/^(a=candidate:.*? )[0-9a-f-]+\.local( .*)$/gm, (line, x, y) => `${line}\r\n${x}127.0.0.1${y}`.replace(/\r\r/g, '\r'));
   function drop() { clearTimeout(idle); idle = null; pc?.close(); pc = null; sender = null; pump?.remove(); pump = null; }
   /** Offers this page's squawk track to the chart tab. */
   async function offer() {
@@ -79,7 +82,7 @@
     p.onconnectionstatechange = () => {
       clearTimeout(idle);
       // No chart listening for 2 minutes (closed or reloaded): hang up on Benzinga too.
-      if (p === pc && p.connectionState !== 'connected') idle = setTimeout(async () => { if (p !== pc) return; await press(false); chrome.runtime.sendMessage({ cmd: 'done' }).catch(() => {}); }, 120_000);
+      if (p === pc && p.connectionState !== 'connected') idle = setTimeout(async () => { if (p !== pc) return; if (!chrome.runtime?.id) { drop(); return; } await press(false); chrome.runtime.sendMessage({ cmd: 'done' }).catch(() => {}); }, 120_000);
     };
     await p.setLocalDescription(await p.createOffer());
     await gathered(p);
@@ -123,7 +126,7 @@
     if (cmd === 'stop') return press(false);
     // Another chart tab has the sound: leave it there, or two open charts would keep taking it from each other.
     if (cmd === 'link') { if (pc?.connectionState === 'connected') return state(); const o = await offer(); return o ? { ...state(), offer: o } : state(); }
-    if (cmd === 'answer') { if (pc?.signalingState === 'have-local-offer') await pc.setRemoteDescription({ type: 'answer', sdp }); return state(); }
+    if (cmd === 'answer') { if (pc?.signalingState === 'have-local-offer') await pc.setRemoteDescription({ type: 'answer', sdp: direct(sdp) }); return state(); }
     if (cmd === 'debug') return debug();
     if (cmd === 'status') {
       await follow();

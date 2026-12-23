@@ -76,3 +76,12 @@ console.log('book ok');
   assert.deepEqual(new Ladder().next({ b: [], a: [] }, 0).rungs, []);
   console.log('ladder ok');
 }
+// ---- the smart stop reads the levels that stand out on the chart ----
+{
+  const { Ladder, bigLevels } = await import('../src/lib/chart/book');
+  const v = new Ladder().next({ b: [[36.92, 900], [36.85, 3000], [36.72, 12000], [36.61, 700], [36.5, 9000], [36.44, 4500]], a: [[36.94, 500], [37.05, 2500], [37.15, 20000]] }, 0);
+  assert.deepEqual(bigLevels(v).map(w => [w.side, w.price, w.size]), [['b', 36.72, 12000], ['b', 36.5, 9000], ['b', 36.44, 4500], ['a', 37.15, 20000]]);
+  for (const l of v.lines) assert.ok(bigLevels(v).some(w => w.price === l.price && w.side === l.side));
+  assert.deepEqual(bigLevels({ rungs: [], lines: [], scale: 1 }), []);
+  console.log('bigLevels ok');
+}
