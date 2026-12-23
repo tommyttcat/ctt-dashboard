@@ -1,8 +1,8 @@
 'use client';
 
 /* components/chart/BookLines.tsx — support and resistance from the waiting orders (lib/chart/book, owner 22 Dec 2026). A ladder since 23 Dec
- * 2026 (owner: "these moving up and down doesnt really help"): every price step has a fixed place in the column, the biggest three a side
- * shown as a bubble with their shares (solid bars looked "ugly"); one steady line a side, on the strongest step, with its price on the scale. Its own component
+ * 2026 (owner: "these moving up and down doesnt really help"): every price step has a fixed place in the column and a slim rounded bar, longer
+ * = more shares; the bigger ones are a pill with their count, filled to their size (step-high solid blocks looked "ugly"); one steady line a side, on the strongest step, with its price on the scale. Its own component
  * so a new book each second never re-renders the pane. The column is left of the candles (owner: "a left column separate from the candles so its clean"). Steps remembered from earlier today are fainter, and kept in this browser per ticker (a reload or another timeframe keeps them). */
 
 import { useEffect, useRef, type RefObject } from 'react';
@@ -22,7 +22,7 @@ const save = (sym: string, k: Kept[]) => { try { const m = read(); m.s[sym] = k;
 
 /** The column's width. It covers the left edge of the price pane only, so volume and the 3/10 keep the full width (owner, 22 Dec 2026). */
 export const BOOK_COL = 44;   // wider wraps the phone's price readout
-const GAP = 18, PER_SIDE = 3;   // two bubbles closer than this: only the bigger shows
+const GAP = 18, PILL = 15, SLIM = 3;   // px: two pills closer than GAP → only the bigger is one, the other stays slim
 const NONE: LadderView = { rungs: [], lines: [], scale: 1 };
 
 export default function BookLines({ series, sym, light, bg, tag, active, sample, out, height }: { series: RefObject<S | null>; sym: string; light: boolean; bg: string; tag: (color: string, bg: string) => object; active: boolean; sample?: number | null; out: RefObject<Wall[]>; height: number }) {
@@ -34,22 +34,31 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
     let day = today(), watch = new WallWatch(start), ladder = new Ladder(start), memKey = '', walls: Wall[] = [], at = 0, unsub: (() => void) | null = null;
     const clear = () => { bars.clear(); named.clear(); col.current?.replaceChildren(); };
     const off = () => { if (on) { try { on.tags.forEach(l => on!.s.removePriceLine(l)); on.s.detachPrimitive(on.prim); } catch { /* series gone */ } on = null; shownKey = ''; clear(); } };
-    /* After every chart draw: each bubble sits on its own price step (the strongest on its line), so it only moves when the chart does. One
-       that shows keeps its place until it is down to half of what it takes to appear, or a clearly bigger one needs the room. */
+    /* After every chart draw: each bar sits on its own price step (the strongest on its line), so it only moves when the chart does. A pill
+       keeps being one until it is down to half of what it takes, or a clearly bigger one needs the room. */
     const place = () => {
       const s = on?.s;
       if (!s) return;
-      const strong = new Map(view.lines.map(l => [l.key, l.price])), spots: { key: string; side: 'b' | 'a'; y: number; size: number }[] = [];
+      const strong = new Map(view.lines.map(l => [l.key, l.price])), all: { key: string; y: number; size: number; big: boolean }[] = [];
       for (const r of view.rungs) {
-        const line = strong.get(r.key), k = named.has(r.key) ? 0.5 : 1;
-        if (line == null && (r.atPrice || r.size < BOOK.keepShares * k || r.size < view.scale * 0.15 * k)) continue;
-        const y = s.priceToCoordinate(line ?? (r.i + 0.5) * r.step);
-        if (y != null) spots.push({ key: r.key, side: r.side, y, size: r.size * (line != null ? 100 : named.has(r.key) ? 1.5 : 1) });
+        const line = strong.get(r.key), k = named.has(r.key) ? 0.5 : 1, y = r.atPrice && line == null ? null : s.priceToCoordinate(line ?? (r.i + 0.5) * r.step);
+        if (y != null) all.push({ key: r.key, y, size: r.size * (line != null ? 100 : named.has(r.key) ? 1.5 : 1), big: line != null || (r.size >= BOOK.keepShares * k && r.size >= view.scale * 0.15 * k) });
       }
-      const put: typeof spots = [];
-      for (const p of spots.sort((a, b) => b.size - a.size)) if (put.filter(q => q.side === p.side).length < PER_SIDE && put.every(q => Math.abs(q.y - p.y) >= GAP)) put.push(p);
-      named.clear(); for (const p of put) { named.add(p.key); const e = bars.get(p.key); if (e) e.style.top = `${p.y}px`; }
-      for (const [k, e] of bars) e.style.opacity = named.has(k) ? '1' : '0';
+      const put: typeof all = [], slim: typeof all = [];
+      for (const p of all.sort((a, b) => b.size - a.size)) {
+        if (p.big && put.every(q => Math.abs(q.y - p.y) >= GAP)) put.push(p);
+        else if (put.every(q => Math.abs(q.y - p.y) >= PILL / 2 + SLIM) && slim.every(q => Math.abs(q.y - p.y) >= SLIM + 1)) slim.push(p);
+      }
+      named.clear(); for (const p of put) named.add(p.key);
+      const seen = new Map([...put, ...slim].filter(p => put.includes(p) || put.every(q => Math.abs(q.y - p.y) >= PILL / 2 + SLIM)).map(p => [p.key, p.y]));
+      for (const [k, e] of bars) {
+        const y = seen.get(k), pill = named.has(k);
+        e.style.opacity = y == null ? '0' : '1';
+        if (y != null) e.style.top = `${y}px`;
+        e.style.height = `${pill ? PILL : SLIM}px`;
+        e.style.boxShadow = pill ? `inset 0 0 0 1px ${e.dataset.edge}` : 'none'; e.style.background = pill ? e.dataset.back! : 'transparent';
+        (e.lastElementChild as HTMLElement).style.opacity = pill ? '1' : '0';
+      }
     };
     const draw = () => {
       out.current = walls;   // ⇧P reads the order levels (lib/chart/smartStop pastWall)
@@ -62,14 +71,20 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
       for (const r of view.rungs) {
         let e = bars.get(r.key);
         if (!e) {
-          e = document.createElement('div'); e.style.opacity = '0'; e.style.transition = 'opacity 400ms';
-          e.className = 'absolute inset-x-1 flex h-4 -translate-y-1/2 items-center justify-center rounded-full border text-[10px] font-semibold leading-none tracking-tight tabular-nums';
-          col.current.append(e); bars.set(r.key, e);
+          e = document.createElement('div'); e.style.opacity = '0'; e.style.transition = 'opacity 400ms, height 300ms';
+          e.className = 'absolute left-1 right-1 -translate-y-1/2 overflow-hidden rounded-full';
+          const fill = document.createElement('div'), n = document.createElement('span');
+          fill.className = 'absolute inset-y-0 left-0'; fill.style.width = '0%'; fill.style.transition = 'width 900ms ease-out';
+          n.className = 'absolute inset-0 flex items-center justify-center text-[10px] font-semibold leading-none tracking-tight tabular-nums';
+          e.append(fill, n); col.current.append(e); bars.set(r.key, e);
         }
-        const k = (strong.has(r.key) ? 1.6 : 1) * (r.earlier ? 0.5 : 1);
-        e.textContent = shares(r.shown);
-        e.style.background = `rgba(${RGB[r.side]},${0.08 * k})`; e.style.borderColor = `rgba(${RGB[r.side]},${0.28 * k})`;
-        e.style.color = `rgba(${light ? (r.side === 'b' ? '21,128,61' : '185,28,28') : (r.side === 'b' ? '74,222,128' : '248,113,113')},${r.earlier ? 0.5 : strong.has(r.key) ? 0.95 : 0.75})`;
+        const fill = e.firstElementChild as HTMLElement, n = e.lastElementChild as HTMLElement, top = strong.has(r.key), k = (top ? 1.5 : 1) * (r.earlier ? 0.45 : 1), c = RGB[r.side];
+        // Square root, so the small ones stay visible beside a wall.
+        fill.style.width = `${Math.max(16, Math.min(100, Math.sqrt(r.size / view.scale) * 100))}%`;
+        fill.style.background = `linear-gradient(90deg, rgba(${c},${0.12 * k}), rgba(${c},${0.32 * k}))`;
+        e.dataset.edge = `rgba(${c},${0.2 * k})`; e.dataset.back = `rgba(${c},${0.04 * k})`;
+        n.textContent = shares(r.shown);
+        n.style.color = `rgba(${light ? (r.side === 'b' ? '21,128,61' : '185,28,28') : (r.side === 'b' ? '134,239,172' : '252,165,165')},${r.earlier ? 0.5 : top ? 1 : 0.8})`;
       }
       const shapes: Shape[] = view.lines.map(l => ({ kind: 'level', p: l.price, rgb: RGB[l.side], faint: l.earlier })), key = JSON.stringify(shapes);
       if (key === shownKey) { place(); return; }
