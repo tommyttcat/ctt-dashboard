@@ -4,9 +4,9 @@
  * their time, while a fresh one loads ("30 seconds to load is too slow"). */
 import { poll } from '@/lib/poll';
 import { isMarketSessionWindow } from '@/lib/marketCalendar';
-import { holdWalls, type GexResult } from './gex';
+import { holdWalls, type GexResult, type Walls } from './gex';
 
-export type Gex = Pick<GexResult, 'spot' | 'net' | 'flip' | 'callWall' | 'putWall' | 'through'> & { at: number };
+export type Gex = Pick<GexResult, 'spot' | 'net' | 'flip' | 'callWall' | 'putWall' | 'through'> & { at: number; turned?: Walls['turned'] };
 type Sub = (g: Gex | null) => void;
 const subs = new Map<string, Set<Sub>>(), last = new Map<string, Gex | null>(), asked = new Map<string, number>();
 const every = () => (isMarketSessionWindow() ? 5 * 60_000 : 30 * 60_000), STALE_MS = 45 * 60_000;

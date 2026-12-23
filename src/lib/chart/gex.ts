@@ -79,10 +79,17 @@ export function computeGex(chain: GexContract[], spot: number, now: number): Gex
 /** A wall keeps its name until the price is clearly past its strike: 0.1%, at least 2 cents (owner, 23 Dec 2026: QQQ 2 cents over 675 turned
  *  the Call Wall into the Put Wall). Until then both walls stay as they were. The 0.1% is a guess, untested. */
 export const WALL_WAIT = 0.001;
-export function holdWalls<T extends Pick<GexResult, 'spot' | 'callWall' | 'putWall'>>(was: T | null | undefined, now: T): T {
+export type Walls = Pick<GexResult, 'spot' | 'callWall' | 'putWall'> & { at?: number; turned?: { k: number; up: boolean; day: string } | null };
+const nyDay = (at = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(at);
+export function holdWalls<T extends Walls>(was: T | null | undefined, now: T): T {
   if (!was) return now;
   const { callWall: c, putWall: p } = was, held = (k: number | null, over: number) => k != null && over > 0 && over <= Math.max(k * WALL_WAIT, 0.02) + 1e-9;
-  return held(c, now.spot - (c ?? 0)) || held(p, (p ?? 0) - now.spot) ? { ...now, callWall: c, putWall: p } : now;
+  const next: T = held(c, now.spot - (c ?? 0)) || held(p, (p ?? 0) - now.spot) ? { ...now, callWall: c, putWall: p } : now, day = nyDay(now.at), old = was.turned;
+  /* A wall that switched is coloured by the way price went through it (owner, 23 Dec 2026): Call Wall → Put Wall = up, Put Wall → Call Wall
+     = down. For the rest of the day, while that strike keeps its new name. */
+  const turned = c != null && c !== p && next.putWall === c ? { k: c, up: true, day } : p != null && p !== c && next.callWall === p ? { k: p, up: false, day }
+    : old && old.day === day && (old.up ? next.putWall : next.callWall) === old.k ? old : null;
+  return turned || old ? { ...next, turned } : next;
 }
 
 /** Expirations to read: the next 4, then the next monthly one (third Friday) and the Friday after those 4, where open interest piles up. */
