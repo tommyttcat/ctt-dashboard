@@ -1,7 +1,7 @@
 'use client';
 
-/* components/chart/OptionsFlow.tsx — the Options tab (owner, 23 Dec 2026): who's in control of the stock, then the charted ticker's busiest
- * calls and puts. Three blocks side by side when there is room ("we have a lot of space"), stacked when there isn't.
+/* components/chart/OptionsFlow.tsx — the Options tab (owner, 23 Dec 2026): who's in control of the stock, its bars across the whole panel
+ * ("I liked this stretched all the way across"), then the charted ticker's busiest calls and puts, side by side when there is room.
  * Rides the GEX answer (lib/chart/gexFeed), so it adds no request of its own while the GEX lines are on. */
 import React, { useEffect, useState } from 'react';
 import ControlRead from './ControlRead';
@@ -54,10 +54,10 @@ export default function OptionsFlow({ sym, fixture }: { sym: string; fixture: bo
     );
   };
   return (
-    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(216px,100%),1fr))] gap-x-4 pb-1 tabular-nums leading-[1.6]">
-      <div className="min-w-0"><ControlRead sym={sym} fixture={fixture} /></div>
-      {f ? <>{side(f, true)}{side(f, false)}</> : <p className="px-2 pt-1 text-[var(--muted)]">{got?.sym === sym ? 'No options data for this ticker right now.' : 'Options: loading, up to 30 seconds…'}</p>}
-      {f && <p className="col-span-full px-2 pt-0.5 text-[var(--faint)]" title="TradeStation sends totals per contract, not single trades. The next 4 expirations plus the next weekly and monthly. Not tested as a signal.">{g ? `Options as of ${clock(g.at)} ET · ` : ''}total traded, either side</p>}
+    <div className="pb-1 tabular-nums leading-[1.6]">
+      <div className="border-b border-[var(--line)] pb-1"><ControlRead sym={sym} fixture={fixture} /></div>
+      {f ? <div className="grid grid-cols-[repeat(auto-fit,minmax(min(216px,100%),1fr))] gap-x-4">{side(f, true)}{side(f, false)}</div> : <p className="px-2 pt-1 text-[var(--muted)]">{got?.sym === sym ? 'No options data for this ticker right now.' : 'Options: loading, up to 30 seconds…'}</p>}
+      {f && <p className="px-2 pt-0.5 text-[var(--faint)]" title="TradeStation sends totals per contract, not single trades. The next 4 expirations plus the next weekly and monthly. Not tested as a signal.">{g ? `Options as of ${clock(g.at)} ET · ` : ''}total traded, either side</p>}
     </div>
   );
 }
