@@ -87,4 +87,77 @@ export class WallWatch {
   }
 }
 
+/* ---- The ladder (owner, 23 Dec 2026: "these moving up and down doesnt really help. we need a better viewing system") ----
+ * Every price step keeps its own place and only its bar grows or shrinks, evened out over several seconds. One line a side, on the strongest
+ * step: its price is fixed when it is picked, and it stays until the orders are mostly gone, price trades through, or another step has been
+ * half as big again for a while. WallWatch above still picks the levels the smart stop reads. */
+export interface Rung { key: string; side: 'b' | 'a'; i: number; step: number; size: number; shown: number; earlier: boolean; atPrice: boolean }
+export interface LadderLine { key: string; side: 'b' | 'a'; price: number; earlier: boolean }
+export interface LadderView { rungs: Rung[]; lines: LadderLine[]; scale: number }
+export const LADDER = { smoothMs: 6000, minShares: 300, lineAge: 8000, takeover: 1.5, takeoverMs: 15_000, letGo: 0.4, forgetMs: 30 * 60_000, relabel: 0.15, floor: 5000 };
+type R0 = { side: 'b' | 'a'; i: number; size: number; shown: number; price: number; born: number; seen: number; earlier: boolean };
+
+export class Ladder {
+  private rows = new Map<string, R0>();
+  private held: { b: { key: string; price: number; peak: number } | null; a: { key: string; price: number; peak: number } | null } = { b: null, a: null };
+  private rival: { b: { key: string; at: number } | null; a: { key: string; at: number } | null } = { b: null, a: null };
+  private step = 0; private last = 0; private scale = 0; private fresh = true;
+  constructor(private kept: Kept[] = []) {}
+  /** The feed paused: the next book is taken as it is, not eased in from an old one. */
+  pause(): void { this.last = 0; this.fresh = true; }
+
+  next(book: Book, now: number): LadderView {
+    if (!book.b.length || !book.a.length) return { rungs: [], lines: [], scale: LADDER.floor };
+    const bid = Math.max(...book.b.map(r => r[0])), ask = Math.min(...book.a.map(r => r[0])), mid = (bid + ask) / 2;
+    if (!this.step || stepFor(mid * 1.05) === stepFor(mid * 0.95) && stepFor(mid) !== this.step) {   // near a change of step size: keep the one in use
+      this.step = stepFor(mid); this.rows.clear(); this.held = { b: null, a: null };
+      for (const k of this.kept) if (k.step === this.step) this.rows.set(`${k.side}${k.i}`, { side: k.side, i: k.i, size: k.size, shown: k.size, price: k.price, born: now, seen: now, earlier: true });
+      this.kept = [];
+    }
+    const step = this.step, ease = this.fresh ? 1 : 1 - Math.exp(-Math.min(now - this.last, 10_000) / LADDER.smoothMs);
+    const lines: LadderLine[] = [];
+    for (const side of ['b', 'a'] as const) {
+      const s = side === 'b' ? -1 : 1, rows = book[side].filter(r => Math.abs(r[0] - mid) / mid * 100 <= BOOK.farPct).sort((x, y) => s * (x[0] - y[0]));
+      // How far the book reaches without a hole; a stray order beyond it doesn't mean the prices between are empty.
+      let far = rows[0]?.[0] ?? mid;
+      for (const [p] of rows) { if (Math.abs(p - far) > 3 * step) break; far = p; }
+      const live = new Map<string, { i: number; size: number; price: number; best: number }>();
+      for (const [price, size] of rows) {
+        const i = Math.floor(price / step + 1e-6), key = `${side}${i}`, x = live.get(key) ?? { i, size: 0, price, best: 0 };
+        x.size += size; if (size > x.best) { x.best = size; x.price = price; }
+        live.set(key, x);
+      }
+      for (const [key, x] of live) if (!this.rows.has(key)) this.rows.set(key, { side, i: x.i, size: this.fresh ? x.size : 0, shown: 0, price: x.price, born: now, seen: now, earlier: false });
+      for (const [key, r] of this.rows) {
+        if (r.side !== side) continue;
+        const lo = r.i * step, hi = lo + step, x = live.get(key)?.size ?? 0;
+        const past = side === 'b' ? mid < lo : mid > hi, inView = side === 'b' ? far <= lo + 1e-6 : far >= hi - 0.011;
+        if (past) { this.rows.delete(key); continue; }
+        if (inView || x >= r.size) { r.size += (x - r.size) * ease; r.seen = now; r.earlier = false; if (live.has(key)) r.price = live.get(key)!.price; }
+        else r.earlier = x < r.size * 0.5;   // out of the feed's reach: what it last had stays, fainter
+        if ((r.size < 100 && !x) || now - r.seen > LADDER.forgetMs) { this.rows.delete(key); continue; }
+        if (Math.abs(r.size - r.shown) > r.shown * LADDER.relabel) r.shown = r.size;
+      }
+      // The strongest step's line. A step only remembered counts for half.
+      const weight = (r: R0) => r.size * (r.earlier ? 0.5 : 1);
+      const best = [...this.rows].filter(([, r]) => r.side === side && r.size >= BOOK.keepShares && (this.fresh || now - r.born >= LADDER.lineAge)).sort((x, y) => weight(y[1]) - weight(x[1]))[0];
+      let h = this.held[side];
+      const hr = h && this.rows.get(h.key);
+      if (h && (!hr || hr.size < h.peak * LADDER.letGo)) h = null;
+      if (h && hr && best && best[0] !== h.key && weight(best[1]) >= weight(hr) * LADDER.takeover) {
+        if (this.rival[side]?.key !== best[0]) this.rival[side] = { key: best[0], at: now };
+        if (now - this.rival[side]!.at >= LADDER.takeoverMs) h = null;
+      } else this.rival[side] = null;
+      if (!h && best) { h = { key: best[0], price: best[1].price, peak: best[1].size }; this.rival[side] = null; }
+      if (h) { const r = this.rows.get(h.key)!; h.peak = Math.max(h.peak * 0.999, r.size); lines.push({ key: h.key, side, price: h.price, earlier: r.earlier }); }
+      this.held[side] = h;
+    }
+    this.last = now; this.fresh = false;
+    const top = Math.max(LADDER.floor, ...[...this.rows.values()].map(r => r.size));
+    if (top > this.scale || top < this.scale * 0.6) this.scale = top;   // the ruler holds still too
+    const at = Math.floor(mid / step + 1e-6);
+    return { lines, scale: this.scale, rungs: [...this.rows].filter(([, r]) => r.size >= LADDER.minShares).map(([key, r]) => ({ key, side: r.side, i: r.i, step, size: r.size, shown: Math.round(r.shown), earlier: r.earlier, atPrice: r.i === at })) };
+  }
+}
+
 export const shares = (s: number) => (s >= 1e6 ? `${(s / 1e6).toFixed(1)}M` : s >= 1000 ? `${(s / 1000).toFixed(s >= 10_000 ? 0 : 1).replace(/\.0$/, '')}K` : String(s));

@@ -47,3 +47,32 @@ assert.equal(new WallWatch(kept).next(lower, 0).length, 1);
 assert.deepEqual(new WallWatch().next({ b: [[1, 9e5]], a: [] }, 9e9), []);
 assert.deepEqual([shares(700), shares(6200), shares(28000), shares(1000), shares(1.25e6)], ['700', '6.2K', '28K', '1K', '1.3M']);
 console.log('book ok');
+// ---- the ladder: fixed steps, one steady line a side ----
+{
+  const { Ladder, LADDER } = await import('../src/lib/chart/book');
+  const B = (x: { near?: number; mid?: number; far?: number; a?: number } = {}): Book => ({ b: [[36.92, 900], [36.85, x.near ?? 3000], [36.72, x.mid ?? 12000], [36.61, 700], [36.5, x.far ?? 9000], [36.41, 300]], a: [[36.94, 500], [37.05, 2500], [37.15, x.a ?? 20000], [37.25, 900], [37.35, 6000]] });
+  const line = (v: ReturnType<InstanceType<typeof Ladder>['next']>, s: string) => v.lines.find(l => l.side === s)?.price;
+  const L = new Ladder(); let v = L.next(B(), 0), t = 0;
+  assert.deepEqual([line(v, 'b'), line(v, 'a')], [36.72, 37.15]);                 // up at once on the first book
+  // A minute of sizes flickering ±40% each second: the line never moves and the bars keep their places.
+  const spots = v.rungs.map(r => r.key).sort().join();
+  for (let i = 0; i < 60; i++) { t += 1000; const k = i % 2 ? 1.4 : 0.6; v = L.next(B({ mid: 12000 * k, far: 9000 * (2 - k), near: 3000 * k }), t); assert.equal(line(v, 'b'), 36.72); assert.equal(v.rungs.map(r => r.key).sort().join(), spots); }
+  const mid = v.rungs.find(r => r.key === 'b367')!; assert.ok(mid.size > 10_000 && mid.size < 14_000);   // evened out
+  // Another step half as big again takes over, but only after holding it for a while.
+  const t0 = t; let moved = 0;
+  while (!moved && t < t0 + 60_000) { t += 1000; if (line(L.next(B({ far: 30_000 }), t), 'b') === 36.5) moved = t - t0; }
+  assert.ok(moved >= LADDER.takeoverMs && moved < 40_000, String(moved));
+  // The orders pulled: the line goes to the next strongest within seconds.
+  const t1 = t; let left = 0;
+  while (!left && t < t1 + 60_000) { t += 1000; if (line(L.next(B({ far: 200 }), t), 'b') === 36.72) left = t - t1; }
+  assert.ok(left > 0 && left <= 12_000, String(left));
+  // Price drops: red steps out of the feed's reach stay, fainter; a stray order far out doesn't wipe them.
+  const low: Book = { b: [[36.7, 900], [36.5, 9000]], a: [[36.72, 500], [36.85, 900], [38.1, 100]] };
+  v = L.next(low, t += 1000);
+  assert.deepEqual([v.rungs.find(r => r.key === 'a371')?.earlier, line(v, 'a')], [true, 37.15]);
+  // Price trades through it: gone.
+  v = L.next({ b: [[37.6, 900], [37.4, 4000]], a: [[37.62, 400], [37.8, 5000]] }, t += 1000);
+  assert.ok(!v.rungs.some(r => r.key === 'a371') && line(v, 'a') !== 37.15);
+  assert.deepEqual(new Ladder().next({ b: [], a: [] }, 0).rungs, []);
+  console.log('ladder ok');
+}
