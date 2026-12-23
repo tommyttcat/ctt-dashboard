@@ -30,29 +30,37 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
   useEffect(() => { sel.current = active; }, [active]);
   useEffect(() => {
     let on: { s: S; prim: ShapesPrimitive; tags: IPriceLine[] } | null = null, shownKey = '', view = NONE;
-    const start = sample ? [] : read().s[sym] ?? [], bars = new Map<string, HTMLElement>(), named = new Set<string>();
+    const start = sample ? [] : read().s[sym] ?? [], bars = new Map<string, HTMLElement>(), named = new Set<string>(), joined = new Set<string>();
     let day = today(), watch = new WallWatch(start), ladder = new Ladder(start), memKey = '', walls: Wall[] = [], at = 0, unsub: (() => void) | null = null;
-    const clear = () => { bars.clear(); named.clear(); col.current?.replaceChildren(); };
+    const clear = () => { bars.clear(); named.clear(); joined.clear(); col.current?.replaceChildren(); };
     const off = () => { if (on) { try { on.tags.forEach(l => on!.s.removePriceLine(l)); on.s.detachPrimitive(on.prim); } catch { /* series gone */ } on = null; shownKey = ''; clear(); } };
     /* After every chart draw: each bar sits on its own price step (the strongest on its line), so it only moves when the chart does. A pill
        keeps being one until it is down to half of what it takes, or a clearly bigger one needs the room. */
     const place = () => {
       const s = on?.s;
       if (!s) return;
-      const strong = new Map(view.lines.map(l => [l.key, l.price])), all: { key: string; y: number; size: number; big: boolean }[] = [];
+      const strong = new Map(view.lines.map(l => [l.key, l.price])), all: { key: string; side: 'b' | 'a'; shown: number; y: number; size: number; big: boolean }[] = [];
       for (const r of view.rungs) {
-        const line = strong.get(r.key), k = named.has(r.key) ? 0.5 : 1, y = r.atPrice && line == null ? null : s.priceToCoordinate(line ?? (r.i + 0.5) * r.step);
-        if (y != null) all.push({ key: r.key, y, size: r.size * (line != null ? 100 : named.has(r.key) ? 1.5 : 1), big: line != null || (r.size >= BOOK.keepShares * k && r.size >= view.scale * 0.15 * k) });
+        const line = strong.get(r.key), k = named.has(r.key) || joined.has(r.key) ? 0.5 : 1, y = r.atPrice && line == null ? null : s.priceToCoordinate(line ?? (r.i + 0.5) * r.step);
+        if (y != null) all.push({ key: r.key, side: r.side, shown: r.shown, y, size: r.size * (line != null ? 100 : named.has(r.key) ? 1.5 : 1), big: line != null || (r.size >= BOOK.keepShares * k && r.size >= view.scale * 0.15 * k) });
       }
-      const put: typeof all = [], slim: typeof all = [];
+      // Two big ones of a side too close for a number each: one bar with their total (owner, 23 Dec 2026; the second used to look like a small one).
+      const put: typeof all = [], slim: typeof all = [], total = new Map(all.map(p => [p.key, p.shown]));
+      joined.clear();
       for (const p of all.sort((a, b) => b.size - a.size)) {
-        if (p.big && put.every(q => Math.abs(q.y - p.y) >= GAP)) put.push(p);
+        const near = p.big ? put.filter(q => Math.abs(q.y - p.y) < GAP).sort((a, b) => Math.abs(a.y - p.y) - Math.abs(b.y - p.y)) : [], into = near.find(q => q.side === p.side);
+        if (p.big && !near.length) put.push(p);
+        else if (into) { total.set(into.key, total.get(into.key)! + p.shown); joined.add(p.key); }
         else if (put.every(q => Math.abs(q.y - p.y) >= PILL / 2 + SLIM) && slim.every(q => Math.abs(q.y - p.y) >= SLIM + 1)) slim.push(p);
       }
       named.clear(); for (const p of put) named.add(p.key);
       const seen = new Map([...put, ...slim].filter(p => put.includes(p) || put.every(q => Math.abs(q.y - p.y) >= PILL / 2 + SLIM)).map(p => [p.key, p.y]));
       for (const [k, e] of bars) {
-        const y = seen.get(k), pill = named.has(k);
+        const y = seen.get(k), pill = named.has(k), n = total.get(k);
+        if (n != null) {   // square root, so the small ones stay visible beside a wall
+          (e.firstElementChild as HTMLElement).style.width = `${Math.max(16, Math.min(100, Math.sqrt(n / view.scale) * 100))}%`;
+          e.lastElementChild!.textContent = shares(n);
+        }
         e.style.opacity = y == null ? '0' : '1';
         if (y != null) e.style.top = `${y}px`;
         e.style.height = `${pill ? PILL : SLIM}px`;
@@ -79,11 +87,8 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
           e.append(fill, n); col.current.append(e); bars.set(r.key, e);
         }
         const fill = e.firstElementChild as HTMLElement, n = e.lastElementChild as HTMLElement, top = strong.has(r.key), k = (top ? 1.5 : 1) * (r.earlier ? 0.45 : 1), c = RGB[r.side];
-        // Square root, so the small ones stay visible beside a wall.
-        fill.style.width = `${Math.max(16, Math.min(100, Math.sqrt(r.size / view.scale) * 100))}%`;
         fill.style.background = `rgba(${c},${0.3 * k})`;
         e.dataset.edge = `rgba(${c},${0.14 * k})`; e.dataset.back = `rgba(${c},${0.07 * k})`;
-        n.textContent = shares(r.shown);
         n.style.color = `rgba(${light ? (r.side === 'b' ? '21,128,61' : '185,28,28') : (r.side === 'b' ? '134,239,172' : '252,165,165')},${r.earlier ? 0.5 : top ? 1 : 0.8})`;
       }
       const shapes: Shape[] = view.lines.map(l => ({ kind: 'level', p: l.price, rgb: RGB[l.side], faint: l.earlier })), key = JSON.stringify(shapes);
@@ -105,7 +110,7 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
     const tick = () => {
       if (sample) {
         const c = (d: number) => Math.round(sample * (1 + d / 37) * 100) / 100, k = (n: number) => Math.round(n * (0.85 + 0.3 * Math.random()));   // sizes that flicker, as the real ones do
-        feed({ b: [[c(-0.01), 900], [c(-0.12), k(6200)], [c(-0.16), k(500)], [c(-0.22), k(12000)], [c(-0.31), k(3300)], [c(-0.42), k(25000)], [c(-0.55), k(3200)]], a: [[c(0.01), 700], [c(0.05), k(2500)], [c(0.11), k(20000)], [c(0.2), k(1800)], [c(0.3), k(48000)], [c(0.43), k(2900)]] });
+        feed({ b: [[c(-0.01), 900], [c(-0.12), k(6200)], [c(-0.16), k(500)], [c(-0.22), k(12000)], [c(-0.31), k(3300)], [c(-0.42), k(25000)], [c(-0.55), k(3200)]], a: [[c(0.01), 700], [c(0.05), k(2500)], [c(0.11), k(20000)], [c(0.2), k(1800)], [c(0.3), k(48000)], [c(0.36), k(30000)], [c(0.43), k(2900)]] });
         return;
       }
       unsub ??= subscribeBook(sym, b => { if (b) feed(b); else at = Date.now(); }, () => sel.current);   // one feed per ticker, shared by the charts
