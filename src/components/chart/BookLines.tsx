@@ -2,7 +2,7 @@
 
 /* components/chart/BookLines.tsx — support and resistance from the waiting orders (lib/chart/book, owner 22 Dec 2026). A ladder since 23 Dec
  * 2026 (owner: "these moving up and down doesnt really help"): every price step has a fixed place in the column and a bar, longer
- * = more shares; the bigger ones are a block with their count, flush and square on the left, round on the right, filled to their size ("more blocky"; never step-high, that looked "ugly"); one steady line a side, on the strongest step, with its price on the scale. Its own component
+ * = more shares; the bigger ones are a block with their count, flush and square on the left, only the corners rounded on the right, filled to their size ("more blocky"; never step-high, that looked "ugly"); one steady line a side, on the strongest step, with its price on the scale. Its own component
  * so a new book each second never re-renders the pane. The column is left of the candles (owner: "a left column separate from the candles so its clean"). Steps remembered from earlier today are fainter, and kept in this browser per ticker (a reload or another timeframe keeps them). */
 
 import { useEffect, useRef, type RefObject } from 'react';
@@ -72,9 +72,9 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
         let e = bars.get(r.key);
         if (!e) {
           e = document.createElement('div'); e.style.opacity = '0'; e.style.transition = 'opacity 400ms, height 300ms';
-          e.className = 'absolute left-0 right-1 -translate-y-1/2 overflow-hidden rounded-r-full';
+          e.className = 'absolute left-0 right-1 -translate-y-1/2 overflow-hidden rounded-r-[4px]';
           const fill = document.createElement('div'), n = document.createElement('span');
-          fill.className = 'absolute inset-y-0 left-0 rounded-r-full'; fill.style.width = '0%'; fill.style.transition = 'width 900ms ease-out';
+          fill.className = 'absolute inset-y-0 left-0 rounded-r-[2px]'; fill.style.width = '0%'; fill.style.transition = 'width 900ms ease-out';
           n.className = 'absolute inset-0 flex items-center justify-center text-[10px] font-semibold leading-none tracking-tight tabular-nums';
           e.append(fill, n); col.current.append(e); bars.set(r.key, e);
         }
