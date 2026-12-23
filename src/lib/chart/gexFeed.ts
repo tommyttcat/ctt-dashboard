@@ -3,12 +3,12 @@
 import { poll } from '@/lib/poll';
 import { isMarketSessionWindow } from '@/lib/marketCalendar';
 import type { GexResult } from './gex';
-import type { Flow } from './optFlow';
+import { sinceLast, type Flow } from './optFlow';
 
 export type Gex = Pick<GexResult, 'spot' | 'net' | 'flip' | 'callWall' | 'putWall' | 'through'> & { at: number; flow?: Flow };
 type Sub = (g: Gex | null) => void;
 const subs = new Map<string, Set<Sub>>(), last = new Map<string, Gex | null>(), asked = new Map<string, number>();
-const every = () => (isMarketSessionWindow() ? 5 * 60_000 : 30 * 60_000), STALE_MS = 45 * 60_000;
+const every = () => (isMarketSessionWindow() ? 5 * 60_000 : 30 * 60_000), STALE_MS = 45 * 60_000, PREV_MS = 20 * 60_000;
 let line: Promise<void> = Promise.resolve(), stop: (() => void) | null = null;
 
 function ask(s: string) {
@@ -18,7 +18,9 @@ function ask(s: string) {
     if (!subs.has(s) || document.hidden) { asked.delete(s); return; }   // flicked past
     try {
       const r = await fetch(`/api/admin/broker/gex?s=${encodeURIComponent(s)}`, { cache: 'no-store' }), j = r.ok ? await r.json() : null;
-      if (j) last.set(s, j.none ? null : j as Gex);
+      const was = last.get(s), g = j && !j.none ? j as Gex : null;
+      // The same answer again (another device just asked) keeps the "new" it already has.
+      if (j && !(g && was && g.at === was.at)) last.set(s, g?.flow ? { ...g, flow: sinceLast(g.flow, was?.flow && g.at - was.at < PREV_MS ? { at: was.at, flow: was.flow } : null) } : g);
     } catch { /* the next round tries again */ }
     const g = last.get(s);
     if (g && Date.now() - g.at > STALE_MS) last.set(s, null);   // it stopped answering: old lines go

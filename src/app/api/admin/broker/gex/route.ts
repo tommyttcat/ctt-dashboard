@@ -17,9 +17,6 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 const KEEP_MS = 4 * 60_000, NEAR = 40, CHAIN_MS = 6000;
 type Out = { s: string; at: number; none?: true; flow?: Flow } & Partial<GexResult>;
-// Each contract's volume at the last build, so the next one can say what traded since. Per instance: a fresh one starts with no "new".
-const vols = new Map<string, { at: number; vol: Map<string, number> }>();
-const PREV_MS = 20 * 60_000;
 const kept = new Map<string, Out>(), busy = new Map<string, Promise<Out>>();
 
 async function build(s: string): Promise<Out> {
@@ -40,10 +37,8 @@ async function build(s: string): Promise<Out> {
   const g = computeGex(chain, spot, Date.now());
   console.log('[ts/gex]', s, JSON.stringify({ ...g, net: Math.round(g.net), got, error, ms: Date.now() - from }));
   if (!g.n) throw new Error(error ?? 'no open interest came');
-  const was = vols.get(s), at = Date.now(), flow = optFlow(rows, was && at - was.at < PREV_MS ? was : null);
-  vols.set(s, { at, vol: new Map(rows.map(x => [x.r.symbol, x.r.volume ?? 0])) });
-  if (vols.size > 20) vols.delete(vols.keys().next().value!);
-  console.log('[ts/flow]', s, JSON.stringify({ calls: flow.calls, puts: flow.puts, since: flow.prevAt, top: flow.rows.slice(0, 4).map(x => `${x.strike}${x.call ? 'C' : 'P'} ${x.exp} $${x.usd} new ${x.now} vol ${x.vol} oi ${x.oi}`) }));
+  const at = Date.now(), flow = optFlow(rows);   // what is "new" is worked out in the browser (lib/chart/gexFeed)
+  console.log('[ts/flow]', s, JSON.stringify({ calls: flow.calls, puts: flow.puts, top: flow.rows.slice(0, 4).map(x => `${x.strike}${x.call ? 'C' : 'P'} ${x.exp} $${x.usd} vol ${x.vol} oi ${x.oi}`) }));
   return { s, at, ...g, flow };
 }
 
