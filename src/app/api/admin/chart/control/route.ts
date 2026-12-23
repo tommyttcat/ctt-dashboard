@@ -1,7 +1,7 @@
 // app/api/admin/chart/control/route.ts — dollars bought and sold in one stock today, from Webull's money flow (lib/chart/control). Admin only.
 // GET ?s=SOXS → FlowRead + { s }, or { s, none } when Webull has none.
 // Cost: one Webull capital-flow call (60 a minute on that endpoint, shared with the Large Orders cron's 50 a run), kept 45 s per instance.
-// Asked once a minute, only while the Control tab is open. No KV. Owner only, flat in subscribers.
+// Asked once a minute for up to 4 tickers on screen (lib/chart/controlFeed). No KV. Owner only, flat in subscribers.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { NO_STORE, brokerGuard } from '@/lib/broker/guard';
