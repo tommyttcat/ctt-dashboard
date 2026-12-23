@@ -54,7 +54,6 @@ import { getMarketDay } from '@/lib/marketCalendar';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
-import ControlTag from './ControlTag';
 import { subscribeGex, type Gex } from '@/lib/chart/gexFeed';
 import { levelName, zoneName } from '@/lib/chart/tagRows';
 import BookLines, { BOOK_COL } from './BookLines';
@@ -2324,19 +2323,17 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         {/* VWAP chop, lower right of the price pane (owner, 21 Dec 2026: "move it to lower right"; Day P&L / buys removed the same day).
             Shown only IN chop: 4+ crosses today and no hold yet; gone once 10 3m closes in a row stay on one side of VWAP
             (owner, 22 Dec 2026: "this should go away once we are out of VWAP chop"). */}
-        {intraday(tf) && !CRYPTO.test(sym) && paneW != null && paneW > 0 && pane0H != null && pane0H > 40 && (() => {
-          const n = vwapX != null && vwapX.crosses >= VWAP_CHOP_AT && !vwapX.holding ? vwapX.crosses : 0, hue = 'var(--warn)';
+        {vwapX != null && vwapX.crosses >= VWAP_CHOP_AT && !vwapX.holding && paneW != null && paneW > 0 && pane0H != null && pane0H > 40 && (() => {
+          const n = vwapX.crosses, hue = 'var(--warn)';
           // As soft as the order tags (owner: "make these lighter").
           const look = { color: `color-mix(in srgb, ${hue} 65%, var(--bg))`, background: `color-mix(in srgb, ${hue} 5%, var(--bg))`, border: `1px solid color-mix(in srgb, ${hue} 18%, var(--bg))` };
           return (
-            <div className={`absolute z-10 flex justify-end gap-1 pointer-events-none select-none leading-[1.6] tabular-nums ${phone ? 'pr-2 text-[9px]' : 'pr-3 text-[10px]'}`}
+            <div className={`absolute z-10 flex justify-end pointer-events-none select-none leading-[1.6] tabular-nums ${phone ? 'pr-2 text-[9px]' : 'pr-3 text-[10px]'}`}
               style={{ left: 0, width: paneW, top: pane0H - (phone ? 22 : 26) }}>
-              {/* Who's in control of the stock, left of the chop tag (owner, 23 Dec 2026: "lower right"). */}
-              <ControlTag sym={sym} fixture={fixture} />
-              {n > 0 && <span title={`VWAP chop: today's 3-minute closes crossed VWAP ${n} times. ${VWAP_CHOP_AT}+ are the days your overtrading lost (one week of trades; untested beyond it). Goes away once ${HOLD_BARS} closes in a row (30 min) stay on one side.`}
+              <span title={`VWAP chop: today's 3-minute closes crossed VWAP ${n} times. ${VWAP_CHOP_AT}+ are the days your overtrading lost (one week of trades; untested beyond it). Goes away once ${HOLD_BARS} closes in a row (30 min) stay on one side.`}
                 className="pointer-events-auto whitespace-nowrap rounded px-1 font-medium" style={look}>
                 VWAP X{n}
-              </span>}
+              </span>
             </div>
           );
         })()}

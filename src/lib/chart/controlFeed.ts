@@ -1,4 +1,4 @@
-/* lib/chart/controlFeed.ts — who's in control, per ticker, shared by the charts' tags and the Control tab (owner, 23 Dec 2026). Each ticker is
+/* lib/chart/controlFeed.ts — who's in control, per ticker, for the Control tab (owner, 23 Dec 2026; a tag on every chart used it for an hour and was removed). Each ticker is
  * asked once a minute while in sight, up to 4 of them (Webull: 60 a minute, 50 of those go to a Large Orders run). The reads of the last 30
  * minutes are kept in this browser, so a reload doesn't start the "last 10 minutes" over. */
 import { poll, pollMs } from '@/lib/poll';
