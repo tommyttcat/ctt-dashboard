@@ -1368,7 +1368,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (gexKey && shown.length) {
       const firstT = shown[0].t, lastT = shown[shown.length - 1].t, col = light ? 'rgba(14,116,144,0.75)' : 'rgba(34,211,238,0.7)';
       const at = new Map<string, string[]>();
-      gexKey.split('|').forEach((x, i) => { if (x) at.set(x, [...(at.get(x) ?? []), ['Call wall', 'Put wall', 'Gamma flip'][i]]); });
+      gexKey.split('|').forEach((x, i) => { if (x) at.set(x, [...(at.get(x) ?? []), ['Call Wall', 'Put Wall', 'G Flip'][i]]); });
       for (const [x, names] of at) {
         topShapes.push({ kind: 'seg', t1: firstT, p1: Number(x), t2: lastT, p2: Number(x), color: fade(col, LINE_FADE), width: 1, dash: SMALL_DASH });
         axisLabels.push({ price: Number(x), color: col, title: names.join(' / ') });
