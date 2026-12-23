@@ -1,9 +1,9 @@
 /* Sign-in length: admin 90 days, renewed on use; everyone else a flat 14. Fake KV, no network. */
+import assert from 'node:assert/strict';
 process.env.KV_REST_API_URL = 'https://fake.invalid'; process.env.KV_REST_API_TOKEN = 'fake'; process.env.AUTH_SECRET = 'test-only';
 const U = (email: string, isAdmin: boolean, active = true) => ({ id: email, email, name: 'T', tier: 'pro', source: 'admin', isAdmin, active, createdAt: '' });
 let users = [U('admin@x.test', true), U('user@x.test', false)];
 globalThis.fetch = (async () => new Response(JSON.stringify([{ result: JSON.stringify(users) }]), { headers: { 'content-type': 'application/json' } })) as typeof fetch;
-const { default: assert } = await import('node:assert/strict');
 const { NextRequest } = await import('next/server');
 const { signToken, createSessionToken, verifySession, SESSION_COOKIE } = await import('../src/lib/auth');
 const { middleware } = await import('../src/middleware');
