@@ -1,6 +1,6 @@
 /* scripts/gex.test.mts — lib/chart/gex (dealer gamma, walls, flip, which expirations). Run: npx tsx scripts/gex.test.mts */
 import assert from 'node:assert/strict';
-import { bsGamma, computeGex, holdWalls, pickExpiries, yearsTo } from '../src/lib/chart/gex';
+import { bsGamma, computeGex, holdWalls, wallWay, pickExpiries, yearsTo } from '../src/lib/chart/gex';
 const now = Date.parse('2026-12-04T15:00:00Z'), exp = '2026-12-18';
 assert.ok(Math.abs(bsGamma(100, 100, 30 / 365, 0.2) - 0.0693) < 0.002);
 assert.equal(bsGamma(100, 100, 0, 0.2), 0);
@@ -32,14 +32,9 @@ assert.deepEqual(pickExpiries(undefined, '2026-12-23'), []);
   assert.deepEqual(w(holdWalls(null, over(675.02))), [680, 675]);
   assert.deepEqual(w(holdWalls(under(670), { spot: 671, callWall: 680, putWall: 660 })), [680, 660]); // no crossing: new walls count at once
   assert.deepEqual(holdWalls({ spot: 5, callWall: null, putWall: null }, { spot: 5, callWall: 6, putWall: 4 }).callWall, 6); }
-// A switched wall remembers which way, all day, and through a book of small moves; it turns with the next switch and is gone the next day.
-{ const T = Date.parse('2026-12-23T19:50:00Z'), x = (spot: number, callWall: number, putWall: number, m: number) => ({ spot, callWall, putWall, at: T + m * 60_000 });
-  let g: import('../src/lib/chart/gex').Walls = x(674.78, 675, 665, 0);
-  g = holdWalls(g, x(675.02, 680, 675, 5)); assert.equal(g.turned ?? null, null);
-  g = holdWalls(g, x(675.8, 680, 675, 10)); assert.deepEqual([g.putWall, g.turned?.k, g.turned?.up], [675, 675, true]);
-  g = holdWalls(g, x(676.5, 680, 675, 15)); assert.equal(g.turned?.up, true);
-  g = holdWalls(g, x(674.8, 675, 665, 20)); assert.deepEqual([g.putWall, g.turned?.up], [675, true]);
-  g = holdWalls(g, x(674.1, 675, 665, 25)); assert.deepEqual([g.callWall, g.turned?.k, g.turned?.up], [675, 675, false]);
-  assert.equal(holdWalls(g, x(673, 675, 665, 24 * 60)).turned, null);
-  assert.equal(holdWalls(g, x(673, 680, 665, 30)).turned, null); }
+// Coloured by the day's candles: 675 as Put Wall after trading at 673 = up; a Call Wall traded well over = down; a small poke is neither.
+assert.deepEqual(wallWay({ callWall: 680, putWall: 675 }, { l: 673, h: 676 }), { put: true, call: false });
+assert.deepEqual(wallWay({ callWall: 675, putWall: 665 }, { l: 672, h: 677 }), { put: false, call: true });
+assert.deepEqual(wallWay({ callWall: 680, putWall: 675 }, { l: 674.9, h: 679 }), { put: false, call: false });
+assert.deepEqual(wallWay({ callWall: 680, putWall: 675 }, null), { put: false, call: false });
 console.log('gex ok');

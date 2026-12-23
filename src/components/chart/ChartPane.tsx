@@ -56,6 +56,7 @@ import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import { subscribeGex, type Gex } from '@/lib/chart/gexFeed';
 import { levelName, zoneName } from '@/lib/chart/tagRows';
+import { wallWay } from '@/lib/chart/gex';
 import BookLines, { BOOK_COL } from './BookLines';
 import type { Wall } from '@/lib/chart/book';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
@@ -681,8 +682,18 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const gexOn = toggles.gex !== false && tf !== 'W' && !CRYPTO.test(sym);
   useEffect(() => { if (gexOn && !fixture) return subscribeGex(sym, g => setGex(g && { sym, g })); }, [gexOn, fixture, sym]);
   const sampleC = fixture && gexOn ? Math.round(view[view.length - 1]?.c ?? 0) : 0;
-  const gexNow = !gexOn ? null : sampleC ? { callWall: sampleC + 1, putWall: sampleC - 1, flip: sampleC - 0.4, turned: { k: sampleC - 1, up: true } } : gex?.sym === sym ? gex.g : null;
-  const gexKey = gexNow ? [gexNow.callWall, gexNow.putWall, gexNow.flip].map(x => x?.toFixed(2) ?? '').concat(gexNow.turned ? [gexNow.turned.k.toFixed(2), gexNow.turned.up ? 'up' : 'dn'] : []).join('|') : '';
+  const gexNow = !gexOn ? null : sampleC ? { callWall: sampleC + 1, putWall: sampleC - 1, flip: sampleC - 0.4 } : gex?.sym === sym ? gex.g : null;
+  const gexDay = useMemo(() => {   // the latest day's regular-hours low and high
+    const lastB = view[view.length - 1];
+    if (!gexOn || !lastB) return null;
+    if (isDaily) return { l: lastB.l, h: lastB.h };
+    const d = etClock(lastB.t).date;
+    let l = Infinity, h = -Infinity;
+    for (let i = view.length - 1; i >= 0; i--) { const c = etClock(view[i].t); if (c.date !== d) break; if (c.mins >= 570 && c.mins < 960) { l = Math.min(l, view[i].l); h = Math.max(h, view[i].h); } }
+    return h > 0 ? { l, h } : null;
+  }, [gexOn, isDaily, view]);
+  const gexWay = gexNow ? wallWay(gexNow, gexDay) : null;
+  const gexKey = gexNow ? [gexNow.callWall, gexNow.putWall, gexNow.flip].map(x => x?.toFixed(2) ?? '').concat(gexWay?.call ? 'dn' : '', gexWay?.put ? 'up' : '').join('|') : '';
   // Bounce marks and bounce levels: removed (owner, 16 Dec 2026: "take them out"). lib/chart/bounce is unused.
   /* 1:55 break (lib/chart/closeBreak, owner 15 Dec 2026): the 3:55 ET minute moving 0.5%+ on SOXL / SOXS, from the minute bars. */
   /* VWAP chop (owner, 21 Dec 2026): today's 3m closes crossing VWAP; amber at 4+, the line his losing days crossed. */
@@ -1322,10 +1333,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (gexKey && shown.length) {
       const firstT = shown[0].t, lastT = shown[shown.length - 1].t, col = light ? 'rgba(14,116,144,0.75)' : 'rgba(34,211,238,0.7)';
       const at = new Map<string, string[]>();
-      const [, , , turnedAt, way] = gexKey.split('|');
+      const [cw, pw, , dn, up] = gexKey.split('|');
       gexKey.split('|').slice(0, 3).forEach((x, i) => { if (x) at.set(x, [...(at.get(x) ?? []), ['Call Wall', 'Put Wall', 'G Flip'][i]]); });
       for (const [x, names] of at) {
-        const c = x !== turnedAt ? col : way === 'up' ? (light ? 'rgba(21,128,61,0.85)' : 'rgba(34,197,94,0.85)') : light ? 'rgba(185,28,28,0.85)' : 'rgba(239,68,68,0.85)';
+        const way = up && x === pw ? 'up' : dn && x === cw ? 'dn' : '', c = !way ? col : way === 'up' ? (light ? 'rgba(21,128,61,0.85)' : 'rgba(34,197,94,0.85)') : light ? 'rgba(185,28,28,0.85)' : 'rgba(239,68,68,0.85)';
         topShapes.push({ kind: 'seg', t1: firstT, p1: Number(x), t2: lastT, p2: Number(x), color: fade(c, LINE_FADE), width: 1, dash: SMALL_DASH });
         axisLabels.push({ price: Number(x), color: c, title: names.join(' / ') });
       }

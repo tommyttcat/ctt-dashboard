@@ -79,17 +79,18 @@ export function computeGex(chain: GexContract[], spot: number, now: number): Gex
 /** A wall keeps its name until the price is clearly past its strike: 0.1%, at least 2 cents (owner, 23 Dec 2026: QQQ 2 cents over 675 turned
  *  the Call Wall into the Put Wall). Until then both walls stay as they were. The 0.1% is a guess, untested. */
 export const WALL_WAIT = 0.001;
-export type Walls = Pick<GexResult, 'spot' | 'callWall' | 'putWall'> & { at?: number; turned?: { k: number; up: boolean; day: string } | null };
-const nyDay = (at = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(at);
-export function holdWalls<T extends Walls>(was: T | null | undefined, now: T): T {
+const past = (k: number) => Math.max(k * WALL_WAIT, 0.02);
+export function holdWalls<T extends Pick<GexResult, 'spot' | 'callWall' | 'putWall'>>(was: T | null | undefined, now: T): T {
   if (!was) return now;
-  const { callWall: c, putWall: p } = was, held = (k: number | null, over: number) => k != null && over > 0 && over <= Math.max(k * WALL_WAIT, 0.02) + 1e-9;
-  const next: T = held(c, now.spot - (c ?? 0)) || held(p, (p ?? 0) - now.spot) ? { ...now, callWall: c, putWall: p } : now, day = nyDay(now.at), old = was.turned;
-  /* A wall that switched is coloured by the way price went through it (owner, 23 Dec 2026): Call Wall → Put Wall = up, Put Wall → Call Wall
-     = down. For the rest of the day, while that strike keeps its new name. */
-  const turned = c != null && c !== p && next.putWall === c ? { k: c, up: true, day } : p != null && p !== c && next.callWall === p ? { k: p, up: false, day }
-    : old && old.day === day && (old.up ? next.putWall : next.callWall) === old.k ? old : null;
-  return turned || old ? { ...next, turned } : next;
+  const { callWall: c, putWall: p } = was, held = (k: number | null, over: number) => k != null && over > 0 && over <= past(k) + 1e-9;
+  return held(c, now.spot - (c ?? 0)) || held(p, (p ?? 0) - now.spot) ? { ...now, callWall: c, putWall: p } : now;
+}
+
+/** The way price went through a wall today (owner, 23 Dec 2026: "color code based on direction"): a Put Wall it was clearly under earlier
+ *  today = up, a Call Wall it was clearly over = down. From the day's own low and high, so every device agrees and a switch from before the page opened counts. */
+export function wallWay(g: Pick<GexResult, 'callWall' | 'putWall'>, day: { l: number; h: number } | null): { put: boolean; call: boolean } {
+  const { callWall: c, putWall: p } = g;
+  return { put: !!day && p != null && day.l < p - past(p), call: !!day && c != null && day.h > c + past(c) };
 }
 
 /** Expirations to read: the next 4, then the next monthly one (third Friday) and the Friday after those 4, where open interest piles up. */
