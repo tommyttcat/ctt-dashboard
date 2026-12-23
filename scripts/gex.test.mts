@@ -1,6 +1,6 @@
 /* scripts/gex.test.mts — lib/chart/gex (dealer gamma, walls, flip, which expirations). Run: npx tsx scripts/gex.test.mts */
 import assert from 'node:assert/strict';
-import { bsGamma, computeGex, pickExpiries, yearsTo } from '../src/lib/chart/gex';
+import { bsGamma, computeGex, holdWalls, pickExpiries, yearsTo } from '../src/lib/chart/gex';
 const now = Date.parse('2026-12-04T15:00:00Z'), exp = '2026-12-18';
 assert.ok(Math.abs(bsGamma(100, 100, 30 / 365, 0.2) - 0.0693) < 0.002);
 assert.equal(bsGamma(100, 100, 0, 0.2), 0);
@@ -22,4 +22,14 @@ assert.deepEqual(pickExpiries(D(['2026-12-22', '2026-12-23', '2026-12-24', '2026
   ['2026-12-23', '2026-12-24', '2026-12-28', '2026-12-29', '2027-01-08', '2027-01-15']);
 assert.deepEqual(pickExpiries(D(['2027-01-15', '2027-02-19']), '2026-12-23'), ['2027-01-15', '2027-02-19']);
 assert.deepEqual(pickExpiries(undefined, '2026-12-23'), []);
+// QQQ, 23 Dec 2026: 674.78 → 675.02 keeps 675 as the Call Wall; past 675.68 it is the Put Wall, and stays that until about 674.3.
+{ const under = (spot: number) => ({ spot, callWall: 675, putWall: 665 }), over = (spot: number) => ({ spot, callWall: 680, putWall: 675 }), w = (x: { callWall: number; putWall: number }) => [x.callWall, x.putWall];
+  assert.deepEqual(w(holdWalls(under(674.78), over(675.02))), [675, 665]);
+  assert.deepEqual(w(holdWalls(under(675.02), over(675.6))), [675, 665]);
+  assert.deepEqual(w(holdWalls(under(675.02), over(675.8))), [680, 675]);
+  assert.deepEqual(w(holdWalls(over(675.8), under(674.5))), [680, 675]);
+  assert.deepEqual(w(holdWalls(over(675.8), under(674.2))), [675, 665]);
+  assert.deepEqual(w(holdWalls(null, over(675.02))), [680, 675]);
+  assert.deepEqual(w(holdWalls(under(670), { spot: 671, callWall: 680, putWall: 660 })), [680, 660]); // no crossing: new walls count at once
+  assert.deepEqual(holdWalls({ spot: 5, callWall: null, putWall: null }, { spot: 5, callWall: 6, putWall: 4 }).callWall, 6); }
 console.log('gex ok');

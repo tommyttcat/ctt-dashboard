@@ -4,7 +4,7 @@
  * their time, while a fresh one loads ("30 seconds to load is too slow"). */
 import { poll } from '@/lib/poll';
 import { isMarketSessionWindow } from '@/lib/marketCalendar';
-import type { GexResult } from './gex';
+import { holdWalls, type GexResult } from './gex';
 
 export type Gex = Pick<GexResult, 'spot' | 'net' | 'flip' | 'callWall' | 'putWall' | 'through'> & { at: number };
 type Sub = (g: Gex | null) => void;
@@ -23,7 +23,7 @@ async function load(s: string) {
   if (!subs.has(s) || document.hidden) { asked.delete(s); return; }   // flicked past
   try {
     const r = await fetch(`/api/admin/broker/gex?s=${encodeURIComponent(s)}`, { cache: 'no-store' }), j = r.ok ? await r.json() : null;
-    if (j) last.set(s, j.none ? null : j as Gex);
+    if (j) last.set(s, j.none ? null : holdWalls(last.get(s), j as Gex));
   } catch { /* the next round tries again */ }
   const g = last.get(s);
   if (g && Date.now() - g.at > STALE_MS) last.set(s, null);   // it stopped answering: old lines go

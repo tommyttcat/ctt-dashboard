@@ -76,6 +76,15 @@ export function computeGex(chain: GexContract[], spot: number, now: number): Gex
   return { spot, net, flip, callWall: top(calls), putWall: top(puts), through: exps.length ? exps[exps.length - 1] : null, n: live.length };
 }
 
+/** A wall keeps its name until the price is clearly past its strike: 0.1%, at least 2 cents (owner, 23 Dec 2026: QQQ 2 cents over 675 turned
+ *  the Call Wall into the Put Wall). Until then both walls stay as they were. The 0.1% is a guess, untested. */
+export const WALL_WAIT = 0.001;
+export function holdWalls<T extends Pick<GexResult, 'spot' | 'callWall' | 'putWall'>>(was: T | null | undefined, now: T): T {
+  if (!was) return now;
+  const { callWall: c, putWall: p } = was, held = (k: number | null, over: number) => k != null && over > 0 && over <= Math.max(k * WALL_WAIT, 0.02) + 1e-9;
+  return held(c, now.spot - (c ?? 0)) || held(p, (p ?? 0) - now.spot) ? { ...now, callWall: c, putWall: p } : now;
+}
+
 /** Expirations to read: the next 4, then the next monthly one (third Friday) and the Friday after those 4, where open interest piles up. */
 export function pickExpiries(rows: unknown, today: string): string[] {
   const days = [...new Set((Array.isArray(rows) ? rows : []).map(r => String((r as { Date?: unknown })?.Date ?? '').slice(0, 10)).filter(d => /^\d{4}-\d\d-\d\d$/.test(d) && d >= today))].sort();
