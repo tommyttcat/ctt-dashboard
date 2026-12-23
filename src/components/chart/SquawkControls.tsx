@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { hearSquawk, serveSquawk, type PadState } from './squawkRelay';
 
-type Reply = { id?: number; hello?: boolean; version?: string; state?: string; muted?: boolean; volume?: number; detail?: string; talking?: boolean; heardAt?: number | null; panel?: string };
+type Reply = { id?: number; hello?: boolean; version?: string; state?: string; muted?: boolean; volume?: number; detail?: string; talking?: boolean; heardAt?: number | null; panel?: string; link?: string; a?: { total?: number } | null; b?: { total?: number } | null };
 const NEED = [2, 1];   // the add-on version this page expects
 const isOld = (v: string) => { const [a, b] = v.split('.').map(Number); return a < NEED[0] || (a === NEED[0] && (b || 0) < NEED[1]); };
 const TIME = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
@@ -98,6 +98,7 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
     return serveSquawk(() => ((document.getElementById('ctt-squawk-audio') as HTMLAudioElement | null)?.srcObject as MediaStream | null) ?? null, setPads);
   }, [live]);
 
+  const [checking, setChecking] = useState(false), [found, setFound] = useState('');
   if (!on) return <PadSquawk onNote={onNote} />;
 
   /* From 2.0 the add-on can pick up its new files itself; older ones need the arrow at chrome://extensions. */
@@ -113,6 +114,26 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
     if (r.state === 'playing' || (live && r.state === 'stopped')) return;
     onNote(r.detail || NOTE[r.state ?? ''] || 'Squawk did not start');
   };
+  /* "On, but no sound" (owner, 23 Dec 2026): looks at the volume, then at the add-on's own check of the Benzinga side, says which it is
+     and starts over when the link is dead. Starting over closes the hidden Benzinga window and opens a new one. */
+  const check = async () => {
+    setChecking(true); setFound('');
+    const tell = (t: string) => { setFound(t); setChecking(false); };
+    if (st.muted || st.volume === 0) {
+      let r: Reply = st;
+      if (st.muted) r = await ask('unmute');
+      if (st.volume === 0) r = await ask('volume', 50);
+      setSt(s => ({ ...s, ...r })); tell('It was muted here · sound is back on'); return;
+    }
+    const d = await ask('debug', undefined, 20_000), words = (d.panel ?? '').trim();
+    if (d.b?.total != null && d.a?.total != null && d.b.total - d.a.total > 1e-4) { tell('Sound is reaching TapeDeck · check this tab’s mute and your Mac’s sound output'); return; }
+    if (d.state === 'debug' && d.link === 'connected' && /waiting/i.test(words)) { tell('Working · Benzinga says nobody is talking'); return; }
+    setBusy(true);
+    await ask('stop', undefined, 10_000);
+    const r = await ask('play', undefined, 60_000);
+    setSt(r); setBusy(false);
+    tell(r.state === 'playing' ? `Restarted${words && words !== 'no row' ? ` · Benzinga said “${words.slice(0, 40)}”` : ''}` : r.detail || NOTE[r.state ?? ''] || 'Restart failed · press Squawk again');
+  };
   const mute = () => ask(st.muted ? 'unmute' : 'mute').then(r => setSt(s => ({ ...s, ...r })));
   const volume = (v: number) => { setSt(s => ({ ...s, volume: v })); ask('volume', v); };
   const label = waiting4click ? 'Squawk starts at your first click or key press' : busy ? 'Squawk: connecting…' : live ? 'Stop Equity Squawk' : 'Play Equity Squawk (Benzinga Pro)';
@@ -127,6 +148,7 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
       {waiting4click && <span className="whitespace-nowrap text-[11px] text-[var(--muted)]">Click anywhere to hear it</span>}
       {old && <button onClick={refresh} title="Updates the squawk add-on and reloads this page" className="whitespace-nowrap text-[11px] text-[var(--warn)] hover:underline">Update squawk</button>}
       {!busy && FIX[st.state ?? ''] && <button onClick={() => ask('show')} title={NOTE[st.state ?? '']} className="whitespace-nowrap text-[11px] text-[var(--warn)] hover:underline">{FIX[st.state ?? '']}</button>}
+      {found && !st.talking && <span className="max-w-[26rem] truncate text-[11px] text-[var(--text)]" title={found}>{found}</span>}
       {live && <>
         <button onClick={mute} title={st.muted ? 'Unmute squawk' : 'Mute squawk'} aria-label={st.muted ? 'Unmute squawk' : 'Mute squawk'} aria-pressed={!!st.muted}
           className={`w-6 h-5 grid place-items-center rounded ${st.muted ? 'text-[var(--down)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
@@ -137,6 +159,7 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
           <span className={`h-1.5 w-1.5 rounded-full ${st.talking ? 'animate-pulse' : ''}`} style={{ background: st.talking ? 'var(--up)' : 'var(--faint)' }} />
           {st.talking ? 'Talking' : st.heardAt ? `Quiet · last heard ${TIME.format(new Date(st.heardAt))}` : /receiving/i.test(st.panel ?? '') ? 'Benzinga on air · nothing heard yet' : 'Connected · nobody talking yet'}
         </span>
+        {!st.talking && <button onClick={check} disabled={checking} title="Finds out why it is quiet, and restarts the squawk if its link is dead" className="whitespace-nowrap text-[11px] text-[var(--accent)] hover:underline disabled:opacity-60">{checking ? 'Checking…' : 'No sound?'}</button>}
         {pads > 0 && <span className="whitespace-nowrap text-[11px] text-[var(--accent)]" title="Squawk is also playing on an iPad">iPad{pads > 1 ? ` ×${pads}` : ''}</span>}
       </>}
     </span>
