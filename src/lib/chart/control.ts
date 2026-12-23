@@ -1,5 +1,5 @@
 /* lib/chart/control.ts — are buyers or sellers in control of this stock (owner, 23 Dec 2026: "I need to know if buying or selling is in
- * control", on the Options tab). From the STOCK's own trades, not the options: Webull's money flow, dollars bought against dollars sold today,
+ * control", on the Control tab). From the STOCK's own trades, not the options: Webull's money flow, dollars bought against dollars sold today,
  * all order sizes. Webull decides which side a trade was on; every trade has both a buyer and a seller, so this is who was in a hurry.
  * 55%+ bought = buyers, 45% or less = sellers, between = even. Cut-offs are mine, untested. Pure. */
 export interface FlowDay { date: string; in: number; out: number; bigIn: number; bigOut: number }

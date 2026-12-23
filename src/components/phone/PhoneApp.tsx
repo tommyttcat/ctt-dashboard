@@ -32,7 +32,7 @@ import { ListingsBody } from '@/components/chart/NewListings';
 import EconBody from '@/components/chart/EconPane';
 import EarningsBody from '@/components/chart/EarningsPane';
 import LargeOrdersBody from '@/components/chart/LargeOrdersPane';
-import OptionsFlow from '@/components/chart/OptionsFlow';
+import ControlRead from '@/components/chart/ControlRead';
 import { isMarketSym, MARKET_MOBILE } from '@/lib/chart/vpciMarket';
 import { EM_SYMS } from '@/lib/chart/expectedMove';
 import { sampleListings, watchListings } from '@/lib/chart/newListings';
@@ -87,7 +87,7 @@ const noop = () => {};
 const SYM = /^[A-Z][A-Z0-9.\-]{0,9}$/;
 const read = (k: string, d: string) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
 const save = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage off */ } };
-const ALERT_TABS = [['sum', 'Sum'], ['econ', 'Econ'], ['earnings', 'Earnings'], ['orders', 'Orders'], ['options', 'Options'], ['price', 'Price']] as const;
+const ALERT_TABS = [['sum', 'Sum'], ['econ', 'Econ'], ['earnings', 'Earnings'], ['orders', 'Orders'], ['control', 'Control'], ['price', 'Price']] as const;
 
 const subLand = (f: () => void) => { const m = window.matchMedia('(orientation: landscape) and (max-height: 520px)'); m.addEventListener('change', f); return () => m.removeEventListener('change', f); };
 const getLand = () => window.matchMedia('(orientation: landscape) and (max-height: 520px)').matches;
@@ -632,7 +632,7 @@ export default function PhoneApp() {
             </div>
             <div className={`min-h-0 flex-1 ${scroll} text-[12.5px] leading-[1.8]`}>
               {alertTab === 'sum' ? <ListingsBody onPick={go} /> : alertTab === 'econ' ? <EconBody fixture={fixture} /> : alertTab === 'earnings' ? <EarningsBody current={sym} onPick={go} fixture={fixture} />
-                : alertTab === 'orders' ? <LargeOrdersBody current={sym} onPick={go} fixture={fixture} /> : alertTab === 'options' ? <OptionsFlow sym={sym} fixture={fixture} /> : (
+                : alertTab === 'orders' ? <LargeOrdersBody current={sym} onPick={go} fixture={fixture} /> : alertTab === 'control' ? <ControlRead sym={sym} fixture={fixture} /> : (
                 <div className="px-3">
                   <form className="mb-3 flex items-center gap-2" onSubmit={e => { e.preventDefault(); const p = Number(alertPx), now = pi?.last; if (p > 0 && now != null) addAlert(p, now); else setFlash(now == null ? `${sym} chart still loading` : 'Type a price'); }}>
                     <span className="shrink-0 text-[14px] font-semibold">{sym}</span>

@@ -1,7 +1,7 @@
 'use client';
 
 /* components/chart/TopTabs.tsx — one window, five tabs, left of ATHI in the chart's top row (owner, 2 Dec 2026):
- * Sum Alerts, Econ Events, Earnings, Large Orders, Options (its own tab since 23 Dec 2026, owner). The row scrolls sideways when the window is narrow. The open tab is remembered. A dot marks Sum Alerts when a
+ * Sum Alerts, Econ Events, Earnings, Large Orders, Control (who is buying or selling the stock; owner, 23 Dec 2026). The row scrolls sideways when the window is narrow. The open tab is remembered. A dot marks Sum Alerts when a
  * name joined since it was last open. */
 
 import React, { useState, useSyncExternalStore } from 'react';
@@ -10,15 +10,15 @@ import { ListingsBody } from './NewListings';
 import EconBody from './EconPane';
 import EarningsBody from './EarningsPane';
 import LargeOrdersBody from './LargeOrdersPane';
-import OptionsFlow from './OptionsFlow';
+import ControlRead from './ControlRead';
 import SidePane from './SidePane';
 
-const TABS = [['listings', 'Sum Alerts'], ['econ', 'Econ Events'], ['earnings', 'Earnings'], ['orders', 'Large Orders'], ['options', 'Options']] as const;
+const TABS = [['listings', 'Sum Alerts'], ['econ', 'Econ Events'], ['earnings', 'Earnings'], ['orders', 'Large Orders'], ['control', 'Control']] as const;
 type Tab = (typeof TABS)[number][0];
 const KEY = 'ctt_chart_top_tab';
 
 export default function TopTabs({ current, onPick, fixture }: { current: string; onPick: (s: string) => void; fixture: boolean }) {
-  const [tab, setTab] = useState<Tab>(() => { try { const v = localStorage.getItem(KEY); return TABS.some(([k]) => k === v) ? (v as Tab) : 'listings'; } catch { return 'listings'; } });
+  const [tab, setTab] = useState<Tab>(() => { try { const o = localStorage.getItem(KEY), v = o === 'options' ? 'control' : o; return TABS.some(([k]) => k === v) ? (v as Tab) : 'listings'; } catch { return 'listings'; } });
   const [seenAt, setSeenAt] = useState(0);   // the newest name when New listings was last left
   const { log } = useSyncExternalStore(subscribeListings, getListings, getServerListings);
   const open = (k: Tab) => { if (tab === 'listings' && k !== tab) setSeenAt(log[0]?.at ?? 0); setTab(k); try { localStorage.setItem(KEY, k); } catch { /* storage off */ } };
@@ -37,7 +37,7 @@ export default function TopTabs({ current, onPick, fixture }: { current: string;
         {tab === 'econ' && <span className="ml-auto text-[var(--faint)]">ET</span>}
       </>
     }>
-      {tab === 'listings' ? <ListingsBody onPick={onPick} /> : tab === 'econ' ? <EconBody fixture={fixture} /> : tab === 'orders' ? <LargeOrdersBody current={current} onPick={onPick} fixture={fixture} /> : tab === 'options' ? <OptionsFlow sym={current} fixture={fixture} /> : <EarningsBody current={current} onPick={onPick} fixture={fixture} />}
+      {tab === 'listings' ? <ListingsBody onPick={onPick} /> : tab === 'econ' ? <EconBody fixture={fixture} /> : tab === 'orders' ? <LargeOrdersBody current={current} onPick={onPick} fixture={fixture} /> : tab === 'control' ? <ControlRead sym={current} fixture={fixture} /> : <EarningsBody current={current} onPick={onPick} fixture={fixture} />}
     </SidePane>
   );
 }

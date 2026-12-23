@@ -1,4 +1,4 @@
-// app/api/admin/broker/gex/route.ts — call wall, put wall, gamma flip and the busiest contracts (lib/chart/optFlow) for one ticker, from TradeStation's live option chain (owner,
+// app/api/admin/broker/gex/route.ts — call wall, put wall and gamma flip for one ticker, from TradeStation's live option chain (owner,
 // 23 Dec 2026: "build it"). Admin only, read only. GET ?s=QQQ → GexResult + { s, at }, or { s, none } when the ticker has no options.
 //
 // Cost: one build = a quote, the expiration list and up to 6 chain streams, 5 at once and each closed as soon as it is read. TradeStation allows
@@ -9,14 +9,12 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { NO_STORE, brokerGuard } from '@/lib/broker/guard';
 import { NotConnected, api, quote, tsConfigured } from '@/lib/broker/tradestation';
 import { readChain } from '@/lib/broker/optionChain';
-import { optFlow, type Flow } from '@/lib/chart/optFlow';
-import type { OptRow } from '@/lib/broker/options';
 import { computeGex, pickExpiries, type GexContract, type GexResult } from '@/lib/chart/gex';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 const KEEP_MS = 4 * 60_000, NEAR = 40, CHAIN_MS = 6000, AT_ONCE = 5;
-type Out = { s: string; at: number; none?: true; flow?: Flow } & Partial<GexResult>;
+type Out = { s: string; at: number; none?: true } & Partial<GexResult>;
 const kept = new Map<string, Out>(), busy = new Map<string, Promise<Out>>();
 
 async function build(s: string): Promise<Out> {
@@ -25,7 +23,7 @@ async function build(s: string): Promise<Out> {
   const spot = q.last ?? (q.bid && q.ask ? (q.bid + q.ask) / 2 : null), days = pickExpiries(x.Expirations, today);
   if (!days.length) return { s, at: from, none: true };
   if (!spot) throw new Error('no price');
-  const chain: GexContract[] = [], got: string[] = [], rows: { exp: string; r: OptRow }[] = [];
+  const chain: GexContract[] = [], got: string[] = [];
   let error: string | null = null;
   const left = [...days];
   const reader = async () => {
@@ -35,7 +33,6 @@ async function build(s: string): Promise<Out> {
       if (r.error && !r.rows.length) { await new Promise(ok => setTimeout(ok, 1000)); r = await readChain(s, exp, NEAR, CHAIN_MS); }   // refused: once more
       error ??= r.error;
       if (r.rows.length) got.push(`${exp}:${r.rows.length}:${Date.now() - t}ms`);
-      for (const c of r.rows) rows.push({ exp, r: c });
       for (const c of r.rows) if (c.oi) chain.push({ strike: c.strike, call: c.type === 'call', exp, oi: c.oi, gamma: c.gamma ?? 0, iv: c.iv ?? 0 });
     }
   };
@@ -43,9 +40,7 @@ async function build(s: string): Promise<Out> {
   const g = computeGex(chain, spot, Date.now());
   console.log('[ts/gex]', s, JSON.stringify({ ...g, net: Math.round(g.net), got, error, ms: Date.now() - from }));
   if (!g.n) throw new Error(error ?? 'no open interest came');
-  const at = Date.now(), flow = optFlow(rows);   // what is "new" is worked out in the browser (lib/chart/gexFeed)
-  console.log('[ts/flow]', s, JSON.stringify({ calls: flow.calls, puts: flow.puts, top: flow.rows.slice(0, 4).map(x => `${x.strike}${x.call ? 'C' : 'P'} ${x.exp} $${x.usd} vol ${x.vol} oi ${x.oi}`) }));
-  return { s, at, ...g, flow };
+  return { s, at: Date.now(), ...g };
 }
 
 export async function GET(req: NextRequest) {
