@@ -6,7 +6,7 @@ import type { OptRow } from '@/lib/broker/options';
 
 export interface FlowRow { id: string; exp: string; strike: number; call: boolean; vol: number; oi: number; usd: number; now: number | null }
 export interface Flow { rows: FlowRow[]; calls: number; puts: number; prevAt: number | null }
-export const FLOW = { minUsd: 100_000, minNow: 100_000, maxDelta: 0.85, top: 8, keep: 60 };
+export const FLOW = { minUsd: 100_000, minNow: 100_000, maxDelta: 0.85, top: 6, keep: 60 };
 
 const price = (r: OptRow) => (r.bid != null && r.ask != null && r.ask > 0 ? (r.bid + r.ask) / 2 : r.last ?? 0);
 
@@ -33,9 +33,10 @@ export function sinceLast(f: Flow, prev: { at: number; flow: Flow } | null): Flo
   return { ...f, prevAt: prev.at, rows: f.rows.map(r => ({ ...r, now: now(r) })) };
 }
 
-/** What the list shows: the busiest right now first, then the day's biggest. */
-export function shown(f: Flow): FlowRow[] {
-  const hot = f.rows.filter(x => (x.now ?? 0) >= FLOW.minNow).sort((a, b) => b.now! - a.now!).slice(0, FLOW.top / 2);
-  const day = f.rows.filter(x => x.usd >= FLOW.minUsd && !hot.includes(x)).sort((a, b) => b.usd - a.usd).slice(0, FLOW.top - hot.length);
+/** What the calls list or the puts list shows: the busiest right now first, then the day's biggest. */
+export function shown(f: Flow, call: boolean): FlowRow[] {
+  const mine = f.rows.filter(x => x.call === call);
+  const hot = mine.filter(x => (x.now ?? 0) >= FLOW.minNow).sort((a, b) => b.now! - a.now!).slice(0, FLOW.top / 2);
+  const day = mine.filter(x => x.usd >= FLOW.minUsd && !hot.includes(x)).sort((a, b) => b.usd - a.usd).slice(0, FLOW.top - hot.length);
   return [...hot, ...day];
 }

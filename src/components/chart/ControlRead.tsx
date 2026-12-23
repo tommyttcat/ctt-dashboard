@@ -40,7 +40,7 @@ export default function ControlRead({ sym, fixture }: { sym: string; fixture: bo
     </div>
   );
   return (
-    <div className="border-b border-[var(--line)] pb-1 tabular-nums leading-[1.5]">
+    <div className="tabular-nums leading-[1.6]">
       <div className="px-2 pt-1 font-semibold text-[var(--text)]" title="Dollars bought against dollars sold in the stock itself, from Webull. 55% or more bought = buyers, 45% or less = sellers. Not tested as a signal.">{sym} stock · who&apos;s in control</div>
       {!old && row(now ? `Last ${now.min}m` : 'Now', now, 'ready in about 5 minutes')}
       {row(old ? 'Last day' : 'Today', day, 'too little traded')}
