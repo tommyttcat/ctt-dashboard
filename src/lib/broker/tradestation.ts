@@ -24,10 +24,12 @@ type Env = 'sim' | 'live';
 interface Stored { refresh: string; access?: string; exp?: number; accounts?: Partial<Record<Env, string>> }
 let mem: Stored | null = null;   // per warm function instance: saves a KV read per call
 
-export function authorizeUrl(redirectUri: string, state: string): string {
+/** `options` also asks for the option chain (403 "Missing required scope" without it, 23 Dec 2026). Only the check page asks, so a refusal
+    can't break the normal sign-in. TapeDeck reads options and has no code to trade them. */
+export function authorizeUrl(redirectUri: string, state: string, options = false): string {
   const q = new URLSearchParams({
     response_type: 'code', client_id: process.env.TS_CLIENT_ID ?? '', audience: 'https://api.tradestation.com',
-    redirect_uri: redirectUri, scope: TS_SCOPES, state,
+    redirect_uri: redirectUri, scope: options ? `${TS_SCOPES} OptionSpreads` : TS_SCOPES, state,
   });
   return `${AUTH}/authorize?${q}`;
 }

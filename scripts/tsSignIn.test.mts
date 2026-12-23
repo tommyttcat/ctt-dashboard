@@ -21,4 +21,5 @@ await ts.quote('SOXL');
 assert.deepEqual(tokens, ['old', 'new']); assert.equal(used.at(-1), 'Bearer a-new');
 assert.equal(JSON.parse(store.get('ts_auth_v1')).refresh, 'new');
 assert.ok(new URL(ts.authorizeUrl(ts.TS_REDIRECT, 's')).searchParams.get('scope')!.endsWith(' Trade Matrix'));
+assert.ok(new URL(ts.authorizeUrl(ts.TS_REDIRECT, 's', true)).searchParams.get('scope')!.endsWith(' Trade Matrix OptionSpreads'));
 console.log('tsSignIn ok');
