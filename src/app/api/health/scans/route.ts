@@ -69,7 +69,7 @@ const WATCHED: {
   { label: 'Swing Candidates', key: 'swing_candidates_v1', tsKey: 'swing_last_scan_v1', minRows: 0 },
   { label: 'Hidden RS', key: 'hrs_results_v1', tsKey: 'hrs_last_scan_v1', minRows: 0 },
   { label: '100-Bagger', key: 'multibagger_v1', tsKey: 'multibagger_last_scan_v1', minRows: 1, maxAgeMin: DAILY_MAX_AGE_MIN },
-  { label: '$Vol', key: 'dvol_rows_v1', tsKey: 'dvol_last_scan_v1', minRows: 1 },
+  { label: '$Vol', key: 'dvol_rows_v1', tsKey: 'dvol_last_scan_v1', minRows: 0 },   // 0 since 23 Dec 2026: 30 movers, none RS 50+ out of Stage 3/4, so all went to Bounces; a dead feed writes nothing and shows as stale
   { label: 'Confluence', key: 'confluence_report_v1', tsKey: 'confluence_last_scan_v1', minRows: 0 },
   { label: 'RS ratings', key: 'rs_ratings_v1', tsKey: null, minRows: 100, rowsPath: 'ratings', tsField: 'generatedAt', maxAgeMin: DAILY_MAX_AGE_MIN },
 ];
