@@ -19,7 +19,7 @@ const SAMPLE: Flow = { calls: 9.4e6, puts: 5.1e6, prevAt: null, rows: [
 export default function OptionsFlow({ sym, fixture }: { sym: string; fixture: boolean }) {
   const [got, setGot] = useState<{ sym: string; g: Gex | null } | null>(null);
   const none = CRYPTO.test(sym);
-  useEffect(() => { if (!fixture && !none) return subscribeGex(sym, g => setGot({ sym, g })); }, [sym, fixture, none]);
+  useEffect(() => { if (!fixture && !none) return subscribeGex(sym, g => setGot({ sym, g }), true); }, [sym, fixture, none]);
   if (none) return null;
   const g = got?.sym === sym ? got.g : null, f = fixture ? SAMPLE : g?.flow;
   const side = (f: Flow, call: boolean) => {
@@ -56,7 +56,7 @@ export default function OptionsFlow({ sym, fixture }: { sym: string; fixture: bo
   return (
     <div className="pb-1 tabular-nums leading-[1.6]">
       <div className="border-b border-[var(--line)] pb-1"><ControlRead sym={sym} fixture={fixture} /></div>
-      {f ? <div className="grid grid-cols-[repeat(auto-fit,minmax(min(216px,100%),1fr))] gap-x-4">{side(f, true)}{side(f, false)}</div> : <p className="px-2 pt-1 text-[var(--muted)]">{got?.sym === sym ? 'No options data for this ticker right now.' : 'Options: loading, up to 30 seconds…'}</p>}
+      {f ? <div className="grid grid-cols-[repeat(auto-fit,minmax(min(216px,100%),1fr))] gap-x-4">{side(f, true)}{side(f, false)}</div> : <p className="px-2 pt-1 text-[var(--muted)]">{got?.sym === sym ? 'No options data for this ticker right now.' : 'Options: loading…'}</p>}
       {f && <p className="px-2 pt-0.5 text-[var(--faint)]" title="TradeStation sends totals per contract, not single trades. The next 4 expirations plus the next weekly and monthly. Not tested as a signal.">{g ? `Options as of ${clock(g.at)} ET · ` : ''}total traded, either side</p>}
     </div>
   );
