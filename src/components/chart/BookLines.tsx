@@ -1,8 +1,8 @@
 'use client';
 
 /* components/chart/BookLines.tsx — support and resistance from the waiting orders (lib/chart/book, owner 22 Dec 2026). A ladder since 23 Dec
- * 2026 (owner: "these moving up and down doesnt really help"): every price step has a fixed place in the column and its bar grows or shrinks
- * there; one steady line a side, on the strongest step, with its price on the scale. Its own component
+ * 2026 (owner: "these moving up and down doesnt really help"): every price step has a fixed place in the column, the biggest three a side
+ * shown as a bubble with their shares (solid bars looked "ugly"); one steady line a side, on the strongest step, with its price on the scale. Its own component
  * so a new book each second never re-renders the pane. The column is left of the candles (owner: "a left column separate from the candles so its clean"). Steps remembered from earlier today are fainter, and kept in this browser per ticker (a reload or another timeframe keeps them). */
 
 import { useEffect, useRef, type RefObject } from 'react';
@@ -22,7 +22,7 @@ const save = (sym: string, k: Kept[]) => { try { const m = read(); m.s[sym] = k;
 
 /** The column's width. It covers the left edge of the price pane only, so volume and the 3/10 keep the full width (owner, 22 Dec 2026). */
 export const BOOK_COL = 44;   // wider wraps the phone's price readout
-const GAP = 12;   // two counts closer than this: only the bigger is written
+const GAP = 18, PER_SIDE = 3;   // two bubbles closer than this: only the bigger shows
 const NONE: LadderView = { rungs: [], lines: [], scale: 1 };
 
 export default function BookLines({ series, sym, light, bg, tag, active, sample, out, height }: { series: RefObject<S | null>; sym: string; light: boolean; bg: string; tag: (color: string, bg: string) => object; active: boolean; sample?: number | null; out: RefObject<Wall[]>; height: number }) {
@@ -34,23 +34,22 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
     let day = today(), watch = new WallWatch(start), ladder = new Ladder(start), memKey = '', walls: Wall[] = [], at = 0, unsub: (() => void) | null = null;
     const clear = () => { bars.clear(); named.clear(); col.current?.replaceChildren(); };
     const off = () => { if (on) { try { on.tags.forEach(l => on!.s.removePriceLine(l)); on.s.detachPrimitive(on.prim); } catch { /* series gone */ } on = null; shownKey = ''; clear(); } };
-    /* After every chart draw: each bar sits on its own price step, so it only moves when the chart does. */
+    /* After every chart draw: each bubble sits on its own price step (the strongest on its line), so it only moves when the chart does. One
+       that shows keeps its place until it is down to half of what it takes to appear, or a clearly bigger one needs the room. */
     const place = () => {
       const s = on?.s;
       if (!s) return;
-      const strong = new Set(view.lines.map(l => l.key)), spots: { key: string; y: number; size: number }[] = [];
+      const strong = new Map(view.lines.map(l => [l.key, l.price])), spots: { key: string; side: 'b' | 'a'; y: number; size: number }[] = [];
       for (const r of view.rungs) {
-        const e = bars.get(r.key); if (!e) continue;
-        const top = s.priceToCoordinate((r.i + 1) * r.step), low = s.priceToCoordinate(r.i * r.step);
-        if (top == null || low == null || (r.atPrice && !strong.has(r.key))) { e.style.display = 'none'; continue; }
-        const y = Math.min(top, low), h = Math.abs(low - top);
-        e.style.display = 'block'; e.style.top = `${y + (h > 4 ? 0.5 : 0)}px`; e.style.height = `${Math.max(1.5, h - (h > 4 ? 1 : 0))}px`;
-        if (strong.has(r.key) || (r.shown >= BOOK.keepShares && r.shown >= view.scale * 0.2)) spots.push({ key: r.key, y: y + h / 2, size: r.shown * (strong.has(r.key) ? 100 : named.has(r.key) ? 1.4 : 1) });
+        const line = strong.get(r.key), k = named.has(r.key) ? 0.5 : 1;
+        if (line == null && (r.atPrice || r.size < BOOK.keepShares * k || r.size < view.scale * 0.15 * k)) continue;
+        const y = s.priceToCoordinate(line ?? (r.i + 0.5) * r.step);
+        if (y != null) spots.push({ key: r.key, side: r.side, y, size: r.size * (line != null ? 100 : named.has(r.key) ? 1.5 : 1) });
       }
-      // A count only where there is room, the bigger first.
-      const put: number[] = []; named.clear();
-      for (const p of spots.sort((a, b) => b.size - a.size)) if (put.every(q => Math.abs(q - p.y) >= GAP)) { put.push(p.y); named.add(p.key); }
-      for (const [k, e] of bars) (e.lastElementChild as HTMLElement).style.display = named.has(k) ? 'flex' : 'none';
+      const put: typeof spots = [];
+      for (const p of spots.sort((a, b) => b.size - a.size)) if (put.filter(q => q.side === p.side).length < PER_SIDE && put.every(q => Math.abs(q.y - p.y) >= GAP)) put.push(p);
+      named.clear(); for (const p of put) { named.add(p.key); const e = bars.get(p.key); if (e) e.style.top = `${p.y}px`; }
+      for (const [k, e] of bars) e.style.opacity = named.has(k) ? '1' : '0';
     };
     const draw = () => {
       out.current = walls;   // ⇧P reads the order levels (lib/chart/smartStop pastWall)
@@ -63,17 +62,14 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
       for (const r of view.rungs) {
         let e = bars.get(r.key);
         if (!e) {
-          e = document.createElement('div'); e.className = 'absolute left-0 w-full'; e.style.display = 'none';
-          const bar = document.createElement('div'), n = document.createElement('span');
-          bar.className = 'absolute inset-y-0 left-0 rounded-r-[2px]'; bar.style.width = '0%'; bar.style.transition = 'width 900ms ease-out';
-          n.className = 'absolute inset-y-0 left-1 items-center text-[10px] leading-none tracking-tight tabular-nums';
-          e.append(bar, n); col.current.append(e); bars.set(r.key, e);
+          e = document.createElement('div'); e.style.opacity = '0'; e.style.transition = 'opacity 400ms';
+          e.className = 'absolute inset-x-1 flex h-4 -translate-y-1/2 items-center justify-center rounded-full border text-[10px] font-semibold leading-none tracking-tight tabular-nums';
+          col.current.append(e); bars.set(r.key, e);
         }
-        const bar = e.firstElementChild as HTMLElement, n = e.lastElementChild as HTMLElement, big = strong.has(r.key);
-        bar.style.width = `${Math.max(3, Math.min(100, r.size / view.scale * 100))}%`;
-        bar.style.background = `rgba(${RGB[r.side]},${(big ? 0.42 : 0.22) * (r.earlier ? 0.45 : 1)})`;
-        n.textContent = shares(r.shown); n.style.fontWeight = big ? '700' : '500';
-        n.style.color = `rgba(${light ? (r.side === 'b' ? '21,128,61' : '185,28,28') : (r.side === 'b' ? '134,239,172' : '252,165,165')},${r.earlier ? 0.5 : big ? 1 : 0.75})`;
+        const k = (strong.has(r.key) ? 1.6 : 1) * (r.earlier ? 0.5 : 1);
+        e.textContent = shares(r.shown);
+        e.style.background = `rgba(${RGB[r.side]},${0.08 * k})`; e.style.borderColor = `rgba(${RGB[r.side]},${0.28 * k})`;
+        e.style.color = `rgba(${light ? (r.side === 'b' ? '21,128,61' : '185,28,28') : (r.side === 'b' ? '74,222,128' : '248,113,113')},${r.earlier ? 0.5 : strong.has(r.key) ? 0.95 : 0.75})`;
       }
       const shapes: Shape[] = view.lines.map(l => ({ kind: 'level', p: l.price, rgb: RGB[l.side], faint: l.earlier })), key = JSON.stringify(shapes);
       if (key === shownKey) { place(); return; }
