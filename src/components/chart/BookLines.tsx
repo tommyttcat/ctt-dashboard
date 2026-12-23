@@ -1,8 +1,8 @@
 'use client';
 
 /* components/chart/BookLines.tsx — support and resistance from the waiting orders (lib/chart/book, owner 22 Dec 2026). A ladder since 23 Dec
- * 2026 (owner: "these moving up and down doesnt really help"): every price step has a fixed place in the column and a slim rounded bar, longer
- * = more shares; the bigger ones are a pill with their count, filled to their size (step-high solid blocks looked "ugly"); one steady line a side, on the strongest step, with its price on the scale. Its own component
+ * 2026 (owner: "these moving up and down doesnt really help"): every price step has a fixed place in the column and a bar, longer
+ * = more shares; the bigger ones are a block with their count, flush and square on the left, round on the right, filled to their size ("more blocky"; never step-high, that looked "ugly"); one steady line a side, on the strongest step, with its price on the scale. Its own component
  * so a new book each second never re-renders the pane. The column is left of the candles (owner: "a left column separate from the candles so its clean"). Steps remembered from earlier today are fainter, and kept in this browser per ticker (a reload or another timeframe keeps them). */
 
 import { useEffect, useRef, type RefObject } from 'react';
@@ -22,7 +22,7 @@ const save = (sym: string, k: Kept[]) => { try { const m = read(); m.s[sym] = k;
 
 /** The column's width. It covers the left edge of the price pane only, so volume and the 3/10 keep the full width (owner, 22 Dec 2026). */
 export const BOOK_COL = 44;   // wider wraps the phone's price readout
-const GAP = 18, PILL = 15, SLIM = 3;   // px: two pills closer than GAP → only the bigger is one, the other stays slim
+const GAP = 20, PILL = 18, SLIM = 6;   // px: two pills closer than GAP → only the bigger is one, the other stays slim
 const NONE: LadderView = { rungs: [], lines: [], scale: 1 };
 
 export default function BookLines({ series, sym, light, bg, tag, active, sample, out, height }: { series: RefObject<S | null>; sym: string; light: boolean; bg: string; tag: (color: string, bg: string) => object; active: boolean; sample?: number | null; out: RefObject<Wall[]>; height: number }) {
@@ -72,17 +72,17 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
         let e = bars.get(r.key);
         if (!e) {
           e = document.createElement('div'); e.style.opacity = '0'; e.style.transition = 'opacity 400ms, height 300ms';
-          e.className = 'absolute left-1 right-1 -translate-y-1/2 overflow-hidden rounded-full';
+          e.className = 'absolute left-0 right-1 -translate-y-1/2 overflow-hidden rounded-r-full';
           const fill = document.createElement('div'), n = document.createElement('span');
-          fill.className = 'absolute inset-y-0 left-0'; fill.style.width = '0%'; fill.style.transition = 'width 900ms ease-out';
+          fill.className = 'absolute inset-y-0 left-0 rounded-r-full'; fill.style.width = '0%'; fill.style.transition = 'width 900ms ease-out';
           n.className = 'absolute inset-0 flex items-center justify-center text-[10px] font-semibold leading-none tracking-tight tabular-nums';
           e.append(fill, n); col.current.append(e); bars.set(r.key, e);
         }
         const fill = e.firstElementChild as HTMLElement, n = e.lastElementChild as HTMLElement, top = strong.has(r.key), k = (top ? 1.5 : 1) * (r.earlier ? 0.45 : 1), c = RGB[r.side];
         // Square root, so the small ones stay visible beside a wall.
         fill.style.width = `${Math.max(16, Math.min(100, Math.sqrt(r.size / view.scale) * 100))}%`;
-        fill.style.background = `linear-gradient(90deg, rgba(${c},${0.12 * k}), rgba(${c},${0.32 * k}))`;
-        e.dataset.edge = `rgba(${c},${0.2 * k})`; e.dataset.back = `rgba(${c},${0.04 * k})`;
+        fill.style.background = `rgba(${c},${0.3 * k})`;
+        e.dataset.edge = `rgba(${c},${0.14 * k})`; e.dataset.back = `rgba(${c},${0.07 * k})`;
         n.textContent = shares(r.shown);
         n.style.color = `rgba(${light ? (r.side === 'b' ? '21,128,61' : '185,28,28') : (r.side === 'b' ? '134,239,172' : '252,165,165')},${r.earlier ? 0.5 : top ? 1 : 0.8})`;
       }
