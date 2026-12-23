@@ -184,7 +184,7 @@ export function capFirst<T extends SmartStop>(r: T, last: number, atrC: number |
 }
 
 /** Waiting orders the chart shows (lib/chart/book): 'b' buyers under the price, 'a' sellers over it. */
-export interface OrderWall { side: 'b' | 'a'; price: number; size: number }
+export interface OrderWall { side: 'b' | 'a'; price: number; size: number; small?: boolean }
 /** At least this many shares; the stop moves at most WALL_NEAR of a chart candle, and ends no further than PULL_MAX candles away. */
 export const WALL_SHARES = 2000, WALL_NEAR = 0.5;
 /** The order book (owner, 22 Dec 2026: "smart stops need to see these levels too"): a stop sitting at or just in front of a big order
@@ -217,6 +217,23 @@ export function wallSteps(side: StopSide, last: number, atrC: number | null | un
     .filter(x => x.stop > 0 && s * (last - x.stop) >= Math.max(WALL_ROOM * atrC, last * 0.001))
     .sort((a, b) => s * (a.stop - b.stop));
 }
+/** The steps after the big order (owner, 23 Dec 2026: "then the bars / key levels in between"): the smaller bars and the key levels drawn
+ *  between it and the price, each as a stop just past it, the furthest from the price first. One with another level right behind it
+ *  (CLUSTER of a candle) goes past that one too. A price JUMP candles past the working stop skips to the closest ("unless its a big
+ *  jump"). Untested on past trades. */
+export const CLUSTER = 0.15, JUMP = 3;
+export function levelSteps(side: StopSide, last: number, atrC: number | null | undefined, points: { price: number; name: string }[], had?: number | null): { stop: number; name: string }[] {
+  if (!(atrC != null && atrC > 0) || !(last > 0)) return [];
+  const s = side === 'long' ? 1 : -1, pad = Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01);
+  const past = (p: number) => dodgeRound(stopTick(p - s * pad, s), side);
+  const under = points.filter(p => p.price > 0 && s * (last - p.price) > 0).sort((a, b) => s * (b.price - a.price));   // closest to the price first
+  return under.map(p => {
+    const from = past(p.price);
+    let stop = from;
+    for (const q of under) if (s * (stop - q.price) > -0.5 * pad && s * (from - q.price) <= CLUSTER * atrC && s * (stop - past(q.price)) > 0) stop = past(q.price);
+    return { stop: had != null && s * (stop - had) <= 0.004 ? from : stop, name: p.name };   // no gain that way: just behind its own level
+  }).filter(x => x.stop > 0 && s * (last - x.stop) >= Math.max(WALL_ROOM * atrC, last * 0.001)).sort((a, b) => s * (a.stop - b.stop));
+}
 const wallName = (w: OrderWall) => `${w.size >= 1000 ? `${Math.round(w.size / 1000)}K` : w.size} ${w.side === 'b' ? 'buy' : 'sell'} orders at ${w.price.toFixed(2)}`;
 
 /** ⇧P's whole choice, shared by the big chart and the phone's Stop button (owner, 9 Dec 2026: "something to set fast stops").
@@ -226,20 +243,35 @@ export type StopPlan =
   | { ok: true; r: SmartStop; kind: string | null; be: number | null; where: string }
   | { ok: false; why: string; already?: boolean };
 export function planSmartStop(x: {
-  smart: { long: SmartResult; short: SmartResult; steps: Record<StopSide, { n: number; stop: number }[]>; atrC?: number | null; pull?: Record<StopSide, number | null>; walls?: () => OrderWall[]; typed?: (side: StopSide, entry: number) => (SmartStop & { kind: string }) | null };
+  smart: { long: SmartResult; short: SmartResult; steps: Record<StopSide, { n: number; stop: number }[]>; atrC?: number | null; pull?: Record<StopSide, number | null>; walls?: () => OrderWall[]; keys?: { price: number; name: string }[]; typed?: (side: StopSide, entry: number) => (SmartStop & { kind: string }) | null };
   side: StopSide; last: number; avg: number | null | undefined; had: number | null;
 }): StopPlan {
   const { smart, side, last, avg, had } = x;
   let r: SmartResult = smart[side];
-  const walls = smart.walls?.() ?? [];
+  const drawn = smart.walls?.() ?? [], dir = side === 'long' ? 1 : -1;
+  // The big ones; one the working stop is already in front of no longer holds it back.
+  const walls = drawn.filter(w => !w.small && (had == null || dir * (w.price - had) > 0));
   const closer = (v: number) => had != null && (side === 'long' ? v > had + 0.004 : v < had - 0.004);
-  if (had != null && smart.steps[side].length) {
+  const s = dir;
+  /* A step never leaves a big order behind it while that order is still close: the stop goes (or stays) behind the nearest one, until
+     the price is PULL_MAX candles past that stop, then the candles lead again (23 Dec 2026: 38.63 behind 33K at 38.68 → 38.78, out in
+     front of it, because only half a candle was checked). Break-even too. */
+  const levels = wallSteps(side, last, smart.atrC, walls).filter(w => smart.atrC != null && s * (last - w.stop) <= PULL_MAX * smart.atrC).sort((m, n) => s * (n.stop - m.stop));
+  const behind = (stop: number) => pastWall(stop, side, last, smart.atrC, walls) ?? levels.find(w => s * (stop - w.stop) > 0.004) ?? null;
+  /* A working stop: the big order first, then the smaller bars and key levels between it and the price, one a press; the candles after. */
+  const jump = had != null && smart.atrC != null && s * (last - had) > JUMP * smart.atrC;
+  const mine = drawn.filter(w => w.side === (side === 'long' ? 'b' : 'a')).map(w => ({ price: w.price, name: wallName(w) }));
+  const near = had == null ? [] : levelSteps(side, last, smart.atrC, [...mine, ...(smart.keys ?? [])], had).filter(l => closer(l.stop) && s * (last - l.stop) <= PULL_MAX * smart.atrC!);
+  const big = levels.filter(w => closer(w.stop)).at(-1);
+  const level = jump ? near.at(-1) : big ? { stop: big.stop, name: wallName(big.wall) } : near[0];
+  if (level) r = { ok: true, side, stop: level.stop, names: [level.name], zone: [level.stop, level.stop], dist: Math.abs(last - level.stop), pct: (Math.abs(last - level.stop) / last) * 100, atrs: 0, past: 0 };
+  else if (had != null && smart.steps[side].length) {
     /* Each step goes past a big order right behind it, and an order level between the working stop and that step comes first. A step
        that would only be closer by sitting in front of a big order is not taken (22 Dec 2026: 37.93 → 37.98 in front of 34K at 37.96). */
-    const moved = new Map<number, OrderWall>(), s = side === 'long' ? 1 : -1;
+    const moved = new Map<number, OrderWall>();
     let held: OrderWall | null = null;
     const steps = smart.steps[side].map(x => {
-      const w = pastWall(x.stop, side, last, smart.atrC, walls);
+      const w = behind(x.stop);
       if (!w) return x;
       moved.set(x.n, w.wall);
       if (closer(x.stop) && !closer(w.stop)) held = w.wall;
@@ -249,7 +281,7 @@ export function planSmartStop(x: {
     const wall = wallSteps(side, last, smart.atrC, walls).find(x => closer(x.stop) && (!next || s * (next.stop - x.stop) > 0.004));
     if (wall) { next = { n: -1, stop: wall.stop }; moved.set(-1, wall.wall); }
     if (!next && r.ok && closer(r.stop)) {
-      const w = pastWall(r.stop, side, last, smart.atrC, walls);
+      const w = behind(r.stop);
       if (w && !closer(w.stop)) held = w.wall;
       else if (w) { next = { n: -1, stop: w.stop }; moved.set(-1, w.wall); }
     }
@@ -257,7 +289,7 @@ export function planSmartStop(x: {
       /* Nothing closer by candles → break even, when the average cost is still past the stop on the winning side and the price is
          past it too (owner, 16 Dec 2026: "when that happens it should go to break even"), and not in front of a big order. Else the message. */
       const cost = avg != null && avg > 0 ? offRound((side === 'long' ? Math.ceil(avg * 100 - 1e-6) : Math.floor(avg * 100 + 1e-6)) / 100, side) : null;
-      const w = cost != null && closer(cost) ? pastWall(cost, side, last, smart.atrC, walls) : null, be = w ? null : cost;
+      const w = cost != null && closer(cost) ? behind(cost) : null, be = w ? null : cost;
       if (be != null && closer(be) && s * (last - be) > 0.004) {
         const rb: SmartStop = { ok: true, side, stop: be, names: ['break-even'], zone: [be, be], dist: Math.abs(last - be), pct: (Math.abs(last - be) / last) * 100, atrs: 0, past: 0 };
         return { ok: true, r: rb, kind: null, be, where: `${be < 1 ? be.toFixed(4) : be.toFixed(2)} (break-even)` };
@@ -279,9 +311,9 @@ export function planSmartStop(x: {
     const w = r.ok ? pastWall(r.stop, side, last, smart.atrC, walls) : null;
     if (r.ok && w) { const dist = Math.abs(last - w.stop); r = { ...r, stop: w.stop, names: [...r.names, wallName(w.wall)], dist, pct: (dist / last) * 100, atrs: r.dist > 0 ? r.atrs * (dist / r.dist) : 0 }; }
   }
-  let be = had != null && r.ok ? breakEvenStep(had, r.stop, avg, side) : null;
+  let be = had != null && r.ok && !(jump && level) ? breakEvenStep(had, r.stop, avg, side) : null;
   // Break-even in front of a big order is passed over: the step after it is closer and already behind the orders.
-  if (be != null && pastWall(be, side, last, smart.atrC, walls)) be = null;
+  if (be != null && behind(be)) be = null;
   if (be != null) r = { ok: true, side, stop: be, names: ['break-even'], zone: [be, be], dist: Math.abs(last - be), pct: (Math.abs(last - be) / last) * 100, atrs: 0, past: 0 };
   if (!r.ok) return { ok: false, why: r.why };
   const where = `${r.stop < 1 ? r.stop.toFixed(4) : r.stop.toFixed(2)} (${be != null ? 'break-even' : kind ? `${kind}: ${r.names.join(' + ')}` : `${r.side === 'long' ? 'below' : 'above'} ${r.names.join(' + ')}`})`;
@@ -399,14 +431,16 @@ export function collectLevels(side: StopSide, x: {
 }
 
 /** Both sides for a chart. The daily ATR uses finished days only. */
-export function smartStops(x: { view: Bar[]; daily: Bar[]; kind: keyof typeof STOP_RANGE; today: DayLevels | null | undefined; bdrd: { p: number; tf: string; w: number }[]; last: number | null }): { long: SmartResult; short: SmartResult; steps: Record<StopSide, { n: number; stop: number }[]>; atrC: number | null; pull: Record<StopSide, number | null> } {
+export function smartStops(x: { view: Bar[]; daily: Bar[]; kind: keyof typeof STOP_RANGE; today: DayLevels | null | undefined; bdrd: { p: number; tf: string; w: number }[]; last: number | null }): { long: SmartResult; short: SmartResult; steps: Record<StopSide, { n: number; stop: number }[]>; atrC: number | null; pull: Record<StopSide, number | null>; keys: { price: number; name: string }[] } {
   const done = x.daily.slice(0, -1);
   const end = (a: (number | null)[]) => (a.length ? a[a.length - 1] : null);
   const atrD = done.length >= 20 ? end(atrOf(done, 14)) : null, atrC = x.view.length >= 20 ? end(atrOf(x.view, 14)) : null;
   const m = x.view.length && x.kind === 'intraday' ? etClock(x.view[x.view.length - 1].t).mins : 720, early = m < 600 || m >= 960;
   const of = (side: StopSide) => smartStop({ side, range: x.kind === 'intraday' ? tightRange(x.view, atrC, side, x.last ?? 0) : null, recent: x.kind === 'intraday' ? recentEdge(x.view, atrC, side, x.last ?? 0) : null, last: x.last ?? 0, atrD, atrC, kind: x.kind, early, levels: collectLevels(side, { view: x.view, daily: done, intraday: x.kind === 'intraday', today: x.today, bdrd: x.bdrd }) });
   const steps = (side: StopSide) => (x.kind === 'intraday' ? withForming(candleStops(x.view.slice(0, -1), atrC, side, x.last ?? 0), x.view[x.view.length - 1], atrC, side, x.last ?? 0) : []);
-  return { long: of('long'), short: of('short'), steps: { long: steps('long'), short: steps('short') }, atrC: x.kind === 'intraday' ? atrC : null, pull: x.kind === 'intraday' ? { long: pullbackEdge(x.view, atrC, 'long', x.last ?? 0), short: pullbackEdge(x.view, atrC, 'short', x.last ?? 0) } : { long: null, short: null } };
+  const t = x.today, keys = x.kind !== 'intraday' ? [] : [...x.bdrd.map(b => ({ price: b.p, name: `BDRD ${b.tf}` })),
+    ...([['ORH', t?.orh], ['ORL', t?.orl], ['PDH', t?.pdh], ['PDL', t?.pdl], ['PMH', t?.pmh], ['PML', t?.pml]] as const).flatMap(([name, p]) => (p != null && p > 0 ? [{ price: p, name }] : []))];
+  return { keys, long: of('long'), short: of('short'), steps: { long: steps('long'), short: steps('short') }, atrC: x.kind === 'intraday' ? atrC : null, pull: x.kind === 'intraday' ? { long: pullbackEdge(x.view, atrC, 'long', x.last ?? 0), short: pullbackEdge(x.view, atrC, 'short', x.last ?? 0) } : { long: null, short: null } };
 }
 
 /** Both accounts (owner, 15 Dec 2026: "if theres a stop set on one account and not the other, when the new one is set should

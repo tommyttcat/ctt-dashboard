@@ -202,10 +202,10 @@ console.log('smart stop: ok');
   const plan = (had: number | null, walls: ReturnType<typeof b>[]) => planSmartStop({ smart: { long: mk(38.47), short: mk(38.47), atrC: 0.24, walls: () => walls, steps: { long: [{ n: 2, stop: 38.53 }, { n: 1, stop: 38.63 }], short: [] } }, side: 'long', last: 38.7, avg: 38.2, had });
   let p = plan(null, [b(38.4)]); assert.ok(p.ok && p.r.stop === 38.38 && /31K buy orders at 38\.40/.test(p.where), JSON.stringify(p));
   p = plan(null, []); assert.ok(p.ok && p.r.stop === 38.47, 'no book, as before');
-  // The walk: past the order first, then on to the candles; never back, never stuck.
+  // The walk: past the order first, and there it stays while the order is close (23 Dec 2026).
   const seen: number[] = []; let had = 38.3;
   for (let i = 0; i < 6; i++) { const q = plan(had, [b(38.5)]); if (!q.ok) break; assert.ok(q.r.stop > had); had = q.r.stop; seen.push(had); }
-  assert.deepEqual(seen, [38.48, 38.63]);
+  assert.deepEqual(seen, [38.48]);
   // "smart stops still skipping order levels" (owner, 22 Dec 2026): a stop behind a big order is not walked up in front of it.
   const stuck = plan(38.58, [b(38.6)]); assert.ok(!stuck.ok && stuck.already && /38\.58 stays behind 31K buy orders at 38\.60/.test(stuck.why), JSON.stringify(stuck));
   // SOXS, 12:54 MT: long from 37.98 / 37.97, stop 37.93, 34K buyers at 37.96, last about 38.05. It went to break-even, in front of them.
@@ -215,9 +215,42 @@ console.log('smart stop: ok');
     assert.ok(!q.ok && /34K buy orders at 37\.96/.test(q.why), JSON.stringify(q));
     const free = soxs(37.93, avg, 38.05, [], [{ n: 2, stop: 37.88 }, { n: 1, stop: 38.03 }]); assert.ok(free.ok && free.r.stop === avg, 'no order there: break-even as before');
   }
-  // An order level is a step of its own on the way up; the candle after it comes next.
+  // An order level is a step of its own on the way up; the candle after it comes once the price is two candles off.
   const via = soxs(37.93, 37.9, 38.24, [b(38.04, 71000)], [{ n: 2, stop: 38.13 }]); assert.ok(via.ok && via.r.stop === 38.03 && /71K buy orders at 38\.04/.test(via.where), JSON.stringify(via));
-  const on = soxs(38.03, 37.9, 38.24, [b(38.04, 71000)], [{ n: 2, stop: 38.13 }]); assert.ok(on.ok && on.r.stop === 38.13);
+  const stay = soxs(38.03, 37.9, 38.24, [b(38.04, 71000)], [{ n: 2, stop: 38.13 }]); assert.ok(!stay.ok && /stays behind 71K/.test(stay.why), JSON.stringify(stay));
+  const on = soxs(38.03, 37.9, 38.4, [b(38.04, 71000)], [{ n: 2, stop: 38.13 }]); assert.ok(on.ok && on.r.stop === 38.13);
+  // SOXL, 23 Dec 2026 12:52 MT: stop 38.63 behind the buyers at 38.68; the next press went to 38.78, out in front of them.
+  const soxl = (had: number, last: number, w: number) => planSmartStop({ smart: { long: mk(38.63), short: mk(38.63), atrC: 0.17, walls: () => [b(w, 37000)], steps: { long: [{ n: 1, stop: 38.63 }, { n: 0, stop: 38.78 }], short: [] } }, side: 'long', last, avg: 38.845, had });
+  { const q = soxl(38.63, 38.85, 38.68); assert.ok(!q.ok && /38\.63 stays behind 37K buy orders at 38\.68/.test(q.why), JSON.stringify(q)); }
+  { const q = soxl(38.63, 38.89, 38.7); assert.ok(q.ok && q.r.stop === 38.68, JSON.stringify(q)); }      // the order moved up: the stop follows, still behind it, not to break-even
+  { const q = soxl(38.63, 39.1, 38.68); assert.ok(q.ok && q.r.stop > 38.68, JSON.stringify(q)); }         // the price has run: the walk goes on
+  { const m = { ...mk(39.07), side: 'short' as const }; const q = planSmartStop({ smart: { long: m, short: m, atrC: 0.17, walls: () => [a(39.02, 37000)], steps: { long: [], short: [{ n: 0, stop: 38.92 }] } }, side: 'short', last: 38.85, avg: 38.8, had: 39.07 }); assert.ok(!q.ok && /sell orders at 39\.02/.test(q.why), JSON.stringify(q)); }
+  // "then the bars / key levels in between": the picture's levels at 38.85, one a press; and "unless its a big jump".
+  { const go = (had: number, last: number) => planSmartStop({ smart: { long: mk(38.63), short: mk(38.63), atrC: 0.17, walls: () => [b(38.695, 37000), { ...b(38.6, 1500), small: true }], keys: [{ price: 38.76, name: 'BDRD 2' }, { price: 38.725, name: 'BDRD 3m (chart)' }, { price: 38.7, name: 'BDRD 15' }, { price: 38.58, name: 'PDH' }], steps: { long: [{ n: 0, stop: 38.78 }], short: [] } }, side: 'long', last, avg: 38.3, had });
+    const seen: string[] = []; let h = 38.53;
+    for (let k = 0; k < 9; k++) { const q = go(h, 38.88); if (!q.ok) break; assert.ok(q.r.stop > h); h = q.r.stop; seen.push(`${h} ${q.r.names[0]}`); }
+    console.log('steps', seen);
+    assert.ok(/^38\.6[78] 37K/.test(seen[0]) && seen.some(x => /BDRD 2$/.test(x)) && seen.at(-1)!.startsWith('38.78'), seen.join());
+    const q = go(38.23, 38.88); assert.ok(q.ok && q.r.stop === 38.68, JSON.stringify(q)); }   // far behind: past PDH, straight to the closest group (all within 1-2 cents of the 37K)
+  // Two levels well apart: one a press on a normal move, the closest at once on a big one. Longs and shorts, any levels: always closer, never past the price, always ends.
+  { const two = (had: number, last: number) => planSmartStop({ smart: { long: mk(37), short: mk(37), atrC: 0.2, walls: () => [], keys: [{ price: 38.52, name: 'BDRD 15' }, { price: 38.72, name: 'BDRD 2' }], steps: { long: [{ n: 0, stop: 38.77 }], short: [] } }, side: 'long', last, avg: 37, had });
+    const n = two(38.42, 38.85), j = two(38.1, 38.85);
+    assert.ok(n.ok && /BDRD 15/.test(n.where), JSON.stringify(n)); assert.ok(j.ok && /BDRD 2\b/.test(j.where), JSON.stringify(j)); }
+  for (let i = 0; i < 6000; i++) {
+    const long = i % 2 === 0, sg = long ? 1 : -1, c = (x: number) => Math.round(x * 100) / 100, last = c(5 + (i % 311) * 0.41), A = last * (0.002 + (i % 9) / 1200), at = (k: number) => c(last - sg * A * k);
+    const W = [0.4 + (i % 7) / 4, 0.9 + (i % 5) / 3, 0.2 + (i % 11) / 5].map((k, m) => ({ side: long ? 'b' as const : 'a' as const, price: at(k), size: 3000 * (m + 1), small: m === 2 }));
+    const keys = [0.3 + (i % 13) / 6, 0.7 + (i % 17) / 9, 1.5 + (i % 3)].map((k, m) => ({ price: at(k), name: `K${m}` })), sd = long ? 'long' as const : 'short' as const;
+    const S = [{ n: 1, stop: dodgeRound(at(0.8 + (i % 4) / 3), sd) }, { n: 0, stop: dodgeRound(at(0.5), sd) }];
+    let h = at(2 + (i % 19) / 4);
+    for (let k = 0; ; k++) {
+      assert.ok(k < 16, `${i} never ends`);
+      const q = planSmartStop({ smart: { long: mk(h), short: { ...mk(h), side: 'short' as const }, atrC: A, walls: () => W, keys, steps: { long: S, short: S } }, side: sd, last, avg: at(1 + (i % 6) / 4), had: h });
+      if (!q.ok) break;
+      if (sg * (q.r.stop - h) <= 0.004) break;
+      assert.ok(sg * (last - q.r.stop) > 0, `${i} ${sd} ${last} ${h} ${q.r.stop}`);
+      h = q.r.stop;
+    }
+  }
   // Any book, any walk: every press is closer, never past the price, and the walk ends.
   for (let i = 0; i < 4000; i++) {
     const c = (x: number) => Math.round(x * 100) / 100, last = 38 + (i % 97) / 50, w = [b(c(last - 0.03 - (i % 23) / 60)), b(c(last - 0.05 - (i % 41) / 50))];
