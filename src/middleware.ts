@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { verifySession, SESSION_COOKIE } from './lib/auth';
+import { verifySession, createSessionToken, adminRenewDue, sessionMaxAge, SESSION_COOKIE } from './lib/auth';
 import { getUserByEmail } from './lib/users';
 import { FREE_ACCESS } from './lib/freeAccess';
 import { SIGNUPS_CLOSED, SIGNUP_PAGES } from './lib/signups';
@@ -28,6 +28,17 @@ const EXACT_ROUTES: [string, string[]][] = [
 ];
 
 const ALLOWED_HOST = 'app.confluencetradingtools.com';
+
+/* Let the page through, and restart an admin's 90-day sign-in if a day has gone. */
+async function passAndRenew(session: { exp: number }, user: Parameters<typeof createSessionToken>[0]) {
+  const res = NextResponse.next();
+  if (user.isAdmin && adminRenewDue(session.exp)) {
+    res.cookies.set(SESSION_COOKIE, await createSessionToken(user), {
+      httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: sessionMaxAge(true),
+    });
+  }
+  return res;
+}
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -104,7 +115,7 @@ export async function middleware(request: NextRequest) {
     if (!isAdmin) {
       return NextResponse.redirect(new URL('/login', request.url));
     }
-    return NextResponse.next();
+    return passAndRenew(session, user);
   }
 
   /* The tier gate, and the one line free access turns off. It sits AFTER the
@@ -116,7 +127,7 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL('/dashboard', request.url));
   }
 
-  return NextResponse.next();
+  return passAndRenew(session, user);
 }
 
 export const config = {

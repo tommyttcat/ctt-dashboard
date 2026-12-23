@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { verifyMagicToken, createSessionToken, SESSION_COOKIE, SESSION_MAX_AGE } from '@/lib/auth';
+import { verifyMagicToken, createSessionToken, SESSION_COOKIE, sessionMaxAge } from '@/lib/auth';
 import { getUserByEmail } from '@/lib/users';
 
 export const dynamic = 'force-dynamic';
@@ -44,7 +44,7 @@ export async function GET(req: Request) {
     secure: true,
     sameSite: 'lax',
     path: '/',
-    maxAge: SESSION_MAX_AGE,
+    maxAge: sessionMaxAge(user.isAdmin),
   });
   return res;
 }

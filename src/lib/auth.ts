@@ -60,7 +60,13 @@ export interface Session {
   accessExpiresAt?: string;
 }
 
-const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SESSION_TTL_MS = 14 * DAY_MS;
+/* The owner's own sign-in (23 Dec 2026): 90 days, restarted by the middleware
+   when they open the site, so it only runs out after 90 days away. Admin only:
+   this session can place trades, so it still ends on a device nobody uses. */
+const ADMIN_SESSION_TTL_MS = 90 * DAY_MS;
+const sessionTtl = (isAdmin: boolean) => (isAdmin ? ADMIN_SESSION_TTL_MS : SESSION_TTL_MS);
 const MAGIC_LINK_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
 export async function createMagicToken(email: string): Promise<string> {
@@ -81,7 +87,7 @@ export async function createSessionToken(user: {
     name: user.name,
     tier: user.tier,
     isAdmin: user.isAdmin,
-    exp: Date.now() + SESSION_TTL_MS,
+    exp: Date.now() + sessionTtl(user.isAdmin),
     ...(user.accessExpiresAt ? { accessExpiresAt: user.accessExpiresAt } : {}),
   });
 }
@@ -93,3 +99,6 @@ export async function verifySession(cookieValue: string | undefined): Promise<Se
 
 export const SESSION_COOKIE = 'ctt-session';
 export const SESSION_MAX_AGE = Math.floor(SESSION_TTL_MS / 1000);
+export const sessionMaxAge = (isAdmin: boolean) => Math.floor(sessionTtl(isAdmin) / 1000);
+/** An admin session is renewed at most once a day. */
+export const adminRenewDue = (exp: number, now = Date.now()) => exp - now < ADMIN_SESSION_TTL_MS - DAY_MS;
