@@ -191,10 +191,11 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
         } else if (s.kind === 'tags') {
           const x0 = X(s.t);
           if (x0 == null || x0 > mediaSize.width) continue;
-          ctx.font = '8px ui-sans-serif, system-ui, -apple-system, sans-serif';
+          ctx.font = '10px ui-sans-serif, system-ui, -apple-system, sans-serif';   // was 8 (owner, 23 Dec 2026: "a little bigger")
+          const ROW = 11.5;
           ctx.textBaseline = 'middle';
           /* Two straight columns (owner, 2 Dec 2026): col 0 the day's levels, col 1 BDRD, starting past the widest name in
-             col 0. Names too close together in a column spread down a little; one that would end up 14+ px from its own
+             col 0. Names too close together in a column spread down a little; one that would end up 17+ px from its own
              level is left out (a zoomed-out chart squeezes the day's levels into a few pixels). BDRD names that would overlap
              share one row, each in its own colour (lib/chart/tagRows, owner 22 Dec 2026). */
           const vis = s.items.map(it => ({ it, y0: Y(it.p) })).filter((v): v is { it: typeof v.it; y0: NonNullable<typeof v.y0> } => v.y0 != null && v.y0 >= 0 && v.y0 <= mediaSize.height);
@@ -206,12 +207,12 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
             const widthOf = (parts: { text: string }[]) => ctx.measureText(parts.map(q => q.text).join(SEP)).width;
             const one = ({ it, y0 }: (typeof mine)[number]) => ({ at: it.above ? y0 - 8 : y0, parts: [{ text: it.text, color: it.color }], bg: it.bg });
             const own = col === 1 ? mine.filter(v => v.it.bg || v.it.above) : mine;
-            const shared = col === 1 ? tagRows(mine.filter(v => !own.includes(v)).map(v => ({ y: v.y0, text: v.it.text, color: v.it.color })), q => widthOf(q) <= room) : [];
+            const shared = col === 1 ? tagRows(mine.filter(v => !own.includes(v)).map(v => ({ y: v.y0, text: v.it.text, color: v.it.color })), q => widthOf(q) <= room, ROW, 16) : [];
             const rows = [...own.map(one), ...shared.map(r => ({ at: r.y, parts: r.parts, bg: undefined }))].sort((m, n) => m.at - n.at);
             for (const { at, parts, bg } of rows) {
-              const y = Math.max(at, last + 9.5), w = widthOf(parts);
-              if (y - at > 14 || w > room) continue;
-              if (bg) { ctx.fillStyle = bg; ctx.fillRect(x - 3, y - 6, w + 6, 12); }
+              const y = Math.max(at, last + ROW), w = widthOf(parts);
+              if (y - at > 17 || w > room) continue;
+              if (bg) { ctx.fillStyle = bg; ctx.fillRect(x - 3, y - 7, w + 6, 14); }
               let px = x;
               parts.forEach((q, i) => {
                 const text = i ? SEP + q.text : q.text;
