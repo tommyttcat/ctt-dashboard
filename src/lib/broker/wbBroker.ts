@@ -388,7 +388,7 @@ export async function wbReplace(id: string, p: { limit?: number; stop?: number }
   const kept = await kv.get<Kept['ord']>(ORD_KEY).catch(() => null);
   const o = (kept && Date.now() - kept.at < 30_000 ? kept.orders?.find(x => x.id === id && !x.filled) : undefined) ?? (await openOrders()).find(x => x.id === id);
   if (!o) throw new Error('That order is no longer open at Webull');
-  await modify(o, p.stop ? { ...p, stop: offRound(r2(p.stop), o.side === 'buy' ? 'short' : 'long') } : p);
+  await modify(o, p.stop ? { ...p, stop: r2(p.stop) } : p);   // exactly where it was dropped (owner, 24 Dec 2026)
 }
 
 /** The whole Trade panel, in the TradeStation route's shape. */
@@ -563,7 +563,7 @@ export async function wbHotkey(b: Row): Promise<{ ok: boolean; message: string; 
 
     const exit = intent === 'sl' || intent === 'tp' ? intent : intent === 'stop' && held ? 'sl' : null;
     if (exit) {
-      const asked = r2(Number(intent === 'stop' ? b.stop : b.at)); let at = exit === 'sl' && asked > 0 && held ? offRound(asked, long ? 'long' : 'short') : asked; const name = exit === 'sl' ? 'Stop loss' : 'Take profit';
+      const asked = r2(Number(intent === 'stop' ? b.stop : b.at)); let at = exit === 'sl' && asked > 0 && held && (b.smart || intent === 'stop') ? offRound(asked, long ? 'long' : 'short') : asked; const name = exit === 'sl' ? 'Stop loss' : 'Take profit';
       if (!(at > 0)) return no('no price');
       if (!held) return no(`No ${sym} position`);
       const smart = b.smart && typeof b.smart === 'object' ? (b.smart as Row) : null;

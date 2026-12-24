@@ -90,6 +90,10 @@ await wbSnapshot(); x = await stopPress(36.6); assert.ok(x.r.ok, x.r.message); a
 const before = reads; const id = wbOrders(orders)[0].id; let t = Date.now(); await wbReplace(id, { stop: 36.83 }); t = Date.now() - t; await wbReplace(id, { stop: 36.93 });
 assert.equal(reads, before, 'drags read nothing'); assert.equal(moved.length, 3); assert.equal(moved.at(-1)!.quantity, '75'); assert.ok(t < 200, `drag ${t} ms`);
 log(`7 moved in ${x.ms} ms, a drag in ${t} ms`);
+// 7b. A dragged stop stays exactly where it is dropped, nickels and dimes too (owner, 24 Dec 2026: MSTX dropped on 2.55 went to 2.53); ⇧P still avoids them.
+await wbReplace(id, { stop: 36.95 }); assert.equal(Number(moved.at(-1)!.stop_price), 36.95); await wbReplace(id, { stop: 37 }); assert.equal(Number(moved.at(-1)!.stop_price), 37);
+await sleep(2100); { const r = await wbHotkey({ symbol: 'SOXL', intent: 'sl', at: 37.1, price: 37.3, smart: { side: 'long' } }); assert.ok(r.ok, r.message); assert.equal(Number(moved.at(-1)!.stop_price), 37.08); }
+log('7b dragged to 36.95 and 37.00: stayed there');
 // 10. ⇧P with the stop on 40 of 75 shares: the shares change, the price doesn't; pressed again, the price moves (owner, 24 Dec 2026).
 await reset({ SOXL: 75 }); orders = [{ client_order_id: 'stop00000010', symbol: 'SOXL', side: 'SELL', total_quantity: '40', filled_quantity: '0', order_type: 'STOP_LOSS', stop_price: '36', status: 'SUBMITTED' }];
 let f = await wbHotkey({ symbol: 'SOXL', intent: 'sl', at: 36.6, price: 37.3, smart: { side: 'long' } });
@@ -106,7 +110,7 @@ log(`9 two quick buys: covers ${shares()} in ${x.ms} ms`);
 // 11. A buy Webull refuses, then a stop with the reads used up (24 Dec 2026: 0.8-1.5 s): quick, right size.
 await reset({ SOXL: 75 }); orders = [{ client_order_id: 'stop00000011', symbol: 'SOXL', side: 'SELL', total_quantity: '75', filled_quantity: '0', order_type: 'STOP_LOSS', stop_price: '36', status: 'SUBMITTED' }];
 await wbSnapshot(); broke = true; f = await buy(75); broke = false; assert.equal(f.ok, false); await wbSnapshot({ live: true });
-x = await stopPress(36.6); assert.ok(x.r.ok, x.r.message); assert.equal(moved.length, 1); assert.equal(moved[0].quantity, '75'); assert.ok(x.ms < 400, `after a refused buy: ${x.ms} ms`);
+x = await stopPress(36.58); assert.ok(x.r.ok, x.r.message); assert.equal(moved.length, 1); assert.equal(moved[0].quantity, '75'); assert.ok(x.ms < 400, `after a refused buy: ${x.ms} ms`);
 log(`11 stop after a refused buy: ${x.ms} ms`);
 // 12. Pressed again 2 s later with another screen reading: quick, and it knows the stop's new price (never moved back).
 await sleep(300); await Promise.all([wbSnapshot({ live: true }).catch(() => null), wbSnapshot({ live: true }).catch(() => null)]);

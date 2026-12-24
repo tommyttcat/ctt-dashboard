@@ -240,10 +240,7 @@ async function cancelAll(list: TsOrder[], sym: string): Promise<void> {
 export async function tsReplace(id: string, p: { limit?: number; stop?: number }): Promise<void> {
   const body: Row = {};
   if (p.limit) body.LimitPrice = px(p.limit);
-  if (p.stop) {   // a moved stop never sits on a round price either (offRound); its side decides which way
-    const o = (await openOrders().catch(() => [] as TsOrder[])).find(x => x.id === id);
-    body.StopPrice = px(o ? offRound(r2(p.stop), o.side === 'buy' ? 'short' : 'long') : p.stop);
-  }
+  if (p.stop) body.StopPrice = px(r2(p.stop));   // exactly where it was dropped (owner, 24 Dec 2026)
   const j = await api<{ Error?: string; Message?: string }>(`/orderexecution/orders/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
   if (j?.Error) throw new Error(j.Message || j.Error);
 }
@@ -342,7 +339,7 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string; 
 
     const exit = intent === 'sl' || intent === 'tp' ? intent : intent === 'stop' && held ? 'sl' : null;
     if (exit) {
-      const asked = r2(Number(intent === 'stop' ? b.stop : b.at)); let at = exit === 'sl' && asked > 0 && held ? offRound(asked, long ? 'long' : 'short') : asked; const name = exit === 'sl' ? 'Stop loss' : 'Take profit';
+      const asked = r2(Number(intent === 'stop' ? b.stop : b.at)); let at = exit === 'sl' && asked > 0 && held && (b.smart || intent === 'stop') ? offRound(asked, long ? 'long' : 'short') : asked; const name = exit === 'sl' ? 'Stop loss' : 'Take profit';
       if (!(at > 0)) return no('no price');
       if (!held) return no(`No ${sym} position`);
       // A smart stop (the chart's ⇧P, lib/chart/smartStop): for the side still held.

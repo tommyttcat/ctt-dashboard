@@ -65,7 +65,7 @@ import { useMkm } from './useMkm';
 import { bdrdLevels, bdrdZones, tfsAt } from '@/lib/chart/bdrdZones';
 import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
 import EarningsMarks from './EarningsMarks';
-import { offRound, smartStops } from '@/lib/chart/smartStop';
+import { smartStops } from '@/lib/chart/smartStop';
 import { typedFor, type TypedStop } from '@/lib/chart/tradeType';
 import { getTrails, serverTrails, subscribeTrails } from '@/lib/chart/trailer';
 
@@ -2001,7 +2001,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (bdrag) {
         const p = candleRef.current?.coordinateToPrice(at.y), bt = brokerTags.current;
         if (p == null || !bt) return;
-        const pos = bt.items.find(x => x.id === 'pos'), raw = Math.round(p * 100) / 100, px = bdrag.kind === 'sl' ? offRound(raw, pos?.qty.startsWith('−') ? 'short' : 'long') : raw;
+        const pos = bt.items.find(x => x.id === 'pos'), px = Math.round(p * 100) / 100;
         if (px !== bdrag.cur && px > 0) {
           bdrag.cur = px; bdrag.moved = true;
           const grey = '#94a3b8';
@@ -2022,8 +2022,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (odrag) {
         const p = candleRef.current?.coordinateToPrice(at.y);
         if (p == null) return;
-        // A dragged stop never lands on a round price (owner, 3 Dec 2026: 2.50, "this can't happen").
-        const raw = Math.round(p * 100) / 100, oo = odrag.line.o, px = oo && oo.type !== 'limit' ? offRound(raw, oo.side === 'buy' ? 'short' : 'long') : raw;
+        /* A dragged stop stays exactly where it is dropped, round prices too (owner, 24 Dec 2026: "the stop wont drag to break even", "it drags
+           the other way": MSTX 2.54 dropped on 2.55 went to 2.53). Replaces the 3 Dec rule that pushed drags off nickels and dimes. */
+        const px = Math.round(p * 100) / 100;
         if (px !== odrag.cur && px > 0) { odrag.cur = px; odrag.moved = true; odrag.line.l.applyOptions({ price: px });
           const tag = brokerTags.current?.items.find(x => x.id === odrag!.line.o?.id);
           if (tag) { tag.p = px; drawBrokerTags(); }

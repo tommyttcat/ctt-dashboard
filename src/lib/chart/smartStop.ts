@@ -59,7 +59,7 @@ export function dodgeRound(p: number, side: StopSide, atrC?: number | null): num
   return c / 100;
 }
 
-/** A stop the owner drags or places by hand: left alone unless it sits on a nickel or dime, then two cents past it. */
+/** A stop placed by ⇧P or ⇧X (a dragged one stays where it is dropped): left alone unless it sits on a nickel or dime, then two cents past it. */
 export function offRound(p: number, side: StopSide): number {
   const c = Math.round(p * 100);
   return c % 5 === 0 && c > 5 ? (c + (side === 'long' ? -2 : 2)) / 100 : p;
