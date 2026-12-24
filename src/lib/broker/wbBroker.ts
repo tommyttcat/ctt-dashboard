@@ -195,13 +195,31 @@ function keepPositions(pos: Held, at: number) { void kv.set(POS_KEY, { at, pos }
    KV: orders are kept in the same command as positions (mset), so the panel's 15 s reads cost nothing more; plus one write per order,
    move or cancel (the mark) and one read per stop. Owner only. */
 const ORD_KEY = 'wb_orders_v1', MARK_KEY = 'wb_order_mark_v1', BAL_KEY = 'wb_balance_v1';
+/* 24 Dec 2026 (owner: "webull stops are still slow"; 6 of 21 stops took 0.8-1.5 s): five came right after a buy Webull had REFUSED (buying
+   power). Its mark still said "shares on the way", so for a minute no kept read was good enough and each stop queued for live ones. Now a
+   refused order puts the mark back as it was. The sixth was a second ⇧P 2 s after the first: a moved stop changes no shares, so it no
+   longer marks the position; its new price is laid over the kept order list instead (MOVE_KEY, the moves of the last 10 s). KV: a key more
+   in the same mget; one get more per move, two commands more per refused order. */
+const MOVE_KEY = 'wb_moves_v1';
+type Move = { at: number; id: string; stop?: number; limit?: number };
 const FRESH_MS = 2_500, OLD_MS = 8_000, SHARE_MS = 4_000;
 type Mark = { at: number; symbol: string; expect: number | null };   // expect: the position once this ENTRY has filled; null for anything else
-type Kept = { pos: { at: number; pos: Held } | null; ord: { at: number; orders: TsOrder[] } | null; mark: Mark | null; bal: { at: number; acct: Acct } | null };
+type Kept = { pos: { at: number; pos: Held } | null; ord: { at: number; orders: TsOrder[] } | null; mark: Mark | null; bal: { at: number; acct: Acct } | null; moves: Move[] };
 const mark = (symbol: string, expect: number | null) => kv.set(MARK_KEY, { at: Date.now(), symbol, expect } satisfies Mark, { ex: 3600 }).catch(() => {});
+/** The mark for an order about to go, and how to take it back if Webull refuses the order (unless a later order has marked since). */
+async function markOrder(symbol: string, expect: number | null): Promise<() => Promise<void>> {
+  const mine: Mark = { at: Date.now(), symbol, expect };
+  const was = await kv.set(MARK_KEY, mine, { ex: 3600, get: true }).catch(() => null) as unknown;
+  return async () => {
+    const now = await kv.get<Mark>(MARK_KEY).catch(() => null);
+    if (now?.at !== mine.at || now.symbol !== symbol) return;
+    const back = was && typeof was === 'object' && 'at' in was ? was as Mark : { at: 0, symbol: '', expect: null };
+    await kv.set(MARK_KEY, back, { ex: 3600 }).catch(() => {});
+  };
+}
 const readKept = async (): Promise<Kept> => {
-  const [pos, ord, m, bal] = await kv.mget<[Kept['pos'], Kept['ord'], Mark | null, Kept['bal']]>(POS_KEY, ORD_KEY, MARK_KEY, BAL_KEY).catch(() => [null, null, null, null] as const);
-  return { pos: pos && Array.isArray(pos.pos) ? pos : null, ord: ord && Array.isArray(ord.orders) ? ord : null, mark: m, bal: bal?.acct ? bal : null };
+  const [pos, ord, m, bal, mv] = await kv.mget<[Kept['pos'], Kept['ord'], Mark | null, Kept['bal'], Move[] | null]>(POS_KEY, ORD_KEY, MARK_KEY, BAL_KEY, MOVE_KEY).catch(() => [null, null, null, null, null] as const);
+  return { pos: pos && Array.isArray(pos.pos) ? pos : null, ord: ord && Array.isArray(ord.orders) ? ord : null, mark: m, bal: bal?.acct ? bal : null, moves: Array.isArray(mv) ? mv : [] };
 };
 /** Is a read that began at `at` still the truth? Nothing sent since (3 s are left for Webull to list a cancel, move or exit). */
 const after = (at: number, m: Mark | null, ms: number) => Date.now() - at <= ms && (!m || at > m.at + (m.expect == null ? 3_000 : 0));
@@ -214,7 +232,12 @@ function keptPositions(k: Kept, ms: number): Held | null {
   }
   return k.pos.pos;
 }
-const keptOrders = (k: Kept, ms: number): TsOrder[] | null => (k.ord && after(k.ord.at, k.mark, ms) ? k.ord.orders : null);
+/** The kept open orders, with any move made since that read (or up to 3 s before it: Webull's list runs behind) laid over them. */
+function keptOrders(k: Kept, ms: number): TsOrder[] | null {
+  if (!k.ord || !after(k.ord.at, k.mark, ms)) return null;
+  const at = k.ord.at, late = k.moves.filter(m => at <= m.at + 3_000);
+  return late.length ? k.ord.orders.map(o => late.filter(m => m.id === o.id).reduce((x, m) => ({ ...x, ...(m.stop ? { stop: m.stop } : {}), ...(m.limit ? { limit: m.limit } : {}) }), o)) : k.ord.orders;
+}
 /** The position and open orders a stop, take profit, flatten or peel needs. `kept`: the position came from an earlier read. `settled`:
     no order of ours is recent enough (5 s) to be missing from it. */
 async function bookForExit(sym: string): Promise<{ qty: number; avg: number | null; orders: TsOrder[]; kept: boolean; settled: boolean }> {
@@ -278,11 +301,14 @@ const wasRefused = (e: unknown) => e instanceof Refused && e.status >= 400 && e.
 /** `expect`: for an entry (it adds to or opens a position), the position once it has filled. */
 async function place(body: Row, expect: number | null = null): Promise<string> {
   const acct = await wbAccount();
-  const [r] = await Promise.all([
+  const [r, unmark] = await Promise.all([
     webullTrade<Row>('POST', '/trading/orders/place', {}, { account_id: acct, ...body }, EQUITY, 8000, RETRY),
-    mark(String((body.new_orders as Row[] | undefined)?.[0]?.symbol ?? ''), expect),
+    markOrder(String((body.new_orders as Row[] | undefined)?.[0]?.symbol ?? ''), expect),
   ]);
-  if (!r.ok) throw new Refused(wbError(r), r.status);
+  if (!r.ok) {
+    if (r.status >= 400 && r.status < 500) await unmark();   // Webull said no: nothing is on its way
+    throw new Refused(wbError(r), r.status);
+  }
   const orders = (body.new_orders as Row[]) ?? [];
   console.log('[wb/order]', orders.map(o => `${o.symbol} ${o.side} ${o.quantity} ${o.order_type} ${o.limit_price ?? ''}${o.stop_price ?? ''} ${o.combo_type}`).join(' | '), String(r.data?.order_id ?? r.data?.combo_order_id ?? ''));
   return String(r.data?.client_order_id ?? r.data?.client_combo_order_id ?? '');
@@ -333,13 +359,27 @@ async function cancelAll(list: TsOrder[], sym: string): Promise<boolean> {
  *  other exit could fill), it was cancelled with nothing filled, and no order of ours is still on its way. */
 const unchanged = (clean: boolean, gone: TsOrder[], qty: number, settled: boolean) =>
   clean && settled && gone.length === 1 && gone[0].side === (qty > 0 ? 'sell' : 'buy') && !gone[0].filled && (gone[0].qty ?? 0) >= Math.abs(qty) && qty !== 0;
+/** A move that was refused or never answered: its price must not be believed, and neither must the kept reads (the stop may have filled). */
+async function noMove(id: string, at: number) {
+  const was = await kv.get<Move[]>(MOVE_KEY).catch(() => null);
+  if (Array.isArray(was)) await kv.set(MOVE_KEY, was.filter(x => !(x.id === id && x.at === at)), { ex: 3600 }).catch(() => {});
+  await mark('', null);
+}
 async function modify(o: TsOrder, p: { limit?: number; stop?: number }): Promise<void> {
   const m: Row = { client_order_id: o.id, quantity: String(o.qty ?? '') };
   if (p.limit) m.limit_price = px(p.limit);
   if (p.stop) m.stop_price = px(p.stop);
   const acct = await wbAccount();
-  const [r] = await Promise.all([webullTrade('POST', '/trading/orders/replace', {}, { account_id: acct, modify_orders: [m] }, EQUITY, 8000, RETRY), mark('', null)]);
-  if (!r.ok) throw new Error(wbError(r));
+  const at = Date.now(), note = async () => {
+    const was = await kv.get<Move[]>(MOVE_KEY).catch(() => null);
+    const mv: Move = { at, id: o.id, ...(p.stop ? { stop: Number(px(p.stop)) } : {}), ...(p.limit ? { limit: Number(px(p.limit)) } : {}) };
+    await kv.set(MOVE_KEY, [...(Array.isArray(was) ? was : []).filter(x => at - x.at < 10_000), mv], { ex: 3600 }).catch(() => mark('', null));
+  };
+  const [r] = await Promise.all([
+    webullTrade('POST', '/trading/orders/replace', {}, { account_id: acct, modify_orders: [m] }, EQUITY, 8000, RETRY).catch(async e => { await noMove(o.id, at); throw e; }),
+    note(),
+  ]);
+  if (!r.ok) { await noMove(o.id, at); throw new Error(wbError(r)); }
   console.log('[wb/move]', o.symbol, p.limit ?? p.stop, o.id);
 }
 export async function wbReplace(id: string, p: { limit?: number; stop?: number }): Promise<void> {

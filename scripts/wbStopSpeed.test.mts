@@ -14,7 +14,7 @@ globalThis.fetch = (async (u: string | URL | Request, init?: RequestInit) => {
   if (url.host === 'kv.test') {
     const run = (c: string[]) => { const [op, ...a] = c.map(String); switch (op.toLowerCase()) {
       case 'get': return kvs.get(a[0]) ?? null; case 'mget': return a.map(k => kvs.get(k) ?? null);
-      case 'set': kvs.set(a[0], a[1]); return 'OK'; case 'mset': for (let i = 0; i < a.length; i += 2) kvs.set(a[i], a[i + 1]); return 'OK'; default: throw new Error(op); } };
+      case 'set': { const old = kvs.get(a[0]) ?? null; kvs.set(a[0], a[1]); return a.slice(2).some(z => z.toLowerCase() === 'get') ? old : 'OK'; } case 'mset': for (let i = 0; i < a.length; i += 2) kvs.set(a[i], a[i + 1]); return 'OK'; default: throw new Error(op); } };
     const b = JSON.parse(String(init?.body));
     return Array.isArray(b[0]) ? J(b.map((c: string[]) => ({ result: run(c) }))) : J({ result: run(b) });
   }
@@ -32,6 +32,7 @@ globalThis.fetch = (async (u: string | URL | Request, init?: RequestInit) => {
   }
   if (/snapshots/.test(p)) return J([{ symbol: 'SOXL', price: '37.3', extend_hour_last_price: '37.3', pre_close: '44' }]);
   if (/orders\/place/.test(p)) {
+    if (broke && body.new_orders[0].side === 'BUY') return J({ message: 'Buying power is insufficient' }, 417);
     for (const o of body.new_orders) {
       placed.push(o);
       if (String(o.order_type).startsWith('STOP')) orders.push({ client_order_id: `ord${String(++n).padStart(8, '0')}`, symbol: o.symbol, side: o.side, total_quantity: String(o.quantity), filled_quantity: '0', order_type: o.order_type, stop_price: o.stop_price, status: 'SUBMITTED' });
@@ -45,7 +46,7 @@ globalThis.fetch = (async (u: string | URL | Request, init?: RequestInit) => {
   throw new Error(`unexpected ${p}`);
 }) as typeof fetch;
 const gone: string[] = [];
-let fillMs = 150;
+let fillMs = 150, broke = false;
 const quiet = console.warn; console.warn = () => {}; console.error = () => {}; const log = console.log; console.log = () => {};
 const { wbHotkey, wbSnapshot, wbReplace, wbOrders } = await import('../src/lib/broker/wbBroker.ts');
 const reset = async (p: Record<string, number> = {}) => { await sleep(300); pos = p; orders = []; placed = []; moved = []; reads = refused = 0; for (const k of Object.keys(hits)) hits[k] = []; for (const k of [...kvs.keys()]) if (k !== 'wb_trade_acct_v1') kvs.delete(k); };
@@ -102,6 +103,26 @@ for (const k of Object.keys(hits)) hits[k] = [];   // room for this read, or the
 await wbSnapshot({ orders: false }); await sleep(1100);
 x = await stopPress(36.48); assert.ok(x.r.ok, x.r.message); assert.equal(shares(), 150, 'covers both buys'); fillMs = 150;
 log(`9 two quick buys: covers ${shares()} in ${x.ms} ms`);
+// 11. A buy Webull refuses, then a stop with the reads used up (24 Dec 2026: 0.8-1.5 s): quick, right size.
+await reset({ SOXL: 75 }); orders = [{ client_order_id: 'stop00000011', symbol: 'SOXL', side: 'SELL', total_quantity: '75', filled_quantity: '0', order_type: 'STOP_LOSS', stop_price: '36', status: 'SUBMITTED' }];
+await wbSnapshot(); broke = true; f = await buy(75); broke = false; assert.equal(f.ok, false); await wbSnapshot({ live: true });
+x = await stopPress(36.6); assert.ok(x.r.ok, x.r.message); assert.equal(moved.length, 1); assert.equal(moved[0].quantity, '75'); assert.ok(x.ms < 400, `after a refused buy: ${x.ms} ms`);
+log(`11 stop after a refused buy: ${x.ms} ms`);
+// 12. Pressed again 2 s later with another screen reading: quick, and it knows the stop's new price (never moved back).
+await sleep(300); await Promise.all([wbSnapshot({ live: true }).catch(() => null), wbSnapshot({ live: true }).catch(() => null)]);
+const y = await wbSnapshot({ fast: true }); assert.equal(y.orders[0].stop, 36.58);
+f = await wbHotkey({ symbol: 'SOXL', intent: 'sl', at: 36.5, price: 37.3, smart: { side: 'long' } }); assert.equal(f.ok, false, 'looser: left alone'); assert.match(f.message, /36\.58/);
+x = await stopPress(36.83); assert.ok(x.r.ok, x.r.message); assert.equal(moved.length, 2); assert.ok(x.ms < 400, `second press: ${x.ms} ms`);
+log(`12 second press: ${x.ms} ms`);
+// 13. Bought 75 more, then a refused buy: the first buy's shares are still waited for.
+await reset({ SOXL: 75 }); await wbSnapshot(); fillMs = 700; await buy(75); broke = true; await buy(75); broke = false; await sleep(800);
+x = await stopPress(36.48); assert.ok(x.r.ok, x.r.message); assert.equal(shares(), 150, 'covers the add before the refused one'); fillMs = 150;
+log(`13 add, refused add, stop: covers ${shares()}`);
+// 14. A move Webull refuses is not believed: the next read is live.
+await reset({ SOXL: 75 }); orders = [{ client_order_id: 'stop00000014', symbol: 'SOXL', side: 'SELL', total_quantity: '75', filled_quantity: '0', order_type: 'STOP_LOSS', stop_price: '36', status: 'SUBMITTED' }];
+await wbSnapshot(); const keep = orders; orders = []; await wbReplace('stop00000014', { stop: 36.9 }).then(() => assert.fail('refused'), () => {}); orders = keep; for (const k of Object.keys(hits)) hits[k] = [];
+assert.equal((await wbSnapshot({ fast: true })).orders[0].stop, 36);
+log('14 a refused move is not believed');
 // 8. KV down: exactly the old way (live reads, retried).
 await reset({ SOXL: 75 }); const real = globalThis.fetch; globalThis.fetch = (async (u: string, i?: RequestInit) => (String(u).includes('kv.test') && !String(i?.body).includes('wb_trade_acct') ? J({ error: 'down' }, 500) : real(u, i))) as typeof fetch;
 x = { r: await wbHotkey({ symbol: 'SOXL', intent: 'sl', at: 36.48, price: 37.3 }), ms: 0 }; assert.ok(x.r.ok, x.r.message); assert.equal(shares(), 75);
