@@ -54,7 +54,7 @@ export function typedStop(x: {
 
   const make = (kind: TradeKind, raw: number, names: string[], zone: [number, number]): TypedStop | null => {
     const real = s * raw;
-    const stop = dodgeRound(real < 1 ? (s > 0 ? Math.floor(real * 1e4) / 1e4 : Math.ceil(real * 1e4) / 1e4) : Math.round(real * 100) / 100, side);
+    const stop = dodgeRound(real < 1 ? (s > 0 ? Math.floor(real * 1e4) / 1e4 : Math.ceil(real * 1e4) / 1e4) : Math.round(real * 100) / 100, side, atrC);
     const dist = s * (x.last - stop);
     if (!(stop > 0) || dist < x.last * 0.001 || dist > atrD) return null;
     const z: [number, number] = s > 0 ? [zone[0], zone[1]] : [-zone[1], -zone[0]];

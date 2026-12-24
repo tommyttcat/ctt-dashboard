@@ -217,3 +217,19 @@ console.log('smart stop: ok');
   }
   console.log(`break-even: ok (${n} presses)`);
 }
+
+// Small candles: the stop sits just under the candle, not up to 4 cents lower (owner, 24 Dec 2026: "stops arent following candles"; MSTZ 10:24).
+{
+  const { candleStops, withForming, dodgeRound } = await import('../src/lib/chart/smartStop.ts');
+  const t0 = Date.parse('2026-12-24T17:15:00Z'), bar = (i: number, o: number, h: number, l: number, c: number) => ({ t: t0 + i * 180_000, o, h, l, c, v: 1 });
+  const done = [bar(0, 8.55, 8.5503, 8.48, 8.4877), bar(1, 8.4699, 8.495, 8.4667, 8.495), bar(2, 8.5199, 8.58, 8.5199, 8.5774)], now = bar(3, 8.5801, 8.5801, 8.5501, 8.58);
+  const of = (atrC: number) => Object.fromEntries(withForming(candleStops(done, atrC, 'long', 8.58), now, atrC, 'long', 8.58).map(x => [x.n, x.stop]));
+  const a = of(0.06); console.log('small candles', a);
+  assert.equal(a[2], 8.46); assert.equal(a[1], 8.51); assert.equal(a[0], 8.53);
+  assert.equal(of(0.3)[1], 8.48);   // big candles keep the 3 / 8 rule
+  for (const side of ['long', 'short'] as const) for (let c = 500; c < 6000; c++) {
+    const p = dodgeRound(c / 100, side, 0.06), d = Math.round((side === 'long' ? 1 : -1) * (c - p * 100));
+    assert.ok(d >= 0 && d <= 2 && Math.round(p * 100) % 5 !== 0, `${side} ${c} ${p}`);
+  }
+  console.log('small candles: ok');
+}

@@ -49,11 +49,12 @@ export const VWAP_FAR = 0.5;
 
 /** Off the round prices, always to the far side, two cents past them (owner, 3 Dec 2026: "go two cents below"): a sell stop to the
  *  next price ending in 3 or 8, a buy stop in 2 or 7. Under $5 a few cents matter, so there it only leaves the nickels and dimes
- *  and the cent next to them. */
-export function dodgeRound(p: number, side: StopSide): number {
+ *  and the cent next to them. The same where this chart's candles (`atrC`) are so small that the 4 cents this can add are over a quarter
+ *  of one (owner, 24 Dec 2026: "stops arent following candles"; MSTZ 8.56, candles 6 cents, last candle's low 8.52: 8.48, now 8.51). */
+export function dodgeRound(p: number, side: StopSide, atrC?: number | null): number {
   let c = Math.round(p * 100);
   const d = side === 'long' ? -1 : 1, want = side === 'long' ? 3 : 2, near = side === 'long' ? 4 : 1;
-  const ok = p < 5 ? (x: number) => x % 5 !== 0 && x % 5 !== near : (x: number) => x % 5 === want;
+  const ok = p < 5 || (atrC != null && atrC > 0 && atrC < 0.16) ? (x: number) => x % 5 !== 0 && x % 5 !== near : (x: number) => x % 5 === want;
   for (let i = 0; i < 5 && !ok(c); i++) c += d;
   return c / 100;
 }
@@ -115,7 +116,7 @@ export function candleStops(finished: Bar[], atrC: number | null, side: StopSide
     const b = finished[finished.length - n];
     if (!b || etClock(b.t).date !== day) break;
     edge = long ? Math.min(edge, b.l) : Math.max(edge, b.h);
-    const stop = dodgeRound(stopTick(edge - s * Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01), s), side);
+    const stop = dodgeRound(stopTick(edge - s * Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01), s), side, atrC);
     if (stop > 0 && s * (last - stop) >= last * 0.001) all.push({ n, stop });
   }
   const out: { n: number; stop: number }[] = [];
@@ -126,7 +127,7 @@ export function candleStops(finished: Bar[], atrC: number | null, side: StopSide
 export function withForming(steps: { n: number; stop: number }[], forming: Bar | undefined, atrC: number | null, side: StopSide, last: number): { n: number; stop: number }[] {
   if (!forming || !(atrC != null && atrC > 0) || !(last > 0)) return steps;
   const s = side === 'long' ? 1 : -1, edge = side === 'long' ? Math.min(forming.l, last) : Math.max(forming.h, last);
-  const stop = dodgeRound(stopTick(edge - s * Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01), s), side);
+  const stop = dodgeRound(stopTick(edge - s * Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01), s), side, atrC);
   const top = steps[steps.length - 1];
   return stop > 0 && s * (last - stop) >= last * 0.001 && (!top || s * (stop - top.stop) > 0.004) ? [...steps, { n: 0, stop }] : steps;
 }
@@ -181,7 +182,7 @@ export function capFirst<T extends SmartStop>(r: T, last: number, atrC: number |
   const long = r.side === 'long', s = long ? 1 : -1, far = FIRST_MAX * atrC;
   if (pull == null && s * (last - r.stop) <= far) return r;
   const raw = pull != null ? pull - s * Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01) : last - s * far;
-  const stop = dodgeRound(stopTick(raw, s), r.side), dist = s * (last - stop);
+  const stop = dodgeRound(stopTick(raw, s), r.side, atrC), dist = s * (last - stop);
   // Only ever nearer than the rules' own stop.
   if (!(stop > 0) || dist < last * 0.001 || s * (stop - r.stop) <= 0.004) return r;
   const names = pull != null ? [`the last pullback ${long ? 'low' : 'high'}`] : [`${FIRST_MAX} candles, nearer than ${r.names.join(' + ')}`];
@@ -262,18 +263,18 @@ export function smartStop(input: { side: StopSide; last: number; atrD: number | 
   const below = levels.filter(l => Number.isFinite(l.p) && l.p > 0 && s * (last - l.p) > 0).sort((a, b) => s * (b.p - a.p));   // nearest first
   if (tight && kind === 'intraday' && atrC) {
     const k = pastKey(tight.two ?? tight.edge, side, below, atrD);
-    const stop = dodgeRound(stopTick(k.edge - s * Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01), s), side), dist = s * (last - stop);
+    const stop = dodgeRound(stopTick(k.edge - s * Math.max(RANGE_PAD * atrC, last < 1 ? 0.0005 : 0.01), s), side, atrC), dist = s * (last - stop);
     if (stop > 0 && dist >= last * 0.001 && dist <= max) return { ok: true, side, stop, names: [tight.two != null ? 'the last 2 candles' : `the ${tight.n}-candle range`, ...k.names], zone: [tick(Math.min(tight.lo, k.edge)), tick(Math.max(tight.hi, k.edge))], dist, pct: (dist / last) * 100, atrs: dist / atrD, past: (RANGE_PAD * atrC) / atrD };
   }
   const vw = kind === 'intraday' ? below.find(l => l.name === 'VWAP') : undefined;
   if (vw) {
     const k = pastKey(vw.p, side, below, atrD);
-    const stop = dodgeRound(stopTick(k.edge - s * Math.max(VWAP_BUFFER * atrD, last < 1 ? 0.0005 : 0.01), s), side), dist = s * (last - stop);
+    const stop = dodgeRound(stopTick(k.edge - s * Math.max(VWAP_BUFFER * atrD, last < 1 ? 0.0005 : 0.01), s), side, atrC), dist = s * (last - stop);
     if (stop > 0 && dist >= min && dist <= VWAP_FAR * atrD) return { ok: true, side, stop, names: ['VWAP', ...k.names], zone: [tick(Math.min(vw.p, k.edge)), tick(Math.max(vw.p, k.edge))], dist, pct: (dist / last) * 100, atrs: dist / atrD, past: VWAP_BUFFER };
   }
   if (recent && kind === 'intraday' && atrC) {
     const k = pastKey(recent.edge, side, below, atrD);
-    const stop = dodgeRound(stopTick(k.edge - s * Math.max(RANGE_PAD * atrC, 0.01), s), side), dist = s * (last - stop);
+    const stop = dodgeRound(stopTick(k.edge - s * Math.max(RANGE_PAD * atrC, 0.01), s), side, atrC), dist = s * (last - stop);
     // A stock running far past its usual day still gets one: up to three of this chart's candles away.
     if (stop > 0 && dist >= last * 0.001 && dist <= Math.max(max, 3 * atrC)) return { ok: true, side, stop, names: [`the last ${recent.n} candles`, ...k.names], zone: [tick(Math.min(recent.edge, k.edge)), tick(Math.max(recent.edge, k.edge))], dist, pct: (dist / last) * 100, atrs: dist / atrD, past: (RANGE_PAD * atrC) / atrD };
   }
@@ -286,7 +287,7 @@ export function smartStop(input: { side: StopSide; last: number; atrD: number | 
       z.lo = Math.min(z.lo, l.p); z.hi = Math.max(z.hi, l.p); z.w += l.w; if (!z.names.includes(l.name)) z.names.push(l.name);
     } else zones.push({ lo: l.p, hi: l.p, names: [l.name], w: l.w });
   }
-  const fit = zones.map(z => ({ z, stop: dodgeRound(stopTick((side === 'long' ? z.lo : z.hi) - s * pad, s), side) }))
+  const fit = zones.map(z => ({ z, stop: dodgeRound(stopTick((side === 'long' ? z.lo : z.hi) - s * pad, s), side, atrC) }))
     .map(x => ({ ...x, dist: s * (last - x.stop) })).filter(x => x.stop > 0 && x.dist >= min && x.dist <= max);
   if (!fit.length) return no(`no level ${(min / atrD).toFixed(2)}–${(max / atrD).toFixed(1)} ATR ${side === 'long' ? 'below' : 'above'} the price`);
   const x = fit[0];   // the nearest that fits: more levels in a zone did not make it hold better
