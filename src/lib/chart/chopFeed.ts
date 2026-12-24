@@ -1,9 +1,9 @@
 /* lib/chart/chopFeed.ts — which reversing (blue) watchlist tickers are only chopping around VWAP (owner, 24 Dec 2026: "showing reversal for
- * SOXL however its been doing VWAP chop"). Same count as the chart's VWAP X tag (lib/chart/vwapChop): 4+ crosses today and not 30 minutes on
- * one side. An open chart hands its count in for free; any other blue ticker's 1-minute bars are asked for once every 5 minutes, 3
+ * SOXL however its been doing VWAP chop"). Same count as the chart's VWAP X tag (lib/chart/vwapChop): 4+ crosses today, not 30 minutes on
+ * one side and not already well away from it. An open chart hands its count in for free; any other blue ticker's 1-minute bars are asked for once every 5 minutes, 3
  * tickers a minute at most (of Webull's 60; no KV, admin page only), favorites first. Not known yet → the row stays blue. */
 import { etClock, type Bar } from './indicators';
-import { VWAP_CHOP_AT, vwapChop, type VwapChop } from './vwapChop';
+import { isChop, vwapChop, type VwapChop } from './vwapChop';
 
 export const CHOP_EVERY = 5 * 60_000, CHOP_MAX = 3;
 type Note = { at: number; chop: boolean };
@@ -12,7 +12,6 @@ let version = 0;
 export const chopVersion = () => version;
 export const subscribeChop = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 
-export const isChop = (c: VwapChop) => c.crosses >= VWAP_CHOP_AT && !c.holding;
 /** `at` = the newest bar behind the count; an older one than already held is ignored. */
 export function noteChop(sym: string, c: VwapChop | null, at: number) {
   const had = notes.get(sym);
