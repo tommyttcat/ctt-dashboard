@@ -1,15 +1,15 @@
 'use client';
 
 /* components/chart/ControlRead.tsx — "Buyers in control / Sellers in control / Even" for the charted ticker, the Control tab
- * (owner, 23 Dec 2026). The stock's own trades (lib/chart/control), from lib/chart/controlFeed. The
+ * (owner, 23 Dec 2026). The stock's own trades (lib/chart/control), from the same feed as the charts' tags (lib/chart/controlFeed). The
  * busiest options calls and puts sat below it for a morning and were taken off (owner: "just have the top"). */
 import React, { useEffect, useState } from 'react';
 import { control, recent, type Control } from '@/lib/chart/control';
 import { subscribeControl, type ControlState } from '@/lib/chart/controlFeed';
 
 const usd = (v: number) => (v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : v >= 1e7 ? `$${Math.round(v / 1e6)}M` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1e3)}K`);
-const CONTROL_NAME = { buyers: 'Buyers', sellers: 'Sellers', even: 'Even' } as const, CONTROL_INK = { buyers: 'var(--up)', sellers: 'var(--down)', even: 'var(--muted)' } as const;
-const CONTROL_SAMPLE: ControlState = { failed: false, today: true, stale: false, list: [
+export const CONTROL_NAME = { buyers: 'Buyers', sellers: 'Sellers', even: 'Even' } as const, CONTROL_INK = { buyers: 'var(--up)', sellers: 'var(--down)', even: 'var(--muted)' } as const;
+export const CONTROL_SAMPLE: ControlState = { failed: false, today: true, stale: false, list: [
   { at: 0, date: '20261223', in: 92e6, out: 95e6, bigIn: 31e6, bigOut: 34e6 }, { at: 600_000, date: '20261223', in: 100.7e6, out: 108.8e6, bigIn: 34e6, bigOut: 39.2e6 }] };
 
 export default function ControlRead({ sym, fixture }: { sym: string; fixture: boolean }) {
