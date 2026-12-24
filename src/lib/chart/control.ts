@@ -39,8 +39,8 @@ export function recent(list: FlowRead[], win = CONTROL.winMs): (Control & { min:
 
 export type Way = 1 | 0 | -1;
 /** The price's two checks: up or down over 10 minutes, above or below today's VWAP. `at` = the end of the newest bar used. */
-export interface PriceRead { at: number; move: Way; vwap: Way; pct: number }   // pct: the 10-minute move
-export interface Verdict { side: Side; flow10: Way; flow30: Way; move: Way | null; vwap: Way | null; yes: number; of: number }
+export interface PriceRead { at: number; move: Way; vwap: Way; pct: number; ref: number | null; vw: number }   // pct: the 10-minute move, from `ref`; vw: VWAP's price
+export interface Verdict { side: Side; flow10: Way; flow30: Way; move: Way | null; vwap: Way | null; yes: number; of: number; share10: number; share30: number; px: PriceRead | null }
 
 /** From a chart's own bars (any size up to 15 minutes), the newest regular session in them. */
 export function priceRead(bars: Bar[], tfMin: number): PriceRead | null {
@@ -53,7 +53,7 @@ export function priceRead(bars: Bar[], tfMin: number): PriceRead | null {
     pv += ((b.h + b.l + b.c) / 3) * b.v; vol += b.v;
   }
   if (!last || !(vol > 0)) return null;
-  return { at: last.t + tfMin * 60_000, pct: ref ? (last.c / ref - 1) * 100 : 0, move: ref == null ? 0 : Math.sign(last.c - ref) as Way, vwap: Math.sign(last.c - pv / vol) as Way };
+  return { at: last.t + tfMin * 60_000, ref, vw: pv / vol, pct: ref ? (last.c / ref - 1) * 100 : 0, move: ref == null ? 0 : Math.sign(last.c - ref) as Way, vwap: Math.sign(last.c - pv / vol) as Way };
 }
 
 /** Four checks: dollars over about 10 minutes and 30 minutes, the price over 10 minutes, the price against VWAP. Three on one side and none
@@ -65,10 +65,10 @@ export function judge(list: FlowRead[], price: PriceRead | null, was: Side | nul
   const d = list[list.length - 1], day = d && control(d.in, d.out);
   if (!day) return null;
   const way = (c: Control, edge: number): Way => (c.share >= 0.5 + edge ? 1 : c.share <= 0.5 - edge ? -1 : 0);
-  const flow10 = way(recent(list) ?? day, 0.03), flow30 = way(recent(list, 30 * 60_000) ?? day, 0.02), move = price?.move ?? null, vwap = price?.vwap ?? null;
+  const c10 = recent(list) ?? day, c30 = recent(list, 30 * 60_000) ?? day, flow10 = way(c10, 0.03), flow30 = way(c30, 0.02), move = price?.move ?? null, vwap = price?.vwap ?? null;
   const all = [flow10, flow30, ...(price ? [price.move, price.vwap] : [])], v = all.reduce<number>((a, x) => a + x, 0), need = price ? 3 : 2, p = was === 'buyers' ? 1 : was === 'sellers' ? -1 : 0;
   const now = flow10 && flow10 * v >= need ? flow10 : p && p * v >= 0 && flow10 !== -p && !(price && p * price.pct < -AGAINST) ? p : 0;
-  return { side: now > 0 ? 'buyers' : now < 0 ? 'sellers' : 'even', flow10, flow30, move, vwap, yes: now ? all.filter(x => x === now).length : 0, of: all.length };
+  return { side: now > 0 ? 'buyers' : now < 0 ? 'sellers' : 'even', flow10, flow30, move, vwap, yes: now ? all.filter(x => x === now).length : 0, of: all.length, share10: c10.share, share30: c30.share, px: price };
 }
 
 /** Why, in one plain line (owner, 24 Dec 2026: "needs to be more intuitive"). */
@@ -85,4 +85,31 @@ export function why(v: Verdict): string {
     if (m < 0 && w < 0) return f > 0 || h > 0 ? 'Price is down, but there is more buying' : 'Price is down, but selling is not heavy';
   }
   return 'Buying and selling are about equal';
+}
+
+/** What has to happen, in judge()'s own terms (owner, 24 Dec 2026, picked "what would flip it"). Shares are the named side's, 0-1.
+ *  price: past `level`; money: the 10-minute dollars reach `need`; money30: the 30-minute dollars reach `need`, or just stop leaning against. */
+export type Flip = { kind: 'price'; level: number; by: 'VWAP' | '10 min ago' | null } | { kind: 'money' | 'money30'; now: number; need: number };
+
+/** ALL of these put `side` in control (at today's levels: VWAP and the price of 10 minutes ago move along). */
+export function takesOver(v: Verdict, side: 'buyers' | 'sellers'): Flip[] {
+  const p = side === 'buyers' ? 1 : -1, of = (x: number) => (p > 0 ? x : 1 - x), out: Flip[] = [], x = v.px;
+  if (x && (x.vwap !== p || (x.ref != null && x.move !== p))) {
+    const ref = x.ref != null && p * (x.ref - x.vw) > 0 ? x.ref : null;
+    out.push({ kind: 'price', level: ref ?? x.vw, by: ref == null ? 'VWAP' : '10 min ago' });
+  }
+  if (v.flow10 !== p) out.push({ kind: 'money', now: of(v.share10), need: 0.53 });
+  // With both price checks for it, the 30-minute dollars only have to not be against; with fewer, they have to be for it.
+  const full = x && x.ref != null;
+  if (full ? v.flow30 === -p : v.flow30 !== p) out.push({ kind: 'money30', now: of(v.share30), need: full ? 0.48 : 0.52 });
+  return out;
+}
+/** ANY of these ends the word showing now. */
+export function losesIt(v: Verdict): Flip[] {
+  if (v.side === 'even') return [];
+  const p = v.side === 'buyers' ? 1 : -1, x = v.px;
+  return [
+    ...(x?.ref != null ? [{ kind: 'price' as const, level: x.ref * (1 - (p * AGAINST) / 100), by: null }] : []),
+    { kind: 'money' as const, now: p > 0 ? 1 - v.share10 : v.share10, need: 0.53 },
+  ];
 }
