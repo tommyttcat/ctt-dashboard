@@ -62,7 +62,7 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
           (e.firstElementChild as HTMLElement).style.width = `${Math.max(16, Math.min(100, Math.sqrt(n / view.scale) * 100))}%`;
           e.lastElementChild!.textContent = shares(n);
           const t = Math.min(1, n / view.scale), k = Number(e.dataset.k), deep = t * k > 0.45;
-          (e.firstElementChild as HTMLElement).style.background = `rgba(${e.dataset.rgb},${((0.16 + 0.69 * t) * k).toFixed(2)})`;
+          (e.firstElementChild as HTMLElement).style.background = `rgba(${e.dataset.rgb},${((0.25 + 0.68 * t) * k).toFixed(2)})`;
           (e.lastElementChild as HTMLElement).style.color = deep ? '#fff' : e.dataset.ink!;
         }
         e.style.opacity = y == null ? '0' : '1';

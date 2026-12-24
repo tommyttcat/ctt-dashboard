@@ -226,8 +226,8 @@ export class ShapesPrimitive implements ISeriesPrimitive<Time> {
           if (y0 == null || y0 < 0 || y0 > mediaSize.height) continue;
           const y = Math.round(y0) + 0.5;
           this.levelYs[this.shapes.indexOf(s)] = y;   // its share count sits in the column left of the candles (BookLines)
-          // Dashed, fading left to right (owner, 22 Dec 2026: "I liked the fading line").
-          const a = s.faint ? 0.25 : 0.5, g = ctx.createLinearGradient(0, 0, mediaSize.width, 0);
+          // Dashed, fading left to right (owner, 22 Dec 2026: "I liked the fading line"); a little brighter 24 Dec (was 0.5 / 0.25).
+          const a = s.faint ? 0.35 : 0.7, g = ctx.createLinearGradient(0, 0, mediaSize.width, 0);
           g.addColorStop(0, `rgba(${s.rgb},${a})`); g.addColorStop(0.55, `rgba(${s.rgb},${a * 0.5})`); g.addColorStop(1, `rgba(${s.rgb},${a * 0.12})`);
           ctx.strokeStyle = g; ctx.lineWidth = 1; ctx.setLineDash([5, 4]);
           ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(mediaSize.width, y); ctx.stroke(); ctx.setLineDash([]);
