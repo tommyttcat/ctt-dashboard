@@ -18,7 +18,7 @@ let stop: (() => void) | null = null, loaded = false;
 /** The word for the newest read; `was` is the one it had before that read, so doing it again when the price arrives changes nothing else. */
 function decide(s: string) {
   const list = reads.get(s) ?? [], d = list[list.length - 1], had = words.get(s), open = isMarketSessionWindow();
-  if (!d || (had && !open && had.v.of === 4)) return;   // after the close the last word stays
+  if (!d || (had && !open)) return;   // after the close the last word stays
   const px = prices.get(s), was = had ? (had.at === d.at ? had.was : d.at - had.at < 2 * FRESH_MS ? had.v.side : null) : null;
   const v = judge(list, px && (!open || Math.abs(d.at - px.at) <= FRESH_MS) ? px : null, was);
   if (v) words.set(s, { at: d.at, was, v }); else words.delete(s);
@@ -27,7 +27,13 @@ function decide(s: string) {
 export function controlPrice(s: string, p: PriceRead | null) {
   if (!p || (prices.get(s)?.at ?? 0) > p.at) return;
   prices.set(s, p);
-  if (reads.has(s) && words.get(s)?.v.of !== 4) { decide(s); if (words.get(s)?.v.of === 4) tell(s); }
+  if (!reads.has(s)) return;
+  const had = words.get(s);
+  decide(s);
+  /* Between reads the price can only take a word away, at once; it never puts one up, so the word can't flicker. */
+  const now = words.get(s);
+  if (had && now && now.v.side !== 'even') { words.set(s, had); return; }
+  if (!had || had.v.side !== now?.v.side || had.v.no.join() !== now.v.no.join()) tell(s);
 }
 
 const etDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(Date.now()).replace(/-/g, '');

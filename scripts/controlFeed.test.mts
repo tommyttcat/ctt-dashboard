@@ -20,6 +20,13 @@ assert.deepEqual([...order].sort(), ['BAD', 'CRML', 'SOXL', 'SOXS']);           
 assert.deepEqual(last.SOXL, { n: 2, failed: false, today: true, pct: 75 });      // 10 minutes ready at once: 3M bought, 1M sold
 assert.equal(last.BAD.failed, true);
 assert.equal(JSON.parse(store.get('ctt_control_v1')!).SOXL.length, 2);
+// The price takes a word away at once, and never puts one up between reads.
+{ const { controlPrice } = await import('../src/lib/chart/controlFeed'), px = (vwap: 1 | -1, fast: number, plus: number) => ({ at: Date.now() + plus, move: 1 as const, vwap, pct: 0.3, fast });
+  let w: string | undefined, no: string[] = []; offs.push(subscribeControl('SOXL', x => { w = x.verdict?.side; no = x.verdict?.no ?? []; }));
+  assert.equal(w, undefined); controlPrice('SOXL', px(1, 0, 0)); 
+  const open = w; assert.equal(open, 'buyers');
+  controlPrice('SOXL', px(-1, -0.4, 1)); assert.equal(w, 'even'); assert.deepEqual(no, ['price is falling', 'below VWAP']);
+  controlPrice('SOXL', px(1, 0.2, 2)); assert.equal(w, 'even'); }
 offs.forEach(f => f());
 console.log('controlFeed ok');
 process.exit(0);
