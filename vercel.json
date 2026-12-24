@@ -157,10 +157,6 @@
       "schedule": "*/15 11-23 * * 1-5"
     },
     {
-      "path": "/api/positions/check",
-      "schedule": "* 8-23 * * 1-5"
-    },
-    {
       "path": "/api/track/tick",
       "schedule": "10 0,1 * * 2-6"
     },
