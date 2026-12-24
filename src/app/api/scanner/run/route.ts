@@ -112,6 +112,7 @@
 //   CNF IS ALSO UNTOUCHED for the same reason. A chop penalty would move
 //   every score at once and make the effect impossible to isolate.
 
+import { barDate } from '@/lib/barDate';
 import { scanSnapshot } from '@/lib/liveQuotes';
 import { fitScore, isLate } from '@/lib/scans/fit';
 import { NextResponse } from 'next/server';
@@ -1344,10 +1345,10 @@ async function runScan(request: Request) {
       /* The newest daily bar must be TODAY's (27 Oct 2026): before Polygon has one, bar 0 was
          yesterday and bar 1 the day before — the gap, the move in ATRs and the pattern detector
          then counted yesterday's move twice. A bar built from the snapshot stands in. */
-      if (!dailyBars.length || (dailyBars[0]?.t != null && etDateOf(dailyBars[0].t) < todayEt)) {
+      if (!dailyBars.length || (dailyBars[0]?.t != null && barDate(dailyBars[0].t) < todayEt)) {
         dailyBars.unshift({ t: Date.now(), o: currentOpen, h: dayHigh ?? price, l: dayLow ?? price, c: price, v: vol, vw: vwap });
       }
-      const completed = dailyBars.filter((b: { t?: number }) => b?.t == null || etDateOf(b.t) < todayEt).slice(0, 20);
+      const completed = dailyBars.filter((b: { t?: number }) => b?.t == null || barDate(b.t) < todayEt).slice(0, 20);
       const avgDollarVol = completed.length >= 10
         ? completed.reduce((a: number, b: { c?: number; v?: number }) => a + (b.c || 0) * (b.v || 0), 0) / completed.length
         : null;

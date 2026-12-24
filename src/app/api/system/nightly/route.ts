@@ -12,6 +12,7 @@
 //    name's score percentile for site-wide row colours). Nothing per page view.
 // force=1 (cron secret or a signed-in admin) rebuilds outside the window.
 
+import { barDate } from '@/lib/barDate';
 import { NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
 import { authorized, authorizedOrAdmin } from '@/lib/apiAuth';
@@ -61,7 +62,7 @@ export async function GET(req: Request) {
 
   const to = etDate(Date.now()), from = etDate(Date.now() - 420 * 864e5);
   const spy = await pg<{ results?: { t: number }[] }>(`/v2/aggs/ticker/SPY/range/1/day/${from}/${to}?adjusted=true&sort=asc&limit=500`);
-  const cal = (spy?.results ?? []).map(r => etDate(r.t));
+  const cal = (spy?.results ?? []).map(r => barDate(r.t));
   if (cal.length < SESSIONS) return NextResponse.json({ success: false, error: `calendar too short (${cal.length})` }, { status: 502 });
   const days = cal.slice(cal.length - SESSIONS);
   const T = SESSIONS - 1;

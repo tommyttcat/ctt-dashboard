@@ -13,6 +13,7 @@
 // history call, 22 grouped-daily calls. Flat in users — the page reads it
 // through /api/momentum/latest behind the CDN.
 
+import { barDate } from '@/lib/barDate';
 import { NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
 import { etGate } from '@/lib/etCron';
@@ -79,7 +80,7 @@ export async function GET(req: Request) {
   // 2. The session calendar from SPY's own history (newest last).
   const to = etDate(Date.now()), from = etDate(Date.now() - 420 * 864e5);
   const spy = await pg<{ results?: { t: number }[] }>(`/v2/aggs/ticker/SPY/range/1/day/${from}/${to}?adjusted=true&sort=asc&limit=500`);
-  const cal = (spy?.results ?? []).map(r => etDate(r.t));
+  const cal = (spy?.results ?? []).map(r => barDate(r.t));
   if (cal.length < 260) return NextResponse.json({ success: false, error: `calendar too short (${cal.length})` }, { status: 502 });
   const last = cal.length - 1;
 
@@ -121,7 +122,7 @@ export async function GET(req: Request) {
       const closes = bars.map(b => b.c), vols = bars.map(b => b.v);
       const j = suspectJump(closes);
       if (j > 0) {
-        const [before, now] = await Promise.all([figi(t, etDate(bars[j - 1].t)), figi(t)]);
+        const [before, now] = await Promise.all([figi(t, barDate(bars[j - 1].t)), figi(t)]);
         const same = before && now && (before.composite_figi && now.composite_figi ? before.composite_figi === now.composite_figi : before.name === now.name);
         if (!same) { reused.push(t); return; }
       }

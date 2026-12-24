@@ -6,6 +6,7 @@
 // (~7 pages) + ~520 sessions of Polygon grouped daily bars (one call each, 16 at a time) — once.
 // KV: 1 read + 1 write. Not scheduled.
 
+import { barDate } from '@/lib/barDate';
 import { NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
 import { authorizedOrAdmin } from '@/lib/apiAuth';
@@ -42,7 +43,7 @@ export async function GET(req: Request) {
   }
   const from = etDate(Date.now() - 780 * 864e5), to = etDate(Date.now());
   const spy = await pg<{ results?: { t: number }[] }>(`/v2/aggs/ticker/SPY/range/1/day/${from}/${to}?adjusted=true&sort=asc&limit=5000`);
-  const cal = (spy?.results ?? []).map(r => etDate(r.t));
+  const cal = (spy?.results ?? []).map(r => barDate(r.t));
   if (cal.length < 300) return NextResponse.json({ success: false, error: `calendar too short (${cal.length})` }, { status: 502 });
   const days = cal.slice(-SESSIONS), N = days.length;
   const idx = new Map<string, number>(); const H: Float32Array[] = [], L: Float32Array[] = [], C: Float32Array[] = [];

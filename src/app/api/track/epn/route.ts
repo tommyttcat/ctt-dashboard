@@ -17,6 +17,7 @@
 // users — nothing here runs on a page view. `?view=1` (admin or key) reads
 // the record without writing.
 
+import { barDate } from '@/lib/barDate';
 import { NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
 import { etGate } from '@/lib/etCron';
@@ -63,7 +64,7 @@ async function history(ticker: string, from: string, to: string): Promise<Hist |
     const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) }).catch(() => null);
     if (res?.ok) {
       const j = await res.json().catch(() => null);
-      if (j) return (j.results ?? []).map((r: { t: number; o: number; h: number; l: number; c: number; v: number }) => ({ date: etDate(new Date(r.t)), bar: { o: r.o, h: r.h, l: r.l, c: r.c, v: r.v } }));
+      if (j) return (j.results ?? []).map((r: { t: number; o: number; h: number; l: number; c: number; v: number }) => ({ date: barDate(r.t), bar: { o: r.o, h: r.h, l: r.l, c: r.c, v: r.v } }));
     }
   }
   return null;

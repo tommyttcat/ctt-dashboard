@@ -7,6 +7,7 @@
 // logged on its buy day (its checklist colour at entry, from the scan rows). Admin-only and
 // never cached, so it is flat in subscribers: nothing runs unless the owner opens the page.
 
+import { barDate } from '@/lib/barDate';
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { kv } from '@vercel/kv';
@@ -71,7 +72,7 @@ export async function GET() {
   if (trades.length) {
     const from = trades.reduce((m, t) => (t.buyDate < m ? t.buyDate : m), today);
     const q = await pg<{ results?: { t: number; o: number; c: number }[] }>(`/v2/aggs/ticker/QQQ/range/1/day/${from}/${today}?adjusted=true&sort=asc&limit=5000`);
-    for (const r of q?.results ?? []) bars[etDate(r.t)] = [r.o, r.c];
+    for (const r of q?.results ?? []) bars[barDate(r.t)] = [r.o, r.c];
     const openTickers = [...new Set(trades.filter(t => t.sell == null).map(t => t.t))];
     await Promise.all(openTickers.map(async t => {
       const p = await pg<{ results?: { c: number }[] }>(`/v2/aggs/ticker/${encodeURIComponent(t)}/prev?adjusted=true`);

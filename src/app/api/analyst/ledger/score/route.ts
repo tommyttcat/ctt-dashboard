@@ -1,3 +1,4 @@
+import { barDate } from '@/lib/barDate';
 import { NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
 import { etGate } from '@/lib/etCron';
@@ -40,7 +41,7 @@ async function dailyBars(ticker: string, from: string, to: string): Promise<DayB
     if (!res?.ok) continue;
     const j = await res.json().catch(() => null);
     const rows: { t: number; o: number; h: number; l: number; c: number }[] = j?.results ?? [];
-    return rows.map(r => ({ d: etDate(new Date(r.t)), o: r.o, h: r.h, l: r.l, c: r.c }));
+    return rows.map(r => ({ d: barDate(r.t), o: r.o, h: r.h, l: r.l, c: r.c }));
   }
   return null;
 }

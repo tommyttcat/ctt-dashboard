@@ -16,6 +16,7 @@
 // Writes LEADERS_STATE_KEY (about 150 KB). Nothing here runs per page view.
 // Polygon calls are unlimited on this plan; the budget is the function's time.
 
+import { barDate } from '@/lib/barDate';
 import { NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
 import { authorized, authorizedOrAdmin } from '@/lib/apiAuth';
@@ -123,7 +124,7 @@ export async function GET(req: Request) {
   // 3. 5-year highs: roll existing names forward, backfill new ones.
   const from5y = ymd(Date.now() - 5 * 365 * 864e5);
   const spyHist = await pg<{ results?: { t: number; c: number }[] }>(`/v2/aggs/ticker/SPY/range/1/day/${from5y}/${today.d}?adjusted=true&sort=asc&limit=50000`);
-  const spyBy = new Map((spyHist?.results ?? []).map(r => [etDay(r.t), r.c]));
+  const spyBy = new Map((spyHist?.results ?? []).map(r => [barDate(r.t), r.c]));
   const needHist: { t: string; adv: number }[] = [];
   for (const u of universe) {
     /* ETFs carry no 5-year highs or profile: they are only on the Oversold Bounce card. */
@@ -138,7 +139,7 @@ export async function GET(req: Request) {
     const j = await pg<{ results?: { t: number; c: number }[] }>(`/v2/aggs/ticker/${encodeURIComponent(u.t)}/range/1/day/${from5y}/${today.d}?adjusted=true&sort=asc&limit=50000`);
     const bars = j?.results ?? []; if (!bars.length) return;
     let maxClose = 0, maxRs = 0;
-    for (const b of bars) { maxClose = Math.max(maxClose, b.c); const s = spyBy.get(etDay(b.t)); if (s) maxRs = Math.max(maxRs, b.c / s); }
+    for (const b of bars) { maxClose = Math.max(maxClose, b.c); const s = spyBy.get(barDate(b.t)); if (s) maxRs = Math.max(maxRs, b.c / s); }
     out[u.t] = { n: names.get(u.t), maxClose, maxRs, adv: u.adv, prof: [] };
   });
 

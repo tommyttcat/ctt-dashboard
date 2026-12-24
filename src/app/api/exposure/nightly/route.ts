@@ -14,6 +14,7 @@
 // page reads /api/exposure/latest behind the CDN. `?view=1` (admin or key)
 // returns the hidden forward record.
 
+import { barDate } from '@/lib/barDate';
 import { NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
 import { etGate } from '@/lib/etCron';
@@ -52,7 +53,7 @@ export async function GET(req: Request) {
 
   // QQQ history = the session calendar and the 200-day.
   const qh = await pg<{ results?: { t: number; c: number }[] }>(`/v2/aggs/ticker/QQQ/range/1/day/${etDate(Date.now() - 400 * 864e5)}/${etDate(Date.now())}?adjusted=true&sort=asc&limit=500`);
-  const q = (qh?.results ?? []).map(r => ({ d: etDate(r.t), c: r.c }));
+  const q = (qh?.results ?? []).map(r => ({ d: barDate(r.t), c: r.c }));
   if (q.length < HISTORY || q.length < 200) return NextResponse.json({ success: false, error: `QQQ history too short (${q.length})` }, { status: 502 });
   const date = q[q.length - 1].d;
 
