@@ -254,6 +254,11 @@ export function getMarketDay(date?: string | Date): MarketDay {
   return { date: dateStr, status: 'open', isTradingDay: true, closesAtET: '16:00', reason: 'Regular trading session' };
 }
 
+/** The regular close and the end of after-hours trading that day, in ET minutes: 4 pm / 8 pm, or 1 pm / 5 pm on a half day. */
+export function closeMinutes(date?: string | Date): { close: number; postEnd: number } {
+  return getMarketDay(date).status === 'early-close' ? { close: 780, postEnd: 1020 } : { close: 960, postEnd: 1200 };
+}
+
 /** True when a session happens on this ET date (early closes included). */
 export function isTradingDay(date?: string | Date): boolean {
   return getMarketDay(date).isTradingDay;

@@ -5,6 +5,7 @@
    Polls every 15 s while the tab is visible (lib/poll); refreshes at once after each order or cancel.
    Outside regular hours a limit order goes in as a DAY extended-hours order, the only kind Alpaca takes then. */
 
+import { getMarketSession } from '@/lib/indicators/marketScorecard';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { poll } from '@/lib/poll';
 import { limitFromLast, type OrderType } from '@/lib/alpaca';
@@ -33,13 +34,8 @@ const sigOf = (j: Data) => `${(j.positions ?? []).map(p => `${p.symbol}:${p.qty}
 const settled = (base: string, now: string, j: Data | undefined) => base.split('|')[0] !== now.split('|')[0] || (base !== now && !(j?.orders ?? []).some(o => o.type === 'market'));
 const tone = (v: number | null | undefined) => (v == null || v === 0 ? 'var(--muted)' : v > 0 ? 'var(--up)' : 'var(--down)');
 
-export function rthNow(): boolean {
-  const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
-  const g = (t: string) => p.find(x => x.type === t)?.value ?? '';
-  if (g('weekday') === 'Sat' || g('weekday') === 'Sun') return false;
-  const m = Number(g('hour')) * 60 + Number(g('minute'));
-  return m >= 570 && m < 960;
-}
+/** Regular hours now, by the market calendar: holidays and half days count. */
+export const rthNow = (): boolean => getMarketSession() === 'Open';
 
 export default function TradePanel({ sym, last, fixture, onPick, slid = false, ask, wantSide = null, onBroker, bothOk = false }: { sym: string; last: number | null; fixture: boolean; onPick?: (s: string) => void; slid?: boolean;
   /** Pick this tab's broker (owner, 10 Dec 2026: one tab TradeStation, another Webull). Unset: no switch shown. */

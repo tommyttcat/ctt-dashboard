@@ -3,6 +3,7 @@
 // regular hours, the batch after-market trade before 9:30 and after 16:00 (owner, 1 Dec 2026 — pre / post candles
 // tick too). The chart asks once a second 4:00-20:00 ET. No cache (each answer is a second old at most), no KV.
 
+import { closeMinutes } from '@/lib/marketCalendar';
 import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifySession, SESSION_COOKIE } from '@/lib/auth';
@@ -19,7 +20,7 @@ export async function GET(req: NextRequest) {
   const noStore = { 'Cache-Control': 'no-store' };
   if (!syms.length || !key) return NextResponse.json({ quotes: {} }, { headers: noStore });
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date()).map(x => [x.type, x.value]));
-  const m = (+p.hour % 24) * 60 + +p.minute, rth = m >= 570 && m < 960;
+  const m = (+p.hour % 24) * 60 + +p.minute, rth = m >= 570 && m < closeMinutes().close;
   // batch-quote's timestamp is seconds; batch-aftermarket-trade's is milliseconds (both checked 1 Dec 2026).
   const path = rth ? 'batch-quote' : 'batch-aftermarket-trade';
   const r = await fetch(`https://financialmodelingprep.com/stable/${path}?symbols=${syms.join(',')}&apikey=${key}`, { cache: 'no-store', signal: AbortSignal.timeout(4000) }).catch(() => null);

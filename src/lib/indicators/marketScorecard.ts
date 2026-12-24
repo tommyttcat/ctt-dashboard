@@ -9,7 +9,7 @@
  * and "WASHED" on the other.
  */
 
-import { isTradingDay } from '@/lib/marketCalendar';
+import { isTradingDay, closeMinutes } from '@/lib/marketCalendar';
 
 export type CellTone = 'green' | 'amber' | 'red' | 'slate';
 
@@ -584,13 +584,15 @@ export function tapeDirSetupBadge(setup: TapeDirSetup): string {
    three agreed, but only by coincidence. */
 export type MarketSession = 'Pre-Market' | 'Open' | 'Post-Market' | 'Closed';
 
-export function getMarketSession(): MarketSession {
-  const est = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
-  const t = est.getHours() + est.getMinutes() / 60;
-  if (!isTradingDay()) return 'Closed';
-  if (t >= 4 && t < 9.5) return 'Pre-Market';
-  if (t >= 9.5 && t < 16) return 'Open';
-  if (t >= 16 && t < 20) return 'Post-Market';
+/* Half days (owner, 24 Dec 2026: "take notice of days like today"): after hours starts at 1 pm ET and ends at 5 pm. Orders sent as
+   regular-hours ones then were refused by Webull. */
+export function getMarketSession(now: Date = new Date()): MarketSession {
+  const [h, m] = now.toLocaleTimeString('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }).split(':').map(Number), t = h * 60 + m;
+  if (!isTradingDay(now)) return 'Closed';
+  const { close, postEnd } = closeMinutes(now);
+  if (t >= 240 && t < 570) return 'Pre-Market';
+  if (t >= 570 && t < close) return 'Open';
+  if (t >= close && t < postEnd) return 'Post-Market';
   return 'Closed';
 }
 

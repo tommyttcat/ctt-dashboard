@@ -8,6 +8,7 @@
 // the 150 GB plan if a list is on screen all session. Hidden tabs ask nothing (lib/poll). No cache (each answer is 2 s old at most),
 // no KV, no Webull. Owner only, so flat in users.
 
+import { closeMinutes } from '@/lib/marketCalendar';
 import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifySession, SESSION_COOKIE } from '@/lib/auth';
@@ -29,7 +30,8 @@ export async function GET(req: NextRequest) {
   const syms = Array.from(new Set((req.nextUrl.searchParams.get('s') || '').toUpperCase().split(',').map(x => x.trim()).filter(x => TICKER.test(x)))).slice(0, 100);
   const key = (process.env.FMP_API_KEY || '').trim();
   const now = Date.now(), n = et(now);
-  const phase = n.m >= 570 && n.m < 960 ? 'rth' : n.m >= 240 && n.m < 570 ? 'pre' : n.m >= 960 && n.m < 1200 ? 'post' : null;
+  const { close, postEnd } = closeMinutes(new Date(now));
+  const phase = n.m >= 570 && n.m < close ? 'rth' : n.m >= 240 && n.m < 570 ? 'pre' : n.m >= close && n.m < postEnd ? 'post' : null;
   if (!syms.length || !key || !phase) return NextResponse.json({ phase, quotes: {} }, { headers: NO_STORE });
   const path = phase === 'rth' ? 'batch-quote-short' : 'batch-aftermarket-trade';
   const r = await fetch(`https://financialmodelingprep.com/stable/${path}?symbols=${syms.join(',')}&apikey=${key}`, { cache: 'no-store', signal: AbortSignal.timeout(4000) }).catch(() => null);
@@ -43,7 +45,7 @@ export async function GET(req: NextRequest) {
     const t = Number(q?.timestamp);
     if (!(t > 0)) continue;
     const at = et(t);
-    if (at.day === n.day && (phase === 'pre' ? at.m >= 240 && at.m < 570 : at.m >= 960)) quotes[s] = { p };
+    if (at.day === n.day && (phase === 'pre' ? at.m >= 240 && at.m < 570 : at.m >= close)) quotes[s] = { p };
   }
   return NextResponse.json({ phase, quotes }, { headers: NO_STORE });
 }
