@@ -136,13 +136,18 @@ export function nextCandleStop(steps: { n: number; stop: number }[], had: number
   return up.find(x => x.n <= 2) ?? up[up.length - 1] ?? null;
 }
 
+/** The break-even stop: the average cost to the nearest cent; on a nickel or dime one cent short of it, so it is never past break-even
+ *  (owner, 24 Dec 2026: "it went right past break even"). It was rounded up (MSTZ 8.5109 → 8.52), and two cents off a round price: FLNC,
+ *  cost 6.40, stop already at 6.38, counted as done and the press went on to 6.43. */
+export function evenStop(avg: number, side: StopSide): number {
+  const c = Math.round(avg * 100);
+  return (c % 5 === 0 && c > 5 ? c - (side === 'long' ? 1 : -1) : c) / 100;
+}
 /** Break-even, when it lies between the working stop and the stop's next step: ⇧P stops there first (owner, 3 Dec 2026: "if break
- *  even is between candles … it should hit break even on shift p"). The average cost to the cent on the winning side, and off a nickel
- *  or dime as the server sends it (offRound), so the next press sees it as done and walks on. Null when it is not between. */
+ *  even is between candles … it should hit break even on shift p"). The next press sees it as done and walks on. Null when it is not between. */
 export function breakEvenStep(had: number, next: number, avg: number | null | undefined, side: StopSide): number | null {
   if (!(avg != null && avg > 0)) return null;
-  const long = side === 'long', s = long ? 1 : -1;
-  const be = offRound((long ? Math.ceil(avg * 100 - 1e-6) : Math.floor(avg * 100 + 1e-6)) / 100, side);
+  const s = side === 'long' ? 1 : -1, be = evenStop(avg, side);
   return s * (be - had) > 0.004 && s * (next - be) > 0.004 ? be : null;
 }
 
@@ -203,7 +208,7 @@ export function planSmartStop(x: {
     if (!next && !(r.ok && closer(r.stop))) {
       /* Nothing closer by candles → break even, when the average cost is still past the stop on the winning side and the price is
          past it too (owner, 16 Dec 2026: "when that happens it should go to break even"). Else the old message. */
-      const be = avg != null && avg > 0 ? offRound((side === 'long' ? Math.ceil(avg * 100 - 1e-6) : Math.floor(avg * 100 + 1e-6)) / 100, side) : null;
+      const be = avg != null && avg > 0 ? evenStop(avg, side) : null;
       const s = side === 'long' ? 1 : -1;
       if (be != null && s * (be - had) > 0.004 && s * (last - be) > 0.004) {
         const rb: SmartStop = { ok: true, side, stop: be, names: ['break-even'], zone: [be, be], dist: Math.abs(last - be), pct: (Math.abs(last - be) / last) * 100, atrs: 0, past: 0 };

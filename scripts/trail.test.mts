@@ -50,13 +50,13 @@ assert.ok(dn[dn.length - 1].n === 0 && dn[dn.length - 1].stop > 43.8);
 assert.deepEqual(candleStops([], 0.4, 'long', 46), []); assert.deepEqual(candleStops(bars, null, 'long', 46), []);
 assert.ok(candleStops(bars.slice(0, 23), 0.4, 'long', 45).every(v => v.stop < 45), 'never at or above the price');
 // ⇧P stops at break-even when it lies between the working stop and the next step
-assert.equal(breakEvenStep(43, 44.23, 43.612, 'long'), 43.62, 'to the cent, on the winning side');
-assert.equal(breakEvenStep(43, 44.23, 43.5, 'long'), 43.48, 'off a round price, two cents past');
-assert.equal(breakEvenStep(43.48, 44.23, 43.5, 'long'), null, 'already there: the next press walks on');
+assert.equal(breakEvenStep(43, 44.23, 43.612, 'long'), 43.61, 'to the nearest cent, never past it (24 Dec 2026; was rounded up)');
+assert.equal(breakEvenStep(43, 44.23, 43.5, 'long'), 43.49, 'off a round price, one cent short');
+assert.equal(breakEvenStep(43.48, 44.23, 43.5, 'long'), 43.49, 'two cents short is not there yet'); assert.equal(breakEvenStep(43.49, 44.23, 43.5, 'long'), null, 'already there: the next press walks on');
 assert.equal(breakEvenStep(43.62, 44.23, 43.612, 'long'), null);
 assert.equal(breakEvenStep(43.7, 44.23, 43.612, 'long'), null, 'the stop is past it');
 assert.equal(breakEvenStep(43, 43.5, 43.612, 'long'), null, 'the next step is not up to it yet');
-assert.equal(breakEvenStep(45, 44.2, 44.518, 'short'), 44.51); assert.equal(breakEvenStep(45, 44.2, 44.5, 'short'), 44.52); assert.equal(breakEvenStep(44.3, 44.2, 44.5, 'short'), null);
+assert.equal(breakEvenStep(45, 44.2, 44.518, 'short'), 44.52); assert.equal(breakEvenStep(45, 44.2, 44.5, 'short'), 44.51); assert.equal(breakEvenStep(44.3, 44.2, 44.5, 'short'), null);
 assert.equal(breakEvenStep(43, 44.23, null, 'long'), null); assert.equal(breakEvenStep(43, 44.23, 0, 'long'), null);
 { // a whole walk: long from 46.07, stop 45, the candles' steps from above
   let hadBe = 45; const seen: number[] = [];

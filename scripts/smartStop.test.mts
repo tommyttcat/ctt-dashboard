@@ -195,3 +195,25 @@ console.log('smart stop: ok');
   const both = sharesFirst([leg('TS', 750, 6.38, 500), leg('WB', 500, 6.38, 500)], 6.5); assert.ok(both[0].plan.ok && both[0].plan.fix && !both[1].plan.ok);   // FLNC, 9:26 today
   const none = matchStops(sharesFirst([leg('TS', 500, 6.33, 250), leg('WB', 100, null, null)], 6.41), 6.41); assert.ok(none[1].plan.ok && none[1].plan.r.stop === 6.33);   // the account with no stop takes that same price
   const down = sharesFirst([leg('TS', 100, 6.33, 250)], 6.41); assert.ok(down[0].plan.ok && down[0].plan.fix); console.log('shares first: ok'); }
+
+// Break-even is never passed over or overshot (owner, 24 Dec 2026: "it went right past break even"): that day's own presses.
+{
+  const { planSmartStop, evenStop, offRound } = await import('../src/lib/chart/smartStop.ts');
+  const press = (side: 'long' | 'short', had: number, avg: number, last: number, steps: number[]) => {
+    const no = { ok: false as const, side, why: 'none' }, st = steps.map((stop, i) => ({ n: steps.length - 1 - i, stop }));
+    const p = planSmartStop({ smart: { long: no, short: no, steps: { long: st, short: st } }, side, last, avg, had });
+    return p.ok ? p.r.stop : null;
+  };
+  assert.equal(press('long', 8.49, 8.5109, 8.54, [8.48, 8.53]), 8.51);   // MSTZ 10:15:21 went to 8.52
+  assert.equal(press('long', 6.38, 6.40, 6.50, [6.38, 6.43]), 6.39);     // FLNC 9:26:30 went to 6.43
+  assert.equal(press('long', 6.39, 6.40, 6.50, [6.38, 6.43]), 6.43);     // the press after break-even walks on
+  assert.equal(press('short', 8.55, 8.5091, 8.47, [8.56, 8.48]), 8.51); assert.equal(press('short', 6.42, 6.40, 6.30, [6.42, 6.36]), 6.41);
+  let n = 0;
+  for (const side of ['long', 'short'] as const) for (let c = 200; c < 9000; c += 0.37) {
+    const s = side === 'long' ? 1 : -1, avg = c / 100, be = evenStop(avg, side);
+    assert.ok(s * (be - avg) <= 0.00501 && s * (avg - be) <= 0.01501, `${side} ${avg} ${be}`); assert.equal(offRound(be, side), be);   // the server leaves it alone
+    // From any stop short of it, with a next step past it: this press stops at break-even.
+    for (const back of [0.01, 0.02, 0.05]) { const had = Math.round((be - s * back) * 100) / 100, next = Math.round((be + s * 0.04) * 100) / 100; assert.equal(press(side, had, avg, next + s * 0.2, [next]), be); n++; }
+  }
+  console.log(`break-even: ok (${n} presses)`);
+}
