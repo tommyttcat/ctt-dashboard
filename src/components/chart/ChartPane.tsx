@@ -2343,7 +2343,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
             <div className={`absolute z-10 flex justify-end gap-1 pointer-events-none select-none leading-[1.6] tabular-nums ${phone ? 'pr-2 text-[9px]' : 'pr-3 text-[10px]'}`}
               style={{ left: 0, width: paneW, top: pane0H - (phone ? 22 : 26) }}>
               {/* Who's in control of the stock, left of the chop tag (owner, 23 Dec 2026: "lower right"). */}
-              <ControlTag sym={sym} fixture={fixture} />
+              <ControlTag sym={sym} fixture={fixture} m1={m1} view={view} tfMin={TF_MIN[tf]} />
               {n > 0 && <span title={`VWAP chop: today's 3-minute closes crossed VWAP ${n} times. ${VWAP_CHOP_AT}+ are the days your overtrading lost (one week of trades; untested beyond it). Goes away once ${HOLD_BARS} closes in a row (30 min) stay on one side.`}
                 className="pointer-events-auto whitespace-nowrap rounded px-1 font-medium" style={look}>
                 VWAP X{n}

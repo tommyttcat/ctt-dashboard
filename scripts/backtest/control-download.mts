@@ -1,0 +1,10 @@
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+const D='/private/tmp/claude-501/s/915915852037/scratchpad/sec40/', key=/^POLYGON_API_KEY="?([^"\n]*)/m.exec(readFileSync('/Users/thomas/Documents/CTT/.env.backtest','utf8'))![1].trim();
+const get=async(p:string)=>{ for(let k=0;k<3;k++){ try{ const r=await fetch('https://api.polygon.io/'+p+'&apiKey='+key,{signal:AbortSignal.timeout(40000)}); if(r.ok) return await r.json() as any; }catch{} await new Promise(r=>setTimeout(r,800)); } return {}; };
+const days:string[]=(await get('v2/aggs/ticker/QQQ/range/1/day/2026-10-20/2026-12-23?limit=100&sort=asc')).results.map((b:any)=>new Date(b.t).toISOString().slice(0,10)).slice(-40);
+writeFileSync(D+'days.json',JSON.stringify(days));
+const jobs=['SOXL','SOXS','QQQ','NVDA','TSLA'].flatMap(s=>days.map(d=>[s,d])), t=Date.now(), n:number[]=[];
+await Promise.all(Array.from({length:8},async()=>{ for(let j;(j=jobs.shift());){ const [s,d]=j,f=D+`${s}_${d}.json`; if(existsSync(f)) continue;
+  const t0=Date.parse(`${d}T09:30:00${d<'2026-11-01'?'-04:00':'-05:00'}`), r=(await get(`v2/aggs/ticker/${s}/range/1/second/${t0}/${t0+390*60000-1}?limit=50000&sort=asc`)).results??[];
+  n.push(r.length); writeFileSync(f,JSON.stringify(r.map((b:any)=>[(b.t-t0)/1000,b.c,Math.round(b.v),b.vw]))); } }));
+console.log(days[0],days.at(-1),days.length,'got',n.length,'least bars',Math.min(...n),'left',jobs.length,Math.round((Date.now()-t)/1000)+'s');
