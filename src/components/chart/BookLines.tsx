@@ -7,13 +7,14 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 import type { IPriceLine, ISeriesApi, SeriesType } from 'lightweight-charts';
-import { BOOK, Ladder, bigLevels, WallWatch, shares, type Book, type Kept, type LadderView, type Wall } from '@/lib/chart/book';
+import { BOOK, Ladder, WallWatch, shares, type Book, type Kept, type LadderView } from '@/lib/chart/book';
 import { ShapesPrimitive, type Shape } from './primitives';
 import { poll } from '@/lib/poll';
 import { subscribeBook } from '@/lib/chart/bookFeed';
 
 type S = ISeriesApi<SeriesType>;
 const RGB = { b: '34,197,94', a: '239,68,68' };   // support green, resistance red, all lines thin (owner, 22 Dec 2026)
+const DEEP = { b: '22,163,74', a: '220,38,38' };   // the bars: the more shares, the deeper the colour (owner, 24 Dec 2026)
 const KEY = 'ctt_book_mem';
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
 type Mem = { d: string; s: Record<string, Kept[]> };
@@ -25,13 +26,13 @@ export const BOOK_COL = 44;   // wider wraps the phone's price readout
 const GAP = 20, PILL = 18, SLIM = 6;   // px: two pills closer than GAP → only the bigger is one, the other stays slim
 const NONE: LadderView = { rungs: [], lines: [], scale: 1 };
 
-export default function BookLines({ series, sym, light, bg, tag, active, sample, out, height }: { series: RefObject<S | null>; sym: string; light: boolean; bg: string; tag: (color: string, bg: string) => object; active: boolean; sample?: number | null; out: RefObject<Wall[]>; height: number }) {
+export default function BookLines({ series, sym, light, bg, tag, active, sample, height }: { series: RefObject<S | null>; sym: string; light: boolean; bg: string; tag: (color: string, bg: string) => object; active: boolean; sample?: number | null; height: number }) {
   const sel = useRef(active), col = useRef<HTMLDivElement>(null);
   useEffect(() => { sel.current = active; }, [active]);
   useEffect(() => {
     let on: { s: S; prim: ShapesPrimitive; tags: IPriceLine[] } | null = null, shownKey = '', view = NONE;
     const start = sample ? [] : read().s[sym] ?? [], bars = new Map<string, HTMLElement>(), named = new Set<string>(), joined = new Set<string>();
-    let day = today(), watch = new WallWatch(start), ladder = new Ladder(start), memKey = '', walls: Wall[] = [], at = 0, unsub: (() => void) | null = null;
+    let day = today(), watch = new WallWatch(start), ladder = new Ladder(start), memKey = '', at = 0, unsub: (() => void) | null = null;
     const clear = () => { bars.clear(); named.clear(); joined.clear(); col.current?.replaceChildren(); };
     const off = () => { if (on) { try { on.tags.forEach(l => on!.s.removePriceLine(l)); on.s.detachPrimitive(on.prim); } catch { /* series gone */ } on = null; shownKey = ''; clear(); } };
     /* After every chart draw: each bar sits on its own price step (the strongest on its line), so it only moves when the chart does. A pill
@@ -60,6 +61,9 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
         if (n != null) {   // square root, so the small ones stay visible beside a wall
           (e.firstElementChild as HTMLElement).style.width = `${Math.max(16, Math.min(100, Math.sqrt(n / view.scale) * 100))}%`;
           e.lastElementChild!.textContent = shares(n);
+          const t = Math.min(1, n / view.scale), k = Number(e.dataset.k), deep = t * k > 0.45;
+          (e.firstElementChild as HTMLElement).style.background = `rgba(${e.dataset.rgb},${((0.16 + 0.69 * t) * k).toFixed(2)})`;
+          (e.lastElementChild as HTMLElement).style.color = deep ? '#fff' : e.dataset.ink!;
         }
         e.style.opacity = y == null ? '0' : '1';
         if (y != null) e.style.top = `${y}px`;
@@ -69,7 +73,6 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
       }
     };
     const draw = () => {
-      out.current = walls;   // ⇧P reads the order levels (lib/chart/smartStop pastWall)
       const s = series.current;
       if (on && on.s !== s) off();   // the chart was rebuilt
       if (!s || !col.current) return;
@@ -82,14 +85,14 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
           e = document.createElement('div'); e.style.opacity = '0'; e.style.transition = 'opacity 400ms, height 300ms';
           e.className = 'absolute left-0 right-1 -translate-y-1/2 overflow-hidden rounded-r-[4px]';
           const fill = document.createElement('div'), n = document.createElement('span');
-          fill.className = 'absolute inset-y-0 left-0 rounded-r-[2px]'; fill.style.width = '0%'; fill.style.transition = 'width 900ms ease-out';
+          fill.className = 'absolute inset-y-0 left-0 rounded-r-[2px]'; fill.style.width = '0%'; fill.style.transition = 'width 900ms ease-out, background-color 600ms';
           n.className = 'absolute inset-0 flex items-center justify-center text-[10px] font-semibold leading-none tracking-tight tabular-nums';
           e.append(fill, n); col.current.append(e); bars.set(r.key, e);
         }
-        const fill = e.firstElementChild as HTMLElement, n = e.lastElementChild as HTMLElement, top = strong.has(r.key), k = (top ? 1.5 : 1) * (r.earlier ? 0.45 : 1), c = RGB[r.side];
-        fill.style.background = `rgba(${c},${0.3 * k})`;
+        const top = strong.has(r.key), k = (top ? 1.5 : 1) * (r.earlier ? 0.45 : 1), c = RGB[r.side];
+        e.dataset.rgb = DEEP[r.side]; e.dataset.k = r.earlier ? '0.45' : '1';
         e.dataset.edge = `rgba(${c},${0.14 * k})`; e.dataset.back = `rgba(${c},${0.07 * k})`;
-        n.style.color = `rgba(${light ? (r.side === 'b' ? '21,128,61' : '185,28,28') : (r.side === 'b' ? '134,239,172' : '252,165,165')},${r.earlier ? 0.5 : top ? 1 : 0.8})`;
+        e.dataset.ink = `rgba(${light ? (r.side === 'b' ? '21,128,61' : '185,28,28') : (r.side === 'b' ? '134,239,172' : '252,165,165')},${r.earlier ? 0.5 : top ? 1 : 0.8})`;
       }
       const shapes: Shape[] = view.lines.map(l => ({ kind: 'level', p: l.price, rgb: RGB[l.side], faint: l.earlier })), key = JSON.stringify(shapes);
       if (key === shownKey) { place(); return; }
@@ -103,7 +106,7 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
     const feed = (b: Book) => {
       at = Date.now();
       if (day !== today()) { day = today(); watch = new WallWatch(); ladder = new Ladder(); }
-      watch.next(b, at); view = ladder.next(b, at); walls = bigLevels(view); draw();
+      watch.next(b, at); view = ladder.next(b, at); draw();
       const kept = watch.memory(), k = JSON.stringify(kept);
       if (!sample && k !== memKey) { memKey = k; save(sym, kept); }
     };
@@ -114,12 +117,12 @@ export default function BookLines({ series, sym, light, bg, tag, active, sample,
         return;
       }
       unsub ??= subscribeBook(sym, b => { if (b) feed(b); else at = Date.now(); }, () => sel.current);   // one feed per ticker, shared by the charts
-      if ((walls.length || view.rungs.length) && Date.now() - at > BOOK.staleMs) { walls = []; view = NONE; watch.pause(); ladder.pause(); }
+      if (view.rungs.length && Date.now() - at > BOOK.staleMs) { view = NONE; watch.pause(); ladder.pause(); }
       draw();
     };
     // A short wait, so flicking through tickers opens nothing.
     const first = setTimeout(tick, 700), every = poll(tick, 1000);
-    return () => { clearTimeout(first); every(); unsub?.(); off(); out.current = []; };
-  }, [series, sym, light, bg, tag, sample, out]);
+    return () => { clearTimeout(first); every(); unsub?.(); off(); };
+  }, [series, sym, light, bg, tag, sample]);
   return <div ref={col} aria-hidden className="pointer-events-none absolute left-0 top-0 z-10 select-none overflow-hidden" style={{ height, width: BOOK_COL, background: bg }} />;
 }

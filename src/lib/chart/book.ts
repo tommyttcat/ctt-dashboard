@@ -6,7 +6,7 @@
 
 export type Level = [price: number, size: number];
 export interface Book { b: Level[]; a: Level[] }
-export interface Wall { key: string; side: 'b' | 'a'; price: number; size: number; earlier: boolean; small?: boolean }   // small: a smaller bar of the ladder, for the smart stop's later steps
+export interface Wall { key: string; side: 'b' | 'a'; price: number; size: number; earlier: boolean }
 /** A step worth remembering: where its line sits and how many shares it had. */
 export interface Kept { side: 'b' | 'a'; i: number; step: number; price: number; size: number }
 
@@ -159,19 +159,6 @@ export class Ladder {
     const at = Math.floor(mid / step + 1e-6);
     return { lines, scale: this.scale, rungs: [...this.rows].filter(([, r]) => r.size >= LADDER.minShares).map(([key, r]) => ({ key, side: r.side, i: r.i, step, price: r.price, size: r.size, shown: Math.round(r.shown), earlier: r.earlier, atPrice: r.i === at })) };
   }
-}
-
-/** The levels the smart stop reads: the smaller bars (`small`) and the ones that stand out on the chart, at most three a side, each at least a third of that side's
- *  biggest (until 23 Dec 2026 it read WallWatch's own picks, which could differ from the bars drawn). A lined one is at its line. */
-export function bigLevels(v: LadderView): Wall[] {
-  const at = new Map(v.lines.map(l => [l.key, l.price])), out: Wall[] = [];
-  for (const side of ['b', 'a'] as const) {
-    const of = v.rungs.filter(r => r.side === side && r.size >= BOOK.keepShares && (!r.atPrice || at.has(r.key))).sort((x, y) => y.size - x.size);
-    out.push(...of.filter(r => r.size >= of[0].size / 3).slice(0, 3).map(r => ({ key: r.key, side, price: at.get(r.key) ?? r.price, size: r.shown, earlier: r.earlier })));
-  }
-  const big = new Set(out.map(w => w.key));
-  for (const r of v.rungs) if (!big.has(r.key) && !r.atPrice && r.size >= BOOK.minShares) out.push({ key: r.key, side: r.side, price: r.price, size: r.shown, earlier: r.earlier, small: true });
-  return out;
 }
 
 export const shares = (s: number) => (s >= 1e6 ? `${(s / 1e6).toFixed(1)}M` : s >= 1000 ? `${(s / 1000).toFixed(s >= 10_000 ? 0 : 1).replace(/\.0$/, '')}K` : String(s));

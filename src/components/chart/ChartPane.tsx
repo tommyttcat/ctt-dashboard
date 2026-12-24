@@ -58,7 +58,6 @@ import { subscribeGex, type Gex } from '@/lib/chart/gexFeed';
 import { levelName, zoneName } from '@/lib/chart/tagRows';
 import { wallWay } from '@/lib/chart/gex';
 import BookLines, { BOOK_COL } from './BookLines';
-import type { Wall } from '@/lib/chart/book';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
 import { useMkm } from './useMkm';
 import { bdrdLevels, bdrdZones, tfsAt } from '@/lib/chart/bdrdZones';
@@ -309,7 +308,7 @@ export interface PaneInfo {
   bdrdBase: { price: number; broken: boolean }[];
   /** where a smart stop would go now, for a long and for a short (lib/chart/smartStop); null off the active pane */
   /** `typed`: the first stop by trade type (lib/chart/tradeType), for an entry price; null when the type is unclear. */
-  smart: (ReturnType<typeof smartStops> & { typed: (side: 'long' | 'short', entry: number) => TypedStop | null; walls: () => Wall[] }) | null;
+  smart: (ReturnType<typeof smartStops> & { typed: (side: 'long' | 'short', entry: number) => TypedStop | null }) | null;
   /** VPCI's readings for the last bar */
   vpci: (Omit<VpciResult['cells'][number], 'key'> & { key: string })[] | null;
   deleteDrawing: (id: string) => void; selectDrawing: (id: string | null) => void; clearDrawings: () => void;
@@ -2281,7 +2280,6 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   }, [view, daily, isDaily]);
   const bdrdBase = useMemo(() => (bdrdOut?.levels ?? []).filter(l => l.active && l.scope === 'base').map(l => ({ price: l.price, broken: l.broken })), [bdrdOut]);
   const bookOn = toggles.book !== false && intraday(tf) && !CRYPTO.test(sym);   // also keeps the share-count column on the left
-  const wallsRef = useRef<Wall[]>([]);   // the order levels drawn right now, for the smart stop
   /* Smart stop (owner, 2 Dec 2026): active pane only. Its opening range counts once the 15 minutes are over. */
   const smartPx = lastC == null ? null : lastC >= 1 ? Math.round(lastC * 100) / 100 : lastC;
   const smart = useMemo(() => {
@@ -2299,7 +2297,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     }
     const kind = tf === 'D' || tf === 'W' ? tf : 'intraday';
     const typed = (side: 'long' | 'short', entry: number) => (kind === 'intraday' ? typedFor({ side, view: v, daily, today: t, bdrd, entry, last: smartPx }) : null);
-    return { ...smartStops({ view: v, daily, kind, today: t, bdrd, last: smartPx }), typed, walls: () => wallsRef.current };
+    return { ...smartStops({ view: v, daily, kind, today: t, bdrd, last: smartPx }), typed };
   }, [active, sym, tf, barsKey, view, daily, today, bdrdOut, bdrdBase, smartPx]);
   // No Smart STP line on the chart (owner, 3 Dec 2026: "distracting"); ⇧P still uses `smart` and says where it goes.
   const info = useMemo<PaneInfo>(() => ({
@@ -2328,7 +2326,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       )}
       <div className="relative flex-1 min-h-0">
         {/* Support / resistance from the waiting orders, live (owner, 22 Dec 2026). On every minute chart, selected or not; one feed per ticker (lib/chart/bookFeed). */}
-        {bookOn && <BookLines series={candleRef} sym={sym} light={light} bg={pal.chart.bg} tag={quietLabel} active={active} sample={fixture ? last?.c ?? null : null} out={wallsRef} height={pane0H ?? 0} />}
+        {bookOn && <BookLines series={candleRef} sym={sym} light={light} bg={pal.chart.bg} tag={quietLabel} active={active} sample={fixture ? last?.c ?? null : null} height={pane0H ?? 0} />}
         {/* The 3/10's flip prices (owner, 22 Dec 2026: "yes add the flip price"). Its default source is the close; any other can't be solved this way. */}
         {paneW != null && paneW > 0 && chartType !== 'ha' && studies.filter(x => x.id === 'ctt-310' && !x.hidden && (x.inputs.src ?? 'close') === 'close').map(x => (
           <Flip310Tag key={x.uid} chart={chartRef} bars={barsRef} series={studyBySeries} uid={x.uid} short={Number(x.inputs.fast ?? 3)} long={Number(x.inputs.slow ?? 10)} width={paneW} phone={!!phone} />
