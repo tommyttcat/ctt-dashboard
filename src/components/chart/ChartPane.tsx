@@ -50,6 +50,7 @@ import { restyle, type Looks } from '@/lib/chart/look';
 import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/lib/chart/fixture';
 import { RESAMPLED, resampleIntraday, bucketStart, clockText, secondsLeft } from '@/lib/chart/resample';
 import { vwapChop, VWAP_CHOP_AT, HOLD_BARS } from '@/lib/chart/vwapChop';
+import { noteChop } from '@/lib/chart/chopFeed';
 import { getMarketDay } from '@/lib/marketCalendar';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
@@ -698,6 +699,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   /* 1:55 break (lib/chart/closeBreak, owner 15 Dec 2026): the 3:55 ET minute moving 0.5%+ on SOXL / SOXS, from the minute bars. */
   /* VWAP chop (owner, 21 Dec 2026): today's 3m closes crossing VWAP; amber at 4+, the line his losing days crossed. */
   const vwapX = useMemo(() => (!intraday(tf) || CRYPTO.test(sym) ? null : vwapChop(tf === '1m' ? view : m1)), [sym, tf, view, m1]);
+  // The watchlists' blue rows use the same count (lib/chart/chopFeed), so the charted ticker costs nothing there.
+  useEffect(() => { const b = tf === '1m' ? view : m1; if (!fixture && vwapX && b.length) noteChop(sym, vwapX, b[b.length - 1].t); }, [sym, tf, view, m1, vwapX, fixture]);
   const closeOut = useMemo<CloseBreakMark[] | null>(() => {
     if (!toggles.closeBreak || isDaily || !CLOSE_SYM.test(sym)) return null;
     const src = tf === '1m' ? view : m1;

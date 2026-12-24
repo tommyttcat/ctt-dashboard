@@ -19,6 +19,7 @@ import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import { CardsHarvestCtx, subscribeCards, subscribeData, type CardList, type Tier } from '@/lib/cardsBus';
 import { turning } from '@/lib/chart/turning';
+import { askChop, chopKnown, chopping, chopVersion, subscribeChop } from '@/lib/chart/chopFeed';
 import { poll, pollMs } from '@/lib/poll';
 import { sectorBlocks, type GroupStock, type SectorBlock } from '@/lib/chart/sectorGroups';
 import { getListings, getServerListings, publishListingQuotes, subscribeListings } from '@/lib/chart/newListings';
@@ -49,7 +50,17 @@ type Quote = { price: number; pct: number; prevClose?: number; vol?: number | nu
 const dayChg = (q?: Quote): number | null => (q ? q.dayPct ?? q.pct : null);
 /* Always green up, red down: on a reversing row (TURN_ROW) this is the one number that does not go blue. */
 const chgColor = (chg: number | null) => (chg == null ? 'var(--faint)' : chg >= 0 ? 'var(--up)' : 'var(--down)');
-const turnTip = (t: string, q?: Quote) => (turning(t, q) ? 'Reversing up: back at least a third of today’s drop' : undefined);
+const TURN_TIP = 'Reversing up: back at least a third of today’s drop, and not just crossing VWAP back and forth';
+/** The reversing rows of a list: turning (lib/chart/turning), less the ones chopping around VWAP (lib/chart/chopFeed). */
+function useReversing(quotes: Record<string, Quote>, tickers: string[], fixture: boolean): (t: string) => boolean {
+  useSyncExternalStore(subscribeChop, chopVersion, chopVersion);
+  const key = [...new Set(tickers)].filter(t => turning(t, quotes[t])).join(',');
+  useEffect(() => {
+    if (!key || fixture) return;
+    return poll(() => { const m = etMinuteNow(), l = key.split(','); if (isTradingDay(new Date()) && m >= 570) void askChop(m < 965 ? l : l.filter(t => !chopKnown(t))); }, pollMs.marketHours(60_000, 900_000));
+  }, [key, fixture]);
+  return t => turning(t, quotes[t]) && !chopping(t);
+}
 /* A reversing row (lib/chart/turning) is blue, "except chg%" (owner, 22 Dec 2026: "for reversals make everything blue"); its
    checklist tint and the news star keep their own colours. */
 const TURN_ROW = '[&>span:not([data-chg])]:!text-[var(--turn)]';
@@ -466,6 +477,7 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
   /* Under 1M shares traded today is left off (owner, 15 Dec 2026). A name with no volume yet stays until its quote arrives. */
   const liquid = (t: string) => { const v = metric(t, 'vol'); return v == null || v >= 1_000_000; };
   const rows = (items ?? []).filter(c => liquid(c.ticker));
+  const reversing = useReversing(quotes, rows.map(c => c.ticker), fixture);
   const time = runAt ? new Date(runAt).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }) : '';
   return (
     <section className="rounded-xl bg-[var(--raise)] overflow-hidden mb-2.5">
@@ -505,7 +517,7 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
             }) : rows).filter(c => !only || tierOf(c.ticker) === only).map(c => {
               const q = quotes[c.ticker], tier = tierOf(c.ticker);
               const chg = dayChg(q) ?? c.chg;
-              const on = c.ticker === current, turn = turning(c.ticker, q);
+              const on = c.ticker === current, turn = reversing(c.ticker);
               const gradeC = turn ? 'var(--turn)' : GRADE_COLOR[c.grade], gradeB = turn ? 'color-mix(in srgb, var(--turn) 33%, transparent)' : `${GRADE_COLOR[c.grade]}55`;
               return (
                 /* One line per name; the news is in the hover only (owner, 1 Dec 2026: clicking the headline opened
@@ -533,7 +545,7 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
                     <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{c.ticker}</span>
                     <span className="text-right font-medium" style={{ color: dimCnf(c.ticker) ? 'var(--faint)' : cnfColor(metric(c.ticker, 'cnf')) }}>{metric(c.ticker, 'cnf') ?? '—'}</span>
                     <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
-                    <span data-chg className="text-right font-medium" title={turnTip(c.ticker, q)} style={{ color: chgColor(chg) }}>{chg == null ? '—' : fmtPct1(chg, phone)}</span>
+                    <span data-chg className="text-right font-medium" title={turn ? TURN_TIP : undefined} style={{ color: chgColor(chg) }}>{chg == null ? '—' : fmtPct1(chg, phone)}</span>
                     {showExt && <span className="text-right" style={{ color: q?.ext ? (q.ext.pct >= 0 ? 'var(--up)' : 'var(--down)') : 'var(--faint)' }}>{q?.ext ? `${q.ext.pct >= 0 ? '+' : ''}${q.ext.pct.toFixed(Math.abs(q.ext.pct) < 10 ? 2 : 1)}%` : '—'}</span>}
                     {!showExt && <span className="text-right text-[var(--muted)]">{fmtBig(metric(c.ticker, 'vol'), phone)}</span>}
                     <span className="text-right text-[var(--muted)]">{fmtBig(metric(c.ticker, 'dvol'), phone)}</span>
@@ -691,6 +703,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     const SS = 'Social Sentiment';
     return [...cards.filter(l => l.label === SS), { label: FAV, tickers: mine, tiers, rvol: {}, cnf: {} }, ...cards.filter(l => l.label !== SS)];
   }, [lists, mine, moverTab, phone]);
+  const reversing = useReversing(quotes, [...mine, ...shown.flatMap(l => l.tickers)], fixture);
   const [catTickers, setCatTickers] = useState<string[]>([]);
   /* ★ = news behind the move (CTT's own: scan article / headline, catalyst read) — one batch lookup
      every 10 min for the shown tickers (api/admin/chart/news-flags). */
@@ -1079,7 +1092,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                     {l.label === FAV && l.tickers.length === 0 && <p className="px-3.5 py-2 text-[11px] text-[var(--muted)]">{favTab === 'main' ? (phone ? 'Empty. The ☆ on the Chart adds the stock.' : 'Empty. ⌥W or the ☆ by the ticker adds the charted one.') : `Empty. ${phone ? 'Tap the ☆ on the Chart' : 'Click the flag by the ticker'}, then ${favTab}.`}</p>}
                     {groupRows(l, l.label === FAV ? favRows : ordered(l), t => {
                       const q = quotes[t];
-                      const on = t === current, turn = turning(t, q);
+                      const on = t === current, turn = reversing(t);
                       const tier = l.tiers[t];
                       const star = newsFlags[t] ? <span className="text-[8px] leading-none text-[#facc15]">★</span> : null;
                       /* The news pop-up opens only over the ★, the full height of the row (owner, 2 Dec 2026: the whole-row
@@ -1119,7 +1132,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                           <span className={`font-medium ${on ? 'text-[var(--accent)]' : ''}`}>{t}</span>
                           <span className="text-right font-medium" style={{ color: dimCnf(t) ? 'var(--faint)' : cnfColor(metric(t, 'cnf')) }}>{metric(t, 'cnf') ?? '—'}</span>
                           <span className="text-right text-[var(--muted)]">{q ? fmt(q.price) : '—'}</span>
-                          <span data-chg className="text-right font-medium" title={turnTip(t, q)} style={{ color: chgColor(dayChg(q)) }}>
+                          <span data-chg className="text-right font-medium" title={turn ? TURN_TIP : undefined} style={{ color: chgColor(dayChg(q)) }}>
                             {q ? fmtPct1(dayChg(q) ?? 0, phone) : '—'}
                           </span>
                           {showExt && <span className="text-right" title={q?.ext ? `Extended hours ${fmt(q.ext.price)}` : 'No extended-hours trade'}
