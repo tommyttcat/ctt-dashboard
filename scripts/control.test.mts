@@ -1,6 +1,6 @@
 /* Buyers or sellers in control. Run: npx tsx scripts/control.test.mts */
 import assert from 'node:assert/strict';
-import { addRead, control, judge, priceRead, recent, type FlowRead, type PriceRead } from '../src/lib/chart/control';
+import { addRead, control, judge, priceRead, recent, why, type FlowRead, type PriceRead } from '../src/lib/chart/control';
 // Real reads, 23 Dec 2026 about 11:52 ET: SOXS near even, QQQ sold.
 assert.equal(control(100_718_780, 108_750_549)!.side, 'even');
 assert.equal(control(559_847_723, 988_073_227)!.side, 'sellers');
@@ -26,4 +26,9 @@ assert.equal(recent([R(0, 5e6, 5e6), R(10, 4e6, 6e6)]), null);          // Webul
   const t0 = Date.parse('2026-12-23T14:30:00Z'), bar = (m: number, c: number) => ({ t: t0 + m * M, o: c, h: c, l: c, c, v: 1000 });
   const up = priceRead([bar(-5, 99), ...Array.from({ length: 30 }, (_, m) => bar(m, 100 + m * 0.1))], 1)!;
   assert.deepEqual([up.move, up.vwap, up.at], [1, 1, t0 + 30 * M]); assert.ok(Math.abs(up.pct - (102.9 / 101.9 - 1) * 100) < 1e-9); assert.equal(priceRead([bar(-5, 99)], 1), null); }
+// The reason line, SOXL 24 Dec 2026: price up, below VWAP.
+{ const V = (side: 'buyers' | 'sellers' | 'even', flow10: number, flow30: number, move: number | null, vwap: number | null) => why({ side, flow10, flow30, move, vwap, yes: 0, of: 4 } as Parameters<typeof why>[0]);
+  assert.equal(V('even', 0, 0, 1, -1), 'Bouncing, but still below VWAP'); assert.equal(V('even', 1, 1, -1, 1), 'Pulling back, but still above VWAP');
+  assert.equal(V('even', -1, 0, 1, 1), 'Price is up, but there is more selling'); assert.equal(V('sellers', -1, -1, -1, -1), 'Selling is heavier and price backs it');
+  assert.equal(V('buyers', 1, 1, 1, -1), 'Buyers still ahead, but weakening'); assert.equal(V('buyers', 1, 1, null, null), 'More buying than selling'); assert.equal(V('even', 0, 0, null, null), 'Buying and selling are about equal'); }
 console.log('control ok');

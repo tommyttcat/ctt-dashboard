@@ -4,9 +4,9 @@
  * "just say that"). Four checks voting (lib/chart/control judge); which ones: hover, and the Control tab. */
 import React, { useEffect, useMemo, useState } from 'react';
 import type { Bar } from '@/lib/chart/indicators';
-import { control, priceRead, recent, type Control } from '@/lib/chart/control';
+import { control, priceRead, recent, why, type Control } from '@/lib/chart/control';
 import { controlPrice, subscribeControl, type ControlState } from '@/lib/chart/controlFeed';
-import { CONTROL_INK, CONTROL_NAME, CONTROL_SAMPLE, checksOf } from './ControlRead';
+import { CONTROL_INK, CONTROL_NAME, CONTROL_SAMPLE, CONTROL_SAYS, checksOf } from './ControlRead';
 
 const say = (name: string, c: Control | null) => (c ? `\n${name}: ${Math.round(c.share * 100)}% bought` : '');
 
@@ -21,7 +21,7 @@ export default function ControlTag({ sym, fixture, m1, view, tfMin }: { sym: str
   const now = recent(s.list), hue = CONTROL_INK[v.side];
   return (
     <span className="pointer-events-auto whitespace-nowrap rounded px-1 font-medium"
-      title={`Who is pushing ${sym} now.\n${checksOf(v).map(c => `${c.way > 0 ? '▲' : c.way < 0 ? '▼' : '–'} ${c.text}`).join('\n')}${say(now ? `Last ${now.min} min` : 'Last 10 min', now)}${say('Today', control(d.in, d.out))}\nShows who is pushing, not where price goes next.`}
+      title={`${sym}: ${CONTROL_SAYS[v.side]}\n${why(v)}\n${checksOf(v).map(c => `${c.way > 0 ? '▲' : c.way < 0 ? '▼' : '–'} ${c.text}`).join('\n')}${say(now ? `Last ${now.min} min` : 'Last 10 min', now)}${say('Today', control(d.in, d.out))}\nShows who is pushing, not where price goes next.`}
       style={{ color: `color-mix(in srgb, ${hue} 80%, var(--bg))`, background: `color-mix(in srgb, ${hue} 6%, var(--bg))`, border: `1px solid color-mix(in srgb, ${hue} 20%, var(--bg))` }}>
       {CONTROL_NAME[v.side]}
     </span>

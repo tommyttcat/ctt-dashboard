@@ -70,3 +70,19 @@ export function judge(list: FlowRead[], price: PriceRead | null, was: Side | nul
   const now = flow10 && flow10 * v >= need ? flow10 : p && p * v >= 0 && flow10 !== -p && !(price && p * price.pct < -AGAINST) ? p : 0;
   return { side: now > 0 ? 'buyers' : now < 0 ? 'sellers' : 'even', flow10, flow30, move, vwap, yes: now ? all.filter(x => x === now).length : 0, of: all.length };
 }
+
+/** Why, in one plain line (owner, 24 Dec 2026: "needs to be more intuitive"). */
+export function why(v: Verdict): string {
+  const { side, flow10: f, flow30: h, move: m, vwap: w } = v, p = side === 'buyers' ? 1 : side === 'sellers' ? -1 : 0;
+  if (p) {
+    if ([f, h, m, w].some(x => x === -p)) return p > 0 ? 'Buyers still ahead, but weakening' : 'Sellers still ahead, but weakening';
+    return m == null ? (p > 0 ? 'More buying than selling' : 'More selling than buying') : p > 0 ? 'Buying is heavier and price backs it' : 'Selling is heavier and price backs it';
+  }
+  if (m != null && w != null) {
+    if (m > 0 && w < 0) return 'Bouncing, but still below VWAP';
+    if (m < 0 && w > 0) return 'Pulling back, but still above VWAP';
+    if (m > 0 && w > 0) return f < 0 || h < 0 ? 'Price is up, but there is more selling' : 'Price is up, but buying is not heavy';
+    if (m < 0 && w < 0) return f > 0 || h > 0 ? 'Price is down, but there is more buying' : 'Price is down, but selling is not heavy';
+  }
+  return 'Buying and selling are about equal';
+}
