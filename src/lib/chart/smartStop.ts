@@ -187,7 +187,7 @@ export function capFirst<T extends SmartStop>(r: T, last: number, atrC: number |
  *  No stop working yet → the first stop by the kind of trade (`typed`), else the rules. A stop working → the candle walk, then
  *  break-even when it lies between. `where` is the price and its reason, as the flash and the confirm sheet say it. */
 export type StopPlan =
-  | { ok: true; r: SmartStop; kind: string | null; be: number | null; where: string }
+  | { ok: true; r: SmartStop; kind: string | null; be: number | null; where: string; fix?: true }   // fix: same price, new share count
   | { ok: false; why: string; already?: boolean };
 /* The waiting orders were part of this 22-23 Dec 2026 (bdbc603 … 52440db) and are out again (owner, 24 Dec 2026: "go back to what the smart
    stops did prior to adding the orders. SMB rules then by candle / range"). */
@@ -361,5 +361,28 @@ export function matchStops<T extends { name: string; qty: number; had: number | 
     if (side === 'long' ? at >= last : at <= last) return l;
     const r: SmartStop = { ok: true, side, stop: at, names: [`${o.name}'s stop`], zone: [at, at], dist: Math.abs(last - at), pct: (Math.abs(last - at) / last) * 100, atrs: 0, past: 0 };
     return { ...l, plan: { ok: true, r, kind: null, be: null, where: `${at < 1 ? at.toFixed(4) : at.toFixed(2)} (matches ${o.name}'s stop)` } };
+  });
+}
+
+/** The stop working against a position: its price (the tightest, if there are several) and the shares they cover together. */
+export function workingStop(exits: { type: string; stop: number | null; qty: number | null; filled?: number | null }[], long: boolean): { at: number | null; qty: number | null } {
+  const l = exits.filter(o => (o.type === 'stop' || o.type === 'stop_limit') && o.stop != null);
+  if (!l.length) return { at: null, qty: null };
+  const p = l.map(o => o.stop!);
+  return { at: long ? Math.max(...p) : Math.min(...p), qty: l.some(o => o.qty == null) ? null : l.reduce((a, o) => a + o.qty! - (o.filled ?? 0), 0) };
+}
+
+/** A stop that covers more or fewer shares than are held gets its share count put right first, at the SAME price; the next press moves it
+ *  (owner, 24 Dec 2026: "position is 500 and stop is 250, shift P first changes the stop to 500. its doing that and moving the stop").
+ *  Both accounts: while one is being put right, the other's stop waits too, so a press never does both things. */
+export function sharesFirst<T extends { qty: number; had: number | null; stopQty: number | null; plan: StopPlan }>(legs: T[], last: number): T[] {
+  const off = (l: T) => l.qty !== 0 && l.had != null && l.stopQty != null && l.stopQty !== Math.abs(l.qty);
+  if (!legs.some(off)) return legs;
+  return legs.map(l => {
+    if (!l.qty || l.had == null) return l;
+    const at = l.had, px = at < 1 ? at.toFixed(4) : at.toFixed(2), dist = Math.abs(last - at);
+    if (!off(l)) return { ...l, plan: { ok: false, already: true, why: `stop ${px} already covers all ${Math.abs(l.qty)}, left there` } };
+    const r: SmartStop = { ok: true, side: l.qty > 0 ? 'long' : 'short', stop: at, names: ['same price'], zone: [at, at], dist, pct: (dist / last) * 100, atrs: 0, past: 0 };
+    return { ...l, plan: { ok: true, fix: true, r, kind: null, be: null, where: `${px} (same price, ${l.stopQty} → ${Math.abs(l.qty)} shares)` } };
   });
 }

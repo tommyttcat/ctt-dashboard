@@ -50,7 +50,7 @@ import { getSmartPrefs } from '@/lib/chart/smartPrefs';
 import { playStopMove } from '@/lib/chart/fillSound';
 import { getQty, setQty } from '@/lib/chart/hotQty';
 import { watchForKill } from '@/lib/chart/crashReport';
-import { matchStops, planSmartStop } from '@/lib/chart/smartStop';
+import { matchStops, planSmartStop, sharesFirst, workingStop } from '@/lib/chart/smartStop';
 import { getTrails, inHours, runTrailer, startTrail, stopTrail, trailKey, trailerLeads } from '@/lib/chart/trailer';
 import type { RmveBar } from '@/lib/chart/indicators';
 import { regimeColor, regimeWord } from '@/lib/chart/regime';
@@ -913,9 +913,10 @@ export default function CttChart() {
       const side = qty < 0 || (!qty && getSmartPrefs().side === 'short') ? 'short' as const : 'long' as const;
       /* A stop is already working: ⇧P moves it by candles — under the last 2, then the last 1, then the one forming — and never back (owner, 3 Dec 2026).
          The first stop of a trade goes by the kind of trade (owner, 5 Dec 2026, SMB video). Both in lib/chart/smartStop planSmartStop. */
-      const had = qty ? orders.find(o => o.symbol === sym && o.side === (side === 'long' ? 'sell' : 'buy') && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel')?.stop ?? null : null;
-      return { b, name: BR[b], qty, had, avg: held?.avg ?? null, plan: planSmartStop({ smart: p.smart!, side, last: p.last!, avg: held?.avg, had }) };
+      const { at: had, qty: stopQty } = workingStop(qty ? orders.filter(o => o.symbol === sym && o.side === (side === 'long' ? 'sell' : 'buy') && o.status !== 'pending_cancel') : [], side === 'long');
+      return { b, name: BR[b], qty, had, stopQty, avg: held?.avg ?? null, plan: planSmartStop({ smart: p.smart!, side, last: p.last!, avg: held?.avg, had }) };
     });
+    plans.splice(0, plans.length, ...sharesFirst(plans, p.last));   // shares off → this press only puts them right
     if (both) plans.splice(0, plans.length, ...matchStops(plans, p.last));   // one account without a stop takes the other's
     const tag = (b: BrokerId) => (both ? `${BR[b]}: ` : '');
     const go = plans.filter(x => x.qty && x.plan.ok);
@@ -931,7 +932,7 @@ export default function CttChart() {
       if (!x.plan.ok) return Promise.resolve({ b: x.b, ok: false, message: '' } as HotRes);
       const { r, kind } = x.plan;
       return postHot(x.b, { symbol: sym, intent: 'sl', at: r.stop, price: p.last, smart: { side: r.side, names: kind ? [`${kind}: ${r.names.join(' + ')}`] : r.names, atrs: r.atrs, pct: r.pct, tf: p.tf, avg: x.avg, qty: x.qty } })
-        .then(res => { if (res.ok && x.had != null) playStopMove(sym, true); return res; });
+        .then(res => { if (res.ok && x.had != null && !/shares only/.test(res.message)) playStopMove(sym, true); return res; });
     }))
       .then(rs => setFlash([joinHot(rs), ...notes].filter(Boolean).join('  ·  ')))
       .finally(() => { window.dispatchEvent(new Event('ctt-broker-refresh')); setTimeout(() => window.dispatchEvent(new Event('ctt-broker-refresh')), 1500); });

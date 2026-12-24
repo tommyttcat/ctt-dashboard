@@ -26,7 +26,7 @@ import TradePanel, { rthNow } from '@/components/chart/TradePanel';
 import { getAcct, subscribeBroker, type BrokerState } from '@/lib/chart/brokerBus';
 import { BROKER_NAME, bq, brokerFetch, getBroker, getTabBroker, hotTargets, readAccount, serverTabBroker, setTabBroker, subscribeBroker as subscribeBrokerPick, type BrokerId, type TabBroker } from '@/lib/chart/brokerSel';
 import { getQty, setQty as keepQty } from '@/lib/chart/hotQty';
-import { matchStops, planSmartStop } from '@/lib/chart/smartStop';
+import { matchStops, planSmartStop, sharesFirst, workingStop } from '@/lib/chart/smartStop';
 import { limitFromLast } from '@/lib/alpaca';
 import { ListingsBody } from '@/components/chart/NewListings';
 import EconBody from '@/components/chart/EconPane';
@@ -375,16 +375,17 @@ export default function PhoneApp() {
     if (!p || p.last == null || !p.smart) { setFlash(`${s} chart still loading`); return; }
     const two = hotTargets().length > 1, notes: string[] = [];
     const legs: { b: BrokerId; q: number; had: number | null; avg: number | null; plan: Extract<ReturnType<typeof planSmartStop>, { ok: true }> }[] = [];
-    let all: { b: BrokerId; name: string; qty: number; had: number | null; avg: number | null; plan: ReturnType<typeof planSmartStop> }[] = [];
+    let all: { b: BrokerId; name: string; qty: number; had: number | null; stopQty: number | null; avg: number | null; plan: ReturnType<typeof planSmartStop> }[] = [];
     for (const b of hotTargets()) {
       let bk = await book(b, false);
       if (bk && !bk.positions.find(x => x.symbol === s)?.qty && !fixture && b === getBroker()) bk = await book(b, true);   // just bought: the Trades tab's copy is up to 15 s old
       if (!bk) { notes.push(`${tagOf(b)}Couldn't read the account — tap Stop again`); continue; }
       const pos = posOf(b, bk, s);
       const q = fixture ? 100 : pos?.qty ?? 0, side = q < 0 ? 'short' as const : 'long' as const;
-      const had = q ? bk.orders.find(o => o.symbol === s && o.side === (side === 'long' ? 'sell' : 'buy') && (o.type === 'stop' || o.type === 'stop_limit') && o.status !== 'pending_cancel')?.stop ?? null : null;
-      all.push({ b, name: b === 'wb' ? 'WB' : 'TS', qty: q, had, avg: pos?.avg ?? null, plan: planSmartStop({ smart: p.smart, side, last: p.last, avg: pos?.avg, had }) });
+      const { at: had, qty: stopQty } = workingStop(q ? bk.orders.filter(o => o.symbol === s && o.side === (side === 'long' ? 'sell' : 'buy') && o.status !== 'pending_cancel') : [], side === 'long');
+      all.push({ b, name: b === 'wb' ? 'WB' : 'TS', qty: q, had, stopQty, avg: pos?.avg ?? null, plan: planSmartStop({ smart: p.smart, side, last: p.last, avg: pos?.avg, had }) });
     }
+    all = sharesFirst(all, p.last);   // shares off → this tap only puts them right, same price
     if (two) all = matchStops(all, p.last);   // one account without a stop takes the other's (owner, 15 Dec 2026)
     for (const { b, qty: q, had, avg, plan } of all) {
       if (!plan.ok) { notes.push(`${tagOf(b)}${plan.already ? `${s} ${plan.why}` : `No stop for ${s}: ${plan.why}`}`); continue; }
@@ -394,7 +395,7 @@ export default function PhoneApp() {
     if (!legs.length) { setFlash(notes.join(' · ')); return; }
     const fmt = (v: number) => (v < 1 ? v.toFixed(4) : v.toFixed(2));
     const first = legs[0].plan;
-    if (!(await ask(`${legs.some(x => x.had != null) ? 'Move stop' : 'Stop'} ${legs.map(x => `${tagOf(x.b)}${Math.abs(x.q)}`).join(' + ')} ${s} to ${legs.map(x => fmt(x.plan.r.stop)).filter((v, i, a) => a.indexOf(v) === i).join(' / ')}?`, [
+    if (!(await ask(`${legs.some(x => x.plan.fix) ? 'Fix stop shares:' : legs.some(x => x.had != null) ? 'Move stop' : 'Stop'} ${legs.map(x => `${tagOf(x.b)}${Math.abs(x.q)}`).join(' + ')} ${s} ${legs.some(x => x.plan.fix) ? 'at' : 'to'} ${legs.map(x => fmt(x.plan.r.stop)).filter((v, i, a) => a.indexOf(v) === i).join(' / ')}?`, [
       ['Why', first.where.slice(first.where.indexOf('(') + 1, -1)],
       ...legs.map(x => [`Now${two ? ` ${x.b === 'wb' ? 'WB' : 'TS'}` : ''}`, x.had != null ? `Stop at ${x.had.toFixed(2)}` : 'No stop'] as [string, string]),
       ['Away', `${first.r.pct.toFixed(2)}% from ${p.last.toFixed(2)}`],

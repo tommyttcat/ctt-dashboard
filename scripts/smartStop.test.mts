@@ -183,3 +183,15 @@ console.log('smart stop: ok');
   assert.ok(near.ok && near.r.stop === 38.63, JSON.stringify(near));
   console.log('smart stop pullback low: ok', p.ok && p.where, 'candle', sm.atrC?.toFixed(2));
 }
+// Shares first, price second (owner, 24 Dec 2026): 500 held, the stop on 250.
+{ const { sharesFirst, workingStop, matchStops } = await import('../src/lib/chart/smartStop');
+  const st = (stop: number, qty: number, filled = 0) => ({ type: 'stop', stop, qty, filled });
+  assert.deepEqual(workingStop([st(6.33, 250), { type: 'limit', stop: null, qty: 500 }], true), { at: 6.33, qty: 250 });
+  assert.deepEqual(workingStop([st(6.3, 250), st(6.4, 300, 50)], true), { at: 6.4, qty: 500 }); assert.deepEqual(workingStop([], true), { at: null, qty: null });
+  const move = { ok: true as const, kind: null, be: null, where: '6.38 (below the last candle)', r: { ok: true as const, side: 'long' as const, stop: 6.38, names: ['the last candle'], zone: [6.38, 6.38] as [number, number], dist: 0.03, pct: 0.5, atrs: 0, past: 0 } };
+  const leg = (name: string, qty: number, had: number | null, stopQty: number | null) => ({ name, qty, had, stopQty, plan: move as import('../src/lib/chart/smartStop').StopPlan });
+  const [a] = sharesFirst([leg('TS', 500, 6.33, 250)], 6.41); assert.ok(a.plan.ok && a.plan.fix && a.plan.r.stop === 6.33 && a.plan.where === '6.33 (same price, 250 → 500 shares)', JSON.stringify(a.plan));
+  const same = [leg('TS', 500, 6.33, 500), leg('WB', -200, 6.5, 200)]; assert.equal(sharesFirst(same, 6.41), same);              // shares right: the normal step
+  const both = sharesFirst([leg('TS', 750, 6.38, 500), leg('WB', 500, 6.38, 500)], 6.5); assert.ok(both[0].plan.ok && both[0].plan.fix && !both[1].plan.ok);   // FLNC, 9:26 today
+  const none = matchStops(sharesFirst([leg('TS', 500, 6.33, 250), leg('WB', 100, null, null)], 6.41), 6.41); assert.ok(none[1].plan.ok && none[1].plan.r.stop === 6.33);   // the account with no stop takes that same price
+  const down = sharesFirst([leg('TS', 100, 6.33, 250)], 6.41); assert.ok(down[0].plan.ok && down[0].plan.fix); console.log('shares first: ok'); }

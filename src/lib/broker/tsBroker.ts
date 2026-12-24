@@ -17,7 +17,7 @@ import { kv } from '@vercel/kv';
 import { PEEL_PCTS, peelQty } from './peel';
 import { getMarketSession } from '@/lib/indicators/marketScorecard';
 import { limitFromLast, toAlpacaOrder, type OrderInput, type OrderSide } from '@/lib/alpaca';
-import { offRound } from '@/lib/chart/smartStop';
+import { offRound, workingStop } from '@/lib/chart/smartStop';
 import { account, api, NotConnected, num, position, quote, tsEnv, type Action } from './tradestation';
 
 export type TsOrder = { id: string; symbol: string; side: OrderSide; qty: number | null; filled: number | null; type: 'limit' | 'market' | 'stop' | 'stop_limit'; limit: number | null; stop: number | null; tif: string; ext: boolean; status: string; at: string | null };
@@ -269,7 +269,7 @@ export async function tsPlace(input: Partial<OrderInput>): Promise<string> {
 }
 
 /** A hotkey, a chart click or an SL / TP drag: { symbol, intent, qty, limit, price, stop, at }. */
-export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }> {
+export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string; fixed?: boolean }> {
   const no = (message: string) => ({ ok: false, message });
   const sym = String(b.symbol ?? '').toUpperCase(), intent = String(b.intent);
   if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(sym)) return no('ticker looks wrong');
@@ -342,18 +342,19 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
 
     const exit = intent === 'sl' || intent === 'tp' ? intent : intent === 'stop' && held ? 'sl' : null;
     if (exit) {
-      const asked = r2(Number(intent === 'stop' ? b.stop : b.at)), at = exit === 'sl' && asked > 0 && held ? offRound(asked, long ? 'long' : 'short') : asked, name = exit === 'sl' ? 'Stop loss' : 'Take profit';
+      const asked = r2(Number(intent === 'stop' ? b.stop : b.at)); let at = exit === 'sl' && asked > 0 && held ? offRound(asked, long ? 'long' : 'short') : asked; const name = exit === 'sl' ? 'Stop loss' : 'Take profit';
       if (!(at > 0)) return no('no price');
       if (!held) return no(`No ${sym} position`);
       // A smart stop (the chart's ⇧P, lib/chart/smartStop): for the side still held.
       const smart = b.smart && typeof b.smart === 'object' ? (b.smart as Row) : null;
       if (smart && smart.side !== (long ? 'long' : 'short')) return no(`Your ${sym} position changed — press ⇧P again`);
+      const exits = (await openOrders(sym)).filter(o => o.side === exitSide);
+      // It never loosens a stop that is already there. One on the wrong number of shares: only the shares change on this press (chart/smartStop sharesFirst).
+      const { at: had, qty: hadQty } = workingStop(exits, long), fixed = !!smart && had != null && hadQty != null && hadQty !== Math.abs(held);
+      if (fixed) at = had;
       const wrong = exit === 'sl' ? (long ? at >= last : at <= last) : (long ? at <= last : at >= last);
       if (wrong) return no(`${name} has to be ${(exit === 'sl') === long ? 'below' : 'above'} the last price (${last.toFixed(2)})`);
-      const exits = (await openOrders(sym)).filter(o => o.side === exitSide);
-      // It never loosens a stop that is already there.
-      const had = exits.find(o => o.type === 'stop' || o.type === 'stop_limit')?.stop ?? null;
-      if (smart && had != null && (long ? had >= at : had <= at)) return no(`Your ${sym} stop at ${had.toFixed(2)} is already as tight or tighter — left alone`);
+      if (smart && !fixed && had != null && (long ? had >= at : had <= at)) return no(`Your ${sym} stop at ${had.toFixed(2)} is already as tight or tighter — left alone`);
       /* A lone working stop for the whole position is changed in one call (owner, 3 Dec 2026: moving it "seems delayed"): quicker, and
          the position is never without a stop in between. Refused or unclear → read again and do it the old way, below. */
       const lone = exit === 'sl' && exits.length === 1 && exits[0].type === 'stop' && exits[0].qty === Math.abs(held) && !exits[0].filled ? exits[0] : null;
@@ -383,7 +384,7 @@ export async function tsHotkey(b: Row): Promise<{ ok: boolean; message: string }
         // The old exits are already cancelled: say plainly that nothing protects the position now.
         return no(`${name} failed: ${(e as Error).message}${exits.length ? ` · your earlier exit order${exits.length > 1 ? 's were' : ' was'} cancelled, so ${sym} has NO exit order now` : ''}`);
       }
-      return { ok: true, message: `${tag()}${name} ${left} ${sym} @ ${at.toFixed(2)}${slBody && tpBody ? ` · paired with ${exit === 'sl' ? `TP ${px(tp as number)}` : `SL ${px(sl as number)}`}` : ''}${rth ? '' : ' · works from the open'}${posting}` };
+      return { ok: true, fixed, message: `${tag()}${name} ${left} ${sym} @ ${at.toFixed(2)}${fixed ? ` · shares only (was ${hadQty}), press again to move it` : ''}${slBody && tpBody ? ` · paired with ${exit === 'sl' ? `TP ${px(tp as number)}` : `SL ${px(sl as number)}`}` : ''}${rth ? '' : ' · works from the open'}${posting}` };
     }
 
     const qty = Number(b.qty);

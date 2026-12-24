@@ -40,8 +40,11 @@ globalThis.fetch = (async (u: string | URL | Request, init?: RequestInit) => {
     return J({ client_order_id: `ord${n}` });
   }
   if (/orders\/replace/.test(p)) { const m = body.modify_orders[0]; moved.push(m); const o = orders.find(x => x.client_order_id === m.client_order_id); if (!o) return J({ message: 'gone' }, 417); o.stop_price = m.stop_price; return J({}); }
+  if (/orders\/cancel/.test(p)) { gone.push(body.client_order_id); orders = orders.filter(x => x.client_order_id !== body.client_order_id); return J({}); }
+  if (/orders\/get/.test(p)) { const id = url.searchParams.get('client_order_id')!; return J(gone.includes(id) ? { client_order_id: id, status: 'CANCELLED', filled_quantity: '0' } : {}); }
   throw new Error(`unexpected ${p}`);
 }) as typeof fetch;
+const gone: string[] = [];
 let fillMs = 150;
 const quiet = console.warn; console.warn = () => {}; console.error = () => {}; const log = console.log; console.log = () => {};
 const { wbHotkey, wbSnapshot, wbReplace, wbOrders } = await import('../src/lib/broker/wbBroker.ts');
@@ -86,6 +89,13 @@ await wbSnapshot(); x = await stopPress(36.6); assert.ok(x.r.ok, x.r.message); a
 const before = reads; const id = wbOrders(orders)[0].id; let t = Date.now(); await wbReplace(id, { stop: 36.83 }); t = Date.now() - t; await wbReplace(id, { stop: 36.93 });
 assert.equal(reads, before, 'drags read nothing'); assert.equal(moved.length, 3); assert.equal(moved.at(-1)!.quantity, '75'); assert.ok(t < 200, `drag ${t} ms`);
 log(`7 moved in ${x.ms} ms, a drag in ${t} ms`);
+// 10. ⇧P with the stop on 40 of 75 shares: the shares change, the price doesn't; pressed again, the price moves (owner, 24 Dec 2026).
+await reset({ SOXL: 75 }); orders = [{ client_order_id: 'stop00000010', symbol: 'SOXL', side: 'SELL', total_quantity: '40', filled_quantity: '0', order_type: 'STOP_LOSS', stop_price: '36', status: 'SUBMITTED' }];
+let f = await wbHotkey({ symbol: 'SOXL', intent: 'sl', at: 36.6, price: 37.3, smart: { side: 'long' } });
+assert.ok(f.ok && f.fixed, f.message); assert.deepEqual(gone, ['stop00000010']); assert.equal(placed.length, 1); assert.equal(shares(), 75); assert.equal(Number(placed[0].stop_price), 36);
+await sleep(2100); f = await wbHotkey({ symbol: 'SOXL', intent: 'sl', at: 36.6, price: 37.3, smart: { side: 'long' } });
+assert.ok(f.ok && !f.fixed, f.message); assert.equal(placed.length, 1); assert.equal(Number(moved.at(-1)!.stop_price), 36.58);
+log('10 shares first, then the price');
 // 9. Two quick buys: the first has filled, the second not yet, and only positions were re-read. The stop must cover both.
 await reset(); await wbSnapshot(); fillMs = 500; await buy(75); fillMs = 1500; await buy(75); await sleep(700);
 for (const k of Object.keys(hits)) hits[k] = [];   // room for this read, or the fake refuses it and the case never happens

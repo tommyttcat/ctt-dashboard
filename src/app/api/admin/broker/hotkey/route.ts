@@ -37,12 +37,12 @@ export async function POST(req: NextRequest) {
     const t0 = Date.now();
     const r = await wbHotkey(b ?? {});
     console.log('[wb/time]', String(b?.intent ?? ''), String(b?.symbol ?? ''), `${Date.now() - t0} ms`, r.ok ? 'sent' : 'refused');   // owner, 14 Dec 2026: "webull is still slow"
-    if (r.ok && b?.smart) await logSmartStop(b, 'webull');
+    if (r.ok && b?.smart && !r.fixed) await logSmartStop(b, 'webull');
     return out(r.message, r.ok, r.ok ? 200 : 409);
   }
   if (tsConfigured()) {
     const r = await tsHotkey(b ?? {});
-    if (r.ok && b?.smart) await logSmartStop(b, tsEnv());
+    if (r.ok && b?.smart && !r.fixed) await logSmartStop(b, tsEnv());
     return out(r.message, r.ok, r.ok ? 200 : 409);
   }
   if (b?.smart) return out('Smart stops need TradeStation', false, 409);

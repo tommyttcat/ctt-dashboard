@@ -116,6 +116,10 @@ r = await key({ intent: 'sl', at: 47, smart }); assert.ok(r.ok, r.message); eq(s
 refusePut = 'no'; r = await key({ intent: 'sl', at: 47, smart }); refusePut = ''; assert.ok(r.ok, r.message); eq(sent[0], { cancel: '77' }); assert.equal(sent[1].OrderType, 'StopMarket'); assert.equal(sent[1].StopPrice, '46.98'); assert.equal(sent[1].Quantity, '100'); assert.equal(sent.length, 2);   // refused: the old way
 // not the whole position, or a target beside it: cancelled and sent again for all of it
 reset(); held = 150; orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' })]; r = await key({ intent: 'sl', at: 47, smart }); eq(sent[0], { cancel: '77' }); assert.equal(sent[1].Quantity, '150');
+// ⇧P with the stop on 100 of 150 shares: only the shares change, the price stays at 46 (owner, 24 Dec 2026); the next press moves it. A dragged line still moves.
+assert.equal(sent[1].StopPrice, '46.00'); assert.equal(r.fixed, true); assert.ok(/shares only \(was 100\)/.test(r.message), r.message);
+reset(); held = 150; orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' })]; r = await key({ intent: 'sl', at: 46, smart }); assert.ok(r.ok && sent[1].Quantity === '150' && sent[1].StopPrice === '46.00', r.message);
+reset(); held = 150; orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' })]; r = await key({ intent: 'sl', at: 47 }); assert.ok(r.ok && !r.fixed && sent[1].Quantity === '150' && sent[1].StopPrice === '46.98', r.message);
 reset(); held = 100; orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' }), order({ OrderID: '78' })]; r = await key({ intent: 'sl', at: 47, smart }); assert.equal(sent.filter(x => x.cancel).length, 2); assert.equal(sent[2].Type, 'OCO');
 
 reset(); held = 100; await key({ intent: 'stop', stop: 47 }); assert.equal(sent[0].TradeAction, 'SELL'); assert.equal(sent[0].Quantity, '100');
