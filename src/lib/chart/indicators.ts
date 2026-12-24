@@ -1,7 +1,7 @@
 /* lib/chart/indicators.ts — the owner's Pine indicators, ported for the CTT chart (/admin/chart).
  *
  * 30 Nov 2026, v1 of the CTT chart. Ports, not imports: each function follows the Pine source in
- * CTT/pinescripts line by line, with the version named on each. Pure (no imports, no I/O) so the
+ * CTT/pinescripts line by line, with the version named on each. Pure (only the market calendar, no I/O) so the
  * client draws from it and scripts/chartIndicators.test.mts pins it.
  *
  *   EMA Clouds V1.7      — emaClouds()
@@ -20,6 +20,8 @@
  *     history days on those charts use the chart's own bars, so their OR can be wider.
  *   - RMVE: the RME higher-timeframe option and the BDRD link are not ported.
  */
+
+import { inRth } from '../marketCalendar';
 
 export interface Bar { t: number; o: number; h: number; l: number; c: number; v: number }
 export type Num = number | null;
@@ -180,7 +182,7 @@ export function sessionLevels(bars: Bar[], orMinutes = OR_MINUTES): Map<string, 
       d.orh = d.orh == null ? b.h : Math.max(d.orh, b.h);
       d.orl = d.orl == null ? b.l : Math.min(d.orl, b.l);
     }
-    if (mins >= 570 && mins < 960 && d.orStart == null) d.orStart = b.t;
+    if (d.orStart == null && inRth(date, mins)) d.orStart = b.t;
   }
   return out;
 }
@@ -262,7 +264,7 @@ export function orLevels(bars: Bar[], daily: Bar[], opts: OrOptions = {}, exact?
     }
     if (exact && exact.date === date && mins >= 570) { run.pmh = exact.pmh; run.pml = exact.pml; }
 
-    const isRth = mins >= 570 && mins < 960;
+    const isRth = inRth(date, mins);
     const base0 = todVol.get(mins);
     const volBase = base0 ?? volSma[i];
     if (isRth) todVol.set(mins, base0 == null ? b.v : base0 + (b.v - base0) * alpha);

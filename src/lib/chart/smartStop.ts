@@ -22,6 +22,7 @@
  *   0.1 points; a wider buffer does not make more per trade (a little less per share), it just gets shaken out less. Daily and
  *   weekly charts use the same buffer untested. */
 
+import { rthClose } from '../marketCalendar';
 import { atr as atrOf, ema, sma, etClock, type Bar, type DayLevels } from './indicators';
 
 export type StopSide = 'long' | 'short';
@@ -347,7 +348,7 @@ export function smartStops(x: { view: Bar[]; daily: Bar[]; kind: keyof typeof ST
   const done = x.daily.slice(0, -1);
   const end = (a: (number | null)[]) => (a.length ? a[a.length - 1] : null);
   const atrD = done.length >= 20 ? end(atrOf(done, 14)) : null, atrC = x.view.length >= 20 ? end(atrOf(x.view, 14)) : null;
-  const m = x.view.length && x.kind === 'intraday' ? etClock(x.view[x.view.length - 1].t).mins : 720, early = m < 600 || m >= 960;
+  const k = x.view.length && x.kind === 'intraday' ? etClock(x.view[x.view.length - 1].t) : null, early = k != null && (k.mins < 600 || k.mins >= rthClose(k.date));
   const of = (side: StopSide) => smartStop({ side, range: x.kind === 'intraday' ? tightRange(x.view, atrC, side, x.last ?? 0) : null, recent: x.kind === 'intraday' ? recentEdge(x.view, atrC, side, x.last ?? 0) : null, last: x.last ?? 0, atrD, atrC, kind: x.kind, early, levels: collectLevels(side, { view: x.view, daily: done, intraday: x.kind === 'intraday', today: x.today, bdrd: x.bdrd }) });
   const steps = (side: StopSide) => (x.kind === 'intraday' ? withForming(candleStops(x.view.slice(0, -1), atrC, side, x.last ?? 0), x.view[x.view.length - 1], atrC, side, x.last ?? 0) : []);
   return { long: of('long'), short: of('short'), steps: { long: steps('long'), short: steps('short') }, atrC: x.kind === 'intraday' ? atrC : null, pull: x.kind === 'intraday' ? { long: pullbackEdge(x.view, atrC, 'long', x.last ?? 0), short: pullbackEdge(x.view, atrC, 'short', x.last ?? 0) } : { long: null, short: null } };

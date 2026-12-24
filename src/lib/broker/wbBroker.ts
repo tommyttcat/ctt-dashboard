@@ -33,7 +33,7 @@ export type WbSide = 'BUY' | 'SELL' | 'SHORT';
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const px = (p: number) => (p >= 1 ? p.toFixed(2) : p.toFixed(4));
 const TAG = 'WEBULL · ';
-const CLOSED = 'Market closed (8 pm – 4 am ET) — not sent; orders open again at 4:00 am ET';
+const CLOSED = 'Market closed — not sent; orders open again at 4:00 am ET on the next trading day';
 const num = (v: unknown) => { if (v == null || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
 const maxUsd = () => { const n = Number((process.env.WEBULL_MAX_ORDER_USD || process.env.TS_MAX_ORDER_USD || '').replace(/[$,]/g, '')); return Number.isFinite(n) && n > 0 ? n : null; };
 export const wbConfigured = () => webullConfigured();

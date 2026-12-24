@@ -4,6 +4,7 @@
  * Holding (owner, 21 Dec 2026: "add the green holding state"): the last HOLD_BARS 3m closes (30 minutes) all on one side.
  * Away (owner, 24 Dec 2026: "still showing VWAP and its away from it", "needs to be tightened"; SOXL 80 cents under, X9 still up): a 3m close
  * AWAY normal 3m candles of today from VWAP ends the chop at once; it counts as back only within BACK of them, so it can't flicker. */
+import { inRth } from '../marketCalendar';
 import { etClock, type Bar } from './indicators';
 import { resampleIntraday } from './resample';
 
@@ -22,7 +23,7 @@ export const isChop = (c: VwapChop): boolean => c.crosses >= VWAP_CHOP_AT && !c.
 export function vwapChop(m1: Bar[], far = AWAY): VwapChop | null {
   if (!m1.length) return null;
   const day = etClock(m1[m1.length - 1].t).date;
-  const rth = m1.filter(b => { const k = etClock(b.t); return k.date === day && k.mins >= 570 && k.mins < 960; });
+  const rth = m1.filter(b => { const k = etClock(b.t); return k.date === day && inRth(day, k.mins); });
   if (!rth.length) return null;
   // Session VWAP at the end of each minute (typical price × volume).
   const vwAt = new Map<number, number>();

@@ -243,9 +243,10 @@ export async function tsReplace(id: string, p: { limit?: number; stop?: number }
   if (p.stop) body.StopPrice = px(r2(p.stop));   // exactly where it was dropped (owner, 24 Dec 2026)
   const j = await api<{ Error?: string; Message?: string }>(`/orderexecution/orders/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
   if (j?.Error) throw new Error(j.Message || j.Error);
+  console.log('[ts/drag]', id, body.LimitPrice ?? '', body.StopPrice ?? '');
 }
 
-const CLOSED = 'Market closed (8 pm – 4 am ET) — not sent; orders open again at 4:00 am ET';
+const CLOSED = 'Market closed — not sent; orders open again at 4:00 am ET on the next trading day';
 
 /** The ticket. */
 export async function tsPlace(input: Partial<OrderInput>): Promise<string> {

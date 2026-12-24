@@ -51,7 +51,7 @@ import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/
 import { RESAMPLED, resampleIntraday, bucketStart, clockText, secondsLeft } from '@/lib/chart/resample';
 import { isChop, vwapChop, VWAP_CHOP_AT, HOLD_BARS } from '@/lib/chart/vwapChop';
 import { noteChop } from '@/lib/chart/chopFeed';
-import { getMarketDay } from '@/lib/marketCalendar';
+import { getMarketDay, inRth, rthClose } from '@/lib/marketCalendar';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
@@ -626,7 +626,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   // shown bars; OR Levels reads every bar (it needs the pre-market).
   const view = useMemo(() => {
     if (barsKey !== `${sym}|${tf}`) return [];
-    const src = isDaily || ext ? bars : bars.filter(b => { const m = etClock(b.t).mins; return m >= 570 && m < 960; });
+    const src = isDaily || ext ? bars : bars.filter(b => { const k = etClock(b.t); return inRth(k.date, k.mins); });
     // Never two bars on one chart time (the chart refuses unordered data): keep the later one.
     const out: Bar[] = [];
     for (const b of src) {
@@ -690,7 +690,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (isDaily) return { l: lastB.l, h: lastB.h };
     const d = etClock(lastB.t).date;
     let l = Infinity, h = -Infinity;
-    for (let i = view.length - 1; i >= 0; i--) { const c = etClock(view[i].t); if (c.date !== d) break; if (c.mins >= 570 && c.mins < 960) { l = Math.min(l, view[i].l); h = Math.max(h, view[i].h); } }
+    for (let i = view.length - 1; i >= 0; i--) { const c = etClock(view[i].t); if (c.date !== d) break; if (inRth(d, c.mins)) { l = Math.min(l, view[i].l); h = Math.max(h, view[i].h); } }
     return h > 0 ? { l, h } : null;
   }, [gexOn, isDaily, view]);
   const gexWay = gexNow ? wallWay(gexNow, gexDay) : null;
@@ -1113,7 +1113,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const topShapes: Shape[] = [];
     // Pre- and post-market bars sit on a faintly shaded background, so the session reads at a glance.
     if (!isDaily && !CRYPTO.test(sym)) {   // crypto trades round the clock: no session shading
-      const ext = view.flatMap((b, i) => { const m = etClock(b.t).mins; return m < 570 || m >= 960 ? [{ t: shown[i].t, color: c.ext }] : []; });
+      const ext = view.flatMap((b, i) => { const k = etClock(b.t); return !inRth(k.date, k.mins) ? [{ t: shown[i].t, color: c.ext }] : []; });
       if (ext.length) shapes.push({ kind: 'cols', pts: ext });
     }
     // Gap shading (lib/chart/gaps) removed 22 Dec 2026 (owner: "ditch the gaps background too"); the `gaps` toggle stays only for saved charts.
@@ -1159,7 +1159,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           let hi: { p: number; t: number } | null = null, lo: { p: number; t: number } | null = null;
           for (const b of view) {
             const k = etClock(b.t);
-            if (k.date !== d.date || k.mins < 570 || k.mins >= 960) continue;
+            if (k.date !== d.date || !inRth(k.date, k.mins)) continue;
             if (!hi || b.h > hi.p) hi = { p: b.h, t: b.t };
             if (!lo || b.l < lo.p) lo = { p: b.l, t: b.t };
           }
@@ -1520,15 +1520,15 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       const tk = pending, candle = candleRef.current, bars = barsRef.current;
       pending = null;
       if (!tk || !candle || !bars.length) return;
-      const { mins } = etClock(tk.t);
+      const { date, mins } = etClock(tk.t), close = rthClose(date);
       if (tf === 'D') {
-        const post = mins >= 960 && mins < 1200, pm = (mins >= 240 && mins < 570) || post ? tk.p : null;
+        const post = mins >= close && mins < 1200, pm = (mins >= 240 && mins < 570) || post ? tk.p : null;
         setPre(prev => (pm == null ? (prev ? null : prev) : prev && prev.s === sym && prev.p === pm && prev.post === post ? prev : { s: sym, p: pm, post }));
       }
       // Pre / post ticks only where the chart shows extended hours; daily candles move with the regular session only.
-      if ((mins < 570 || mins >= 960) && (isDaily || !ext)) return;
+      if ((mins < 570 || mins >= close) && (isDaily || !ext)) return;
       if (mins < 240 || mins >= 1200) return;
-      const bucketMs = isDaily ? tk.t : Math.floor(tk.t / 60000) * 60000 - (mins - bucketStart(mins, n)) * 60000;
+      const bucketMs = isDaily ? tk.t : Math.floor(tk.t / 60000) * 60000 - (mins - bucketStart(mins, n, close)) * 60000;
       const time = toChartTime(bucketMs, isDaily) as number;
       const last = bars[bars.length - 1];
       if (time < last.t) return;
@@ -1612,7 +1612,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (String(inst.inputs?.range ?? 'Today') === 'Today' && !isDaily) {
         const day = etClock(view[view.length - 1].t).date;
         const of = (lo: number, hi: number) => view.filter(b => { const k = etClock(b.t); return k.date === day && k.mins >= lo && k.mins < hi; });
-        const rth = of(570, 960);
+        const rth = of(570, rthClose(day));
         use = rth.length ? rth : of(240, 570);
       }
       /* Same row thickness on every chart (owner, 13 Dec 2026: "the width"): the range's height on screen ÷ the row height. */

@@ -5,6 +5,8 @@
  * Each gap runs right until a later bar trades all the way back through it (filled), or to the last bar if it is still open.
  * Gaps smaller than 0.1% of price are skipped: on daily bars they are mostly noise and would cover the chart in slivers. */
 
+import { inRth } from '../marketCalendar';
+
 export type GapBar = { t: number; h: number; l: number };
 export type Gap = { from: number; to: number; hi: number; lo: number; up: boolean; open: boolean };
 
@@ -46,8 +48,7 @@ export function dailyGapsOn(bars: GapBar[], daily: GapBar[], dateOf: (t: number)
     const from = Math.max(0, start - 1);
     let to = -1;
     for (let k = start; k < bars.length; k++) {
-      const m = days[k].mins;
-      if (m < 570 || m >= 960) continue;   // pre- and post-market don't fill a daily gap
+      if (!inRth(days[k].date, days[k].mins)) continue;   // pre- and post-market don't fill a daily gap
       if (g.up ? bars[k].l <= g.lo : bars[k].h >= g.hi) { to = k; break; }
     }
     out.push({ from, to: to < 0 ? bars.length - 1 : to, hi: g.hi, lo: g.lo, up: g.up, open: to < 0 });

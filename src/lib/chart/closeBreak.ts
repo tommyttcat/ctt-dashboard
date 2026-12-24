@@ -8,6 +8,8 @@
  * The 3:55 minute's open is the last price seen in the 15 s before 3:55:00; its close the first price in the 15 s after
  * 3:56:00. A price outside those windows is not that minute, so nothing is said. */
 
+import { rthClose } from '../marketCalendar';
+
 export const CLOSE_BREAK = { syms: ['SOXL', 'SOXS'] as const, minPct: 0.5, openAt: 955 * 60, closeAt: 956 * 60, slack: 15, until: 959 * 60 };
 
 export interface CloseBreakNote { s: string; pct: number; from: number; to: number; at: number }
@@ -57,7 +59,8 @@ export function closeBreakMarks(m1: { t: number; o: number; c: number }[], minPc
     d.set(m, b);
   }
   const out: CloseBreakMark[] = [];
-  for (const d of days.values()) {
+  for (const [day, d] of days) {
+    if (rthClose(day) < 960) continue;   // a half day closes at 1 pm: 3:55 is after hours
     const b = d.get(955);
     if (!b || !(b.o > 0)) continue;
     const pct = (b.c / b.o - 1) * 100;

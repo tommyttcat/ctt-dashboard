@@ -10,22 +10,23 @@
  * at 9:15 / 9:20 instead of 9:30 — hence resampling here for both feeds.
  */
 
+import { rthClose } from '../marketCalendar';
 import { etClock, type Bar } from './indicators';
 
 const OPEN = 570, CLOSE = 960, PRE = 240;   // 9:30, 16:00, 4:00 ET in minutes
 
 /** The bucket start (ET minutes) holding minute-of-day `m` for an `n`-minute bar. */
-export function bucketStart(m: number, n: number): number {
+export function bucketStart(m: number, n: number, close = CLOSE): number {
   if (m < OPEN) return Math.max(PRE, OPEN - Math.ceil((OPEN - m) / n) * n);
-  if (m < CLOSE) return OPEN + Math.floor((m - OPEN) / n) * n;
-  return CLOSE + Math.floor((m - CLOSE) / n) * n;
+  if (m < close) return OPEN + Math.floor((m - OPEN) / n) * n;
+  return close + Math.floor((m - close) / n) * n;
 }
 
 /** ET minute the bar holding minute `m` ends: session-anchored, cut at 9:30 and 4:00 like the bars themselves. */
-export function bucketEnd(m: number, n: number): number {
+export function bucketEnd(m: number, n: number, close = CLOSE): number {
   if (m < OPEN) return OPEN - (Math.ceil((OPEN - m) / n) - 1) * n;
-  if (m < CLOSE) return Math.min(CLOSE, OPEN + (Math.floor((m - OPEN) / n) + 1) * n);
-  return CLOSE + (Math.floor((m - CLOSE) / n) + 1) * n;
+  if (m < close) return Math.min(close, OPEN + (Math.floor((m - OPEN) / n) + 1) * n);
+  return close + (Math.floor((m - close) / n) + 1) * n;
 }
 
 /** Seconds left in the forming candle (countdown on the price axis), or null when none is forming: `n` = minutes, 0 = daily.
@@ -36,7 +37,7 @@ export function secondsLeft(now: number, n: number, o: { crypto: boolean; ext: b
   if (!o.trading || mins < PRE || mins >= 1200) return null;
   const rth = mins >= OPEN && mins < close;
   if (!rth && (!n || !o.ext)) return null;
-  return (n ? (rth ? Math.min(close, bucketEnd(mins, n)) : bucketEnd(mins, n)) - mins : close - mins) * 60 - sec;
+  return (n ? bucketEnd(mins, n, close) - mins : close - mins) * 60 - sec;
 }
 export const clockText = (s: number) => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60, p = (v: number) => String(v).padStart(2, '0'); return h ? `${h}:${p(m)}:${p(x)}` : `${p(m)}:${p(x)}`; };
 
@@ -46,7 +47,7 @@ export function resampleIntraday(bars: Bar[], n: number): Bar[] {
   let key = '';
   for (const b of bars) {
     const { date, mins } = etClock(b.t);
-    const start = bucketStart(mins, n);
+    const start = bucketStart(mins, n, rthClose(date));
     const k = `${date}|${start}`;
     const last = out[out.length - 1];
     if (last && k === key) {

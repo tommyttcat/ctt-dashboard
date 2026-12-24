@@ -76,6 +76,7 @@
  *     can fire SQZ! / GO! / STP! around bar 29, as on TradingView.
  */
 
+import { inRth, rthClose } from '../marketCalendar';
 import { atr, trueRange, etClock, rmvSeries, type Bar, type Num } from './indicators';
 import {
   type S, isNa, nz, toS, toNum, get, smaS, emaS, sumS, highestS, lowestS, stdevS, linregS, rocS,
@@ -304,7 +305,7 @@ export function vpci(input: VpciInput): VpciResult {
   const anchor = extended ? 240 : 570;
 
   const isPre = mins.map(m => intraday && m >= 240 && m < 569);
-  const isRTH = mins.map(m => intraday && m >= 570 && m < 960);
+  const isRTH = clock.map(k => intraday && inRth(k.date, k.mins));
   const newDay = bars.map((_, i) => !intraday || i === 0 || dKeyC[i] !== dKeyC[i - 1]);
   const mjo = bars.map((_, i) => isRTH[i] && !(i > 0 && isRTH[i - 1]));
   const firstRegular = bars.map((_, i) => isRTH[i] && (i === 0 || newDay[i] || !isRTH[i - 1]));
@@ -711,7 +712,7 @@ export function vpci(input: VpciInput): VpciResult {
     const bullCLV = clv >= o.minCLV, bearCLV = 1 - clv >= o.minCLV;
     const barRVOL = sma20 > 0 ? v / sma20 : 1.0;
     const barVolConfirm = !o.useVolConfirm || barRVOL >= 1.0;
-    const isAuction = o.useTimeFilter && isRTH[i] && ((msOpen[i] >= 0 && msOpen[i] < 15) || (960 - mins[i] >= 0 && 960 - mins[i] < 15));
+    const isAuction = o.useTimeFilter && isRTH[i] && ((msOpen[i] >= 0 && msOpen[i] < 15) || (rthClose(clock[i].date) - mins[i] >= 0 && rthClose(clock[i].date) - mins[i] < 15));
     const baseQuality = barConfirmed && barVolConfirm && dvol;
     const bullQuality = baseQuality && bullCLV, bearQuality = baseQuality && bearCLV;
     const sBull = strongBull[i], sBear = strongBear[i];

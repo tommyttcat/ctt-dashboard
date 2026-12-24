@@ -7,6 +7,7 @@
  * 1-second bars of SOXL SOXS QQQ NVDA TSLA, buys and sells told apart by the tick rule (not Webull's own sides): against the 10-minute share
  * alone, SOXS went from 60 changes a day to 32, words gone within 5 minutes from 64% to 28% (SOXL 53 to 31, 68% to 25%). It says who IS pushing: over the next 10
  * minutes price went the word's way 48-50% of the time, no better than a coin flip, in every version tried (SOXL + SOXS read together too). Pure. */
+import { inRth } from '../marketCalendar';
 import { etClock, type Bar } from './indicators';
 
 export interface FlowDay { date: string; in: number; out: number; bigIn: number; bigOut: number }
@@ -47,7 +48,7 @@ export function priceRead(bars: Bar[], tfMin: number): PriceRead | null {
   let pv = 0, vol = 0, last: Bar | null = null, ref: number | null = null, ref4: number | null = null, day = '';
   for (let i = bars.length - 1; i >= 0; i--) {
     const b = bars[i], k = etClock(b.t);
-    if (k.mins < 570 || k.mins >= 960) { if (last && k.date !== day) break; continue; }
+    if (!inRth(k.date, k.mins)) { if (last && k.date !== day) break; continue; }
     if (!last) { last = b; day = k.date; } else if (k.date !== day) break;
     if (ref4 == null && last.t - b.t >= 4 * 60_000) ref4 = b.c;
     if (ref == null && last.t - b.t >= 10 * 60_000) ref = b.c;

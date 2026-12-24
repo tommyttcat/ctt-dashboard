@@ -4,6 +4,7 @@
  * It never moves away from the price, never sits on a round price (smartStop dodgeRound), and only in regular hours, when stops
  * work. The stop is always a real order at the broker: if this page closes, it stays where it was. decide() is pure. */
 
+import { rthClose } from '../marketCalendar';
 import { atr as atrOf, etClock, type Bar } from './indicators';
 import { bucketEnd, bucketStart } from './resample';
 import { candleStops, type StopSide } from './smartStop';
@@ -13,11 +14,11 @@ export interface Trail { s: string; tf: string; min: number; side: StopSide; env
 export interface TrailOrder { id: string; symbol: string; side: string; qty: number | null; filled: number | null; type: string; stop: number | null; status: string }
 
 /** The candle now forming, as a key: a new key means one has just closed. */
-export const candleKey = (now: number, min: number) => { const { date, mins } = etClock(now); return `${date}|${bucketStart(mins, min)}`; };
+export const candleKey = (now: number, min: number) => { const { date, mins } = etClock(now); return `${date}|${bucketStart(mins, min, rthClose(date))}`; };
 
 /** Finished candles only, by the clock: the feed may or may not have opened the new one yet. */
 export function finishedBars(bars: Bar[], now: number, min: number): Bar[] {
-  return bars.filter(b => { const { mins } = etClock(b.t); return now >= b.t + (bucketEnd(mins, min) - mins) * 60_000; });
+  return bars.filter(b => { const { date, mins } = etClock(b.t); return now >= b.t + (bucketEnd(mins, min, rthClose(date)) - mins) * 60_000; });
 }
 
 export type TrailMove = { do: 'move'; id: string; stop: number } | { do: 'place'; stop: number } | { do: 'none'; why: string } | { do: 'off'; why: string };

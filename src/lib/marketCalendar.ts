@@ -259,6 +259,16 @@ export function closeMinutes(date?: string | Date): { close: number; postEnd: nu
   return getMarketDay(date).status === 'early-close' ? { close: 780, postEnd: 1020 } : { close: 960, postEnd: 1200 };
 }
 
+const closeOf = new Map<string, number>();
+/** The regular close of an ET date in ET minutes (960, or 780 on a half day); remembered, as charts ask once per bar. */
+export function rthClose(date: string): number {
+  let c = closeOf.get(date);
+  if (c == null) { c = closeMinutes(date).close; closeOf.set(date, c); }
+  return c;
+}
+/** A bar or trade at `mins` on `date` is inside regular hours. */
+export const inRth = (date: string, mins: number): boolean => mins >= 570 && mins < rthClose(date);
+
 /** True when a session happens on this ET date (early closes included). */
 export function isTradingDay(date?: string | Date): boolean {
   return getMarketDay(date).isTradingDay;
