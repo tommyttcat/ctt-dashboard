@@ -19,7 +19,7 @@ import { FlagIcon, FlagMenu, useFavorites } from '@/components/chart/favorites';
 import Watchlists, { CardsHarvester } from '@/components/chart/Watchlists';
 import BreadthPane from '@/components/chart/BreadthPane';
 import dynamic from 'next/dynamic';
-import { ActiveChartProvider, ChartPickCtx } from '@/components/TickerChartHover';
+import { ActiveChartProvider, ChartPickCtx, PlanPickCtx } from '@/components/TickerChartHover';
 import { WatchlistProvider } from '@/components/WatchlistContext';
 import { usePadSquawk } from '@/components/chart/SquawkControls';
 import TradePanel, { rthNow } from '@/components/chart/TradePanel';
@@ -162,6 +162,7 @@ export default function PhoneApp() {
     if (!SYM.test(v)) { setFlash(`${v} is not a ticker`); return; }
     setSymRaw(v); save('ctt_phone_sym', v); setTab('chart');
   }, [setTab]);
+  const planSym = useCallback((s: string) => { setPlanFor({ s, n: Date.now() }); setNewsView('desk'); setTab('news'); }, [setTab]);
   const land = useSyncExternalStore(subLand, getLand, () => false);
   const full = land && tab === 'chart';   // phone on its side: the chart fills the screen
 
@@ -582,7 +583,7 @@ export default function PhoneApp() {
                 onResetStudies={mine[sym.toUpperCase()] ? resetPhoneStudies : undefined}
                 chartType="candles" scaleMode="normal" autoScale ext magnet={false} drawHidden={false} tool={drawTool} setTool={setDrawTool} drawEdit={drawOn}
                 pal={pal} light={theme === 'light'} fixture={fixture} alerts={alerts} addAlert={addAlertFor} delAlert={delAlert} brief={null}
-                compares={NONE} setCompares={noop} bus={bus} syncCross={false} moveOrder={moveOrder} onPlan={s => { setPlanFor({ s, n: Date.now() }); setNewsView('desk'); setTab('news'); }} />
+                compares={NONE} setCompares={noop} bus={bus} syncCross={false} moveOrder={moveOrder} onPlan={planSym} />
             </div>
             {!full && (
               <div className={`shrink-0 max-h-[46%] ${scroll} border-t border-[var(--line)]`}>
@@ -626,7 +627,7 @@ export default function PhoneApp() {
             )}
             {tab === 'news' && (newsView === 'desk' ? <div className="p-3"><DeskPage onPick={go} planFor={planFor} fixture={fixture} /></div> : fixture
               ? <p className="p-8 text-center text-[var(--muted)]">News (live data only — not in sample mode).</p>
-              : <div className="p-3"><ChartPickCtx.Provider value={go}><WatchlistProvider><ActiveChartProvider><NewsFeed embedded compact /></ActiveChartProvider></WatchlistProvider></ChartPickCtx.Provider></div>)}
+              : <div className="p-3"><PlanPickCtx.Provider value={planSym}><ChartPickCtx.Provider value={go}><WatchlistProvider><ActiveChartProvider><NewsFeed embedded compact /></ActiveChartProvider></WatchlistProvider></ChartPickCtx.Provider></PlanPickCtx.Provider></div>)}
           </div>
 
           {/* ---- Trades ---- */}

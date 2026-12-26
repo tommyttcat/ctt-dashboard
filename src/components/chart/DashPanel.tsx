@@ -5,7 +5,7 @@
 
 import React from 'react';
 import dynamic from 'next/dynamic';
-import { ActiveChartProvider, ChartPickCtx } from '@/components/TickerChartHover';
+import { ActiveChartProvider, ChartPickCtx, PlanPickCtx } from '@/components/TickerChartHover';
 import { WatchlistProvider } from '@/components/WatchlistContext';
 import type { PlanSeed } from './PlanTrade';
 
@@ -15,12 +15,12 @@ const DeskPage = dynamic(() => import('./DeskPage'), { ssr: false });   // the T
 const NewsFeed = dynamic(() => import('@/components/NewsPage'), { ssr: false });
 
 /* No chart hover pop-ups here (owner, 1 Dec 2026): a ticker is a link to the chart instead. */
-export default function DashPanel({ page, fixture, planFor, onPick }: { page: 'news' | 'desk'; fixture: boolean; planFor: PlanSeed | null; onPick: (sym: string) => void }) {
+export default function DashPanel({ page, fixture, planFor, onPick, onPlan }: { page: 'news' | 'desk'; fixture: boolean; planFor: PlanSeed | null; onPick: (sym: string) => void; onPlan: (sym: string) => void }) {
   return (
     <div className="absolute inset-0 z-[35] overflow-auto bg-[var(--bg)] p-4">   {/* above the charts' VPCI tables (z-20) */}
       <div className="max-w-[1500px] mx-auto">
         {/* Sample mode makes no network calls (local dev reads production KV): a stand-in only. */}
-        {fixture && page === 'desk' ? <DeskPage onPick={onPick} planFor={planFor} fixture /> : fixture ? <p className="p-8 text-center text-[var(--muted)]">News (live data only — not in sample mode).</p> : page === 'desk' ? <DeskPage onPick={onPick} planFor={planFor} /> : <ChartPickCtx.Provider value={onPick}><WatchlistProvider><ActiveChartProvider><NewsFeed embedded /></ActiveChartProvider></WatchlistProvider></ChartPickCtx.Provider>}
+        {fixture && page === 'desk' ? <DeskPage onPick={onPick} planFor={planFor} fixture /> : fixture ? <p className="p-8 text-center text-[var(--muted)]">News (live data only — not in sample mode).</p> : page === 'desk' ? <DeskPage onPick={onPick} planFor={planFor} /> : <PlanPickCtx.Provider value={onPlan}><ChartPickCtx.Provider value={onPick}><WatchlistProvider><ActiveChartProvider><NewsFeed embedded /></ActiveChartProvider></WatchlistProvider></ChartPickCtx.Provider></PlanPickCtx.Provider>}
       </div>
     </div>
   );

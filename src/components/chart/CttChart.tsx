@@ -497,12 +497,20 @@ export default function CttChart() {
   // ⇧↑ next chart tab (1 → 2 → 3), ⇧↓ previous (owner, 1 Dec 2026); refs so the key handler sees the latest.
   const tabNav = useRef<(dir: 1 | -1) => void>(() => {});
   tabNav.current = (dir: 1 | -1) => {
-    // News, Desk, then Chart 1, 2, 3 … in order.
-    const seq = ['news', 'desk', ...tabs.map(t => t.id)];
+    // Chart 1, 2, 3 …, then News and the Desk: the order on screen.
+    const seq = [...tabs.map(t => t.id), 'news', 'desk'];
     const i = seq.indexOf(dash || tabId);
     const next = seq[(i + dir + seq.length) % seq.length];
     if (next === 'news' || next === 'desk') setDash(next); else switchTab(next);
   };
+  /* Short of room the chart tabs scroll: bring the picked one into view. */
+  const tabsRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = tabsRow.current, el = row?.querySelector<HTMLElement>(`[data-tab="${tabId}"]`);
+    if (!row || !el) return;
+    const l = el.offsetLeft, r = l + el.offsetWidth;
+    if (l < row.scrollLeft) row.scrollLeft = l; else if (r > row.scrollLeft + row.clientWidth) row.scrollLeft = r - row.clientWidth;
+  }, [tabId, tabs.length]);
   const addTab = () => {
     const id = rid(), pid = rid();
     const fresh: Workspace = { grid: '1', panes: [{ id: pid, sym: activePane.sym, tf: activePane.tf, ...ownOf(activePane) }], active: pid, linkSym: false, linkTf: false, syncCross: false };
@@ -1452,14 +1460,10 @@ export default function CttChart() {
         {/* Chart tabs */}
         {/* In the bar between the charts the whole row sits centred (owner, 9 Dec 2026), so the tabs take only their own width there. */}
         <div className={`${barUp ? 'flex-1 basis-[230px]' : 'shrink basis-auto'} flex items-center gap-1 min-w-0 overflow-hidden ml-1 pl-2 border-l border-[var(--line)]`}>
-          {([['news', 'News', 'Today’s news', 'w-[84px]'], ['desk', 'Trading Desk', 'Top names today, with the case for and against each', 'w-[122px]']] as const).map(([k, name, tip, w]) => (
-            <button key={k} onClick={() => setDash(k)} title={tip}
-              className={`${w} shrink-0 outline-none flex items-center gap-1.5 pl-3 h-8 rounded-lg text-[12px] font-medium transition-colors ${dash === k ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
-              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dash === k ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />{name}
-            </button>
-          ))}
+          {/* Charts first, News and the Trading Desk at the right (owner, 26 Dec 2026). Short of room, the charts scroll and those two stay. */}
+          <div ref={tabsRow} className="relative flex min-w-[108px] items-center gap-1 overflow-x-auto [scrollbar-width:none]">
           {tabs.map(t => (
-            <div key={t.id} onDoubleClick={() => renameTab(t.id)} title="Double-click to rename"
+            <div key={t.id} data-tab={t.id} onDoubleClick={() => renameTab(t.id)} title="Double-click to rename"
               className={`group min-w-[108px] max-w-[220px] shrink-0 flex items-center h-8 rounded-lg text-[12px] font-medium transition-colors ${t.id === tabId && !dash ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
               {/* At least 108 px, wider to fit the name beside its account badge (owner, 15 Dec 2026: "T." next to TS+WB), at most 220;
                   the dot's space and the close button's are always kept, so a tab doesn't change size when picked. */}
@@ -1473,7 +1477,14 @@ export default function CttChart() {
                 className="w-5 h-5 mr-1 shrink-0 grid place-items-center rounded-md text-[var(--faint)] opacity-0 enabled:group-hover:opacity-100 hover:text-[var(--down)] hover:bg-[var(--panel)]">×</button>
             </div>
           ))}
+          </div>
           <button onClick={addTab} title="New chart tab" aria-label="New chart tab" className="w-8 h-8 shrink-0 grid place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)] text-[16px] leading-none">+</button>
+          {([['news', 'News', 'Today’s news', 'w-[84px]'], ['desk', 'Trading Desk', 'Top names today, with the case for and against each', 'w-[122px]']] as const).map(([k, name, tip, w]) => (
+            <button key={k} onClick={() => setDash(k)} title={tip}
+              className={`${w} shrink-0 outline-none flex items-center gap-1.5 pl-3 h-8 rounded-lg text-[12px] font-medium transition-colors ${dash === k ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dash === k ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />{name}
+            </button>
+          ))}
         </div>
     </>
   );
@@ -1580,7 +1591,7 @@ export default function CttChart() {
         )}
 
         <main className="relative flex-1 min-w-0 min-h-[60vh] md:min-h-0 flex md:order-2">
-          {dash && !barBetween && <DashPanel page={dash} fixture={fixture} planFor={planFor} onPick={t => { setDash(false); go(t); }} />}
+          {dash && !barBetween && <DashPanel page={dash} fixture={fixture} planFor={planFor} onPlan={planSym} onPick={t => { setDash(false); go(t); }} />}
           {(tfType || flash || qtyType != null) && (
             <div className="pointer-events-none absolute left-1/2 top-[28%] -translate-x-1/2 z-40 rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-4 py-2.5 text-[13px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
               {qtyType != null ? <span className="block whitespace-nowrap tabular-nums">{activePane.sym} {activePane.tf} · {qtyFor === 'wb' ? 'Webull' : 'TradeStation'} hotkey shares <b className="text-[var(--accent)]">{qtyType ? Number(qtyType).toLocaleString() : <span className="text-[var(--faint)] font-normal">{Number(getQty(activePane.sym, qtyFor)) || 0}</span>}</b>
@@ -1639,7 +1650,7 @@ export default function CttChart() {
                   <div className="mx-auto mt-[3px] h-px w-full bg-transparent group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
                 </div>
               )}
-              {dash && barBetween && <div className="absolute inset-0" style={{ gridColumn: '1 / -1', gridRow: '3 / 4' }}><DashPanel page={dash} fixture={fixture} planFor={planFor} onPick={t => { setDash(false); go(t); }} /></div>}
+              {dash && barBetween && <div className="absolute inset-0" style={{ gridColumn: '1 / -1', gridRow: '3 / 4' }}><DashPanel page={dash} fixture={fixture} planFor={planFor} onPlan={planSym} onPick={t => { setDash(false); go(t); }} /></div>}
               {shown.map((p, i) => (
                 <React.Fragment key={p.id}>
                 {barBetween && i === topN(grid) && barRow}

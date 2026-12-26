@@ -6,7 +6,7 @@
    viewer shares one cache entry. No cache-buster. */
 import React from 'react';
 import InfoDot from './InfoDot';
-import TickerChartHover, { WatchlistBtn } from './TickerChartHover';
+import TickerChartHover, { PlatBtn, WatchlistBtn } from './TickerChartHover';
 import type { CatalystItem, CatalystsPayload, Grade } from '@/lib/catalysts';
 import type { LiveQuotesPayload } from '@/app/api/live-quotes/route';
 import { poll, pollMs } from '@/lib/poll';
@@ -56,7 +56,7 @@ const SIZES = {
   sm: { idx: 'text-[10px]', chip: 'text-[8px] px-1 py-[1px] min-w-[28px] text-center', name: 'text-[10px]', grade: 'text-[8px] px-1 py-[1px]', sum: 'text-[12px]', pill: 'inline-flex items-center rounded-full border px-1.5 py-[1px] text-[8px] font-bold tracking-[0.06em] uppercase leading-[1.3] whitespace-nowrap', time: 'text-[10px]', chg: 'text-[12px]', meta: 'text-[10px]', pad: 'px-3 md:px-4 py-2', col: 'w-[76px] md:w-[110px]' },
 } as const;
 
-function Row({ r, i, runAt, lq, size = 'md', showNew = true }: { r: CatalystItem; i: number; runAt: string; lq: LQ; size?: keyof typeof SIZES; showNew?: boolean }) {
+export function Row({ r, i, runAt, lq, size = 'md', showNew = true }: { r: CatalystItem; i: number; runAt: string; lq: LQ; size?: keyof typeof SIZES; showNew?: boolean }) {
   const z = SIZES[size];
   /* sm (Briefing): two lines a row — no per-row time (the header has it), volume and cap on one line. */
   const sm = size === 'sm';
@@ -75,6 +75,7 @@ function Row({ r, i, runAt, lq, size = 'md', showNew = true }: { r: CatalystItem
         </div>
         {/* Sector, not the company name (owner, 22 Dec 2026); the name is its hover. */}
         <div className={`${z.name} leading-snug text-slate-500 mt-1`} title={r.name || undefined}>{r.sector || '—'}</div>
+        <PlatBtn symbol={r.ticker} />
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-start gap-2">

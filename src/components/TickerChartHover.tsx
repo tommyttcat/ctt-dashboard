@@ -465,6 +465,17 @@ interface TickerChartHoverProps {
    provides this callback and every TickerChartHover under it calls it on click / tap instead. */
 export const ChartPickCtx = React.createContext<((symbol: string) => void) | null>(null);
 
+/* PLAT on TapeDeck's News list (owner, 26 Dec 2026): opens Plan a Trade on that ticker. Nothing is drawn outside TapeDeck. */
+export const PlanPickCtx = React.createContext<((symbol: string) => void) | null>(null);
+export function PlatBtn({ symbol }: { symbol: string }) {
+  const plan = React.useContext(PlanPickCtx);
+  if (!plan) return null;
+  return (
+    <button type="button" onClick={(e) => { e.stopPropagation(); plan(symbol); }} title={`Plan a Trade: day and swing plans for ${symbol}`} aria-label={`Plan a Trade for ${symbol}`}
+      className="mt-2 h-7 rounded-md border border-[var(--line2)] bg-[var(--panel)] px-2.5 text-[11px] font-semibold text-[var(--text)] hover:bg-[var(--raise)]">PLAT</button>
+  );
+}
+
 export default function TickerChartHover(props: TickerChartHoverProps) {
   const pick = React.useContext(ChartPickCtx);
   if (pick) {
