@@ -5,9 +5,9 @@
 //
 // Cost (26 Dec 2026, measured): FMP's 5-minute history returns 6 sessions a call (60 KB), so 13 calls, plus a quote, two
 // years of daily bars (148 KB) and 20 headlines (15 KB): about 860 KB of the 150 GB a month, per press of the button.
-// KV: one mget of 11 keys, no writes. No Webull, no timer. Browser-cached 1 minute. Admin-only: flat in subscribers.
+// KV: one mget of 11 keys, and one small write after the answer is sent (the verdict log, lib/platLog). No Webull, no timer. Browser-cached 1 minute. Admin-only: flat in subscribers.
 
-import { NextResponse, type NextRequest } from 'next/server';
+import { NextResponse, after, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import { kv } from '@vercel/kv';
 import { verifySession, SESSION_COOKIE } from '@/lib/auth';
@@ -24,6 +24,7 @@ import { HOLD, consolidation, swingPlan, volumeVsUsual, type DBar } from '@/lib/
 import { etDateString, isTradingDay, nextTradingDay, rthClose, sessionsBetween } from '@/lib/marketCalendar';
 import { FULL_DAY, MIN_DAYS, fullSessions, replay } from '@/lib/timeMachine';
 import { suggest } from '@/lib/tradePlan';
+import { PLAT_LOG_KEY, recKey, type PlatRec } from '@/lib/platLog';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -120,9 +121,16 @@ export async function GET(req: NextRequest) {
   const sw = swingPlan(bars, q.price);
   let until = day; for (let i = 1; i < HOLD; i++) until = nextTradingDay(until);
 
+  /* The verdict log: the first press per ticker per day. Production only: local dev is wired to the live store. */
+  const dv = plan && r ? readDay(plan, facts) : null, sv = sw ? readSwing(sw, facts) : null;
+  const rec: PlatRec = { s, at: Date.now(), live: open, bar: startBar, end: endBar,
+    ...(open && plan && r && dv ? { day: { c: dv.call, long: plan.long, e: plan.entry, st: plan.stop, tg: plan.target, on: day, until: day, pT: r.target, pS: r.stop } } : {}),
+    ...(sw && sv ? { swing: { c: sv.call, long: true, e: sw.entry, st: sw.stop, tg: sw.target, on: day, until, pT: sw.odds.target, pS: sw.odds.stop } } : {}) };
+  if ((rec.day || rec.swing) && process.env.VERCEL_ENV === 'production') after(() => kv.hsetnx(PLAT_LOG_KEY, recKey(day, s, open), rec).then(() => {}, () => {}));
+
   return NextResponse.json({
     s, name: q.name ?? '', basis, live: open, facts, price: q.price, chg: q.changePercentage ?? null,
-    day: plan && r ? { ...readDay(plan, facts), plan, r, on: day, from: clock(startBar), close: clock(endBar), minute: open ? min : null, closeMin: rthClose(day) } : null, dayWhy,
-    swing: sw ? { ...readSwing(sw, facts), plan: sw, until } : null, swingWhy: sw ? '' : 'Needs about a year of daily prices for a swing plan.',
+    day: plan && r && dv ? { ...dv, plan, r, on: day, from: clock(startBar), close: clock(endBar), minute: open ? min : null, closeMin: rthClose(day) } : null, dayWhy,
+    swing: sw && sv ? { ...sv, plan: sw, until } : null, swingWhy: sw ? '' : 'Needs about a year of daily prices for a swing plan.',
   }, { headers: { 'Cache-Control': 'private, max-age=60' } });
 }

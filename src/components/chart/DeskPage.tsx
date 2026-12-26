@@ -7,6 +7,7 @@ import React, { useEffect, useState } from 'react';
 import { sampleDesk, type Desk, type DeskIdea } from '@/lib/desk';
 import { poll } from '@/lib/poll';
 import PlanTrade, { type PlanSeed } from './PlanTrade';
+import PlatRecord from './PlatRecord';
 
 type Data = Desk & { earningsChecked?: boolean };
 const money = (n: number) => `$${n.toFixed(2)}`;
@@ -89,6 +90,7 @@ export default function DeskPage({ onPick, fixture = false, planFor = null }: { 
         {failed && <span className="text-[12px] text-[var(--warn)]">Last refresh failed</span>}
       </header>
       <PlanTrade seed={seed} fixture={fixture} onPick={onPick} />
+      <PlatRecord fixture={fixture} />
       {!d ? <p className="p-8 text-center text-[13px] text-[var(--muted)]">{failed ? 'The desk could not load. Open the tab again to retry.' : 'Loading the desk…'}</p> : <>
       <section className="mt-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4">
         <p className="text-[14px] leading-[1.5] text-[var(--text)]"><b className={`font-semibold ${STANCE[d.market.stance]}`}>{d.market.stance}.</b> {d.market.line}</p>
