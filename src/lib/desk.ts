@@ -7,18 +7,20 @@
  * SPY (9 Oct 2026) and came down, so the page says what it is and gives no buy price.
  */
 
-import { daysToEarnings } from './scans/checklist';
+import { daysToEarnings, paceOf } from './scans/checklist';
 import type { CatalystsPayload } from './catalysts';
 import type { ActiveRow } from './scans/runners';
 
 type Row = Record<string, unknown>;
 export type Side = 'day' | 'swing';
 export interface DeskScan { src: string; label: string; rows: Row[]; tierOf: (r: Row) => 'green' | 'yellow' | 'red' | null }
+/** The card's numbers (owner, 26 Dec 2026: "VOL, $VOL, RVOL etc"), from the scan rows; null = no scan carries it. */
+export interface DeskStats { vol: number | null; dvol: number | null; rvol: number | null; pctVol: number | null; rs: number | null; adr: number | null; stage: string; float: number | null }
 export interface DeskIdea {
   t: string; name: string; sector: string; side: Side; price: number | null; chg: number | null;
   why: string; whyUrl: string | null; pros: string[]; cons: string[];
   breaks: { at: number; what: string } | null; overhead: { at: number; what: string } | null;
-  scans: string[]; score: number;
+  scans: string[]; score: number; stats: DeskStats;
 }
 export interface DeskPass { t: string; chg: number | null; reason: string }
 export interface DeskMarket { stance: 'Risk on' | 'Selective' | 'Defensive' | 'Unknown'; line: string; facts: string[] }
@@ -48,6 +50,20 @@ export function deskMarket(ex: { qqq?: number; sma200?: number; breadth?: number
     : stance === 'Selective' ? 'The market is mixed. Fewer names, and only the clearest ones.'
     : 'The market is working against longs. Smaller size, quicker exits, and passing is fine.';
   return { stance, line, facts };
+}
+
+/** RVOL is against usual for the time of day the scans ran; pctVol is today's shares as a percent of a usual full day. */
+export function deskStats(r: Row, asOf: number | null): DeskStats {
+  const vol = num(r.vol), price = num(r.price), avg = num(r.avgVol), raw = vol != null && avg ? vol / avg : num(r.rvol);
+  let min = 960;
+  if (asOf) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(asOf)).map(x => [x.type, x.value]));
+    min = (+p.hour % 24) * 60 + +p.minute;
+  }
+  return {
+    vol, dvol: num(r.dVol) ?? num(r.dvol) ?? (vol != null && price != null ? vol * price : null), rvol: num(r.rvolPace) ?? paceOf(raw, min), pctVol: raw != null ? Math.round(raw * 100) : null,
+    rs: num(r.rsRating) ?? num(r.rs), adr: num(r.adrPct) ?? num(r.atrPct), stage: text(r.stage).replace(/^Stage\s*/i, ''), float: num(r.float),
+  };
 }
 
 export function buildDesk({ scans, catalysts, exposure, asOf, today }: {
@@ -145,7 +161,7 @@ export function buildDesk({ scans, catalysts, exposure, asOf, today }: {
     ideas.push({
       t, name: cleanName(read?.name || text(r.name)), sector: read?.sector || text(r.sector), side, price, chg,
       why: story || (side === 'swing' ? `${text(r.setupName) === 'EMA PB' ? 'A pullback to its short-term averages' : 'A pause'} in a leading trend, with no fresh news.` : `Up on volume (${chg != null ? pct(chg) : 'today'}), with no clear story.`),
-      whyUrl: story && /^https:\/\//.test(url) ? url : null, pros, cons, breaks, overhead, scans: hits.map(h => h.label), score: Math.round(score * 10) / 10,
+      whyUrl: story && /^https:\/\//.test(url) ? url : null, pros, cons, breaks, overhead, scans: hits.map(h => h.label), score: Math.round(score * 10) / 10, stats: deskStats(r, asOf),
     });
   }
   const top = (s: Side) => ideas.filter(i => i.side === s).sort((a, b) => b.score - a.score || a.t.localeCompare(b.t)).slice(0, 4);
@@ -155,7 +171,7 @@ export function buildDesk({ scans, catalysts, exposure, asOf, today }: {
 
 /** Made-up names for sample mode (?fixture=1), run through the real rules. */
 export function sampleDesk(now: number): Desk {
-  const base = { price: 100, changePct: 6.2, rsRating: 90, ema21: 95, ema50: 90, ema21Rising: true, distToEma21: 5, adrPct: 5, dayHigh: 101, dayLow: 94, rvolPace: 2.5, avgDollarVol: 2e8, stage: 'Stage 2A', pctOffHigh: -4, volDry: 0.6, priorSwingHigh: 108 };
+  const base = { price: 100, changePct: 6.2, rsRating: 90, ema21: 95, ema50: 90, ema21Rising: true, distToEma21: 5, adrPct: 5, vol: 24e6, avgVol: 11e6, float: 178e6, dayHigh: 101, dayLow: 94, rvolPace: 2.5, avgDollarVol: 2e8, stage: 'Stage 2A', pctOffHigh: -4, volDry: 0.6, priorSwingHigh: 108 };
   const green = () => 'green' as const;
   const volume: Desk['volume'] = { at: now, all: true, rows: [['SOXS', 37, -3.9, 212e6, 1.6, 148], ['SOXL', 38.83, 4.1, 141e6, 1.3, 122], ['NVDA', 140.81, 5.2, 96e6, 2.1, 190], ['AAAA', 100, 6.2, 18e6, null, null]].map(([t, price, pct, vol, rvol, pctVol]) => ({ t, price, pct, vol, rvol, pctVol }) as ActiveRow) };
   return { volume, ...buildDesk({ asOf: now, catalysts: null, exposure: { qqq: 99, sma200: 100, breadth: 41 }, scans: [

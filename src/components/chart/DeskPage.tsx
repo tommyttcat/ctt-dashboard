@@ -9,6 +9,8 @@ import { loadDesk, useDesk, useDeskFeed, type DeskData as Data } from '@/lib/cha
 import PlanTrade, { type PlanSeed } from './PlanTrade';
 import PlatRecord from './PlatRecord';
 
+const shares = (v: number) => (v >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : `${Math.round(v / 1e3)}K`);
+const dollars = (v: number) => `$${shares(v)}`;
 const money = (n: number) => `$${n.toFixed(2)}`;
 const pct = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`;
 const tone = (n: number | null) => (n == null ? 'text-[var(--muted)]' : n >= 0 ? 'text-[var(--up)]' : 'text-[var(--down)]');
@@ -25,6 +27,25 @@ function Points({ title, items, mark, color }: { title: string; items: string[];
   );
 }
 
+const HOT = 'font-semibold text-[var(--up)]';
+/** The numbers under a card's name. A stat no scan carries is left off. */
+function Stats({ s }: { s: DeskIdea['stats'] | undefined }) {
+  if (!s) return null;   // a list saved before the numbers were added
+  const cells: [string, string | null, string, string?][] = [
+    ['VOL', s.vol != null ? shares(s.vol) : null, 'Shares traded'], ['$VOL', s.dvol != null ? dollars(s.dvol) : null, 'Dollars traded'],
+    ['RVOL', s.rvol != null ? `${s.rvol.toFixed(1)}x` : null, 'Against usual for this time of day', s.rvol != null && s.rvol >= 2 ? HOT : ''],
+    ['% VOL', s.pctVol != null ? `${s.pctVol.toLocaleString('en-US')}%` : null, 'Shares traded as a percent of a usual full day'],
+    ['RS', s.rs != null ? String(Math.round(s.rs)) : null, 'Relative strength, 1 to 99', s.rs != null && s.rs >= 80 ? HOT : ''],
+    ['ADR', s.adr != null ? `${s.adr.toFixed(1)}%` : null, 'How far it usually moves in a day'],
+    ['STG', s.stage || null, 'Stage: 2 is an uptrend, 4 a downtrend'], ['FLOAT', s.float != null ? shares(s.float) : null, 'Shares available to trade'],
+  ];
+  return (
+    <dl data-desk-stats className="mt-2 grid grid-cols-4 gap-x-3 gap-y-1.5 rounded-lg bg-[var(--raise)] px-3 py-2">
+      {cells.filter(c => c[1] != null).map(([k, v, tip, cls]) => <div key={k} title={tip} className="min-w-0"><dt className="text-[11px] text-[var(--muted)]">{k}</dt><dd className={`text-[13px] tabular-nums ${cls || 'text-[var(--text)]'}`}>{v}</dd></div>)}
+    </dl>
+  );
+}
+
 type Actions = { onPick: (s: string) => void; onPlan: (i: DeskIdea) => void };
 
 function Idea({ i, onPick, onPlan }: { i: DeskIdea } & Actions) {
@@ -36,6 +57,7 @@ function Idea({ i, onPick, onPlan }: { i: DeskIdea } & Actions) {
         <span className="text-[14px] tabular-nums text-[var(--text)]">{i.price != null ? money(i.price) : ''}</span>
         <span className={`text-[14px] tabular-nums ${tone(i.chg)}`}>{i.chg != null ? pct(i.chg) : ''}</span>
       </div>
+      <Stats s={i.stats} />
       <p className="mt-2 text-[14px] leading-[1.5] text-[var(--text)]">{i.why}{i.whyUrl && <> <a href={i.whyUrl} target="_blank" rel="noreferrer" className="text-[var(--accent)] hover:underline">Read it</a></>}</p>
       <div className="mt-3 grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))]">
         <Points title="Pros" items={i.pros} mark="+" color="text-[var(--up)]" />
@@ -63,7 +85,6 @@ function Group({ title, note, ideas, onPick, onPlan }: { title: string; note: st
   );
 }
 
-const shares = (v: number) => (v >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : `${Math.round(v / 1e3)}K`);
 /** Most shares traded today (owner, 26 Dec 2026: "show the highest volume, rvol, % vol"). */
 function Volume({ v, onPick }: { v: NonNullable<Data['volume']>; onPick: (s: string) => void }) {
   const at = new Date(v.at).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' });
@@ -72,13 +93,13 @@ function Volume({ v, onPick }: { v: NonNullable<Data['volume']>; onPick: (s: str
       <h3 className="text-[15px] font-semibold text-[var(--text)]">Highest volume</h3>
       <p className="mb-3 text-[12px] text-[var(--muted)]">Most shares traded, {v.all ? 'whole market, $3 and up' : 'from your scans only until the next market open'}. As of {at} ET.</p>
       <div className="rounded-xl border border-[var(--line)] bg-[var(--panel)] px-3 sm:px-4">
-        <table className="w-full text-[13px] tabular-nums">
-          <thead><tr className="text-[12px] text-[var(--muted)]">{([['Stock', ''], ['Price', ''], ['Chg', ''], ['Volume', 'Shares traded today'], ['RVOL', 'Against usual for this time of day'], ['% VOL', 'Today’s shares as a percent of a usual full day']] as const).map(([h, tip], i) => <th key={h} title={tip || undefined} className={`py-2 font-normal ${i ? 'text-right' : 'text-left'} ${h === 'Price' ? 'hidden sm:table-cell' : ''}`}>{h}</th>)}</tr></thead>
+        <table className="w-full text-[12px] tabular-nums sm:text-[13px]">
+          <thead><tr className="text-[12px] text-[var(--muted)]">{([['Stock', ''], ['Price', ''], ['Chg', ''], ['VOL', 'Shares traded today'], ['$VOL', 'Dollars traded today, at the last price'], ['RVOL', 'Against usual for this time of day'], ['% VOL', 'Today’s shares as a percent of a usual full day']] as const).map(([h, tip], i) => <th key={h} title={tip || undefined} className={`py-2 font-normal ${i ? 'text-right' : 'text-left'} ${h === 'Price' ? 'hidden sm:table-cell' : ''}`}>{h}</th>)}</tr></thead>
           <tbody>{v.rows.map(r => (
             <tr key={r.t} className="border-t border-[var(--line)] text-[var(--text)]">
               <td className="py-2"><button onClick={() => onPick(r.t)} title={`Open the ${r.t} chart`} className="font-semibold hover:text-[var(--accent)]">{r.t}</button></td>
-              <td className="hidden text-right sm:table-cell">{money(r.price)}</td><td className={`text-right ${tone(r.pct)}`}>{pct(r.pct)}</td><td className="text-right">{shares(r.vol)}</td>
-              <td className={`text-right ${r.rvol != null && r.rvol >= 2 ? 'font-semibold text-[var(--up)]' : ''}`}>{r.rvol != null ? `${r.rvol.toFixed(1)}x` : '—'}</td><td className="text-right">{r.pctVol != null ? `${r.pctVol.toLocaleString('en-US')}%` : '—'}</td>
+              <td className="hidden text-right sm:table-cell">{money(r.price)}</td><td className={`text-right ${tone(r.pct)}`}>{pct(r.pct)}</td><td className="text-right">{shares(r.vol)}</td><td className="text-right">{dollars(r.vol * r.price)}</td>
+              <td className={`text-right ${r.rvol != null && r.rvol >= 2 ? HOT : ''}`}>{r.rvol != null ? `${r.rvol.toFixed(1)}x` : '—'}</td><td className="text-right">{r.pctVol != null ? `${r.pctVol.toLocaleString('en-US')}%` : '—'}</td>
             </tr>))}</tbody>
         </table>
       </div>

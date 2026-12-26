@@ -1,7 +1,7 @@
 /* npx tsx scripts/desk.test.mts [live.json] — the Trading Desk's rules (lib/desk). */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildDesk, deskMarket, type DeskScan } from '../src/lib/desk';
+import { buildDesk, deskMarket, deskStats, type DeskScan } from '../src/lib/desk';
 import { checkedFor } from '../src/lib/scans/edge';
 import { setEarnings, setMarketUp } from '../src/lib/scans/checklist';
 
@@ -31,3 +31,12 @@ if (process.argv[2]) {
   const scans = (j.scans as [string, string, Record<string, unknown>[]][]).map(([src, label, rows]) => ({ src, label, rows, tierOf: (r: Record<string, unknown>) => checkedFor(src, r)?.tier ?? null }));
   console.log(JSON.stringify(buildDesk({ scans, catalysts: j.catalysts, exposure: j.exposure, asOf: j.asOf }), null, 1));
 }
+
+// the card's numbers: the scan's own pace wins; without one, volume is paced to 11:00 ET (30% of a day); % VOL is of a full day
+const at11 = Date.parse('2026-11-24T16:00:00Z');
+const st = deskStats({ price: 10, vol: 3e6, avgVol: 5e6, rsRating: 91, adrPct: 4, stage: 'Stage 2A', float: 2e7 }, at11);
+assert.deepEqual([st.vol, st.dvol, +(st.rvol ?? 0).toFixed(1), st.pctVol, st.rs, st.adr, st.stage, st.float], [3e6, 3e7, 2, 60, 91, 4, '2A', 2e7]);
+assert.equal(deskStats({ rvolPace: 2.5, rvol: 0.4 }, at11).rvol, 2.5);
+assert.equal(deskStats({ rvol: 0.4 }, at11).pctVol, 40, 'no average volume on the row: from its raw RVOL');
+assert.deepEqual(deskStats({}, null), { vol: null, dvol: null, rvol: null, pctVol: null, rs: null, adr: null, stage: '', float: null });
+console.log('desk stats ok');
