@@ -36,6 +36,7 @@ import { subscribeData } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { bdrdZones, type Zone } from '@/lib/chart/bdrdZones';
+import ReadPlan from './ReadPlan';
 import { cttRead } from '@/lib/chart/rating';
 import { KEYS_OFF_EVENT, setKeysOff } from '@/lib/chart/keyGate';
 import type { StreetItem } from '@/lib/news/street';
@@ -1764,6 +1765,7 @@ export default function CttChart() {
                         );
                       })}
                     </div>
+                    <ReadPlan key={rSym} sym={rSym} fixture={fixture} onFull={planSym} onShow={() => setDash(false)} />
                     {readOpen && <>
                     {(rd.cons.length > 0 || rd.pros.length > 0) && (
                       <div className="mt-1.5 grid gap-0.5 text-[11px] text-[var(--muted)]">

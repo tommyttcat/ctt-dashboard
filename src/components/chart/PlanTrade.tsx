@@ -5,37 +5,20 @@
  * The rules live in lib/tradePlan, lib/swingPlan and lib/planRead. It never places an order. */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { Replay } from '@/lib/timeMachine';
-import type { Suggestion } from '@/lib/tradePlan';
-import { HOLD, type Swing } from '@/lib/swingPlan';
-import { baseText, type Call, type PlanFacts, type ScanHit, type Verdict } from '@/lib/planRead';
+import { HOLD } from '@/lib/swingPlan';
+import { baseText, type ScanHit, type Verdict } from '@/lib/planRead';
+import { CALL, dayLines, fetchPlan, swingLines, type PlanResult } from '@/lib/planResult';
 import { setDeskPlan, type DeskPlan } from '@/lib/chart/deskPlan';
 import { subscribeCards, type CardList } from '@/lib/cardsBus';
 
 export interface PlanSeed { s: string; n: number }
-interface Result {
-  s: string; name: string; basis: string; live: boolean; price: number; chg: number | null;
-  facts: PlanFacts & { halfDay: boolean; hadScans: boolean; earningsChecked: boolean };
-  day: (Verdict & { plan: Suggestion; r: Replay; on: string; from: string; close: string; minute: number | null; closeMin: number }) | null; dayWhy: string;
-  swing: (Verdict & { plan: Swing; until: string }) | null; swingWhy: string;
-}
 
 const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const dayName = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
-const CALL: Record<Call, string> = { 'Worth a look': 'text-[var(--up)]', Mixed: 'text-[var(--warn)]', Pass: 'text-[var(--down)]' };
 const TIER = { green: 'passes', yellow: 'mixed', red: 'fails' } as const;
 /* TapeDeck's names for the lists the route already reads from the scans themselves. */
 const SAME = new Set(['Setups Summary', 'Daily Setups', 'Stocks in Play', '$Vol Scanner', '10/21', 'Swing', 'VCP', 'HRS', 'EP9M', '100-Bagger']);
 
-const sample = (s: string): Result => ({
-  s, name: 'Sample stock', basis: '2026-12-24', live: false, price: 38.25, chg: 2.1,
-  facts: { live: false, vol: 1.8, base: { days: 13, high: 38.1, low: 35.4, at: 'above' }, news: { text: 'Sample headline: a new supply deal with a large customer', url: null, when: '1d ago', strong: true }, scans: [{ label: 'Swing', tier: 'green' }, { label: 'VCP', tier: 'yellow' }], earnings: { date: '2099-01-12', sessions: 7 }, marketUp: false, inverse: false, buyout: false, halfDay: false, hadScans: true, earningsChecked: true },
-  day: { call: 'Mixed', pros: ['Traded 1.8x its usual volume last session'], cons: ['The trend checks disagree. Splits like this made about nothing on past SOXL and SOXS days'], on: '2099-01-02', from: '10:00 AM', close: '4:00 PM', minute: null, closeMin: 960,
-    plan: { long: true, entry: 38.25, stop: 37.12, target: 39.86, agree: 2, votes: [{ up: true, text: 'Above the day’s open, $37.90' }, { up: false, text: 'Below the prior close, $38.60' }, { up: true, text: 'Above its 20-day average, $36.44' }] },
-    r: { days: 61, n: 10000, barsLeft: 72, target: 38, stop: 52, neither: 10, green: 44, end: { mid: 38.1, lo: 33.74, hi: 42.67 }, real: { days: 61, target: 24, stop: 31, neither: 6 }, needs: 41, got: 42.2, verdict: 'Close to break-even: the odds give no edge either way.' } }, dayWhy: '',
-  swing: { call: 'Worth a look', pros: ['Uptrend: above its 21, 50 and 200-day averages', 'Passes the Swing checks'], cons: ['Reports earnings in 7 trading days, inside the trade'], until: '2099-01-15',
-    plan: { ok: true, entry: 38.25, stop: 35.9, target: 41.8, agree: 3, votes: [], odds: { n: 251, target: 33, stop: 46, neither: 21 } } }, swingWhy: '',
-});
 
 function Points({ v }: { v: Verdict }) {
   return (
@@ -78,7 +61,7 @@ function Card({ title, note, v, side, plan, odds, why, onChart, children }: {
 
 export default function PlanTrade({ seed, fixture, onPick }: { seed: PlanSeed | null; fixture: boolean; onPick: (s: string) => void }) {
   const [s, setS] = useState('');
-  const [res, setRes] = useState<Result | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<PlanResult | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const [lists, setLists] = useState<CardList[]>([]);   // every list TapeDeck is showing, already in the page
   useEffect(() => subscribeCards(setLists), []);
   const box = useRef<HTMLElement>(null), run = useRef(0);
@@ -88,14 +71,11 @@ export default function PlanTrade({ seed, fixture, onPick }: { seed: PlanSeed | 
     setRes(null);
     if (!t) { setBusy(false); setErr('Type a ticker first.'); return; }
     setErr('');
-    if (fixture) { setRes(sample(t)); return; }
     setBusy(true);
-    try {
-      const r = await fetch(`/api/admin/chart/replay?s=${encodeURIComponent(t)}`), j = await r.json();
-      if (id !== run.current) return;   // another ticker was typed while it ran
-      if (r.ok) setRes(j as Result); else setErr(j.error || 'That did not work. Try again.');
-    } catch { if (id === run.current) setErr('That did not work. Try again.'); }
-    if (id === run.current) setBusy(false);
+    const r = await fetchPlan(t, fixture);
+    if (id !== run.current) return;   // another ticker was typed while it ran
+    if (typeof r === 'string') setErr(r); else setRes(r);
+    setBusy(false);
   }, [fixture]);
 
   const [used, setUsed] = useState(0);
@@ -137,11 +117,11 @@ export default function PlanTrade({ seed, fixture, onPick }: { seed: PlanSeed | 
           </dl>
           <div className="mt-4 grid items-start gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))]">
             <Card title="Day trade" note={d ? (d.minute == null ? `As if entered at ${d.from} ET, out by the close` : `${d.from} to ${d.close} ET today`) : 'In and out the same day'} v={d ?? null} side={d?.plan.long === false ? 'Short at' : 'Buy at'} plan={d?.plan ?? null} why={res.dayWhy}
-              odds={d ? [['Target first', d.r.target], ['Stop first', d.r.stop], ['Neither', d.r.neither]] : []} onChart={() => d && toChart({ kind: 'day', day: d.on, long: d.plan.long, entry: d.plan.entry, stop: d.plan.stop, target: d.plan.target })}>
+              odds={d ? [['Target first', d.r.target], ['Stop first', d.r.stop], ['Neither', d.r.neither]] : []} onChart={() => d && toChart(dayLines(d))}>
               {d && <p className="mt-1 text-[13px] leading-[1.5] text-[var(--text)]">{d.r.verdict}{caution && ` ${caution}`}</p>}
             </Card>
             <Card title="Swing trade" note={`Up to ${HOLD} trading days, buys only`} v={w ?? null} side="Buy at" plan={w?.plan ?? null} why={res.swingWhy}
-              odds={w ? [['Target first', w.plan.odds.target], ['Stop first', w.plan.odds.stop], ['Neither', w.plan.odds.neither]] : []} onChart={() => w && toChart({ kind: 'swing', day: w.until, long: true, entry: w.plan.entry, stop: w.plan.stop, target: w.plan.target })} />
+              odds={w ? [['Target first', w.plan.odds.target], ['Stop first', w.plan.odds.stop], ['Neither', w.plan.odds.neither]] : []} onChart={() => w && toChart(swingLines(w))} />
           </div>
           <p className="mt-3 text-[12px] leading-[1.5] text-[var(--muted)]">Stops and targets come from how far {res.s} normally moves, and the odds from its own past days. The verdict adds up the points shown and has not been tested. A chart holds one plan per ticker. No order is placed.</p>
         </div>
