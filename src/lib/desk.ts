@@ -9,6 +9,7 @@
 
 import { daysToEarnings } from './scans/checklist';
 import type { CatalystsPayload } from './catalysts';
+import type { ActiveRow } from './scans/runners';
 
 type Row = Record<string, unknown>;
 export type Side = 'day' | 'swing';
@@ -21,7 +22,9 @@ export interface DeskIdea {
 }
 export interface DeskPass { t: string; chg: number | null; reason: string }
 export interface DeskMarket { stance: 'Risk on' | 'Selective' | 'Defensive' | 'Unknown'; line: string; facts: string[] }
-export interface Desk { asOf: number | null; market: DeskMarket; day: DeskIdea[]; swing: DeskIdea[]; pass: DeskPass[]; looked: number }
+export interface Desk { asOf: number | null; market: DeskMarket; day: DeskIdea[]; swing: DeskIdea[]; pass: DeskPass[]; looked: number;
+  /** The day's volume leaders; `all` = the whole market, else only names on the scans. */
+  volume?: { at: number; all: boolean; rows: ActiveRow[] } | null }
 
 const DAY = new Set(['sip', 'ep9m', 'daily']);
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -154,9 +157,10 @@ export function buildDesk({ scans, catalysts, exposure, asOf, today }: {
 export function sampleDesk(now: number): Desk {
   const base = { price: 100, changePct: 6.2, rsRating: 90, ema21: 95, ema50: 90, ema21Rising: true, distToEma21: 5, adrPct: 5, dayHigh: 101, dayLow: 94, rvolPace: 2.5, avgDollarVol: 2e8, stage: 'Stage 2A', pctOffHigh: -4, volDry: 0.6, priorSwingHigh: 108 };
   const green = () => 'green' as const;
-  return buildDesk({ asOf: now, catalysts: null, exposure: { qqq: 99, sma200: 100, breadth: 41 }, scans: [
+  const volume: Desk['volume'] = { at: now, all: true, rows: [['SOXS', 37, -3.9, 212e6, 1.6, 148], ['SOXL', 38.83, 4.1, 141e6, 1.3, 122], ['NVDA', 140.81, 5.2, 96e6, 2.1, 190], ['AAAA', 100, 6.2, 18e6, null, null]].map(([t, price, pct, vol, rvol, pctVol]) => ({ t, price, pct, vol, rvol, pctVol }) as ActiveRow) };
+  return { volume, ...buildDesk({ asOf: now, catalysts: null, exposure: { qqq: 99, sma200: 100, breadth: 41 }, scans: [
     { src: 'sip', label: 'Stocks in Play', tierOf: green, rows: [{ ticker: 'AAAA', name: 'Sample Robotics', ...base, headline: 'Sample Robotics wins a five-year supply order from a large automaker', newsCausal: true, catalystUrl: 'https://example.com', shortPct: 22 },
       { ticker: 'BBBB', name: 'Sample Foods', ...base, changePct: 95, headline: 'Sample Foods to be acquired for $11.00 per share in cash' }, { ticker: 'CCCC', name: 'Sample Drilling', ...base, price: 80, rsRating: 12, stage: 'Stage 4B' }] },
     { src: 'swing', label: 'Swing', tierOf: green, rows: [{ symbol: 'DDDD', name: 'Sample Software', ...base, changePct: -0.8, setupName: 'EMA PB', lowerHigh: 104 }, { symbol: 'EEEE', name: 'Sample Medical', ...base, changePct: 0.4 }] },
-  ] });
+  ] }) };
 }

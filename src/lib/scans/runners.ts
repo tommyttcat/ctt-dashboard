@@ -14,7 +14,8 @@ export const RUNNER_RULES = { minPrice: 1, maxPrice: 20, minPct: 25, minVol: 1e6
 const KEEP = 60;
 
 export interface Runner { t: string; price: number; pct: number; vol: number }
-export interface RunnersStored { at: number; rows: Runner[] }
+/** `act` = the day's volume leaders for the Trading Desk (activeOf), kept in the same record so the tick makes no extra write. */
+export interface RunnersStored { at: number; rows: Runner[]; act?: Runner[] }
 export interface RunnerInfo { avg: number | null; fund: boolean }
 
 /** The price, move and share-count rules, biggest move first. Rights, units and warrants (a fifth letter R / U / W) are left out. */
@@ -27,6 +28,17 @@ export function runnerCandidates(live: Pick<LiveRow, 'sym' | 'price' | 'volume' 
   }
   return out.sort((a, b) => b.pct - a.pct).slice(0, KEEP);
 }
+
+/** The most shares traded across the market, $3 and up (penny names would fill the list). Funds stay in: SOXL and SOXS belong here. */
+export function activeOf(live: Pick<LiveRow, 'sym' | 'price' | 'volume' | 'prevClose'>[], keep = 12): Runner[] {
+  return live.filter(q => q.prevClose > 0 && q.price >= 3 && q.volume > 0 && !/^[A-Z]{4}[RUW]$/.test(q.sym)).sort((a, b) => b.volume - a.volume).slice(0, keep)
+    .map(q => ({ t: q.sym, price: q.price, pct: +((q.price / q.prevClose - 1) * 100).toFixed(2), vol: Math.round(q.volume) }));
+}
+
+export interface ActiveRow extends Runner { rvol: number | null; pctVol: number | null }
+/** RVOL = against usual for this time of day; % VOL = today's shares as a percent of a usual FULL day. */
+export const finishActive = (rows: Runner[], at: number, avg: (t: string) => number | null | undefined, now = Date.now()): ActiveRow[] =>
+  rows.map(r => { const a = avg(r.t); return { ...r, rvol: a ? +runnerRvol(r.vol, a, at, now).toFixed(1) : null, pctVol: a ? Math.round((100 * r.vol) / a) : null }; });
 
 /** Volume so far against the usual for this time of day (20-session average), as the lists' RVol column paces it. */
 export function runnerRvol(vol: number, avg: number, at: number, now = at): number {
@@ -46,4 +58,4 @@ export function finishRunners(s: RunnersStored, info: Record<string, RunnerInfo 
 }
 
 /** Kept 5 days, so a weekend or holiday still shows the last session's list. */
-export const writeRunners = (live: LiveRow[], at: number) => kv.set(RUNNERS_KEY, { at, rows: runnerCandidates(live) } satisfies RunnersStored, { ex: 5 * 86_400 });
+export const writeRunners = (live: LiveRow[], at: number) => kv.set(RUNNERS_KEY, { at, rows: runnerCandidates(live), act: activeOf(live) } satisfies RunnersStored, { ex: 5 * 86_400 });

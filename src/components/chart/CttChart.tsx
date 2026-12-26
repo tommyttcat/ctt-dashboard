@@ -36,6 +36,7 @@ import { subscribeData } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { bdrdZones, type Zone } from '@/lib/chart/bdrdZones';
+import { useDeskFeed } from '@/lib/chart/deskFeed';
 import ReadPlan from './ReadPlan';
 import { cttRead } from '@/lib/chart/rating';
 import { KEYS_OFF_EVENT, setKeysOff } from '@/lib/chart/keyGate';
@@ -410,6 +411,7 @@ export default function CttChart() {
   /* 'desk' = the Trading Desk beside it (owner, 26 Dec 2026). */
   const [dash, setDash] = useState<false | 'news' | 'desk'>(false);
   const [planFor, setPlanFor] = useState<{ s: string; n: number } | null>(null);   // PLAT on a chart: the Desk opens planning that ticker (owner, 26 Dec 2026)
+  useDeskFeed(ready && !fixture);   // the Desk's list stays current all day, so its tab opens with data (owner, 26 Dec 2026)
   const planSym = useCallback((s: string) => { setPlanFor({ s, n: Date.now() }); setDash('desk'); }, []);
   if (!dash && planFor) setPlanFor(null);   // opening the Desk by its tab starts fresh
   const [tabs, setTabs] = useState<ChartTab[]>([]);

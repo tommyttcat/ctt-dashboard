@@ -15,6 +15,7 @@ import ChartPane, { IconSearch, PALETTE, createPaneBus, fmt, tfOf, type PaneInfo
 import type { StudyInst } from '@/components/chart/studiesUi';
 import { SettingsDialog } from '@/components/chart/studiesUi';
 import type { Looks } from '@/lib/chart/look';
+import { useDeskFeed } from '@/lib/chart/deskFeed';
 import { FlagIcon, FlagMenu, useFavorites } from '@/components/chart/favorites';
 import Watchlists, { CardsHarvester } from '@/components/chart/Watchlists';
 import BreadthPane from '@/components/chart/BreadthPane';
@@ -52,13 +53,13 @@ type Tab = 'market' | 'favs' | 'movers' | 'chart' | 'news' | 'trades' | 'alerts'
 const NewsFeed = dynamic(() => import('@/components/NewsPage'), { ssr: false });
 const DeskPage = dynamic(() => import('@/components/chart/DeskPage'), { ssr: false });   // the Trading Desk, a switch on News (owner, 26 Dec 2026)
 
-// Tab order (owner, 19 Dec 2026): Chart, Favorites, Market, Movers, News, Alerts, Trades.
+// Tab order (owner, 19 Dec 2026): Chart, Favorites, Market, Movers, TD (Trading Desk, with News on its switch; owner, 26 Dec 2026), Alerts, Trades.
 const TABS: [Tab, string, React.ReactNode][] = [
   ['chart', 'Chart', <path key="c" d="M7 4v3m0 8v5M5 7h4v8H5zM17 3v4m0 6v6M15 7h4v6h-4z" />],
   ['favs', 'Favorites', <path key="f" d="M12 4l2.5 5.1 5.6.8-4 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4-4 5.6-.8z" />],
   ['market', 'Market', <path key="a" d="M3 12h4l3-8 4 16 3-8h4" />],
   ['movers', 'Movers', <path key="b" d="M4 17l6-6 4 4 6-8M15 7h5v5" />],
-  ['news', 'News', <path key="n" d="M5 5h11v14H6a1 1 0 01-1-1zM16 9h3v9a1 1 0 01-1 1h-2M8 9h5M8 12h5M8 15h3" />],
+  ['news', 'TD', <path key="n" d="M4 7l1.5 1.5L8 6M4 13l1.5 1.5L8 12M4 19l1.5 1.5L8 18M11 7h9M11 13h9M11 19h9" />],
   ['alerts', 'Alerts', <path key="e" d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20h4" />],
   ['trades', 'Trades', <path key="d" d="M4 8h16v11H4zM9 8V5h6v3M4 13h16" />],
 ];
@@ -99,8 +100,9 @@ export default function PhoneApp() {
   const [ready, setReady] = useState(false);
   const [fixture, setFixture] = useState(false);
   const [tab, setTabRaw] = useState<Tab>('market');
-  const [newsView, setNewsView] = useState<'news' | 'desk'>('news');
+  const [newsView, setNewsView] = useState<'news' | 'desk'>('desk');   // the tab always opens on the Desk (owner, 26 Dec 2026)
   const [planFor, setPlanFor] = useState<{ s: string; n: number } | null>(null);   // PLAT on the chart (owner, 26 Dec 2026)
+  useDeskFeed(ready && !fixture);   // the Desk's list stays current while the app is open
   const [sym, setSymRaw] = useState('SPY');
   const [tf, setTfRaw] = useState<Tf>('5m');
   const [drawOn, setDrawOn] = useState(false);
@@ -155,14 +157,14 @@ export default function PhoneApp() {
     if (f) setTfRaw(f);
     setReady(true);
   }, []);
-  const setTab = useCallback((t: Tab) => { setTabRaw(t); save('ctt_phone_tab', t); }, []);
+  const setTab = useCallback((t: Tab) => { if (t === 'news') setNewsView('desk'); setTabRaw(t); save('ctt_phone_tab', t); }, []);
   const setTf = useCallback((t: Tf) => { setTfRaw(t); save('ctt_phone_tf', t); }, []);
   const go = useCallback((s: string) => {
     const v = s.trim().toUpperCase();
     if (!SYM.test(v)) { setFlash(`${v} is not a ticker`); return; }
     setSymRaw(v); save('ctt_phone_sym', v); setTab('chart');
   }, [setTab]);
-  const planSym = useCallback((s: string) => { setPlanFor({ s, n: Date.now() }); setNewsView('desk'); setTab('news'); }, [setTab]);
+  const planSym = useCallback((s: string) => { setPlanFor({ s, n: Date.now() }); setTab('news'); }, [setTab]);
   const land = useSyncExternalStore(subLand, getLand, () => false);
   const full = land && tab === 'chart';   // phone on its side: the chart fills the screen
 
@@ -620,7 +622,7 @@ export default function PhoneApp() {
           <div className={`${screen('news')} ${scroll}`}>
             {tab === 'news' && (
               <div role="tablist" className="flex gap-2 px-3 pt-3">
-                {([['news', 'News'], ['desk', 'Trading Desk']] as const).map(([k, name]) => (
+                {([['desk', 'Trading Desk'], ['news', 'News']] as const).map(([k, name]) => (
                   <button key={k} role="tab" aria-selected={newsView === k} onClick={() => setNewsView(k)} className={`h-9 flex-1 rounded-lg text-[13px] font-medium ${newsView === k ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)]'}`}>{name}</button>
                 ))}
               </div>

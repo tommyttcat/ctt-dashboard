@@ -5,11 +5,10 @@
 
 import React, { useEffect, useState } from 'react';
 import { sampleDesk, type Desk, type DeskIdea } from '@/lib/desk';
-import { poll } from '@/lib/poll';
+import { loadDesk, useDesk, useDeskFeed, type DeskData as Data } from '@/lib/chart/deskFeed';
 import PlanTrade, { type PlanSeed } from './PlanTrade';
 import PlatRecord from './PlatRecord';
 
-type Data = Desk & { earningsChecked?: boolean };
 const money = (n: number) => `$${n.toFixed(2)}`;
 const pct = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`;
 const tone = (n: number | null) => (n == null ? 'text-[var(--muted)]' : n >= 0 ? 'text-[var(--up)]' : 'text-[var(--down)]');
@@ -64,22 +63,39 @@ function Group({ title, note, ideas, onPick, onPlan }: { title: string; note: st
   );
 }
 
+const shares = (v: number) => (v >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : `${Math.round(v / 1e3)}K`);
+/** Most shares traded today (owner, 26 Dec 2026: "show the highest volume, rvol, % vol"). */
+function Volume({ v, onPick }: { v: NonNullable<Data['volume']>; onPick: (s: string) => void }) {
+  const at = new Date(v.at).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  return (
+    <section className="mt-6" data-desk-volume>
+      <h3 className="text-[15px] font-semibold text-[var(--text)]">Highest volume</h3>
+      <p className="mb-3 text-[12px] text-[var(--muted)]">Most shares traded, {v.all ? 'whole market, $3 and up' : 'from your scans only until the next market open'}. As of {at} ET.</p>
+      <div className="rounded-xl border border-[var(--line)] bg-[var(--panel)] px-3 sm:px-4">
+        <table className="w-full text-[13px] tabular-nums">
+          <thead><tr className="text-[12px] text-[var(--muted)]">{([['Stock', ''], ['Price', ''], ['Chg', ''], ['Volume', 'Shares traded today'], ['RVOL', 'Against usual for this time of day'], ['% VOL', 'Today’s shares as a percent of a usual full day']] as const).map(([h, tip], i) => <th key={h} title={tip || undefined} className={`py-2 font-normal ${i ? 'text-right' : 'text-left'} ${h === 'Price' ? 'hidden sm:table-cell' : ''}`}>{h}</th>)}</tr></thead>
+          <tbody>{v.rows.map(r => (
+            <tr key={r.t} className="border-t border-[var(--line)] text-[var(--text)]">
+              <td className="py-2"><button onClick={() => onPick(r.t)} title={`Open the ${r.t} chart`} className="font-semibold hover:text-[var(--accent)]">{r.t}</button></td>
+              <td className="hidden text-right sm:table-cell">{money(r.price)}</td><td className={`text-right ${tone(r.pct)}`}>{pct(r.pct)}</td><td className="text-right">{shares(r.vol)}</td>
+              <td className={`text-right ${r.rvol != null && r.rvol >= 2 ? 'font-semibold text-[var(--up)]' : ''}`}>{r.rvol != null ? `${r.rvol.toFixed(1)}x` : '—'}</td><td className="text-right">{r.pctVol != null ? `${r.pctVol.toLocaleString('en-US')}%` : '—'}</td>
+            </tr>))}</tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 /** `planFor`: PLAT on a chart opened this page on its ticker. */
 export default function DeskPage({ onPick, fixture = false, planFor = null }: { onPick: (s: string) => void; fixture?: boolean; planFor?: PlanSeed | null }) {
-  const [d, setD] = useState<Data | null>(() => (fixture ? sampleDesk(Date.now()) : null));
-  const [failed, setFailed] = useState(false);
+  const feed = useDesk(), [demo] = useState<Data | null>(() => (fixture ? sampleDesk(Date.now()) : null));
+  const d = fixture ? demo : feed.data, failed = !fixture && feed.failed;
   const [seed, setSeed] = useState<PlanSeed | null>(planFor), [asked, setAsked] = useState(planFor);
   if (planFor !== asked) { setAsked(planFor); if (planFor) setSeed(planFor); }
   const plan = (i: DeskIdea) => setSeed({ s: i.t, n: Date.now() });
-  useEffect(() => {
-    if (fixture) return;
-    let on = true;
-    const load = () => fetch('/api/admin/chart/desk').then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: Data) => { if (on) { setD(j); setFailed(false); } }).catch(() => { if (on) setFailed(true); });
-    load();
-    const stop = poll(load, 5 * 60_000);   // stops while the tab is hidden
-    return () => { on = false; stop(); };
-  }, [fixture]);
+  /* TapeDeck keeps the list current all day (lib/chart/deskFeed); opened before the first one is in, ask at once. */
+  useDeskFeed(!fixture);
+  useEffect(() => { if (!fixture && !feed.data && !feed.failed) void loadDesk(); }, [fixture, feed.data, feed.failed]);
 
   const when = d?.asOf ? new Date(d.asOf).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
   return (
@@ -96,6 +112,7 @@ export default function DeskPage({ onPick, fixture = false, planFor = null }: { 
         <p className="text-[14px] leading-[1.5] text-[var(--text)]"><b className={`font-semibold ${STANCE[d.market.stance]}`}>{d.market.stance}.</b> {d.market.line}</p>
         {d.market.facts.length > 0 && <p className="mt-1 text-[13px] text-[var(--muted)]">{d.market.facts.join('. ')}.</p>}
       </section>
+      {d.volume && d.volume.rows.length > 0 && <Volume v={d.volume} onPick={onPick} />}
       <Group title="Day trades" note="Moving today on volume. Out by the close." ideas={d.day} onPick={onPick} onPlan={plan} />
       <Group title="Swing trades" note="Trending names for a few days to a few weeks." ideas={d.swing} onPick={onPick} onPlan={plan} />
       {d.pass.length > 0 && (
