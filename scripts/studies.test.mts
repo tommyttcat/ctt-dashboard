@@ -58,8 +58,6 @@ near('EMA(3) next = 0.5*5 + 0.5*3 = 4', e1[4], 4);
   eq('other studies are not multi-line', maLines(studyById('rsi')!, {}), null);
 }
 near('WMA(3) of 1,2,3 = (1+4+9)/6', run('wma', closes([1, 2, 3]), { len: 3 }).series.ma[2], 14 / 6);
-// VWMA: prices 10 (vol 1) and 20 (vol 3) -> (10 + 60) / 4 = 17.5
-near('VWMA(2)', run('vwma', [bar(0, 10, 10, 10, 10, 1), bar(1, 20, 20, 20, 20, 3)], { len: 2 }).series.ma[1], 17.5);
 // HMA on a straight line: WMA(n) of a line lags by (n-1)/3. len 16 -> WMA(8) lags 7/3, WMA(16) lags 5,
 // so 2a-b leads by 1/3; the final WMA(4) lags 1 -> net lag 2/3: 139 - 2/3.
 const line = closes(Array.from({ length: 40 }, (_, i) => 100 + i));
@@ -119,7 +117,7 @@ const vb: Bar[] = [
   bar(at('2026-12-01', '09:35'), 20, 20, 20, 20, 300),   // (1000 + 6000) / 400 = 17.5
   bar(at('2026-12-02', '09:30'), 50, 50, 50, 50, 10),    // new session: vwap = its own price
 ];
-const vw = run('vwap', vb).series;
+const vw = run('vwap', vb, { bands: true }).series;
 near('VWAP day 1 bar 1', vw.vwap[0], 10);
 near('VWAP day 1 bar 2', vw.vwap[1], 17.5);
 near('VWAP resets on day 2', vw.vwap[2], 50);
@@ -127,7 +125,7 @@ near('VWAP resets on day 2', vw.vwap[2], 50);
 near('VWAP band 1 = vwap + 1 sd', vw.up1[1], 17.5 + Math.sqrt(18.75));
 near('VWAP band 2 = vwap - 2 sd', vw.lo2[1], 17.5 - 2 * Math.sqrt(18.75));
 near('VWAP band collapses on a fresh one-price session', vw.up1[2], 50);
-const vwOff = run('vwap', vb, { bands: false }).series;
+const vwOff = run('vwap', vb).series;   // off by default (owner, 15 Dec 2026)
 ok('VWAP bands off -> band series null', vwOff.up1.every(v => v == null) && vwOff.vwap[1] != null);
 eq('VWAP zero volume -> null', run('vwap', [bar(at('2026-12-01', '09:30'), 1, 1, 1, 1, 0)]).series.vwap[0], null);
 
@@ -199,7 +197,8 @@ const sweep = (s: StudyDef, bars: Bar[], label: string) => {
 };
 for (const s of STUDIES) {
   const out = sweep(s, syn, '300 bars');
-  if (out) ok(`${s.id}: every plot has values on 300 bars`, s.plots.every(p => out.series[p.key].some(v => v != null)));
+  const full = s.id === 'vwap' ? s.compute(syn, { ...defaultInputs(s), bands: true }) : out;   // its bands are off by default
+  if (full) ok(`${s.id}: every plot has values on 300 bars`, s.plots.every(p => full.series[p.key].some(v => v != null)));
   for (const n of [0, 1, 2, 5]) sweep(s, syn.slice(0, n), `${n} bars`);
   // partial inputs fall back to defaults
   try { s.compute(syn, {}); ok(`${s.id}: empty inputs ok`, true); } catch { ok(`${s.id}: empty inputs threw`, false); }

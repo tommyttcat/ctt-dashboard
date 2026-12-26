@@ -70,7 +70,8 @@ eq(T.thinHistory([[N - 20 * d, 1], [N - 20 * d + 60_000, 2], [N - 1000, 3], [N, 
 let r = await key({ intent: 'buy' });
 assert.ok(r.ok && r.message.startsWith('SIM · Buy 10 ABC at market'), r.message);
 eq(sent, [{ AccountID: 'SIM1', Symbol: 'ABC', Quantity: '10', OrderType: 'Market', TradeAction: 'BUY', TimeInForce: { Duration: 'DAY' }, Route: 'Intelligent' }]);
-await key({ intent: 'buy', limit: true }); assert.equal(sent[0].LimitPrice, '50.03'); assert.equal(sent[0].OrderType, 'Limit');
+await key({ intent: 'buy', limit: true }); assert.equal(sent[0].LimitPrice, '50.10'); assert.equal(sent[0].OrderType, 'Limit');   // buys reach 0.2% past the last price (owner, 15 Dec 2026)
+held = 100; await key({ intent: 'sell', limit: true }); assert.equal(sent[0].LimitPrice, '49.97'); held = 0;                       // sells stay at 0.05%
 held = 100; await key({ intent: 'sell' }); assert.equal(sent[0].TradeAction, 'SELL');
 r = await key({ intent: 'sell', qty: 101 }); assert.ok(!r.ok && !sent.length);
 held = -20; await key({ intent: 'buy' }); assert.equal(sent[0].TradeAction, 'BUYTOCOVER');
@@ -100,11 +101,12 @@ assert.match(JSON.stringify(kvStore.get('ts_auth_v1')), /access/);
 
 // ---- stop loss / take profit
 reset(); held = 100;
-await key({ intent: 'sl', at: 45 }); assert.equal(sent[0].OrderType, 'StopMarket'); assert.equal(sent[0].StopPrice, '44.98'); assert.equal(sent[0].TimeInForce.Duration, 'GTC');
+// a stop placed or dragged by hand stays where it is put, round prices included (owner, 24 Dec 2026); ⇧P and ⇧X still step off them
+await key({ intent: 'sl', at: 45 }); assert.equal(sent[0].OrderType, 'StopMarket'); assert.equal(sent[0].StopPrice, '45.00'); assert.equal(sent[0].TimeInForce.Duration, 'GTC');
 r = await key({ intent: 'sl', at: 55 }); assert.ok(!r.ok && /below/.test(r.message) && !sent.length);
 r = await key({ intent: 'tp', at: 45 }); assert.ok(!r.ok && /above/.test(r.message));
 orders = [order({})]; r = await key({ intent: 'sl', at: 45 });
-eq(sent[0], { cancel: '77' }); assert.equal(sent[1].Type, 'OCO'); eq(sent[1].Orders.map((o: Row) => [o.TradeAction, o.LimitPrice ?? o.StopPrice, o.Quantity]), [['SELL', '55.00', '100'], ['SELL', '44.98', '100']]);
+eq(sent[0], { cancel: '77' }); assert.equal(sent[1].Type, 'OCO'); eq(sent[1].Orders.map((o: Row) => [o.TradeAction, o.LimitPrice ?? o.StopPrice, o.Quantity]), [['SELL', '55.00', '100'], ['SELL', '45.00', '100']]);
 orders = [order({})]; refuse = 'Rejected'; r = await key({ intent: 'sl', at: 45 }); assert.ok(!r.ok && /NO exit order/.test(r.message), r.message);   // says the position is unprotected
 // ---- smart stop (chart ⇧P)
 const smart = { side: 'long', names: ['VWAP'] };
@@ -119,7 +121,7 @@ reset(); held = 150; orders = [order({ OrderType: 'StopMarket', LimitPrice: unde
 // ⇧P with the stop on 100 of 150 shares: only the shares change, the price stays at 46 (owner, 24 Dec 2026); the next press moves it. A dragged line still moves.
 assert.equal(sent[1].StopPrice, '46.00'); assert.equal(r.fixed, true); assert.ok(/shares only \(was 100\)/.test(r.message), r.message);
 reset(); held = 150; orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' })]; r = await key({ intent: 'sl', at: 46, smart }); assert.ok(r.ok && sent[1].Quantity === '150' && sent[1].StopPrice === '46.00', r.message);
-reset(); held = 150; orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' })]; r = await key({ intent: 'sl', at: 47 }); assert.ok(r.ok && !r.fixed && sent[1].Quantity === '150' && sent[1].StopPrice === '46.98', r.message);
+reset(); held = 150; orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' })]; r = await key({ intent: 'sl', at: 47 }); assert.ok(r.ok && !r.fixed && sent[1].Quantity === '150' && sent[1].StopPrice === '47.00', r.message);
 reset(); held = 100; orders = [order({ OrderType: 'StopMarket', LimitPrice: undefined, StopPrice: '46' }), order({ OrderID: '78' })]; r = await key({ intent: 'sl', at: 47, smart }); assert.equal(sent.filter(x => x.cancel).length, 2); assert.equal(sent[2].Type, 'OCO');
 
 reset(); held = 100; await key({ intent: 'stop', stop: 47 }); assert.equal(sent[0].TradeAction, 'SELL'); assert.equal(sent[0].Quantity, '100');
