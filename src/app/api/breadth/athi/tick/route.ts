@@ -21,6 +21,7 @@ import { isTradingDay } from '@/lib/marketCalendar';
 import { etMinute } from '@/lib/orb';
 import { ATHI_DAILY_HASH, ATHI_DAY_TTL, athiDayKey, countAt, encodeSample, type Px } from '@/lib/breadth/athi';
 import { writeLiveQuotes, type LiveRow } from '@/lib/liveQuotes';
+import { writeRunners } from '@/lib/scans/runners';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -122,5 +123,7 @@ export async function GET(req: Request) {
   if (m >= CLOSE - 5) await kv.hset(ATHI_DAILY_HASH, { [date]: `${c.h},${c.l}` });
   // The scans' real-time quotes (regular hours only; lib/liveQuotes).
   const liveBytes = live && m >= OPEN ? await writeLiveQuotes(live, dataMs) : null;
+  // TapeDeck's Low-Price Runners, from the same quotes: one small SET (lib/scans/runners). A failure never costs the tick.
+  if (live && m >= OPEN) await writeRunners(live, dataMs).catch(e => console.error('runners', e));
   return NextResponse.json({ success: true, source, date, dataEt: m, lagMin: Math.round((now - dataMs) / 60000), athi: c.h, atlo: c.l, traded: c.n, liveBytes, ...info });
 }

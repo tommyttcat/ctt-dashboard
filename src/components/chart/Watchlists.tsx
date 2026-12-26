@@ -17,7 +17,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
-import { CardsHarvestCtx, subscribeCards, subscribeData, type CardList, type Tier } from '@/lib/cardsBus';
+import { CardsHarvestCtx, publishCard, subscribeCards, subscribeData, type CardList, type Tier } from '@/lib/cardsBus';
 import { turning } from '@/lib/chart/turning';
 import { askChop, chopKnown, chopping, chopVersion, subscribeChop } from '@/lib/chart/chopFeed';
 import { poll, pollMs } from '@/lib/poll';
@@ -29,6 +29,7 @@ import { flagName, isFlag, type Flag, type Flags } from '@/lib/chart/flags';
 import BenchmarkDots from './BenchmarkDots';
 import { paceOf, etMinuteNow } from '@/lib/scans/checklist';
 import { isTradingDay } from '@/lib/marketCalendar';
+import { RUNNERS_LABEL } from '@/lib/scans/runnersLabel';
 import type { CatalystsPayload, CatalystItem, Grade } from '@/lib/catalysts';
 import { ActiveChartProvider } from '@/components/TickerChartHover';
 import { WatchlistProvider } from '@/components/WatchlistContext';
@@ -89,12 +90,13 @@ const FIXTURE_LISTS: CardList[] = [
   { label: 'Top Movers · Losers', tickers: ['PCVX', 'BEZ'], tiers: { PCVX: 'red' }, rvol: {}, cnf: { PCVX: 22 } },
   { label: 'Top Movers · ETF', tickers: ['SOXL', 'KOLD'], tiers: {}, rvol: {}, cnf: {} },
   { label: 'Liquid Leaders · Gainers', tickers: ['GOOGL', 'WDC', 'SNDK', 'STX'], tiers: { GOOGL: 'green', WDC: 'yellow' }, rvol: {}, cnf: { GOOGL: 77 } },
+  { label: RUNNERS_LABEL, tickers: ['JEM', 'XHG'], tiers: {}, rvol: { JEM: 68, XHG: 160 }, cnf: {} },
   { label: 'Oversold Bounce', tickers: ['TTD', 'TGLS'], tiers: { TTD: 'yellow' }, rvol: {}, cnf: {} },
 ];
 
 /* Each card's dot takes its colour on the dashboard (MarketSummary BRIEFING_SECTIONS). */
 const CARD_COLORS: [string, string][] = [
-  ['Setups Summary', '#a78bfa'], ['Top Movers', '#34d399'], ['Social Sentiment', '#a78bfa'], ['Liquid Leaders', '#22d3ee'],
+  ['Setups Summary', '#a78bfa'], ['Top Movers', '#34d399'], [RUNNERS_LABEL, '#fb923c'], ['Social Sentiment', '#a78bfa'], ['Liquid Leaders', '#22d3ee'],
   ['Oversold Bounce', '#34d399'], ['$Vol', '#2dd4bf'], ['ETF Flow', '#818cf8'], ['Money Flow', '#fb7185'],
 ];
 export const cardColor = (label: string) => CARD_COLORS.find(([k]) => label.startsWith(k))?.[1] ?? 'var(--accent)';
@@ -107,12 +109,12 @@ const TIER_RANK: Record<Tier, number> = { green: 0, yellow: 1, red: 2 };
 type SortKey = 'ticker' | 'cnf' | 'price' | 'chg' | 'ext' | 'tier' | 'vol' | 'dvol' | 'rvol';
 type Sort = { key: SortKey; dir: 1 | -1 } | null;
 
-const CARD_ORDER = ['Setups Summary', 'Top Movers', '$Vol Summary', 'Oversold Bounce', 'Social Sentiment', 'ETF Flow', 'Money Flow'];
+const CARD_ORDER = ['Setups Summary', 'Top Movers', RUNNERS_LABEL, '$Vol Summary', 'Oversold Bounce', 'Social Sentiment', 'ETF Flow', 'Money Flow'];
 const SCAN_ORDER = ['Stocks in Play', 'Daily Setups', 'EP9M', 'VCP', 'Swing', '10/21', '$Vol Scanner'];
 /* Liquid Leaders' lists at the very bottom, under their own heading (owner, 1 Dec 2026: "this can go to the bottom"). */
 const ORDER = [...CARD_ORDER, ...SCAN_ORDER, 'Liquid Leaders'];
 /* The phone's Movers screen: every card but Liquid Leaders, under Top Catalysts, the movers first (owner, 3 Dec 2026). */
-const PHONE_ORDER = ['Top Movers', '$Vol Summary', 'Setups Summary', 'Oversold Bounce', 'Social Sentiment', 'ETF Flow', 'Money Flow'];
+const PHONE_ORDER = ['Top Movers', RUNNERS_LABEL, '$Vol Summary', 'Setups Summary', 'Oversold Bounce', 'Social Sentiment', 'ETF Flow', 'Money Flow'];
 const isLeaders = (label: string) => label.startsWith('Liquid Leaders');
 const isScan = (label: string) => SCAN_ORDER.some(k => label === k);
 const FAV = 'Favorites';
@@ -195,10 +197,24 @@ function CatalystBlurb({ s, fixture }: { s: string; fixture: boolean }) {
   );
 }
 
+/** Low-Price Runners (lib/scans/runners; owner, 26 Dec 2026): publishes the list beside the cards'. Once a minute while in sight. */
+function RunnersFeed() {
+  useEffect(() => {
+    let on = true;
+    const load = () => { fetch('/api/admin/chart/runners', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null))
+      .then((j: { rows?: { t: string; rvol: number }[] } | null) => { if (on && j?.rows) publishCard(RUNNERS_LABEL, j.rows.map(r => r.t), undefined, Object.fromEntries(j.rows.map(r => [r.t, r.rvol]))); }).catch(() => {}); };
+    load();
+    const stop = poll(load, pollMs.marketHours(60_000, 15 * 60_000));
+    return () => { on = false; stop(); };
+  }, []);
+  return null;
+}
+
 /** `scans` off (the phone app): the dashboard's cards only, without the twelve scan tables. */
 export function CardsHarvester({ scans = true }: { scans?: boolean }) {
   return (
     <div className="hidden" aria-hidden>
+      <RunnersFeed />
       <CardsHarvestCtx.Provider value={true}>
         <WatchlistProvider><MarketDataProvider><ActiveChartProvider><Scorecard /><MarketSummary />{scans && SCANS.map((Scan, i) => <Scan key={i} />)}</ActiveChartProvider></MarketDataProvider></WatchlistProvider>
       </CardsHarvestCtx.Provider>
@@ -1069,6 +1085,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                 })()}
                 {open && (
                   <div className="pb-2">
+                    {l.label === RUNNERS_LABEL && <p className="px-3.5 pt-2 text-[11px] text-[var(--muted)]">$1–$20, up 25%+, 1M+ shares, 5x usual volume. Not tested. These halt often, and stops can fill far away.</p>}
                     {l.label === FAV && (
                       <div className="flex items-center px-3 pt-2 pb-1.5">
                         <FlagRow big={phone} on={k => k === favTab} onStar={() => pickFav('main')} onFlag={pickFav}
