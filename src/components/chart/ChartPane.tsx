@@ -1389,9 +1389,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     // The Trading Desk's plan (owner, 26 Dec 2026): entry, stop, target across the chart, kept in view on intraday charts.
     if (deskPlan && shown.length) {
       const firstT = shown[0].t, lastT = shown[shown.length - 1].t;
-      for (const [p, name, col] of [[deskPlan.entry, `Plan ${deskPlan.long ? 'buy' : 'short'}`, light ? 'rgba(109,92,232,0.95)' : 'rgba(167,139,250,0.95)'], [deskPlan.stop, 'Plan stop', c.down], [deskPlan.target, 'Plan target', c.up]] as const) {
-        topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: col, width: 1, dash: [6, 4] });
-        axisLabels.push({ price: p, color: col, title: name });
+      for (const [p, name, col] of [[deskPlan.entry, deskPlan.long ? 'Buy' : 'Short', light ? 'rgba(109,92,232,0.6)' : 'rgba(167,139,250,0.55)'], [deskPlan.stop, 'Stop', light ? 'rgba(185,28,28,0.6)' : 'rgba(248,113,113,0.55)'], [deskPlan.target, 'Target', light ? 'rgba(21,128,61,0.6)' : 'rgba(74,222,128,0.55)']] as const) {   // light and finely dashed (owner, 26 Dec 2026)
+        topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: col, width: 1, dash: [3, 3] });
+        axisLabels.push({ price: p, color: fade(col, 1.5), title: name });   // the words a little stronger, to stay readable
       }
       if (!isDaily && shown.length > 1) {   // an invisible line from stop to target keeps both inside the auto-scale
         const ls = chart.addSeries(LineSeries, { color: 'rgba(0,0,0,0)', lineWidth: 1, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false });
