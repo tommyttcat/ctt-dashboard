@@ -47,7 +47,7 @@ function Idea({ i, onPick, onPlan }: { i: DeskIdea } & Actions) {
           {i.overhead && <>Next test above is <b className="font-semibold text-[var(--text)]">{money(i.overhead.at)}</b>, {i.overhead.what}.</>}
         </p>
       )}
-      {i.side === 'day' && i.breaks && <button onClick={() => onPlan(i)} className="mt-3 h-9 rounded-lg border border-[var(--line)] px-3 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--raise)]">Plan this trade</button>}
+      {i.side === 'day' && <button onClick={() => onPlan(i)} className="mt-3 h-9 rounded-lg border border-[var(--line)] px-3 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--raise)]">Plan this trade</button>}
     </article>
   );
 }
@@ -67,8 +67,7 @@ export default function DeskPage({ onPick, fixture = false }: { onPick: (s: stri
   const [d, setD] = useState<Data | null>(() => (fixture ? sampleDesk(Date.now()) : null));
   const [failed, setFailed] = useState(false);
   const [seed, setSeed] = useState<PlanSeed | null>(null);
-  /* Starts from the scan's price, a stop at the level the case breaks, and a target the same distance away; all editable. */
-  const plan = (i: DeskIdea) => { if (i.price != null && i.breaks) setSeed(p => ({ s: i.t, entry: i.price!.toFixed(2), stop: i.breaks!.at.toFixed(2), target: (2 * i.price! - i.breaks!.at).toFixed(2), n: (p?.n ?? 0) + 1 })); };
+  const plan = (i: DeskIdea) => setSeed(p => ({ s: i.t, n: (p?.n ?? 0) + 1 }));
   useEffect(() => {
     if (fixture) return;
     let on = true;

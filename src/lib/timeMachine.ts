@@ -89,11 +89,12 @@ export function replay({ sessions, entry, stop, target, startBar, endBar = FULL_
   }
 
   const ratio = Math.abs(target - entry) / Math.abs(entry - stop), needs = 100 / (1 + ratio), got = T + S ? (100 * T) / (T + S) : null;
-  const gap = got == null ? 0 : got - needs, side = gap > 0 ? 'the target' : 'the stop';
+  /* Against what THIS plan needs: 4% where 6% is needed is a third short, not "close" (the owner's SOXL plan, 26 Dec 2026). */
+  const gap = got == null ? 0 : got / needs - 1, side = gap > 0 ? 'the target' : 'the stop';
   /* A lean built on the few replays that hit something would mislead (GNRC, 26 Dec: 80% neither, yet "leans toward the target"). */
   const verdict = got == null || (n - T - S) / n >= 0.6 ? 'Most likely to reach neither level by the close.'
-    : Math.abs(gap) < 5 ? 'Close to break-even: the odds give no edge either way.'
-    : Math.abs(gap) < 15 ? `Leans toward ${side}.` : `Strongly toward ${side}.`;
+    : Math.abs(gap) < 0.1 ? 'Close to break-even: the odds give no edge either way.'
+    : Math.abs(gap) < 0.3 ? `Leans toward ${side}.` : `Strongly toward ${side}.`;
   const pc = (x: number) => Math.round((1000 * x) / n) / 10;
   return { days: days.length, n, barsLeft: left, target: pc(T), stop: pc(S), neither: pc(n - T - S), green: pc(G),
     end: { mid: ends[n >> 1], lo: ends[Math.floor(n * 0.05)], hi: ends[Math.floor(n * 0.95)] }, real, needs, got, verdict };

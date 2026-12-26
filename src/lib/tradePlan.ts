@@ -1,26 +1,47 @@
-/* lib/tradePlan.ts — the Trading Desk's sizing and pre-trade checks (owner, 26 Dec 2026), after the budget and risk
- * steps of github.com/Jakeschincariol/day-trader-skill (MIT). Arithmetic and warnings only: nothing here places an order. */
+/* lib/tradePlan.ts — the Trading Desk's day-trade suggestion from a ticker alone (owner, 26 Dec 2026: "just be a ticker
+ * entry and then it make recommendations").
+ *
+ *   Side    three plain votes, majority wins, so there is always an answer: price against the day's open, the prior
+ *           close and the 20-day average close
+ *   Stop    the middle day's move AGAINST that side from this time of day to the close: past normal wiggle
+ *   Target  a move WITH that side that 4 days in 10 reached, never closer than the stop
+ *
+ * The levels come from how the stock moves. The side is a trend read, not a forecast
+ * (scripts/backtest/desk-suggest.ts), and the page says so. Nothing here places an order. */
 
-export interface Plan { long: boolean; risk: number; reward: number; ratio: number; shares: number; cost: number; loss: number; gain: number }
+import type { Bar5 } from './timeMachine';
 
-/** Shares so that a fill at the stop loses no more than maxLoss. Never rounded up. */
-export function sizePlan(entry: number, stop: number, target: number, maxLoss: number): Plan {
-  const risk = Math.abs(entry - stop), reward = Math.abs(target - entry);
-  const shares = risk > 0 && maxLoss > 0 ? Math.floor(maxLoss / risk + 1e-9) : 0;
-  return { long: stop < entry, risk, reward, ratio: risk > 0 ? reward / risk : 0, shares, cost: shares * entry, loss: shares * risk, gain: shares * reward };
-}
+export interface Vote { up: boolean; text: string }
+export interface Suggestion { long: boolean; entry: number; stop: number; target: number; votes: Vote[]; agree: number }
 
-/** What to fix or know before taking it. `minute` = New York minutes since midnight when the market is open today, else null. */
-export function planWarnings({ entry, plan, minute, close = 960, dayRange, stopFirst }: {
-  entry: number; plan: Plan; minute: number | null; close?: number; dayRange?: number | null; stopFirst?: number;
-}): string[] {
-  const w: string[] = [];
-  if (plan.shares < 1) w.push('The stop is too far away for this maximum loss: it buys no shares.');
-  if (plan.ratio < 0.995) w.push('The target is closer than the stop, so you risk more than you stand to make.');
-  if (plan.risk / entry < 0.0005) w.push('The stop is so close that the spread alone could trigger it.');
-  if (dayRange && plan.reward > dayRange) w.push('The target is farther than this stock usually travels in the time left.');
-  if (stopFirst != null && stopFirst >= 60) w.push(`The stop sits inside normal movement: it was hit first in ${Math.round(stopFirst)}% of replays.`);
-  if (minute != null && minute < 585) w.push('The first 15 minutes are the wildest of the day. Fills can be poor.');
-  if (minute != null && minute >= close - 30) w.push('Less than 30 minutes left for a day trade to work.');
-  return w;
+const at = (sorted: number[], p: number) => sorted[Math.round(p * (sorted.length - 1))];
+const cents = (n: number) => Math.round(n * 100) / 100;
+
+/** `sessions`: full days BEFORE the one being traded, oldest first. */
+export function suggest({ sessions, price, open, prevClose, startBar, endBar }: {
+  sessions: Map<string, Bar5[]>; price: number; open: number; prevClose?: number; startBar: number; endBar: number;
+}): Suggestion | null {
+  const days = [...sessions.values()];
+  if (days.length < 20 || !(price > 0) || !(open > 0) || startBar < 1 || endBar - startBar < 2) return null;
+  /* The feed's own prior close when given: `sessions` leaves out half days, so its last day can be one too old. */
+  const prev = prevClose && prevClose > 0 ? prevClose : days[days.length - 1][77][5];
+  const avg = days.slice(-20).reduce((a, d) => a + d[77][5], 0) / 20;
+  const vote = (ref: number, name: string): Vote => ({ up: price >= ref, text: `${price >= ref ? 'Above' : 'Below'} ${name}, $${ref.toFixed(2)}` });
+  const votes = [vote(open, 'the day’s open'), vote(prev, 'the prior close'), vote(avg, 'its 20-day average')];
+  const ups = votes.filter(v => v.up).length;
+  const long = ups >= 2;
+
+  const up: number[] = [], down: number[] = [];
+  for (const d of days) {
+    const e = d[startBar - 1][5];
+    let h = e, l = e;
+    for (let b = startBar; b < endBar; b++) { h = Math.max(h, d[b][3]); l = Math.min(l, d[b][4]); }
+    up.push(h / e - 1); down.push(1 - l / e);
+  }
+  up.sort((a, b) => a - b); down.sort((a, b) => a - b);
+  const risk = Math.max(at(long ? down : up, 0.5), 0.001);
+  const gain = Math.max(at(long ? up : down, 0.6), risk);
+  const entry = cents(price), stop = cents(price * (long ? 1 - risk : 1 + risk)), target = cents(price * (long ? 1 + gain : 1 - gain));
+  if (stop === entry || target === entry || target <= 0) return null;
+  return { long, entry, stop, target, votes, agree: long ? ups : 3 - ups };
 }
