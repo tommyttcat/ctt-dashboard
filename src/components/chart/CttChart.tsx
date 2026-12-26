@@ -843,6 +843,8 @@ export default function CttChart() {
     });
     setQuery(''); setSearchOpen(false); setDrawer(false); setTool('none');
   }, []);
+  /* With the Trading Desk open a list click plans that ticker too, the chart behind following it (owner, 26 Dec 2026). */
+  const pickFromList = useCallback((s: string) => { go(s); if (dash === 'desk') planSym(s); }, [go, dash, planSym]);
 
   const setGrid = (g: Grid) => setWs(w => toGrid(w, g));
   const setLink = (k: 'linkSym' | 'linkTf' | 'syncCross') => setWs(w => {
@@ -1573,7 +1575,7 @@ export default function CttChart() {
         {watchOpen && (
           <DockAside side="right" pinned={dockPin.left} onPin={() => setDockPin(p => ({ ...p, left: !p.left }))} widthCls="w-[380px]"
             className="hidden md:block md:order-3 border-l border-[var(--line)]">
-            <Watchlists current={sym} onPick={go} fixture={fixture} favorites={favorites} onRemoveFav={toggleFav} flags={flags} onUnflag={setFlag} sections={favSections} order={favOrder} looseAfter={favLoose} onSections={saveSections} />
+            <Watchlists current={sym} onPick={pickFromList} fixture={fixture} favorites={favorites} onRemoveFav={toggleFav} flags={flags} onUnflag={setFlag} sections={favSections} order={favOrder} looseAfter={favLoose} onSections={saveSections} />
           </DockAside>
         )}
 
