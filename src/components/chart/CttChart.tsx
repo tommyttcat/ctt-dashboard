@@ -403,7 +403,8 @@ export default function CttChart() {
 
   // ---- chart tabs ----
   /* "News" (was "Dash", news only since 3 Dec 2026) sits before the chart tabs. */
-  const [dash, setDash] = useState(false);
+  /* 'desk' = the Trading Desk beside it (owner, 26 Dec 2026). */
+  const [dash, setDash] = useState<false | 'news' | 'desk'>(false);
   const [tabs, setTabs] = useState<ChartTab[]>([]);
   const [tabId, setTabId] = useState('');
   useEffect(() => {
@@ -483,11 +484,11 @@ export default function CttChart() {
   // ⇧↑ next chart tab (1 → 2 → 3), ⇧↓ previous (owner, 1 Dec 2026); refs so the key handler sees the latest.
   const tabNav = useRef<(dir: 1 | -1) => void>(() => {});
   tabNav.current = (dir: 1 | -1) => {
-    // News, then Chart 1, 2, 3 … in order.
-    const seq = ['dash', ...tabs.map(t => t.id)];
-    const i = dash ? 0 : seq.indexOf(tabId);
+    // News, Desk, then Chart 1, 2, 3 … in order.
+    const seq = ['news', 'desk', ...tabs.map(t => t.id)];
+    const i = seq.indexOf(dash || tabId);
     const next = seq[(i + dir + seq.length) % seq.length];
-    if (next === 'dash') setDash(true); else switchTab(next);
+    if (next === 'news' || next === 'desk') setDash(next); else switchTab(next);
   };
   const addTab = () => {
     const id = rid(), pid = rid();
@@ -1436,10 +1437,12 @@ export default function CttChart() {
         {/* Chart tabs */}
         {/* In the bar between the charts the whole row sits centred (owner, 9 Dec 2026), so the tabs take only their own width there. */}
         <div className={`${barUp ? 'flex-1 basis-[230px]' : 'shrink basis-auto'} flex items-center gap-1 min-w-0 overflow-hidden ml-1 pl-2 border-l border-[var(--line)]`}>
-          <button onClick={() => setDash(true)} title="Today’s news"
-            className={`w-[84px] shrink-0 outline-none flex items-center gap-1.5 pl-3 h-8 rounded-lg text-[12px] font-medium transition-colors ${dash ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
-            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dash ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />News
-          </button>
+          {([['news', 'News', 'Today’s news', 'w-[84px]'], ['desk', 'Trading Desk', 'Top names today, with the case for and against each', 'w-[122px]']] as const).map(([k, name, tip, w]) => (
+            <button key={k} onClick={() => setDash(k)} title={tip}
+              className={`${w} shrink-0 outline-none flex items-center gap-1.5 pl-3 h-8 rounded-lg text-[12px] font-medium transition-colors ${dash === k ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dash === k ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />{name}
+            </button>
+          ))}
           {tabs.map(t => (
             <div key={t.id} onDoubleClick={() => renameTab(t.id)} title="Double-click to rename"
               className={`group min-w-[108px] max-w-[220px] shrink-0 flex items-center h-8 rounded-lg text-[12px] font-medium transition-colors ${t.id === tabId && !dash ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`}>
@@ -1562,7 +1565,7 @@ export default function CttChart() {
         )}
 
         <main className="relative flex-1 min-w-0 min-h-[60vh] md:min-h-0 flex md:order-2">
-          {dash && !barBetween && <DashPanel fixture={fixture} onPick={t => { setDash(false); go(t); }} />}
+          {dash && !barBetween && <DashPanel page={dash} fixture={fixture} onPick={t => { setDash(false); go(t); }} />}
           {(tfType || flash || qtyType != null) && (
             <div className="pointer-events-none absolute left-1/2 top-[28%] -translate-x-1/2 z-40 rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-4 py-2.5 text-[13px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
               {qtyType != null ? <span className="block whitespace-nowrap tabular-nums">{activePane.sym} {activePane.tf} · {qtyFor === 'wb' ? 'Webull' : 'TradeStation'} hotkey shares <b className="text-[var(--accent)]">{qtyType ? Number(qtyType).toLocaleString() : <span className="text-[var(--faint)] font-normal">{Number(getQty(activePane.sym, qtyFor)) || 0}</span>}</b>
@@ -1621,7 +1624,7 @@ export default function CttChart() {
                   <div className="mx-auto mt-[3px] h-px w-full bg-transparent group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
                 </div>
               )}
-              {dash && barBetween && <div className="absolute inset-0" style={{ gridColumn: '1 / -1', gridRow: '3 / 4' }}><DashPanel fixture={fixture} onPick={t => { setDash(false); go(t); }} /></div>}
+              {dash && barBetween && <div className="absolute inset-0" style={{ gridColumn: '1 / -1', gridRow: '3 / 4' }}><DashPanel page={dash} fixture={fixture} onPick={t => { setDash(false); go(t); }} /></div>}
               {shown.map((p, i) => (
                 <React.Fragment key={p.id}>
                 {barBetween && i === topN(grid) && barRow}

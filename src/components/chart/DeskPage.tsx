@@ -1,0 +1,118 @@
+'use client';
+
+/* components/chart/DeskPage.tsx — the Trading Desk (owner, 26 Dec 2026), TapeDeck's tab beside News and a switch on the
+ * phone's News tab. The rules and the wording live in lib/desk; this only lays them out. Tap a ticker for its chart. */
+
+import React, { useEffect, useState } from 'react';
+import { sampleDesk, type Desk, type DeskIdea } from '@/lib/desk';
+import { poll } from '@/lib/poll';
+import PlanTrade, { type PlanSeed } from './PlanTrade';
+
+type Data = Desk & { earningsChecked?: boolean };
+const money = (n: number) => `$${n.toFixed(2)}`;
+const pct = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`;
+const tone = (n: number | null) => (n == null ? 'text-[var(--muted)]' : n >= 0 ? 'text-[var(--up)]' : 'text-[var(--down)]');
+const STANCE: Record<Desk['market']['stance'], string> = { 'Risk on': 'text-[var(--up)]', Selective: 'text-[var(--warn)]', Defensive: 'text-[var(--down)]', Unknown: 'text-[var(--muted)]' };
+
+function Points({ title, items, mark, color }: { title: string; items: string[]; mark: string; color: string }) {
+  return (
+    <div className="min-w-0">
+      <h4 className="mb-1 text-[12px] font-semibold text-[var(--text)]">{title}</h4>
+      <ul className="space-y-1">
+        {items.map(s => <li key={s} className="flex gap-2 text-[13px] leading-[1.45] text-[var(--text)]"><span aria-hidden className={`shrink-0 font-semibold ${color}`}>{mark}</span><span className="min-w-0">{s}</span></li>)}
+      </ul>
+    </div>
+  );
+}
+
+type Actions = { onPick: (s: string) => void; onPlan: (i: DeskIdea) => void };
+
+function Idea({ i, onPick, onPlan }: { i: DeskIdea } & Actions) {
+  return (
+    <article className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4">
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <button onClick={() => onPick(i.t)} title={`Open the ${i.t} chart`} className="text-[17px] font-semibold text-[var(--text)] hover:text-[var(--accent)]">{i.t}</button>
+        <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--muted)]">{i.name}</span>
+        <span className="text-[14px] tabular-nums text-[var(--text)]">{i.price != null ? money(i.price) : ''}</span>
+        <span className={`text-[14px] tabular-nums ${tone(i.chg)}`}>{i.chg != null ? pct(i.chg) : ''}</span>
+      </div>
+      <p className="mt-2 text-[14px] leading-[1.5] text-[var(--text)]">{i.why}{i.whyUrl && <> <a href={i.whyUrl} target="_blank" rel="noreferrer" className="text-[var(--accent)] hover:underline">Read it</a></>}</p>
+      <div className="mt-3 grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))]">
+        <Points title="Pros" items={i.pros} mark="+" color="text-[var(--up)]" />
+        <Points title="Cons" items={i.cons.length ? i.cons : ['Nothing on the scans argues against it. Check the chart yourself.']} mark="−" color="text-[var(--down)]" />
+      </div>
+      {(i.breaks || i.overhead) && (
+        <p className="mt-3 border-t border-[var(--line)] pt-2 text-[13px] leading-[1.5] text-[var(--muted)]">
+          {i.breaks && <>The case is wrong under <b className="font-semibold text-[var(--text)]">{money(i.breaks.at)}</b>, {i.breaks.what}. </>}
+          {i.overhead && <>Next test above is <b className="font-semibold text-[var(--text)]">{money(i.overhead.at)}</b>, {i.overhead.what}.</>}
+        </p>
+      )}
+      {i.side === 'day' && i.breaks && <button onClick={() => onPlan(i)} className="mt-3 h-9 rounded-lg border border-[var(--line)] px-3 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--raise)]">Plan this trade</button>}
+    </article>
+  );
+}
+
+function Group({ title, note, ideas, onPick, onPlan }: { title: string; note: string; ideas: DeskIdea[] } & Actions) {
+  return (
+    <section className="mt-6">
+      <h3 className="text-[15px] font-semibold text-[var(--text)]">{title}</h3>
+      <p className="mb-3 text-[12px] text-[var(--muted)]">{note}</p>
+      {ideas.length ? <div className="grid items-start gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,400px),1fr))]">{ideas.map(i => <Idea key={i.t} i={i} onPick={onPick} onPlan={onPlan} />)}</div>
+        : <p className="text-[13px] text-[var(--muted)]">Nothing is good enough right now.</p>}
+    </section>
+  );
+}
+
+export default function DeskPage({ onPick, fixture = false }: { onPick: (s: string) => void; fixture?: boolean }) {
+  const [d, setD] = useState<Data | null>(() => (fixture ? sampleDesk(Date.now()) : null));
+  const [failed, setFailed] = useState(false);
+  const [seed, setSeed] = useState<PlanSeed | null>(null);
+  /* Starts from the scan's price, a stop at the level the case breaks, and a target the same distance away; all editable. */
+  const plan = (i: DeskIdea) => { if (i.price != null && i.breaks) setSeed(p => ({ s: i.t, entry: i.price!.toFixed(2), stop: i.breaks!.at.toFixed(2), target: (2 * i.price! - i.breaks!.at).toFixed(2), n: (p?.n ?? 0) + 1 })); };
+  useEffect(() => {
+    if (fixture) return;
+    let on = true;
+    const load = () => fetch('/api/admin/chart/desk').then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((j: Data) => { if (on) { setD(j); setFailed(false); } }).catch(() => { if (on) setFailed(true); });
+    load();
+    const stop = poll(load, 5 * 60_000);   // stops while the tab is hidden
+    return () => { on = false; stop(); };
+  }, [fixture]);
+
+  if (!d) return <p className="p-8 text-center text-[13px] text-[var(--muted)]">{failed ? 'The desk could not load. Open the tab again to retry.' : 'Loading the desk…'}</p>;
+  const when = d.asOf ? new Date(d.asOf).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
+  return (
+    <div className="mx-auto max-w-[1100px] pb-8">
+      <header className="flex flex-wrap items-baseline gap-x-3">
+        <h2 className="text-[18px] font-semibold text-[var(--text)]">Trading Desk</h2>
+        {when && <span className="text-[12px] text-[var(--muted)]">Scans from {when} ET</span>}
+        {failed && <span className="text-[12px] text-[var(--warn)]">Last refresh failed</span>}
+      </header>
+      <section className="mt-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4">
+        <p className="text-[14px] leading-[1.5] text-[var(--text)]"><b className={`font-semibold ${STANCE[d.market.stance]}`}>{d.market.stance}.</b> {d.market.line}</p>
+        {d.market.facts.length > 0 && <p className="mt-1 text-[13px] text-[var(--muted)]">{d.market.facts.join('. ')}.</p>}
+      </section>
+      <Group title="Day trades" note="Moving today on volume. Out by the close." ideas={d.day} onPick={onPick} onPlan={plan} />
+      <PlanTrade seed={seed} fixture={fixture} />
+      <Group title="Swing trades" note="Trending names for a few days to a few weeks." ideas={d.swing} onPick={onPick} onPlan={plan} />
+      {d.pass.length > 0 && (
+        <section className="mt-6">
+          <h3 className="mb-2 text-[15px] font-semibold text-[var(--text)]">Passing on</h3>
+          <ul className="divide-y divide-[var(--line)] rounded-xl border border-[var(--line)] bg-[var(--panel)]">
+            {d.pass.map(p => (
+              <li key={p.t} className="flex items-baseline gap-3 px-4 py-2 text-[13px]">
+                <button onClick={() => onPick(p.t)} className="w-14 shrink-0 text-left font-semibold text-[var(--text)] hover:text-[var(--accent)]">{p.t}</button>
+                <span className={`w-14 shrink-0 text-right tabular-nums ${tone(p.chg)}`}>{p.chg != null ? pct(p.chg) : ''}</span>
+                <span className="min-w-0 text-[var(--muted)]">{p.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <p className="mt-6 text-[12px] leading-[1.5] text-[var(--muted)]">
+        Ranked by pros minus cons from {d.looked} names on the scans. This ranking has not been tested, and earlier stock picks here did worse than SPY, so treat it as a researched watchlist.
+        {d.earningsChecked === false && ' Earnings dates could not be checked this time.'}
+      </p>
+    </div>
+  );
+}

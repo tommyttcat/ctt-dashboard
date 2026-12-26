@@ -50,6 +50,7 @@ type Tab = 'market' | 'favs' | 'movers' | 'chart' | 'news' | 'trades' | 'alerts'
 /* News = the desktop News tab's feed (owner, 19 Dec 2026: "news on the phone should match news on the Desktop"): mounted only while
    the tab shows, fetched when it opens (the same edge-cached routes as /news, flat in users). Replaces the phone's own two lists. */
 const NewsFeed = dynamic(() => import('@/components/NewsPage'), { ssr: false });
+const DeskPage = dynamic(() => import('@/components/chart/DeskPage'), { ssr: false });   // the Trading Desk, a switch on News (owner, 26 Dec 2026)
 
 // Tab order (owner, 19 Dec 2026): Chart, Favorites, Market, Movers, News, Alerts, Trades.
 const TABS: [Tab, string, React.ReactNode][] = [
@@ -98,6 +99,7 @@ export default function PhoneApp() {
   const [ready, setReady] = useState(false);
   const [fixture, setFixture] = useState(false);
   const [tab, setTabRaw] = useState<Tab>('market');
+  const [newsView, setNewsView] = useState<'news' | 'desk'>('news');
   const [sym, setSymRaw] = useState('SPY');
   const [tf, setTfRaw] = useState<Tf>('5m');
   const [drawOn, setDrawOn] = useState(false);
@@ -614,7 +616,14 @@ export default function PhoneApp() {
 
           {/* ---- News ---- */}
           <div className={`${screen('news')} ${scroll}`}>
-            {tab === 'news' && (fixture
+            {tab === 'news' && (
+              <div role="tablist" className="flex gap-2 px-3 pt-3">
+                {([['news', 'News'], ['desk', 'Trading Desk']] as const).map(([k, name]) => (
+                  <button key={k} role="tab" aria-selected={newsView === k} onClick={() => setNewsView(k)} className={`h-9 flex-1 rounded-lg text-[13px] font-medium ${newsView === k ? 'bg-[var(--raise)] text-[var(--text)]' : 'text-[var(--muted)]'}`}>{name}</button>
+                ))}
+              </div>
+            )}
+            {tab === 'news' && (newsView === 'desk' ? <div className="p-3"><DeskPage onPick={go} fixture={fixture} /></div> : fixture
               ? <p className="p-8 text-center text-[var(--muted)]">News (live data only — not in sample mode).</p>
               : <div className="p-3"><ChartPickCtx.Provider value={go}><WatchlistProvider><ActiveChartProvider><NewsFeed embedded compact /></ActiveChartProvider></WatchlistProvider></ChartPickCtx.Provider></div>)}
           </div>
