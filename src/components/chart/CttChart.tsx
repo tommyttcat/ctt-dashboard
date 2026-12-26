@@ -91,7 +91,7 @@ const LAYERS: [keyof Toggles, string, string][] = [
   ['rmv', 'RMV', 'V1.0 · volatility rank 0–100'],
   ['brief', 'Brief levels', 'Levels the analyst brief names (read from its prose)'],
   ['vol', 'Volume', ''],
-  ['bdrd', 'BDRD', 'Full V1.4 · Buy / Red dots and levels, 2-3-5-15-45-65-D-W cluster, weekly green line'],
+  ['bdrd', 'BDRD', 'Full V1.4 · Buy / Red dots and levels from oversold / overbought turns (past 20 / 80), 2-3-5-15-45-65-D-W cluster, weekly green line'],
   ['vpci', 'VPCI', 'V12.3 · coil bar colours and the RVOL · VOL · $VOL · CNF · TRD · VM · MST · RHY / CHG% · VTR · MF tables'],
   ['closeBreak', '1:55 break', 'SOXL / SOXS only · the 3:55 ET minute (1:55 Mountain) moving 0.5%+: "1:55" over the bar when it rose, under it when it fell. 2026: following it to 3:59 was right 73%, +0.55% a trade; flat 2022-25; the next day reversed 11 of 18 moves of 1%+ · untested live'],
   ['gex', 'GEX levels', 'Call Wall, Put Wall and G Flip (gamma flip) from TradeStation\'s live options, next 4 expirations plus the next weekly and monthly. Call Wall = the strike above price with the most call gamma, Put Wall = the most put gamma below. A wall keeps its name until price is about 0.1% past it; a wall that switched today is green if price went up through it, red if down. Under the flip dealers are thought to add to moves, over it to calm them. Assumes dealers are long calls and short puts, which nobody publishes. Open interest is last night\'s. Not tested as a signal · every 5 minutes'],

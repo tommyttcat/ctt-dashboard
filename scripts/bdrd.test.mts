@@ -79,6 +79,19 @@ ok('BD on the first up bar after the pinned downtrend (bar 56)', sA.buy[56]);
 // The fast fall also drops %K under the lower band and back over it mid-decline: an exhaustion BD
 // at bar 39. That is the Pine rule too (the naive check above agrees).
 ok('exhaustion BD mid-decline (bar 39)', sA.buy[39]);
+// Oversold / overbought only (owner, 26 Dec 2026): the same dots, less those whose %K was not past 20 / 80 on the bar before the cross.
+{
+  const x = bdrdSignals(A, 5, { extreme: 20 }), k = (i: number) => sA.k[i - 1] as number;
+  eq('extreme 20: BDs are exactly the oversold ones', JSON.stringify(x.buy), JSON.stringify(sA.buy.map((b, i) => b && k(i) <= 20)));
+  eq('extreme 20: RDs are exactly the overbought ones', JSON.stringify(x.sell), JSON.stringify(sA.sell.map((s, i) => s && k(i) >= 80)));
+  ok('extreme 20: keeps the turn up from the lows (bar 56)', x.buy[56]);
+  ok('extreme 20: keeps the turn down from the highs (bar 30)', x.sell[30]);
+  // A shallow dip in a strong move: %K never nears 20, so the BD is dropped.
+  const up: Bar[] = [];
+  for (let i = 0, p = 100; i < 80; i++) { const c = p + (i % 12 > 8 ? -0.7 : 1); up.push({ t: i * 300_000, o: p, h: Math.max(p, c) + 0.1, l: Math.min(p, c) - 0.1, c, v: 1 }); p = c; }
+  ok('a dip in an uptrend gives a BD under the old rule', bdrdSignals(up, 5).buy.some(Boolean));
+  ok('extreme 20: and none under the new one', !bdrdSignals(up, 5, { extreme: 20 }).buy.some(Boolean));
+}
 
 const rA = bdrd({ chart: A, chartTf: 5 });
 const dot = (k: 'BD' | 'RD', i: number) => rA.baseDots.find(d => d.kind === k && d.t === A[i].t);

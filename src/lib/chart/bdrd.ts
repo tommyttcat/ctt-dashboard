@@ -98,6 +98,9 @@ export interface BdrdOptions {
   stochBBLen: number;         // 10
   stochBBMult: number;        // 1.0
   htfStochMult: number;       // 1.0 (scales periodK and BB length on D / W)
+  /** Port-only (owner, 26 Dec 2026: "BDRD should be showing oversold / overbought"): a BD needs %K at or under this on the bar before
+   *  the cross, an RD at or over 100 minus it. null = every cross, as in the Pine. The chart passes 20. */
+  extreme: number | null;     // null
   // Accuracy filters
   useEmaFilter: boolean;      // false
   emaLenIntra: number;        // 21
@@ -143,7 +146,7 @@ export const BDRD_DEFAULTS: BdrdOptions = {
   showHistBase: true, showHistMtf: false,
   lockBaseTf: false, baseTf: 15, autoTf: true,
   slots: BDRD_CLUSTER.map(tf => ({ tf, on: true })),
-  periodK: 10, smoothK: 4, stochBBLen: 10, stochBBMult: 1.0, htfStochMult: 1.0,
+  periodK: 10, smoothK: 4, stochBBLen: 10, stochBBMult: 1.0, htfStochMult: 1.0, extreme: null,
   useEmaFilter: false, emaLenIntra: 21, emaLenDaily: 50, emaLenWeekly: 50,
   useVwapFilter: false, useVolFilter: false, volLen: 20, useCandleColor: false,
   useExpiry: false, expiryBars: 200, useProximity: true, brokenMode: 'Mark', proxMultiple: 8,
@@ -412,8 +415,8 @@ export function bdrdSignals(bars: Bar[], tf: BdrdTf, opts: Partial<BdrdOptions> 
     const k0 = k[i], k1 = i > 0 ? k[i - 1] : null;
     const lo0 = lower[i], lo1 = i > 0 ? lower[i - 1] : null;
     const up0 = upper[i], up1 = i > 0 ? upper[i - 1] : null;
-    const crossUp = k0 != null && k1 != null && lo0 != null && lo1 != null && k0 > lo0 && k1 <= lo1;
-    const crossDn = k0 != null && k1 != null && up0 != null && up1 != null && k0 < up0 && k1 >= up1;
+    const crossUp = k0 != null && k1 != null && lo0 != null && lo1 != null && k0 > lo0 && k1 <= lo1 && (o.extreme == null || k1 <= o.extreme);
+    const crossDn = k0 != null && k1 != null && up0 != null && up1 != null && k0 < up0 && k1 >= up1 && (o.extreme == null || k1 >= 100 - o.extreme);
     const e = emaS ? emaS[i] : null, v = vw ? vw[i] : null, vs = volS ? volS[i] : null;
     const buyTrend = !emaS || (e != null && c > e), sellTrend = !emaS || (e != null && c < e);
     const buyVwap = !vw || (v != null && c > v), sellVwap = !vw || (v != null && c < v);
