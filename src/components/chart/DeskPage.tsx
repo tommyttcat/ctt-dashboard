@@ -47,7 +47,7 @@ function Idea({ i, onPick, onPlan }: { i: DeskIdea } & Actions) {
           {i.overhead && <>Next test above is <b className="font-semibold text-[var(--text)]">{money(i.overhead.at)}</b>, {i.overhead.what}.</>}
         </p>
       )}
-      {i.side === 'day' && <button onClick={() => onPlan(i)} className="mt-3 h-9 rounded-lg border border-[var(--line)] px-3 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--raise)]">Plan this trade</button>}
+      <button onClick={() => onPlan(i)} className="mt-3 h-9 rounded-lg border border-[var(--line)] px-3 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--raise)]">Plan this trade</button>
     </article>
   );
 }
@@ -63,11 +63,13 @@ function Group({ title, note, ideas, onPick, onPlan }: { title: string; note: st
   );
 }
 
-export default function DeskPage({ onPick, fixture = false }: { onPick: (s: string) => void; fixture?: boolean }) {
+/** `planFor`: PLAT on a chart opened this page on its ticker. */
+export default function DeskPage({ onPick, fixture = false, planFor = null }: { onPick: (s: string) => void; fixture?: boolean; planFor?: PlanSeed | null }) {
   const [d, setD] = useState<Data | null>(() => (fixture ? sampleDesk(Date.now()) : null));
   const [failed, setFailed] = useState(false);
-  const [seed, setSeed] = useState<PlanSeed | null>(null);
-  const plan = (i: DeskIdea) => setSeed(p => ({ s: i.t, n: (p?.n ?? 0) + 1 }));
+  const [seed, setSeed] = useState<PlanSeed | null>(planFor), [asked, setAsked] = useState(planFor);
+  if (planFor !== asked) { setAsked(planFor); if (planFor) setSeed(planFor); }
+  const plan = (i: DeskIdea) => setSeed({ s: i.t, n: Date.now() });
   useEffect(() => {
     if (fixture) return;
     let on = true;
@@ -78,8 +80,7 @@ export default function DeskPage({ onPick, fixture = false }: { onPick: (s: stri
     return () => { on = false; stop(); };
   }, [fixture]);
 
-  if (!d) return <p className="p-8 text-center text-[13px] text-[var(--muted)]">{failed ? 'The desk could not load. Open the tab again to retry.' : 'Loading the desk…'}</p>;
-  const when = d.asOf ? new Date(d.asOf).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
+  const when = d?.asOf ? new Date(d.asOf).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
   return (
     <div className="mx-auto max-w-[1100px] pb-8">
       <header className="flex flex-wrap items-baseline gap-x-3">
@@ -87,12 +88,13 @@ export default function DeskPage({ onPick, fixture = false }: { onPick: (s: stri
         {when && <span className="text-[12px] text-[var(--muted)]">Scans from {when} ET</span>}
         {failed && <span className="text-[12px] text-[var(--warn)]">Last refresh failed</span>}
       </header>
+      <PlanTrade seed={seed} fixture={fixture} onPick={onPick} />
+      {!d ? <p className="p-8 text-center text-[13px] text-[var(--muted)]">{failed ? 'The desk could not load. Open the tab again to retry.' : 'Loading the desk…'}</p> : <>
       <section className="mt-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4">
         <p className="text-[14px] leading-[1.5] text-[var(--text)]"><b className={`font-semibold ${STANCE[d.market.stance]}`}>{d.market.stance}.</b> {d.market.line}</p>
         {d.market.facts.length > 0 && <p className="mt-1 text-[13px] text-[var(--muted)]">{d.market.facts.join('. ')}.</p>}
       </section>
       <Group title="Day trades" note="Moving today on volume. Out by the close." ideas={d.day} onPick={onPick} onPlan={plan} />
-      <PlanTrade seed={seed} fixture={fixture} onPick={onPick} />
       <Group title="Swing trades" note="Trending names for a few days to a few weeks." ideas={d.swing} onPick={onPick} onPlan={plan} />
       {d.pass.length > 0 && (
         <section className="mt-6">
@@ -112,6 +114,7 @@ export default function DeskPage({ onPick, fixture = false }: { onPick: (s: stri
         Ranked by pros minus cons from {d.looked} names on the scans. This ranking has not been tested, and earlier stock picks here did worse than SPY, so treat it as a researched watchlist.
         {d.earningsChecked === false && ' Earnings dates could not be checked this time.'}
       </p>
+      </>}
     </div>
   );
 }

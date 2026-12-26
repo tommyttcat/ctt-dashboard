@@ -354,6 +354,7 @@ export interface PaneProps {
   delAlert?: (id: string) => void;
   placeStop?: (sym: string, price: number, last: number | null) => void;
   /** A dragged order line was dropped: replace that paper order at the new price(s). */
+  onPlan?: (sym: string) => void;   // PLAT: plan this ticker on the Trading Desk
   moveOrder?: (id: string, prices: { limit?: number; stop?: number }) => void;
   /** The trade tags' hover buttons: ⊖ cancels an order / closes the position, SL / TP dragged to a price. */
   tradeAction?: (sym: string, a: TradeAction) => void;
@@ -369,7 +370,7 @@ export interface PaneProps {
 const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, ref) {
   const {
     id, sym, tf, active, multi, onActivate, onTfChange, onInfo, report, toggles, studies, setStudies, onEditStudy, onOpenIndicators, onResetStudies, onEditClouds, onRemoveClouds, look = NO_LOOK,
-    chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, moveAlert, delAlert, placeStop, moveOrder, tradeAction, brief,
+    chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, moveAlert, delAlert, placeStop, moveOrder, tradeAction, brief, onPlan,
     compares: comparesAll, setCompares, bus, syncCross, phone = false, drawEdit = false,
   } = props;
   /* Compare lines only on the active chart: every pane fetching every compared ticker would be
@@ -2581,14 +2582,19 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
           );
         })()}
         {calc?.range && pane0H != null && pane0H > 130 && (
-          <div className="absolute left-2 z-10 max-w-[calc(100%-90px)] truncate rounded-md border border-[var(--line2)] bg-[var(--panel)] px-2.5 py-1 text-[12px] tabular-nums text-[var(--text)]" style={{ top: pane0H - (deskPlan ? 106 : 62) }}
+          <div className="absolute left-2 z-10 max-w-[calc(100%-90px)] truncate rounded-md border border-[var(--line2)] bg-[var(--panel)] px-2.5 py-1 text-[12px] tabular-nums text-[var(--text)]" style={{ top: pane0H - (deskPlan ? 106 : 62) - (phone ? 18 : 0) }}
             title="How far today is likely to travel from low to high, set at 10:00 ET. It does not say which way.">
             Day range: likely {calc.range.likely.toFixed(1)}% · so far {calc.range.used.toFixed(1)}%{phone || (paneW ?? 0) < 460 ? '' : ` · usually ${calc.range.from.toFixed(1)}–${calc.range.to.toFixed(1)}%`}
           </div>
         )}
+        {/* Plan a Trade, lower left of the price pane (owner, 26 Dec 2026: "lower left I want a Plan A Trade button. call it PLAT"). */}
+        {onPlan && !CRYPTO.test(sym) && pane0H != null && pane0H > 90 && (
+          <button onClick={() => onPlan(sym)} title={`Plan a Trade: day and swing plans for ${sym}`} aria-label={`Plan a Trade for ${sym}`}
+            className={`absolute left-2 z-20 rounded-md border border-[var(--line2)] bg-[var(--panel)] font-semibold text-[var(--text)] hover:bg-[var(--raise)] ${phone ? 'h-8 px-3 text-[12px]' : 'h-6 px-2 text-[11px]'}`} style={{ top: pane0H - (phone ? 36 : 28) }}>PLAT</button>
+        )}
         {deskPlan && pane0H != null && pane0H > 90 && (
-          <div className="absolute left-2 z-20 flex max-w-[calc(100%-90px)] items-center rounded-md border border-[var(--line2)] bg-[var(--panel)] pl-2.5 text-[12px] text-[var(--text)]" style={{ top: pane0H - 62 }}>
-            <span className="truncate tabular-nums">Plan: {deskPlan.long ? 'buy' : 'short'} {deskPlan.entry.toFixed(2)}, stop {deskPlan.stop.toFixed(2)}, target {deskPlan.target.toFixed(2)}</span>
+          <div className="absolute left-2 z-20 flex max-w-[calc(100%-90px)] items-center rounded-md border border-[var(--line2)] bg-[var(--panel)] pl-2.5 text-[12px] text-[var(--text)]" style={{ top: pane0H - (phone ? 80 : 62) }}>
+            <span className="truncate tabular-nums">{deskPlan.kind === 'swing' ? 'Swing' : 'Day'} plan: {deskPlan.long ? 'buy' : 'short'} {deskPlan.entry.toFixed(2)}, stop {deskPlan.stop.toFixed(2)}, target {deskPlan.target.toFixed(2)}</span>
             <button onClick={() => setDeskPlan(sym, null)} aria-label="Remove the plan from the chart" title="Remove the plan from the chart"
               className={`grid shrink-0 place-items-center text-[var(--muted)] hover:text-[var(--text)] ${phone ? 'h-10 w-10' : 'h-7 w-7'}`}><IconX /></button>
           </div>

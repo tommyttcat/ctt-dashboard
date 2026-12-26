@@ -408,6 +408,9 @@ export default function CttChart() {
   /* "News" (was "Dash", news only since 3 Dec 2026) sits before the chart tabs. */
   /* 'desk' = the Trading Desk beside it (owner, 26 Dec 2026). */
   const [dash, setDash] = useState<false | 'news' | 'desk'>(false);
+  const [planFor, setPlanFor] = useState<{ s: string; n: number } | null>(null);   // PLAT on a chart: the Desk opens planning that ticker (owner, 26 Dec 2026)
+  const planSym = useCallback((s: string) => { setPlanFor({ s, n: Date.now() }); setDash('desk'); }, []);
+  if (!dash && planFor) setPlanFor(null);   // opening the Desk by its tab starts fresh
   const [tabs, setTabs] = useState<ChartTab[]>([]);
   const [tabId, setTabId] = useState('');
   useEffect(() => {
@@ -1575,7 +1578,7 @@ export default function CttChart() {
         )}
 
         <main className="relative flex-1 min-w-0 min-h-[60vh] md:min-h-0 flex md:order-2">
-          {dash && !barBetween && <DashPanel page={dash} fixture={fixture} onPick={t => { setDash(false); go(t); }} />}
+          {dash && !barBetween && <DashPanel page={dash} fixture={fixture} planFor={planFor} onPick={t => { setDash(false); go(t); }} />}
           {(tfType || flash || qtyType != null) && (
             <div className="pointer-events-none absolute left-1/2 top-[28%] -translate-x-1/2 z-40 rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-4 py-2.5 text-[13px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
               {qtyType != null ? <span className="block whitespace-nowrap tabular-nums">{activePane.sym} {activePane.tf} · {qtyFor === 'wb' ? 'Webull' : 'TradeStation'} hotkey shares <b className="text-[var(--accent)]">{qtyType ? Number(qtyType).toLocaleString() : <span className="text-[var(--faint)] font-normal">{Number(getQty(activePane.sym, qtyFor)) || 0}</span>}</b>
@@ -1634,7 +1637,7 @@ export default function CttChart() {
                   <div className="mx-auto mt-[3px] h-px w-full bg-transparent group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
                 </div>
               )}
-              {dash && barBetween && <div className="absolute inset-0" style={{ gridColumn: '1 / -1', gridRow: '3 / 4' }}><DashPanel page={dash} fixture={fixture} onPick={t => { setDash(false); go(t); }} /></div>}
+              {dash && barBetween && <div className="absolute inset-0" style={{ gridColumn: '1 / -1', gridRow: '3 / 4' }}><DashPanel page={dash} fixture={fixture} planFor={planFor} onPick={t => { setDash(false); go(t); }} /></div>}
               {shown.map((p, i) => (
                 <React.Fragment key={p.id}>
                 {barBetween && i === topN(grid) && barRow}
@@ -1662,7 +1665,7 @@ export default function CttChart() {
                     chartType={chartType} scaleMode={scaleMode} autoScale={autoScale} ext={ext}
                     magnet={magnet} drawHidden={drawHidden} tool={p.id === activePane.id ? tool : 'none'} setTool={setTool}
                     pal={pal} light={theme === 'light'} fixture={fixture}
-                    alerts={alerts} addAlert={addAlert} moveAlert={moveAlert} delAlert={delAlert} placeStop={placeStop} moveOrder={fixture ? undefined : moveOrder} tradeAction={fixture ? undefined : tradeAction} brief={brief}
+                    alerts={alerts} addAlert={addAlert} moveAlert={moveAlert} delAlert={delAlert} placeStop={placeStop} onPlan={planSym} moveOrder={fixture ? undefined : moveOrder} tradeAction={fixture ? undefined : tradeAction} brief={brief}
                     compares={compares} setCompares={setCompares}
                     bus={bus} syncCross={ws.syncCross}
                   />

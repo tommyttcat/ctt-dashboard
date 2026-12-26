@@ -28,7 +28,7 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 const etDate = (ms: number) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 /* A deal price caps the stock: nothing left to trade. The company being bought, not the buyer. */
-const BUYOUT = /to be acquired|take (it |[\w ]{0,40})?private|go(ing)? private|agreed to be (bought|acquired)|\bbuyout\b|per (share|unit) (in )?cash/i;
+export const BUYOUT = /to be acquired|take (it |[\w ]{0,40})?private|go(ing)? private|agreed to be (bought|acquired)|\bbuyout\b|per (share|unit) (in )?cash/i;
 /* Lists of what moved and routine filings say nothing about why. */
 const EMPTY_NEWS = /stocks? (are )?moving|shares are (trading|moving)|movers\b|^why .*(stock|shares)|8-K: (executive|other|exhibits|shareholder)/i;
 const cleanName = (s: string) => s.replace(/,?\s*(Class [A-Z]\b|Series \d+|Common (Stock|Shares)|Ordinary Shares|American Depositary).*$/i, '').trim();

@@ -311,7 +311,7 @@ export async function fetchFmpNewsIndex(
   return { index, calls, bytes, errors };
 }
 
-const fmpToRaw = (it: any, t: string): PolygonNewsRaw => ({
+export const fmpToRaw = (it: any, t: string): PolygonNewsRaw => ({
   id: `fmp-${it?.url ?? it?.title}`,
   title: it?.title || '',
   description: it?.text || '',

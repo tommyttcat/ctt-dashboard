@@ -100,6 +100,7 @@ export default function PhoneApp() {
   const [fixture, setFixture] = useState(false);
   const [tab, setTabRaw] = useState<Tab>('market');
   const [newsView, setNewsView] = useState<'news' | 'desk'>('news');
+  const [planFor, setPlanFor] = useState<{ s: string; n: number } | null>(null);   // PLAT on the chart (owner, 26 Dec 2026)
   const [sym, setSymRaw] = useState('SPY');
   const [tf, setTfRaw] = useState<Tf>('5m');
   const [drawOn, setDrawOn] = useState(false);
@@ -581,7 +582,7 @@ export default function PhoneApp() {
                 onResetStudies={mine[sym.toUpperCase()] ? resetPhoneStudies : undefined}
                 chartType="candles" scaleMode="normal" autoScale ext magnet={false} drawHidden={false} tool={drawTool} setTool={setDrawTool} drawEdit={drawOn}
                 pal={pal} light={theme === 'light'} fixture={fixture} alerts={alerts} addAlert={addAlertFor} delAlert={delAlert} brief={null}
-                compares={NONE} setCompares={noop} bus={bus} syncCross={false} moveOrder={moveOrder} />
+                compares={NONE} setCompares={noop} bus={bus} syncCross={false} moveOrder={moveOrder} onPlan={s => { setPlanFor({ s, n: Date.now() }); setNewsView('desk'); setTab('news'); }} />
             </div>
             {!full && (
               <div className={`shrink-0 max-h-[46%] ${scroll} border-t border-[var(--line)]`}>
@@ -623,7 +624,7 @@ export default function PhoneApp() {
                 ))}
               </div>
             )}
-            {tab === 'news' && (newsView === 'desk' ? <div className="p-3"><DeskPage onPick={go} fixture={fixture} /></div> : fixture
+            {tab === 'news' && (newsView === 'desk' ? <div className="p-3"><DeskPage onPick={go} planFor={planFor} fixture={fixture} /></div> : fixture
               ? <p className="p-8 text-center text-[var(--muted)]">News (live data only — not in sample mode).</p>
               : <div className="p-3"><ChartPickCtx.Provider value={go}><WatchlistProvider><ActiveChartProvider><NewsFeed embedded compact /></ActiveChartProvider></WatchlistProvider></ChartPickCtx.Provider></div>)}
           </div>
@@ -679,7 +680,7 @@ export default function PhoneApp() {
       {!full && (
         <nav className="flex shrink-0 border-t border-[var(--line)] bg-[var(--panel)]" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
           {TABS.map(([k, name, icon]) => (
-            <button key={k} onClick={() => setTab(k)} aria-current={tab === k ? 'page' : undefined} className={`flex h-[52px] flex-1 flex-col items-center justify-center gap-0.5 text-[10.5px] ${tab === k ? 'text-[var(--accent)]' : 'text-[var(--muted)]'}`}>
+            <button key={k} onClick={() => { setPlanFor(null); setTab(k); }} aria-current={tab === k ? 'page' : undefined} className={`flex h-[52px] flex-1 flex-col items-center justify-center gap-0.5 text-[10.5px] ${tab === k ? 'text-[var(--accent)]' : 'text-[var(--muted)]'}`}>
               <svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icon}</svg>{name}
             </button>
           ))}

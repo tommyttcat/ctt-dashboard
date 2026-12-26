@@ -3,7 +3,7 @@
 
 import { etDateString } from '../marketCalendar';
 
-export interface DeskPlan { day: string; long: boolean; entry: number; stop: number; target: number }   // day: the session it is for (ET)
+export interface DeskPlan { kind?: 'day' | 'swing'; day: string; long: boolean; entry: number; stop: number; target: number }   // day: the last session it is for (ET)
 const KEY = 'ctt_desk_plans', EVT = 'ctt-desk-plan';
 
 const good = (p: unknown): p is DeskPlan => {
