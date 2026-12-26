@@ -33,10 +33,11 @@
 
 import { peelQty } from '@/lib/broker/peel';
 import { subscribeData } from '@/lib/cardsBus';
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { bdrdZones, type Zone } from '@/lib/chart/bdrdZones';
 import { cttRead } from '@/lib/chart/rating';
+import { KEYS_OFF_EVENT, setKeysOff } from '@/lib/chart/keyGate';
 import type { StreetItem } from '@/lib/news/street';
 import { TAG_META } from '@/lib/newsView';
 import BreadthPane, { isBreadthSym } from './BreadthPane';
@@ -85,6 +86,7 @@ const MarketSummary = dynamic(() => import('@/components/MarketSummary'), { ssr:
 const LAYERS: [keyof Toggles, string, string][] = [
   ['clouds', 'EMA Clouds', 'V1.7 · 8/9, 5/12, 34/50 on hl2'],
   ['or', 'OR & Period Levels', 'V2.4 · ORH/ORL, PMH/PML, PDH/PDL, ±0.5 ATR, ORB marks · intraday'],
+  ['orb', 'ORB & Targets', 'V1.0 · 30-minute opening range and its middle, an arrow on each close outside it, and a target every half range · 1m to 15m charts. SOXL / SOXS 5-minute history: following the first break to the close paid through 2022, thinned out after and lost a little in 2026, before costs'],
   ['rmve', 'RMVE', 'V1.4 · stretch from the 50 SMA, squeeze shading, regime'],
   ['rmv', 'RMV', 'V1.0 · volatility rank 0–100'],
   ['brief', 'Brief levels', 'Levels the analyst brief names (read from its prose)'],
@@ -481,6 +483,13 @@ export default function CttChart() {
     setTabs(ts => ts.map(t => (t.id === tabId ? { ...t, ws } : t)));
     setTabId(id); setWs(target.ws);
   };
+  // News and the Trading Desk hide the chart, so its hotkeys, orders included, are off there (lib/chart/keyGate).
+  useLayoutEffect(() => { setKeysOff(!!dash); return () => setKeysOff(false); }, [dash]);
+  useEffect(() => {
+    const f = () => setFlash('Trading hotkeys are off here. Open a chart first.');
+    window.addEventListener(KEYS_OFF_EVENT, f);
+    return () => window.removeEventListener(KEYS_OFF_EVENT, f);
+  }, []);
   // ⇧↑ next chart tab (1 → 2 → 3), ⇧↓ previous (owner, 1 Dec 2026); refs so the key handler sees the latest.
   const tabNav = useRef<(dir: 1 | -1) => void>(() => {});
   tabNav.current = (dir: 1 | -1) => {

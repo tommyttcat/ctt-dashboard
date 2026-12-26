@@ -61,6 +61,8 @@ import { levelName, zoneName } from '@/lib/chart/tagRows';
 import { wallWay } from '@/lib/chart/gex';
 import BookLines, { BOOK_COL } from './BookLines';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
+import { orbDays } from '@/lib/chart/orb';
+import { noPlan, planText, setDeskPlan, subscribePlans, type DeskPlan } from '@/lib/chart/deskPlan';
 import { useMkm } from './useMkm';
 import { bdrdLevels, bdrdZones, tfsAt } from '@/lib/chart/bdrdZones';
 import { CountdownLabel, ShapesPrimitive, type Shape } from './primitives';
@@ -108,10 +110,10 @@ export const RANGES: { label: string; tf: Tf; span: number | 'ytd' | 'all' }[] =
 export type Range = (typeof RANGES)[number];
 export const COMPARE_COLORS = ['#f5b94a', '#38bdf8', '#e879f9', '#a3e635'];
 
-export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean; bounce: boolean; closeBreak: boolean; book: boolean; gex: boolean };
+export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean; bounce: boolean; closeBreak: boolean; book: boolean; gex: boolean; orb: boolean };
 /** Height of the desktop VPCI row under the chart (px). */
 const VPCI_STRIP_H = 38;
-export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true, bounce: true, closeBreak: true, book: true, gex: true };
+export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true, bounce: true, closeBreak: true, book: true, gex: true, orb: true };
 
 /* 'stop': ⇧X, the next click sets a paper stop order's price (owner, 1 Dec 2026). */
 export type Tool = 'none' | 'alert' | 'stop' | DrawKind;
@@ -640,11 +642,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!view.length) return null;
     const clouds = toggles.clouds ? emaClouds(view) : [];
     const or = toggles.or && !isDaily && !CRYPTO.test(sym) && daily.length ? orLevels(bars, daily, {}, exact) : null;   // crypto: no opening range
+    /* The last bar counts as still forming: a break needs a bar that has closed, so it shows once the next bar starts. */
+    const orb = toggles.orb && !isDaily && !CRYPTO.test(sym) ? orbDays(view, TF_MIN[tf], true) : [];
     const rmv = rmvSeries(view);
     const { rme, ext: extPct } = rmeSeries(view);
     const regime = rmveRegime(view, rmv, rme);
-    return { clouds, or, rmv, rme, ext: extPct, regime };
-  }, [view, bars, daily, exact, toggles.clouds, toggles.or, isDaily, sym]);
+    return { clouds, or, orb, rmv, rme, ext: extPct, regime };
+  }, [view, bars, daily, exact, toggles.clouds, toggles.or, toggles.orb, isDaily, sym, tf]);
 
   const studyOut = useMemo(() => studies.map(st => ({ st, out: st.id === 'vp' ? null : computeInst(st, view) })), [studies, view]);
 
@@ -694,6 +698,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     return h > 0 ? { l, h } : null;
   }, [gexOn, isDaily, view]);
   const gexWay = gexNow ? wallWay(gexNow, gexDay) : null;
+  const planKey = useSyncExternalStore(subscribePlans, () => planText(sym), noPlan);   // the Trading Desk's plan for this ticker (lib/chart/deskPlan)
+  const deskPlan = useMemo(() => (planKey ? JSON.parse(planKey) as DeskPlan : null), [planKey]);
   const gexKey = gexNow ? [gexNow.callWall, gexNow.putWall, gexNow.flip].map(x => x?.toFixed(2) ?? '').concat(gexWay?.call ? 'dn' : '', gexWay?.put ? 'up' : '').join('|') : '';
   // Bounce marks and bounce levels: removed (owner, 16 Dec 2026: "take them out"). lib/chart/bounce is unused.
   /* 1:55 break (lib/chart/closeBreak, owner 15 Dec 2026): the 3:55 ET minute moving 0.5%+ on SOXL / SOXS, from the minute bars. */
@@ -1188,6 +1194,30 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         }
       }
 
+      /* ORB & Targets (lib/chart/orb, owner 26 Dec 2026): the 30-minute range and its middle, an arrow on each break, the targets
+         it reached and, today, the next one. Names for the latest day only. */
+      for (const d of calc.orb) {
+        const today = d === calc.orb[calc.orb.length - 1] && etClock(view[view.length - 1].t).date === d.date;
+        const a = T(d.t0), z = T(d.t1), H = 'rgba(232,185,49,0.85)', M = 'rgba(232,185,49,0.45)', U = 'rgba(61,220,151,0.75)', D = 'rgba(240,86,106,0.75)';
+        for (const [p, part, base, name] of [[d.hi, 'orbH', H, '30m high'], [d.lo, 'orbH', H, '30m low'], [d.mid, 'orbM', M, '30m mid']] as const) {
+          topShapes.push({ kind: 'seg', t1: a, p1: p, t2: z, p2: p, color: lineOf(part, base), width: look[part]?.w ?? 1, dash: part === 'orbM' ? SMALL_DASH : undefined });
+          if (today) axisLabels.push({ price: p, color: lk(part, base), title: name });
+        }
+        for (const k of d.breaks) {
+          const t = T(k.t), part = k.up ? 'orbTU' : 'orbTD', base = k.up ? U : D;
+          if (timeSet.has(t)) {
+            marks.push({ time: t, position: k.up ? 'belowBar' : 'aboveBar', shape: k.up ? 'arrowUp' : 'arrowDown', color: lk(part, base), text: '', size: 0.8 });
+            addMarkTip(t, k.tip);
+          }
+          for (const x of k.targets) {
+            const next = x.hit == null;
+            if (next && (!today || k.end != null)) continue;
+            topShapes.push({ kind: 'seg', t1: T(x.from), p1: x.price, t2: T(x.hit ?? d.t1), p2: x.price, color: lineOf(part, base), width: look[part]?.w ?? 1, dash: next ? SMALL_DASH : undefined });
+            if (next) axisLabels.push({ price: x.price, color: lk(part, base), title: `Target ${x.n}` });
+          }
+        }
+      }
+
       const snap = (ms: number) => isDaily ? T(ms) : T(Math.floor(ms / (TF_MIN[tf] * 60_000)) * TF_MIN[tf] * 60_000);
       // 1:55 break: "1:55" over the bar holding the 3:55 ET minute when it rose, under it when it fell.
       if (closeOut) for (const m of closeOut) {
@@ -1345,6 +1375,21 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       }
     }
 
+    // The Trading Desk's plan (owner, 26 Dec 2026): entry, stop, target across the chart, kept in view on intraday charts.
+    if (deskPlan && shown.length) {
+      const firstT = shown[0].t, lastT = shown[shown.length - 1].t;
+      for (const [p, name, col] of [[deskPlan.entry, `Plan ${deskPlan.long ? 'buy' : 'short'}`, light ? 'rgba(109,92,232,0.95)' : 'rgba(167,139,250,0.95)'], [deskPlan.stop, 'Plan stop', c.down], [deskPlan.target, 'Plan target', c.up]] as const) {
+        topShapes.push({ kind: 'seg', t1: firstT, p1: p, t2: lastT, p2: p, color: col, width: 1, dash: [6, 4] });
+        axisLabels.push({ price: p, color: col, title: name });
+      }
+      if (!isDaily && shown.length > 1) {   // an invisible line from stop to target keeps both inside the auto-scale
+        const ls = chart.addSeries(LineSeries, { color: 'rgba(0,0,0,0)', lineWidth: 1, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false });
+        ls.setData([{ time: shown[shown.length - 2].t as UTCTimestamp, value: deskPlan.stop }, { time: lastT as UTCTimestamp, value: deskPlan.target }]);
+        extraRef.current.push(ls);
+        cttSeries.current.add(ls);
+      }
+    }
+
     if (toggles.brief) {
       for (const l of bLevels) {
         const bc = lk('brf', light ? 'rgba(109,92,232,0.7)' : 'rgba(180,167,255,0.7)');
@@ -1452,7 +1497,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       chart.timeScale().setVisibleLogicalRange({ from, to: n + pad });
       fitFromRef.current = from; touchedRef.current = false;
     }
-  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look, daily, emKey, gexKey, closeOut]);
+  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look, daily, emKey, gexKey, closeOut, deskPlan]);
 
   /* Crypto ticks in real time (owner, 1 Dec 2026: "it should be real time"): Coinbase's public
      WebSocket ticker, straight from the browser (no key, no server, no KV). Each trade updates the
@@ -2525,6 +2570,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
             </div>
           );
         })()}
+        {deskPlan && pane0H != null && pane0H > 90 && (
+          <div className="absolute left-2 z-20 flex max-w-[calc(100%-90px)] items-center rounded-md border border-[var(--line2)] bg-[var(--panel)] pl-2.5 text-[12px] text-[var(--text)]" style={{ top: pane0H - 62 }}>
+            <span className="truncate tabular-nums">Plan: {deskPlan.long ? 'buy' : 'short'} {deskPlan.entry.toFixed(2)}, stop {deskPlan.stop.toFixed(2)}, target {deskPlan.target.toFixed(2)}</span>
+            <button onClick={() => setDeskPlan(sym, null)} aria-label="Remove the plan from the chart" title="Remove the plan from the chart"
+              className={`grid shrink-0 place-items-center text-[var(--muted)] hover:text-[var(--text)] ${phone ? 'h-10 w-10' : 'h-7 w-7'}`}><IconX /></button>
+          </div>
+        )}
         {!CRYPTO.test(sym) && pane0H != null && paneW != null && (
           <EarningsMarks sym={sym} tf={tf === 'D' || tf === 'W' ? tf : 'intraday'} bars={view} chart={chartRef.current} height={pane0H} width={paneW} fixture={fixture} />
         )}

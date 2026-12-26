@@ -6,17 +6,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { Replay } from '@/lib/timeMachine';
 import type { Suggestion } from '@/lib/tradePlan';
+import { setDeskPlan } from '@/lib/chart/deskPlan';
 
 export interface PlanSeed { s: string; n: number }
-interface Result { s: string; name: string; basis: string; asIf: boolean; from: string; close: string; minute: number | null; closeMin: number; earnings: string | null; plan: Suggestion; r: Replay }
+interface Result { s: string; name: string; basis: string; day: string; asIf: boolean; from: string; close: string; minute: number | null; closeMin: number; earnings: string | null; plan: Suggestion; r: Replay }
 
 const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const dayName = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
-const sample = (s: string): Result => ({ s, name: 'Sample stock', basis: '2026-12-24', asIf: true, from: '10:00 AM', close: '4:00 PM', minute: null, closeMin: 960, earnings: null,
+const sample = (s: string): Result => ({ s, name: 'Sample stock', basis: '2026-12-24', day: '2099-01-02', asIf: true, from: '10:00 AM', close: '4:00 PM', minute: null, closeMin: 960, earnings: null,
   plan: { long: true, entry: 38.25, stop: 37.12, target: 39.86, agree: 2, votes: [{ up: true, text: 'Above the day’s open, $37.90' }, { up: false, text: 'Below the prior close, $38.60' }, { up: true, text: 'Above its 20-day average, $36.44' }] },
   r: { days: 61, n: 10000, barsLeft: 72, target: 38, stop: 52, neither: 10, green: 44, end: { mid: 38.1, lo: 33.74, hi: 42.67 }, real: { days: 61, target: 24, stop: 31, neither: 6 }, needs: 41, got: 42.2, verdict: 'Close to break-even: the odds give no edge either way.' } });
 
-export default function PlanTrade({ seed, fixture }: { seed: PlanSeed | null; fixture: boolean }) {
+export default function PlanTrade({ seed, fixture, onPick }: { seed: PlanSeed | null; fixture: boolean; onPick: (s: string) => void }) {
   const [s, setS] = useState('');
   const [res, setRes] = useState<Result | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const box = useRef<HTMLElement>(null), run = useRef(0);
@@ -73,6 +74,8 @@ export default function PlanTrade({ seed, fixture }: { seed: PlanSeed | null; fi
             ))}
           </dl>
           <p className="mt-2 text-[13px] leading-[1.5] text-[var(--text)]">Every 100 shares risks {money(100 * Math.abs(p.entry - p.stop))} to make {money(100 * Math.abs(p.target - p.entry))}.</p>
+          <button onClick={() => { setDeskPlan(res.s, { day: res.day, long: p.long, entry: p.entry, stop: p.stop, target: p.target }); onPick(res.s); }}
+            className="mt-3 h-10 rounded-lg border border-[var(--line2)] px-4 text-[14px] font-medium text-[var(--text)] hover:bg-[var(--raise)]">Show on chart</button>
 
           <h4 className="mt-4 text-[13px] font-semibold text-[var(--text)]">Why {p.long ? 'long' : 'short'}: {p.agree} of 3 agree</h4>
           <ul className="mt-1 space-y-1">{p.votes.map(v => <li key={v.text} className="flex gap-2 text-[13px] leading-[1.45] text-[var(--text)]"><span aria-hidden className={`shrink-0 font-semibold ${v.up === p.long ? 'text-[var(--up)]' : 'text-[var(--down)]'}`}>{v.up === p.long ? '+' : '−'}</span>{v.text}</li>)}</ul>

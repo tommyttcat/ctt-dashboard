@@ -92,7 +92,7 @@ export default function DeskPage({ onPick, fixture = false }: { onPick: (s: stri
         {d.market.facts.length > 0 && <p className="mt-1 text-[13px] text-[var(--muted)]">{d.market.facts.join('. ')}.</p>}
       </section>
       <Group title="Day trades" note="Moving today on volume. Out by the close." ideas={d.day} onPick={onPick} onPlan={plan} />
-      <PlanTrade seed={seed} fixture={fixture} />
+      <PlanTrade seed={seed} fixture={fixture} onPick={onPick} />
       <Group title="Swing trades" note="Trending names for a few days to a few weeks." ideas={d.swing} onPick={onPick} onPlan={plan} />
       {d.pass.length > 0 && (
         <section className="mt-6">

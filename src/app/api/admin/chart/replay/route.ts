@@ -1,7 +1,7 @@
 // app/api/admin/chart/replay/route.ts — the Trading Desk's suggestion for one ticker (lib/tradePlan) and its replay odds
 // (lib/timeMachine). Admin cookie only.
 //
-// GET ?s=SOXL → { s, name, basis, asIf, from, close, minute, closeMin, earnings, plan: Suggestion, r: Replay }
+// GET ?s=SOXL → { s, name, basis, day, asIf, from, close, minute, closeMin, earnings, plan: Suggestion, r: Replay }
 //
 // Cost (26 Dec 2026, measured): FMP's 5-minute history returns 6 sessions a call (60 KB), so 13 calls plus a quote, about
 // 700 KB of the 150 GB a month, per press of the button. No KV, no Webull. Browser-cached 1 minute. Admin-only: flat in subscribers.
@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
 
   const e = dates[0] as string | null, soon = e && (e === day || e === nextTradingDay(day)) ? e : null;
   return NextResponse.json(
-    { s, name: q.name ?? '', basis, asIf: !open, from: clock(startBar), close: clock(endBar), minute: open ? min : null, closeMin: rthClose(day), earnings: soon, plan, r },
+    { s, name: q.name ?? '', basis, day, asIf: !open, from: clock(startBar), close: clock(endBar), minute: open ? min : null, closeMin: rthClose(day), earnings: soon, plan, r },
     { headers: { 'Cache-Control': 'private, max-age=60' } },
   );
 }
