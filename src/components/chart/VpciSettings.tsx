@@ -65,7 +65,7 @@ const GROUPS: [string, Field[]][] = [
   ]],
   ['Advanced', [
     { k: 'atrPeriod', label: 'ATR period' }, { k: 'vltPeriod', label: 'Volatility period' }, { k: 'atrExpansionMult', label: 'ATR expansion ×', step: 0.1 },
-    { k: 'periodK', label: 'Stoch %K' }, { k: 'smoothK', label: 'Stoch smoothing' }, { k: 'stochBBLen', label: 'Stoch BB length' }, { k: 'stochBBMult', label: 'Stoch BB ×', step: 0.1 },
+    { k: 'periodK', label: 'Stoch %K' }, { k: 'smoothK', label: 'Stoch smoothing' }, { k: 'stochBBLen', label: 'Stoch BB length' }, { k: 'stochBBMult', label: 'Stoch BB ×', step: 0.1 }, { k: 'dotExtreme', label: 'Dots: oversold at (100 = all)' },
     { k: 'squeezeLookback', label: 'Squeeze lookback' }, { k: 'bbMult', label: 'Bollinger ×', step: 0.1 }, { k: 'kcMult', label: 'Keltner ×', step: 0.1 },
     { k: 'volSpikeFactor', label: 'Volume spike ×', step: 0.1 }, { k: 'vpaVolMult', label: 'VPA volume ×', step: 0.1 },
     { k: 'useDivergence', label: 'Divergence' }, { k: 'divLookback', label: 'Divergence lookback' }, { k: 'divExpiryBars', label: 'Divergence expiry (bars)' },

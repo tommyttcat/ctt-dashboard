@@ -87,6 +87,7 @@ const LAYERS: [keyof Toggles, string, string][] = [
   ['clouds', 'EMA Clouds', 'V1.7 · 8/9, 5/12, 34/50 on hl2'],
   ['or', 'OR & Period Levels', 'V2.4 · ORH/ORL, PMH/PML, PDH/PDL, ±0.5 ATR, ORB marks · intraday'],
   ['orb', 'ORB & Targets', 'V1.0 · 30-minute opening range and its middle, an arrow on each close outside it, and a target every half range · 1m to 15m charts. SOXL / SOXS 5-minute history: following the first break to the close paid through 2022, thinned out after and lost a little in 2026, before costs'],
+  ['range', 'Day range', 'V1.0 · SOXL / SOXS only, 1m to 15m charts · likely high and low for the day, set at 10:00 ET from the first 30 minutes and the last month. 2019-26 test: each line crossed about 1 day in 5, one or the other 4 in 10. No direction; no lines on half days'],
   ['rmve', 'RMVE', 'V1.4 · stretch from the 50 SMA, squeeze shading, regime'],
   ['rmv', 'RMV', 'V1.0 · volatility rank 0–100'],
   ['brief', 'Brief levels', 'Levels the analyst brief names (read from its prose)'],

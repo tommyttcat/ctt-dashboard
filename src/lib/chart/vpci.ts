@@ -106,6 +106,9 @@ export interface VpciOptions {
   minDvol: number; useTimeFilter: boolean; divExpiryBars: number; minCLV: number; dedupCooldown: number;
   atrPeriod: number; vltPeriod: number; atrExpansionMult: number;
   periodK: number; smoothK: number; stochBBLen: number; stochBBMult: number; srLevelMaxAge: number;
+  /** Port-only (owner, 26 Dec 2026: "make VPCI follow the same new BDRD"): a blue dot needs %K at or under this on the bar before the cross,
+   *  a red dot at or over 100 minus it. 100 = every cross, as in the Pine. */
+  dotExtreme: number;
   useRTHVWAP: boolean; useChop: boolean; chopPeriod: number; useVWAPChop: boolean; vwapChopDist: number;
   useMAChop: boolean; useVWAPDance: boolean; useERChop: boolean; useEMAXChop: boolean;
   chopFastLen: number; erChopMax: number; emaXChopCount: number; chopHoldBars: number; chopBreakATR: number;
@@ -136,7 +139,7 @@ export const VPCI_DEFAULTS: VpciOptions = {
   useDivGate: false, useLocGate: false, useBarCloseConfirm: true, useVolConfirm: true,
   minDvol: 5.0, useTimeFilter: true, divExpiryBars: 15, minCLV: 0.6, dedupCooldown: 5,
   atrPeriod: 14, vltPeriod: 10, atrExpansionMult: 1.3,
-  periodK: 10, smoothK: 4, stochBBLen: 10, stochBBMult: 1.0, srLevelMaxAge: 50,
+  periodK: 10, smoothK: 4, stochBBLen: 10, stochBBMult: 1.0, srLevelMaxAge: 50, dotExtreme: 20,
   useRTHVWAP: false, useChop: true, chopPeriod: 14, useVWAPChop: true, vwapChopDist: 0.5,
   useMAChop: true, useVWAPDance: true, useERChop: true, useEMAXChop: true,
   chopFastLen: 10, erChopMax: 0.25, emaXChopCount: 3, chopHoldBars: 3, chopBreakATR: 0.25,
@@ -235,15 +238,15 @@ const smMinus = (s: string) => s.replace(/-/g, '⁻');
 
 interface Dots { k: S; upper: S; lower: S; blue: boolean[]; red: boolean[]; bullSt: boolean[]; bearSt: boolean[] }
 
-/** BDRD's dot rule as VPCI runs it: %K(10, 4) crossing its own Bollinger band (10, 1.0). */
+/** BDRD's dot rule as VPCI runs it: %K(10, 4) crossing its own Bollinger band (10, 1.0), from past 20 / 80. */
 function dotsOf(bars: Bar[], o: VpciOptions): Dots {
   const C = bars.map(b => b.c), H = bars.map(b => b.h), L = bars.map(b => b.l);
   const k = smaS(stochS(C, H, L, o.periodK), o.smoothK);
   const basis = smaS(k, o.stochBBLen);
   const dev = stdevS(k, o.stochBBLen).map(d => d * o.stochBBMult);
   const upper = basis.map((b, i) => b + dev[i]), lower = basis.map((b, i) => b - dev[i]);
-  const blue = k.map((_, i) => crossover(k, lower, i));
-  const red = k.map((_, i) => crossunder(k, upper, i));
+  const blue = k.map((_, i) => crossover(k, lower, i) && get(k, i, 1) <= o.dotExtreme);
+  const red = k.map((_, i) => crossunder(k, upper, i) && get(k, i, 1) >= 100 - o.dotExtreme);
   const bsB = barssinceS(blue), bsR = barssinceS(red);
   const bullSt = k.map((v, i) => nz(bsB[i], 999) <= 3 && v > get(k, i, 1));
   const bearSt = k.map((v, i) => nz(bsR[i], 999) <= 3 && v < get(k, i, 1));

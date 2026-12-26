@@ -62,6 +62,7 @@ export const LAYER_PARTS: Record<string, Part[]> = {
     { key: 'orbH', label: '30-minute high and low', def: 'rgba(232,185,49,0.85)', width: true }, { key: 'orbM', label: 'Middle', def: 'rgba(232,185,49,0.45)', width: true },
     { key: 'orbTU', label: 'Up break and targets', def: 'rgba(61,220,151,0.75)', width: true }, { key: 'orbTD', label: 'Down break and targets', def: 'rgba(240,86,106,0.75)', width: true },
   ],
+  range: [{ key: 'rng', label: 'Likely high and low', def: 'rgba(45,212,191,0.8)', width: true }],
   rmve: [{ key: 'rm1', label: 'Above zero, rising', def: '#3ddc97', width: true }, { key: 'rm2', label: 'Above zero, falling', def: '#5b7cfa' }, { key: 'rm3', label: 'Below zero, rising', def: '#e8b931' }, { key: 'rm4', label: 'Below zero, falling', def: '#f0566a' }],
   rmv: [{ key: 'rv1', label: 'Tight (20 or less)', def: '#d16bf7', width: true }, { key: 'rv2', label: 'Normal', def: '#5b9cf6' }, { key: 'rv3', label: 'Wide (70 or more)', def: '#f08a4b' }],
   brief: [{ key: 'brf', label: 'Levels', def: 'rgba(180,167,255,0.7)' }],

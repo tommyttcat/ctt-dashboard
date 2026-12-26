@@ -62,6 +62,7 @@ import { wallWay } from '@/lib/chart/gex';
 import BookLines, { BOOK_COL } from './BookLines';
 import { closeBreakMarks, type CloseBreakMark } from '@/lib/chart/closeBreak';
 import { orbDays } from '@/lib/chart/orb';
+import { dayRange, RANGE_SYM } from '@/lib/chart/dayRange';
 import { noPlan, planText, setDeskPlan, subscribePlans, type DeskPlan } from '@/lib/chart/deskPlan';
 import { useMkm } from './useMkm';
 import { bdrdLevels, bdrdZones, tfsAt } from '@/lib/chart/bdrdZones';
@@ -110,10 +111,10 @@ export const RANGES: { label: string; tf: Tf; span: number | 'ytd' | 'all' }[] =
 export type Range = (typeof RANGES)[number];
 export const COMPARE_COLORS = ['#f5b94a', '#38bdf8', '#e879f9', '#a3e635'];
 
-export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean; bounce: boolean; closeBreak: boolean; book: boolean; gex: boolean; orb: boolean };
+export type Toggles = { clouds: boolean; or: boolean; rmve: boolean; rmv: boolean; brief: boolean; vol: boolean; bdrd: boolean; vpci: boolean; gaps: boolean; bounce: boolean; closeBreak: boolean; book: boolean; gex: boolean; orb: boolean; range: boolean };
 /** Height of the desktop VPCI row under the chart (px). */
 const VPCI_STRIP_H = 38;
-export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true, bounce: true, closeBreak: true, book: true, gex: true, orb: true };
+export const DEFAULT_TOGGLES: Toggles = { clouds: true, or: true, rmve: true, rmv: false, brief: true, vol: true, bdrd: true, vpci: true, gaps: true, bounce: true, closeBreak: true, book: true, gex: true, orb: true, range: true };
 
 /* 'stop': ⇧X, the next click sets a paper stop order's price (owner, 1 Dec 2026). */
 export type Tool = 'none' | 'alert' | 'stop' | DrawKind;
@@ -644,11 +645,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const or = toggles.or && !isDaily && !CRYPTO.test(sym) && daily.length ? orLevels(bars, daily, {}, exact) : null;   // crypto: no opening range
     /* The last bar counts as still forming: a break needs a bar that has closed, so it shows once the next bar starts. */
     const orb = toggles.orb && !isDaily && !CRYPTO.test(sym) ? orbDays(view, TF_MIN[tf], true) : [];
+    const range = toggles.range && RANGE_SYM.test(sym) && !isDaily ? dayRange(sym, view, daily, TF_MIN[tf]) : null;
     const rmv = rmvSeries(view);
     const { rme, ext: extPct } = rmeSeries(view);
     const regime = rmveRegime(view, rmv, rme);
-    return { clouds, or, orb, rmv, rme, ext: extPct, regime };
-  }, [view, bars, daily, exact, toggles.clouds, toggles.or, toggles.orb, isDaily, sym, tf]);
+    return { clouds, or, orb, range, rmv, rme, ext: extPct, regime };
+  }, [view, bars, daily, exact, toggles.clouds, toggles.or, toggles.orb, toggles.range, isDaily, sym, tf]);
 
   const studyOut = useMemo(() => studies.map(st => ({ st, out: st.id === 'vp' ? null : computeInst(st, view) })), [studies, view]);
 
@@ -722,20 +724,18 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   }, [vpciOut, marketSym, mktQuotes, mkm, mkmTf, hl]);
 
   /* CTT BDRD Full V1.4 (lib/chart/bdrd): base + MTF Buy / Red dots and levels, only from oversold / overbought turns (%K past 20 / 80; owner,
-     26 Dec 2026). Smart stop (⇧P) reads bdrdAll, every cross as before: a display change must not move a stop. */
-  const runBd = useCallback((extreme: number | null): BdrdResult | null => {
+     26 Dec 2026). Smart stop (⇧P) reads the same levels, so it never names one the chart does not show; VPCI's dots follow the same rule. */
+  const bdrdOut = useMemo<BdrdResult | null>(() => {
     if (!toggles.bdrd || !view.length) return null;
     const chartTf = tf === 'D' || tf === 'W' ? tf : TF_MIN[tf];
     try {
       return runBdrd({
         chart: view, chartTf, daily: daily.length ? daily : undefined,
         m1: m1.length ? m1 : undefined, m5: tf === '5m' ? view : m5.length ? m5 : undefined,
-        now: Date.now(), opts: { extendedHours: ext, extreme },
+        now: Date.now(), opts: { extendedHours: ext, extreme: 20 },
       });
     } catch { return null; }
   }, [toggles.bdrd, view, tf, daily, m1, m5, ext]);
-  const bdrdOut = useMemo(() => runBd(20), [runBd]);
-  const bdrdAll = useMemo(() => (active ? runBd(null) : null), [active, runBd]);
 
   const refPrice = daily.length ? daily[daily.length - 1].c : bars.length ? bars[bars.length - 1].c : null;
   const effBrief = useMemo(() => (fixture && refPrice ? fixtureBrief(sym, refPrice) : brief), [fixture, refPrice, sym, brief]);
@@ -1219,6 +1219,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
             if (next) axisLabels.push({ price: x.price, color: lk(part, base), title: `Target ${x.n}` });
           }
         }
+      }
+
+      // SOXL / SOXS likely high and low (lib/chart/dayRange, owner 26 Dec 2026): two dashed lines from 10:00, set once.
+      if (calc.range) for (const [p, name] of [[calc.range.high, 'Likely high'], [calc.range.low, 'Likely low']] as const) {
+        const base = light ? 'rgba(13,148,136,0.9)' : 'rgba(45,212,191,0.8)';
+        topShapes.push({ kind: 'seg', t1: T(calc.range.t0), p1: p, t2: T(calc.range.t1), p2: p, color: lineOf('rng', base), width: look.rng?.w ?? 1, dash: [6, 4] });
+        axisLabels.push({ price: p, color: lk('rng', base), title: name });
       }
 
       const snap = (ms: number) => isDaily ? T(ms) : T(Math.floor(ms / (TF_MIN[tf] * 60_000)) * TF_MIN[tf] * 60_000);
@@ -2339,7 +2346,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!active || CRYPTO.test(sym) || barsKey !== `${sym}|${tf}` || !view.length || smartPx == null) return null;
     const orDone = today?.orStart != null && view[view.length - 1].t >= today.orStart + 15 * 60_000;
     const t = !today ? null : orDone ? today : { ...today, orh: null, orl: null };
-    const bdrd = bdrdAll ? bdrdLevels(bdrdAll.cluster ?? [], bdrdAll.levels.filter(l => l.active && l.scope === 'base'), tf) : [];
+    const bdrd = bdrdOut ? bdrdLevels(bdrdOut.cluster ?? [], bdrdBase, tf) : [];
     // The forming candle as the live ticks have it: the bars themselves are up to 15 s old, and its low decides ⇧P's last step.
     const lt = liveBarRef.current, vb = view[view.length - 1];
     let v = view;
@@ -2351,7 +2358,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const kind = tf === 'D' || tf === 'W' ? tf : 'intraday';
     const typed = (side: 'long' | 'short', entry: number) => (kind === 'intraday' ? typedFor({ side, view: v, daily, today: t, bdrd, entry, last: smartPx }) : null);
     return { ...smartStops({ view: v, daily, kind, today: t, bdrd, last: smartPx }), typed };
-  }, [active, sym, tf, barsKey, view, daily, today, bdrdAll, smartPx]);
+  }, [active, sym, tf, barsKey, view, daily, today, bdrdOut, bdrdBase, smartPx]);
   // No Smart STP line on the chart (owner, 3 Dec 2026: "distracting"); ⇧P still uses `smart` and says where it goes.
   const info = useMemo<PaneInfo>(() => ({
     id, sym, tf, isDaily, last: lastC, chg, meta, ctx, stage, adr, volToday, lastReg, lastRmv, lastRme, today, exact, bLevels, drawings, selected, bdrdCluster: bdrdOut?.cluster ?? null, bdrdBase: bdrdBase, smart, vpci: vpciOut ? shownCells : null, ...actions,
@@ -2573,6 +2580,12 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
             </div>
           );
         })()}
+        {calc?.range && pane0H != null && pane0H > 130 && (
+          <div className="absolute left-2 z-10 max-w-[calc(100%-90px)] truncate rounded-md border border-[var(--line2)] bg-[var(--panel)] px-2.5 py-1 text-[12px] tabular-nums text-[var(--text)]" style={{ top: pane0H - (deskPlan ? 106 : 62) }}
+            title="How far today is likely to travel from low to high, set at 10:00 ET. It does not say which way.">
+            Day range: likely {calc.range.likely.toFixed(1)}% · so far {calc.range.used.toFixed(1)}%{phone || (paneW ?? 0) < 460 ? '' : ` · usually ${calc.range.from.toFixed(1)}–${calc.range.to.toFixed(1)}%`}
+          </div>
+        )}
         {deskPlan && pane0H != null && pane0H > 90 && (
           <div className="absolute left-2 z-20 flex max-w-[calc(100%-90px)] items-center rounded-md border border-[var(--line2)] bg-[var(--panel)] pl-2.5 text-[12px] text-[var(--text)]" style={{ top: pane0H - 62 }}>
             <span className="truncate tabular-nums">Plan: {deskPlan.long ? 'buy' : 'short'} {deskPlan.entry.toFixed(2)}, stop {deskPlan.stop.toFixed(2)}, target {deskPlan.target.toFixed(2)}</span>

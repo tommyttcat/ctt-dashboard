@@ -5,6 +5,7 @@
  *   npx tsx scripts/vpci.test.mts
  */
 
+import { bdrdSignals } from '../src/lib/chart/bdrd.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { eq, near, ok, done } from './testkit.mts';
 import { vpci, type VpciResult } from '../src/lib/chart/vpci.ts';
@@ -13,7 +14,8 @@ import type { Bar } from '../src/lib/chart/indicators.ts';
 const day0 = Date.parse('2025-01-06T00:00:00-05:00');
 const D = (k: number) => day0 + k * 86400000;
 const b = (k: number, o: number, h: number, l: number, c: number, v = 1e6): Bar => ({ t: D(k), o, h, l, c, v });
-const run = (bars: Bar[], opts = {}) => vpci({ bars, chartTf: 'D', opts });
+/* The Pine's rule: every dot. The chart's own default since 26 Dec 2026 is past 20 / 80 only, tested at the end. */
+const run = (bars: Bar[], opts = {}) => vpci({ bars, chartTf: 'D', opts: { dotExtreme: 100, ...opts } });
 const at = (r: VpciResult, bars: Bar[], k: number) => r.markers.filter(m => m.t === bars[k].t);
 const mirror = (bs: Bar[]) => bs.map(x => ({ ...x, o: 200 - x.o, c: 200 - x.c, h: 200 - x.l, l: 200 - x.h }));
 
@@ -273,6 +275,18 @@ ok('1 intraday bar, no companions', vpci({ bars: [{ t: Date.parse('2026-12-01T09
     // the RS term is what takes VTR from 55 to 50: NVDA/QQQ daily RSI 40 or less = -5
     eq('without QQQ the RS term is 0', vpci({ bars: m5, chartTf: 5, daily, m1, m5 }).cells.find(c => c.key === 'VTR')?.text, '55');
   } else console.log('  (TradingView comparison bars not found — NVDA block skipped)');
+}
+
+// ---- dots past 20 / 80 only, the same as BDRD on the chart (owner, 26 Dec 2026) ----
+{
+  const bars: Bar[] = [];
+  let seed = 11, p = 100;
+  const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let i = 0; i < 600; i++) { const c = p * (1 + (rnd() - 0.495) * 0.03); bars.push({ t: Date.parse('2024-01-02T14:30:00Z') + i * 86_400_000, o: p, h: Math.max(p, c) * 1.004, l: Math.min(p, c) * 0.996, c, v: 1e7 }); p = c; }
+  const all = vpci({ bars, chartTf: 'D', opts: { dotExtreme: 100 } }).series, now = vpci({ bars, chartTf: 'D' }).series, bd = bdrdSignals(bars, 'D', { extreme: 20 });
+  ok('fewer dots than every cross', now.blueDot.filter(Boolean).length < all.blueDot.filter(Boolean).length && now.blueDot.some(Boolean) && now.redDot.some(Boolean));
+  eq('blue dots are the same as BDRD\'s', JSON.stringify(now.blueDot), JSON.stringify(bd.buy));
+  eq('red dots are the same as BDRD\'s', JSON.stringify(now.redDot), JSON.stringify(bd.sell));
 }
 
 done('vpci');
