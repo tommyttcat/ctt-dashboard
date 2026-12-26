@@ -90,7 +90,7 @@ const FIXTURE_LISTS: CardList[] = [
   { label: 'Top Movers · Losers', tickers: ['PCVX', 'BEZ'], tiers: { PCVX: 'red' }, rvol: {}, cnf: { PCVX: 22 } },
   { label: 'Top Movers · ETF', tickers: ['SOXL', 'KOLD'], tiers: {}, rvol: {}, cnf: {} },
   { label: 'Liquid Leaders · Gainers', tickers: ['GOOGL', 'WDC', 'SNDK', 'STX'], tiers: { GOOGL: 'green', WDC: 'yellow' }, rvol: {}, cnf: { GOOGL: 77 } },
-  { label: RUNNERS_LABEL, tickers: ['JEM', 'XHG'], tiers: {}, rvol: { JEM: 68, XHG: 160 }, cnf: {} },
+  { label: RUNNERS_LABEL, tickers: [], tiers: {}, rvol: {}, cnf: {} },
   { label: 'Oversold Bounce', tickers: ['TTD', 'TGLS'], tiers: { TTD: 'yellow' }, rvol: {}, cnf: {} },
 ];
 
@@ -707,7 +707,9 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     const order = phone ? PHONE_ORDER : ORDER;
     const rank = (label: string) => { const i = order.findIndex(k => label.startsWith(k)); return i < 0 ? order.length : i; };
     // No Institutional Buys / Selling here (owner, 3 Dec 2026): the Large orders tab has them.
-    const all = lists.filter(l => l.tickers.length && !l.label.startsWith('Institutional Buys') && !(phone && isLeaders(l.label))).sort((a, b) => rank(a.label) - rank(b.label) || a.label.localeCompare(b.label));
+    // Low-Price Runners always shows, so an empty one reads as empty rather than broken (owner, 26 Dec 2026).
+    const withRunners = lists.length && !lists.some(l => l.label === RUNNERS_LABEL) ? [...lists, { label: RUNNERS_LABEL, tickers: [], tiers: {}, rvol: {}, cnf: {} }] : lists;
+    const all = withRunners.filter(l => (l.tickers.length || l.label === RUNNERS_LABEL) && !l.label.startsWith('Institutional Buys') && !(phone && isLeaders(l.label))).sort((a, b) => rank(a.label) - rank(b.label) || a.label.localeCompare(b.label));
     const movers = all.filter(l => isMover(l.label));
     const pick = movers.find(l => l.label === moverTab) ?? movers.find(l => l.label === 'Top Movers') ?? movers[0];
     const cards = all.filter(l => !isMover(l.label) || l === pick);
@@ -1086,6 +1088,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                 {open && (
                   <div className="pb-2">
                     {l.label === RUNNERS_LABEL && <p className="px-3.5 pt-2 text-[11px] text-[var(--muted)]">$1–$20, up 25%+, 1M+ shares, 5x usual volume. Not tested. These halt often, and stops can fill far away.</p>}
+                    {l.label === RUNNERS_LABEL && !l.tickers.length && <p className="px-3.5 py-2 text-[11px] text-[var(--faint)]">Nothing qualifies right now. Fills after 9:30 ET on trading days.</p>}
                     {l.label === FAV && (
                       <div className="flex items-center px-3 pt-2 pb-1.5">
                         <FlagRow big={phone} on={k => k === favTab} onStar={() => pickFav('main')} onFlag={pickFav}
