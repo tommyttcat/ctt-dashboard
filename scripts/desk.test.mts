@@ -1,7 +1,7 @@
 /* npx tsx scripts/desk.test.mts [live.json] — the Trading Desk's rules (lib/desk). */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildDesk, deskMarket, deskStats, type DeskScan } from '../src/lib/desk';
+import { buildDesk, deskMarket, deskStats, sortVolume, type DeskScan } from '../src/lib/desk';
 import { checkedFor } from '../src/lib/scans/edge';
 import { setEarnings, setMarketUp } from '../src/lib/scans/checklist';
 
@@ -40,3 +40,10 @@ assert.equal(deskStats({ rvolPace: 2.5, rvol: 0.4 }, at11).rvol, 2.5);
 assert.equal(deskStats({ rvol: 0.4 }, at11).pctVol, 40, 'no average volume on the row: from its raw RVOL');
 assert.deepEqual(deskStats({}, null), { vol: null, dvol: null, rvol: null, pctVol: null, rs: null, adr: null, stage: '', float: null });
 console.log('desk stats ok');
+// Highest volume: RVOL first, ties by $VOL, unknown RVOL last in either direction
+const vr = (t: string, price: number, vol: number, rvol: number | null) => ({ t, price, pct: 1, vol, rvol, pctVol: null });
+const vs = [vr('LOW', 10, 1e6, 0.5), vr('NONE', 500, 9e6, null), vr('TIE', 10, 1e6, 2), vr('TIEBIG', 50, 1e6, 2), vr('TOP', 3, 1e6, 9)];
+assert.deepEqual(sortVolume(vs, 'rvol', false).map(x => x.t), ['TOP', 'TIEBIG', 'TIE', 'LOW', 'NONE']);
+assert.deepEqual(sortVolume(vs, 'rvol', true).map(x => x.t), ['LOW', 'TIEBIG', 'TIE', 'TOP', 'NONE']);
+assert.equal(sortVolume(vs, 'dvol', false)[0].t, 'NONE'); assert.equal(sortVolume(vs, 't', true)[0].t, 'LOW');
+console.log('volume sort ok');

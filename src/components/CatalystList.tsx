@@ -6,7 +6,7 @@
    viewer shares one cache entry. No cache-buster. */
 import React from 'react';
 import InfoDot from './InfoDot';
-import TickerChartHover, { PlatBtn, WatchlistBtn } from './TickerChartHover';
+import TickerChartHover, { PlanPickCtx, PlatBtn, WatchlistBtn } from './TickerChartHover';
 import type { CatalystItem, CatalystsPayload, Grade } from '@/lib/catalysts';
 import type { LiveQuotesPayload } from '@/app/api/live-quotes/route';
 import { poll, pollMs } from '@/lib/poll';
@@ -57,7 +57,7 @@ const SIZES = {
 } as const;
 
 export function Row({ r, i, runAt, lq, size = 'md', showNew = true }: { r: CatalystItem; i: number; runAt: string; lq: LQ; size?: keyof typeof SIZES; showNew?: boolean }) {
-  const z = SIZES[size];
+  const z = SIZES[size], plat = React.useContext(PlanPickCtx) != null;   // TapeDeck: room for PLAT beside the ticker
   /* sm (Briefing): two lines a row — no per-row time (the header has it), volume and cap on one line. */
   const sm = size === 'sm';
   const chg = lq ? lq.pct : r.chg;
@@ -66,16 +66,16 @@ export function Row({ r, i, runAt, lq, size = 'md', showNew = true }: { r: Catal
   return (
     <div className={`flex gap-3 ${z.pad} border-t border-[#1e293b] first:border-t-0`}>
       <span className={`w-5 shrink-0 ${z.idx} text-slate-500 tabular-nums pt-[2px]`}>{i}</span>
-      <div className={`${z.col} shrink-0 min-w-0`}>
+      <div className={`${plat ? 'w-[118px] md:w-[130px]' : z.col} shrink-0 min-w-0`}>
         <div className="flex items-center gap-1.5">
           <WatchlistBtn symbol={r.ticker} />
           <TickerChartHover symbol={r.ticker}>
             <span className={`inline-block ${z.chip} font-bold tracking-wider rounded border leading-none text-slate-200 bg-slate-500/10 border-white/10`}>{r.ticker}</span>
           </TickerChartHover>
+          <PlatBtn symbol={r.ticker} />
         </div>
         {/* Sector, not the company name (owner, 22 Dec 2026); the name is its hover. */}
         <div className={`${z.name} leading-snug text-slate-500 mt-1`} title={r.name || undefined}>{r.sector || '—'}</div>
-        <PlatBtn symbol={r.ticker} />
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-start gap-2">

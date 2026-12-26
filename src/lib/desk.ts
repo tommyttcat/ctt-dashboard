@@ -52,6 +52,18 @@ export function deskMarket(ex: { qqq?: number; sma200?: number; breadth?: number
   return { stance, line, facts };
 }
 
+export type VolKey = 't' | 'price' | 'pct' | 'vol' | 'dvol' | 'rvol' | 'pctVol';
+/** The Highest volume table's order. Ties go to the bigger $VOL; a missing number is always last. */
+export function sortVolume(rows: ActiveRow[], k: VolKey, up: boolean): ActiveRow[] {
+  const d = (r: ActiveRow) => r.vol * r.price, val = (r: ActiveRow) => (k === 'dvol' ? d(r) : r[k]);
+  return [...rows].sort((a, b) => {
+    const x = val(a), y = val(b);
+    if (x == null || y == null) return x == null && y == null ? d(b) - d(a) : x == null ? 1 : -1;
+    const c = typeof x === 'string' ? x.localeCompare(String(y)) : x - (y as number);
+    return c ? (up ? c : -c) : d(b) - d(a);
+  });
+}
+
 /** RVOL is against usual for the time of day the scans ran; pctVol is today's shares as a percent of a usual full day. */
 export function deskStats(r: Row, asOf: number | null): DeskStats {
   const vol = num(r.vol), price = num(r.price), avg = num(r.avgVol), raw = vol != null && avg ? vol / avg : num(r.rvol);

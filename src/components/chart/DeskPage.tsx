@@ -4,7 +4,7 @@
  * phone's News tab. The rules and the wording live in lib/desk; this only lays them out. Tap a ticker for its chart. */
 
 import React, { useEffect, useState } from 'react';
-import { sampleDesk, type Desk, type DeskIdea } from '@/lib/desk';
+import { sampleDesk, sortVolume, type VolKey, type Desk, type DeskIdea } from '@/lib/desk';
 import { loadDesk, useDesk, useDeskFeed, type DeskData as Data } from '@/lib/chart/deskFeed';
 import PlanTrade, { type PlanSeed } from './PlanTrade';
 import PlatRecord from './PlatRecord';
@@ -85,8 +85,15 @@ function Group({ title, note, ideas, onPick, onPlan }: { title: string; note: st
   );
 }
 
+/* Sort columns (owner, 26 Dec 2026: "sortable, default by RVOL then $ VOL"). Hidden on the phone: price. */
+const VCOLS: { k: VolKey; h: string; tip: string; cls?: string }[] = [
+  { k: 't', h: 'Stock', tip: 'Ticker' }, { k: 'price', h: 'Price', tip: 'Last price', cls: 'hidden sm:table-cell' }, { k: 'pct', h: 'Chg', tip: 'Change today' },
+  { k: 'vol', h: 'VOL', tip: 'Shares traded today' }, { k: 'dvol', h: '$VOL', tip: 'Dollars traded today, at the last price' },
+  { k: 'rvol', h: 'RVOL', tip: 'Against usual for this time of day' }, { k: 'pctVol', h: '% VOL', tip: 'Today’s shares as a percent of a usual full day' },
+];
 /** Most shares traded today (owner, 26 Dec 2026: "show the highest volume, rvol, % vol"). */
 function Volume({ v, onPick }: { v: NonNullable<Data['volume']>; onPick: (s: string) => void }) {
+  const [sort, setSort] = useState<{ k: VolKey; up: boolean }>({ k: 'rvol', up: false });
   const at = new Date(v.at).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' });
   return (
     <section className="mt-6" data-desk-volume>
@@ -94,8 +101,14 @@ function Volume({ v, onPick }: { v: NonNullable<Data['volume']>; onPick: (s: str
       <p className="mb-3 text-[12px] text-[var(--muted)]">Most shares traded, {v.all ? 'whole market, $3 and up' : 'from your scans only until the next market open'}. As of {at} ET.</p>
       <div className="rounded-xl border border-[var(--line)] bg-[var(--panel)] px-3 sm:px-4">
         <table className="w-full text-[12px] tabular-nums sm:text-[13px]">
-          <thead><tr className="text-[12px] text-[var(--muted)]">{([['Stock', ''], ['Price', ''], ['Chg', ''], ['VOL', 'Shares traded today'], ['$VOL', 'Dollars traded today, at the last price'], ['RVOL', 'Against usual for this time of day'], ['% VOL', 'Today’s shares as a percent of a usual full day']] as const).map(([h, tip], i) => <th key={h} title={tip || undefined} className={`py-2 font-normal ${i ? 'text-right' : 'text-left'} ${h === 'Price' ? 'hidden sm:table-cell' : ''}`}>{h}</th>)}</tr></thead>
-          <tbody>{v.rows.map(r => (
+          <thead><tr className="text-[12px] text-[var(--muted)]">{VCOLS.map((c, i) => {
+            const on = sort.k === c.k;
+            return (
+              <th key={c.k} aria-sort={on ? (sort.up ? 'ascending' : 'descending') : 'none'} className={`p-0 font-normal ${i ? 'text-right' : 'text-left'} ${c.cls ?? ''}`}>
+                <button type="button" title={`${c.tip}. Click to sort.`} onClick={() => setSort({ k: c.k, up: on ? !sort.up : c.k === 't' })} className={`whitespace-nowrap py-2.5 hover:text-[var(--text)] ${on ? 'text-[var(--text)]' : ''}`}>{c.h}{on ? (sort.up ? ' ↑' : ' ↓') : ''}</button>
+              </th>);
+          })}</tr></thead>
+          <tbody>{sortVolume(v.rows, sort.k, sort.up).map(r => (
             <tr key={r.t} className="border-t border-[var(--line)] text-[var(--text)]">
               <td className="py-2"><button onClick={() => onPick(r.t)} title={`Open the ${r.t} chart`} className="font-semibold hover:text-[var(--accent)]">{r.t}</button></td>
               <td className="hidden text-right sm:table-cell">{money(r.price)}</td><td className={`text-right ${tone(r.pct)}`}>{pct(r.pct)}</td><td className="text-right">{shares(r.vol)}</td><td className="text-right">{dollars(r.vol * r.price)}</td>

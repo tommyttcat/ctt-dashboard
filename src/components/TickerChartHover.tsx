@@ -472,7 +472,8 @@ export function PlatBtn({ symbol }: { symbol: string }) {
   if (!plan) return null;
   return (
     <button type="button" onClick={(e) => { e.stopPropagation(); plan(symbol); }} title={`Plan a Trade: day and swing plans for ${symbol}`} aria-label={`Plan a Trade for ${symbol}`}
-      className="mt-2 h-7 rounded-md border border-[var(--line2)] bg-[var(--panel)] px-2.5 text-[11px] font-semibold text-[var(--text)] hover:bg-[var(--raise)]">PLAT</button>
+      /* Small, beside the ticker (owner, 26 Dec 2026); the ::before keeps a finger-sized tap area. */
+      className="relative top-[1.5px] shrink-0 rounded border border-[var(--line2)] bg-[var(--panel)] px-1 py-[2px] text-[9px] font-semibold leading-none text-[var(--muted)] hover:bg-[var(--raise)] hover:text-[var(--text)] before:absolute before:-inset-y-3 before:left-0 before:-right-2 before:content-['']">PLAT</button>
   );
 }
 
