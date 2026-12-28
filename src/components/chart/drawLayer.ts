@@ -71,6 +71,15 @@ export function spanText(bars: number, len: number | 'D' | 'W'): string {
   return ` · ${h ? `${h}h${r ? ` ${r}m` : ''}` : `${r}m`}`;
 }
 
+/** A trend line's label, from its two ends and the last bar (bar positions). A line that runs past the last bar shows what is left from
+ *  there to its end (owner, 28 Dec 2026: "remaining from last bar to the end of the line"); one drawn over old bars, its whole length. */
+export function trendSpan(a: number, b: number, last: number, len: number | 'D' | 'W'): string {
+  const n = Math.abs(Math.round(b - a)), left = Math.round(Math.max(a, b) - last);
+  if (!n) return '';
+  const k = left > 0 && Math.min(a, b) < last ? left : n;
+  return `${k} bar${k === 1 ? '' : 's'}${k === left ? ' left' : ''}${spanText(k, len)}`;
+}
+
 export class DrawLayer implements ISeriesPrimitive<Time> {
   private chart: IChartApi | null = null;
   private series: ISeriesApi<SeriesType> | null = null;
@@ -279,12 +288,12 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
     switch (d.kind) {
       case 'h': line({ x: 0, y: q[0].y }, { x: w, y: q[0].y }); break;
       case 'v': line({ x: q[0].x, y: 0 }, { x: q[0].x, y: h }); break;
-      case 'trend': {   // bars and time between the two points (owner, 19 Dec 2026: "add time to the trend lines too")
+      case 'trend': {   // bars and time left past the last bar, else between the two points (owner, 19 Dec 2026: "add time to the trend lines too")
         line(q[0], q[1]);
-        const n = Math.abs(Math.round(this.map.toLogical(d.pts[1].t) - this.map.toLogical(d.pts[0].t)));
-        if (n) {
+        const span = showSpan ? trendSpan(this.map.toLogical(d.pts[0].t), this.map.toLogical(d.pts[1].t), this.bars.length - 1, this.barLen) : '';
+        if (span) {
           const mx = (q[0].x + q[1].x) / 2, my = (q[0].y + q[1].y) / 2, right = mx + 110 < w;
-          if (showSpan) tag(`${n} bars${spanText(n, this.barLen)}`, right ? mx + 10 : mx - 10, my + ((q[1].y < q[0].y) === (q[1].x > q[0].x) ? 14 : -14), c, right ? 'left' : 'right');
+          tag(span, right ? mx + 10 : mx - 10, my + ((q[1].y < q[0].y) === (q[1].x > q[0].x) ? 14 : -14), c, right ? 'left' : 'right');
         }
         break;
       }
