@@ -29,12 +29,7 @@
 //   is a catalyst. A headline containing move-language must also contain a
 //   because-clause to survive.
 //
-//   NOTE ON EARNINGS: fetchEarningsCalendar still uses Benzinga and returned
-//   earningsMatched: 0 on the same run that exposed the news problem. That
-//   is the same credential on a different endpoint and is probably also
-//   dead, which would mean the CNF earnings component (+5) never fires.
-//   Left in place rather than removed blind — 0 could legitimately mean no
-//   earnings in a three-day window — but it is worth a direct check.
+//   EARNINGS come from FMP's calendar since 28 Dec 2026 (lib/scans/scanEarnings).
 //
 // v6.19: rsVsSpy REPLACED by the market-wide RS RATING from /api/rs/run.
 // v6.1–v6.10: RMV/RME/stage/money-flow/daysToCover indicators; scanConfig
@@ -114,6 +109,7 @@
 
 import { barDate } from '@/lib/barDate';
 import { scanSnapshot } from '@/lib/liveQuotes';
+import { scanEarnings } from '@/lib/scans/scanEarnings';
 import { fitScore, isLate } from '@/lib/scans/fit';
 import { NextResponse } from 'next/server';
 import { tightnessOf } from '@/lib/scans/tightness';
@@ -676,59 +672,6 @@ const fetchSafeJson = async (url: string, fallback: any, timeoutMs = 20000, head
   }
 };
 
-interface EarningsEntry {
-  date: string;
-  when: string;
-  reported: boolean;
-  epsEstimate: number | null;
-  epsActual: number | null;
-  revEstimate: number | null;
-  revActual: number | null;
-  epsSurprisePct: number | null;
-}
-
-const fetchEarningsCalendar = async (apiKey: string): Promise<Map<string, EarningsEntry>> => {
-  const out = new Map<string, EarningsEntry>();
-  if (!apiKey) return out;
-  try {
-    const today = etDateString(new Date());
-    const from = etDateString(new Date(Date.now() - 86400000));
-    const to = etDateString(new Date(Date.now() + 2 * 86400000));
-    const url =
-      `https://api.benzinga.com/api/v2.1/calendar/earnings?token=${apiKey}` +
-      `&parameters[date_from]=${from}&parameters[date_to]=${to}&pagesize=1000`;
-    const data = await fetchSafeJson(url, {}, 15000, { accept: 'application/json' });
-    const rows = Array.isArray(data?.earnings) ? data.earnings : [];
-
-    for (const r of rows) {
-      const ticker = (r?.ticker || '').toUpperCase();
-      if (!ticker) continue;
-      const date: string = r?.date || '';
-      const when: string = (r?.time_of_day || r?.time || '').toString().toUpperCase();
-      const reported = date < today || (date === today && !when.includes('AMC'));
-      const epsEst = r?.eps_estimate != null ? parseFloat(String(r.eps_estimate)) : null;
-      const epsAct = r?.eps_actual != null ? parseFloat(String(r.eps_actual)) : null;
-      const revEst = r?.revenue_estimate != null ? parseFloat(String(r.revenue_estimate)) : null;
-      const revAct = r?.revenue_actual != null ? parseFloat(String(r.revenue_actual)) : null;
-      const epsSurprisePct = epsAct != null && epsEst != null && epsEst !== 0
-        ? Math.round(((epsAct - epsEst) / Math.abs(epsEst)) * 10000) / 100
-        : null;
-      const prev = out.get(ticker);
-      if (!prev || date < prev.date) out.set(ticker, {
-        date, when, reported,
-        epsEstimate: isNaN(epsEst as number) ? null : epsEst,
-        epsActual: isNaN(epsAct as number) ? null : epsAct,
-        revEstimate: isNaN(revEst as number) ? null : revEst,
-        revActual: isNaN(revAct as number) ? null : revAct,
-        epsSurprisePct,
-      });
-    }
-  } catch {
-    // fail open
-  }
-  return out;
-};
-
 const readFreshMacroInsights = async (): Promise<any | null> => {
   try {
     const raw: any = await kv.get('macro_insights_v6');
@@ -832,10 +775,6 @@ async function runScan(request: Request) {
   }
 
   const polygonApiKey = process.env.POLYGON_API_KEY || '';
-  /* News only. Polygon's per-ticker feed is Motley Fool wall-to-wall on this
-     plan, and pickBestNews blocks that publisher — so every row's catalyst
-     came back null until Benzinga was put in front of it. */
-  const benzingaKey = (process.env.NEXT_PUBLIC_BENZINGA_API_KEY || process.env.BENZINGA_API_KEY || '').trim();
   if (!polygonApiKey) return NextResponse.json({ error: 'Missing API Key' }, { status: 500 });
 
   /* One lookup for the whole scan, loaded before any per-ticker work.
@@ -850,8 +789,6 @@ async function runScan(request: Request) {
      em-dashes — which is visible and diagnosable. Refusing to scan at all
      because a secondary field is missing would be worse. */
   const rsLookup: RsLookup = await loadRsRatings();
-
-  const benzingaApiKey = process.env.NEXT_PUBLIC_BENZINGA_API_KEY || process.env.BENZINGA_API_KEY || '';
 
   try {
     let processedSnapshot: any[] = [];
@@ -1672,7 +1609,7 @@ async function runScan(request: Request) {
        round trip to an endpoint this key is not entitled to, returning empty
        arrays that read as quiet news days. News now comes from the Polygon
        results already fetched in enrichCandidate. */
-    const earningsMap = await fetchEarningsCalendar(benzingaApiKey);
+    const earningsMap = await scanEarnings(etDateString(new Date()));
 
     let prevStreaks: Record<string, number> = {};
     try {

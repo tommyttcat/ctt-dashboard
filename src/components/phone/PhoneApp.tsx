@@ -7,7 +7,7 @@
  *   Trades  account, positions, ticket, orders (everything asks first: ./confirm)
  *   Alerts  Sum Alerts, Econ Events, Earnings, Large Orders, price alerts
  * Every screen stays mounted, so going back keeps its place and the chart is ready. Order lines move with a double-tap and drag (confirm sheet first).
- * Cost: one chart's polling, and the dashboard cards without the twelve scan tables. Nothing new is fetched. */
+ * Cost: one chart's polling, and the dashboard's cards and scan tables (28 Dec 2026), all from edge-cached routes. */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTheme } from '@/components/ThemeProvider';
@@ -690,7 +690,7 @@ export default function PhoneApp() {
         </nav>
       )}
       <ConfirmHost />
-      {ready && !fixture && <CardsHarvester scans={false} />}
+      {ready && !fixture && <CardsHarvester />}
     </div>
   );
 }

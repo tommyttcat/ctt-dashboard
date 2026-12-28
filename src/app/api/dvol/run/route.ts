@@ -221,6 +221,11 @@ async function runScan(req: Request) {
     for (const r of priorRes[priorRes.length - 1]?.results ?? []) {
       if (r?.T && isFinite(r.c)) prevClose.set(r.T, r.c);
     }
+    /* No previous closes means no change %, so nothing clears the move filter and the board is saved empty
+       (28 Dec 2026, when the feed refused most of the calls). Same answer as an empty target day. */
+    if (prevClose.size === 0) {
+      return NextResponse.json({ success: false, error: `No grouped data for ${priorDates[priorDates.length - 1]} — leaving the previous scan in place`, targetDate }, { status: 503 });
+    }
 
     let universeSize = 0;
     const rows = [];

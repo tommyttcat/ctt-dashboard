@@ -92,6 +92,9 @@ const FIXTURE_LISTS: CardList[] = [
   { label: 'Liquid Leaders · Gainers', tickers: ['GOOGL', 'WDC', 'SNDK', 'STX'], tiers: { GOOGL: 'green', WDC: 'yellow' }, rvol: {}, cnf: { GOOGL: 77 } },
   { label: RUNNERS_LABEL, tickers: [], tiers: {}, rvol: {}, cnf: {} },
   { label: 'Oversold Bounce', tickers: ['TTD', 'TGLS'], tiers: { TTD: 'yellow' }, rvol: {}, cnf: {} },
+  { label: 'Stocks in Play', tickers: ['CRDO', 'RBRK'], tiers: { CRDO: 'green', RBRK: 'yellow' }, rvol: { CRDO: 2.2 }, cnf: { CRDO: 61 } },
+  { label: '10/21', tickers: ['NVDA', 'WDC'], tiers: { NVDA: 'green' }, rvol: {}, cnf: {} },
+  { label: '$Vol Scanner', tickers: ['NVDA'], tiers: { NVDA: 'green' }, rvol: {}, cnf: {} },
 ];
 
 /* Each card's dot takes its colour on the dashboard (MarketSummary BRIEFING_SECTIONS). */
@@ -113,8 +116,9 @@ const CARD_ORDER = ['Setups Summary', 'Top Movers', RUNNERS_LABEL, '$Vol Summary
 const SCAN_ORDER = ['Stocks in Play', 'Daily Setups', 'EP9M', 'VCP', 'Swing', '10/21', '$Vol Scanner'];
 /* Liquid Leaders' lists at the very bottom, under their own heading (owner, 1 Dec 2026: "this can go to the bottom"). */
 const ORDER = [...CARD_ORDER, ...SCAN_ORDER, 'Liquid Leaders'];
-/* The phone's Movers screen: every card but Liquid Leaders, under Top Catalysts, the movers first (owner, 3 Dec 2026). */
-const PHONE_ORDER = ['Top Movers', RUNNERS_LABEL, '$Vol Summary', 'Setups Summary', 'Oversold Bounce', 'Social Sentiment', 'ETF Flow', 'Money Flow'];
+/* The phone's Movers screen: every card but Liquid Leaders, under Top Catalysts, the movers first (owner, 3 Dec 2026),
+   then the scan lists (owner, 28 Dec 2026). */
+const PHONE_ORDER = ['Top Movers', RUNNERS_LABEL, '$Vol Summary', 'Setups Summary', 'Oversold Bounce', 'Social Sentiment', 'ETF Flow', 'Money Flow', ...SCAN_ORDER.filter(k => k !== '$Vol Scanner')];   // $Vol is its own list there, never one of the scanners (owner, 28 Dec 2026)
 const isLeaders = (label: string) => label.startsWith('Liquid Leaders');
 const isScan = (label: string) => SCAN_ORDER.some(k => label === k);
 const FAV = 'Favorites';
@@ -210,13 +214,13 @@ function RunnersFeed() {
   return null;
 }
 
-/** `scans` off (the phone app): the dashboard's cards only, without the twelve scan tables. */
-export function CardsHarvester({ scans = true }: { scans?: boolean }) {
+/** Mounts the dashboard's cards and scan tables out of sight; each publishes its list here. Desktop and phone. */
+export function CardsHarvester() {
   return (
     <div className="hidden" aria-hidden>
       <RunnersFeed />
       <CardsHarvestCtx.Provider value={true}>
-        <WatchlistProvider><MarketDataProvider><ActiveChartProvider><Scorecard /><MarketSummary />{scans && SCANS.map((Scan, i) => <Scan key={i} />)}</ActiveChartProvider></MarketDataProvider></WatchlistProvider>
+        <WatchlistProvider><MarketDataProvider><ActiveChartProvider><Scorecard /><MarketSummary />{SCANS.map((Scan, i) => <Scan key={i} />)}</ActiveChartProvider></MarketDataProvider></WatchlistProvider>
       </CardsHarvestCtx.Provider>
     </div>
   );
@@ -576,7 +580,7 @@ function CatalystsCard({ onPick, current, quotes, fixture, onTickers, metric, sh
   );
 }
 
-/* `phone` (the phone app, owner 2 Dec 2026): Favorites and the dashboard's cards (no scan tables, no Liquid Leaders), in three screens picked by `show`
+/* `phone` (the phone app, owner 2 Dec 2026): Favorites, the dashboard's cards and the scan lists (no Liquid Leaders), in three screens picked by `show`
    ('market' = dots, Market, Sectors; 'favs' = Favorites, always open; 'movers' = Top Catalysts, then PHONE_ORDER). Both stay mounted, so the swipe order
    runs through all of them. Lists start open; pop-ups open on a tap of the star or grade. */
 export default function Watchlists({ onPick: pickChart, fixture, favorites, onRemoveFav, flags, onUnflag, sections, order: favOrder, looseAfter, onSections, phone = false, show = null }: { current: string; onPick: (s: string) => void; fixture: boolean; favorites: string[]; onRemoveFav: (t: string) => void; flags: Flags; onUnflag: (t: string, f: Flag) => void; sections?: FavSection[]; order?: string[]; looseAfter?: string | null; onSections?: (s: FavSection[], order?: string[], looseAfter?: string | null) => void; phone?: boolean; show?: 'market' | 'favs' | 'movers' | null }) {
@@ -707,9 +711,10 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     const order = phone ? PHONE_ORDER : ORDER;
     const rank = (label: string) => { const i = order.findIndex(k => label.startsWith(k)); return i < 0 ? order.length : i; };
     // No Institutional Buys / Selling here (owner, 3 Dec 2026): the Large orders tab has them.
-    // Low-Price Runners always shows, so an empty one reads as empty rather than broken (owner, 26 Dec 2026).
-    const withRunners = lists.length && !lists.some(l => l.label === RUNNERS_LABEL) ? [...lists, { label: RUNNERS_LABEL, tickers: [], tiers: {}, rvol: {}, cnf: {} }] : lists;
-    const all = withRunners.filter(l => (l.tickers.length || l.label === RUNNERS_LABEL) && !l.label.startsWith('Institutional Buys') && !(phone && isLeaders(l.label))).sort((a, b) => rank(a.label) - rank(b.label) || a.label.localeCompare(b.label));
+    // Low-Price Runners and $Vol Summary always show, so an empty one reads as empty rather than gone (owner, 26 and 28 Dec 2026).
+    const KEEP = [RUNNERS_LABEL, '$Vol Summary'];
+    const withKept: CardList[] = lists.length ? [...lists, ...KEEP.filter(k => !lists.some(l => l.label === k)).map(label => ({ label, tickers: [], tiers: {}, rvol: {}, cnf: {} }))] : lists;
+    const all = withKept.filter(l => (l.tickers.length || KEEP.includes(l.label)) && !(phone && !PHONE_ORDER.some(k => l.label.startsWith(k))) && !l.label.startsWith('Institutional Buys') && !(phone && isLeaders(l.label))).sort((a, b) => rank(a.label) - rank(b.label) || a.label.localeCompare(b.label));
     const movers = all.filter(l => isMover(l.label));
     const pick = movers.find(l => l.label === moverTab) ?? movers.find(l => l.label === 'Top Movers') ?? movers[0];
     const cards = all.filter(l => !isMover(l.label) || l === pick);
@@ -1088,6 +1093,7 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
                 {open && (
                   <div className="pb-2">
                     {l.label === RUNNERS_LABEL && <p className="px-3.5 pt-2 text-[11px] text-[var(--muted)]">$1–$20, up 25%+, 1M+ shares, 5x usual volume. Not tested. These halt often, and stops can fill far away.</p>}
+                    {l.label === '$Vol Summary' && !l.tickers.length && <p className="px-3.5 py-2 text-[11px] text-[var(--faint)]">Nothing here right now: no 4%+ movers on heavy dollar volume in the last scan.</p>}
                     {l.label === RUNNERS_LABEL && !l.tickers.length && <p className="px-3.5 py-2 text-[11px] text-[var(--faint)]">Nothing qualifies right now. Fills after 9:30 ET on trading days.</p>}
                     {l.label === FAV && (
                       <div className="flex items-center px-3 pt-2 pb-1.5">
