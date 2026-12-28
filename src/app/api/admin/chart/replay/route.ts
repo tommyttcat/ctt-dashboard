@@ -5,6 +5,7 @@
 //
 // Cost (26 Dec 2026, measured): FMP's 5-minute history returns 6 sessions a call (60 KB), so 13 calls, plus a quote, two
 // years of daily bars (148 KB) and 20 headlines (15 KB): about 860 KB of the 150 GB a month, per press of the button.
+// A down fund (SOXS) also reads its up fund's quote and 60 days of daily bars, so the pair agrees (lib/fundPairs).
 // KV: one mget of 11 keys, and one small write after the answer is sent (the verdict log, lib/platLog). No Webull, no timer. Browser-cached 1 minute. Admin-only: flat in subscribers.
 
 import { NextResponse, after, type NextRequest } from 'next/server';
@@ -24,6 +25,7 @@ import { HOLD, consolidation, swingPlan, volumeVsUsual, type DBar } from '@/lib/
 import { etDateString, isTradingDay, nextTradingDay, rthClose, sessionsBetween } from '@/lib/marketCalendar';
 import { FULL_DAY, MIN_DAYS, fullSessions, replay } from '@/lib/timeMachine';
 import { suggest } from '@/lib/tradePlan';
+import { leadOf, pairOf } from '@/lib/fundPairs';
 import { PLAT_LOG_KEY, recKey, type PlatRec } from '@/lib/platLog';
 
 export const dynamic = 'force-dynamic';
@@ -60,6 +62,7 @@ export async function GET(req: NextRequest) {
     try { const r = await fetch(`${BASE}${path}&apikey=${key}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) }); const j = r.ok ? await r.json() : []; return Array.isArray(j) ? j : []; } catch { return []; }
   };
   const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10), t0 = Date.parse(today);
+  const pair = pairOf(s), twin = pair?.flip ? Promise.all([get(`quote?symbol=${pair.lead}`), get(`historical-price-eod/full?symbol=${pair.lead}&from=${iso(t0 - 60 * 864e5)}`)]) : null;
   const [quotes, daily, articles, dates, vals, ...pages] = await Promise.all([
     get(`quote?symbol=${s}`),
     get(`historical-price-eod/full?symbol=${s}&from=${iso(t0 - 730 * 864e5)}`),
@@ -115,7 +118,10 @@ export async function GET(req: NextRequest) {
   };
 
   let dayWhy = late ? 'Too close to the close for a day trade. Try again after the bell.' : pool.size < MIN_DAYS ? `Only ${pool.size} full days of 5-minute prices. It needs ${MIN_DAYS}.` : '';
-  const plan = dayWhy ? null : suggest({ sessions: before, price: q.price, open: dayOpen, prevClose: q.previousClose, startBar, endBar });
+  const [lq, ld] = twin ? await twin : [quotes, daily];
+  const lead = pair ? leadOf(pair, lq[0] as Quote | undefined, ld as Daily[], basis, open) : null;
+  if (!dayWhy && pair && !lead) dayWhy = `${pair.lead}’s prices did not load, and they decide the side for both funds. Try again.`;
+  const plan = dayWhy ? null : suggest({ sessions: before, price: q.price, open: dayOpen, prevClose: q.previousClose, startBar, endBar, lead: lead ?? undefined });
   const r = plan && replay({ sessions: pool, entry: plan.entry, stop: plan.stop, target: plan.target, startBar, endBar });
   if (!dayWhy && !r) dayWhy = 'Not enough to go on for a day trade right now.';
   const sw = swingPlan(bars, q.price);

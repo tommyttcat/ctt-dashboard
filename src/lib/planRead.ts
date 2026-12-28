@@ -33,8 +33,8 @@ function tally() {
 
 export function readDay(p: Suggestion, f: PlanFacts): Verdict {
   const t = tally(), way = p.long ? 'up' : 'down';
-  if (p.agree === 3) t.pro(1, `All three trend checks point ${way}`);
-  else t.con(1, 'The trend checks disagree. Splits like this made about nothing on past SOXL and SOXS days');
+  if (p.agree === 3) t.pro(1, p.from ? `All three trend checks on ${p.from} point ${p.long ? 'down' : 'up'}, so this one goes ${way}` : `All three trend checks point ${way}`);
+  else t.con(1, `The trend checks${p.from ? ` on ${p.from}` : ''} disagree. Splits like this made about nothing on past SOXL and SOXS days`);
   if (f.vol != null) {
     const v = `${f.vol.toFixed(1)}x its usual volume`;
     if (f.vol >= 1.5) t.pro(1, f.live ? `Trading ${v}` : `Traded ${v} last session`);

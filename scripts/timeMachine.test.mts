@@ -1,6 +1,7 @@
 /* npx tsx scripts/timeMachine.test.mts [bars.json entry stop target startBar before] — lib/timeMachine. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { leadOf, pairOf } from '../src/lib/fundPairs';
 import { suggest } from '../src/lib/tradePlan';
 import { fullSessions, planProblem, replay } from '../src/lib/timeMachine';
 const clock = (b: number) => `${String(Math.floor((570 + b * 5) / 60)).padStart(2, '0')}:${String((570 + b * 5) % 60).padStart(2, '0')}:00`;
@@ -26,6 +27,16 @@ assert.equal(suggest({ sessions: up, price: 109, open: 150, startBar: 6, endBar:
 assert.equal(suggest({ sessions: up, price: 200, open: 150, prevClose: 210, startBar: 6, endBar: 78 })!.votes[1].text, 'Below the prior close, $210.00');
 assert.ok(sg.target - 200 >= 200 - sg.stop - 0.02, 'the target is never closer than the stop');
 assert.equal(suggest({ sessions: new Map([...up].slice(0, 19)), price: 50, open: 60, startBar: 6, endBar: 78 }), null);
+/* SOXL and SOXS must never get the same side (owner, 28 Dec 2026: "PLAT wants me to short both SOXL and SOXS"). */
+const daily = Array.from({ length: 25 }, (_, i) => ({ date: `2026-11-${String(i + 1).padStart(2, '0')}`, open: 40, close: 40 }));
+for (const price of [30, 38, 39, 41, 45]) for (const live of [true, false]) {
+  const lq = { price, open: 39.5, previousClose: 38 };
+  const two = ['SOXL', 'SOXS'].map(f => suggest({ sessions: up, price: 50, open: 60, startBar: 6, endBar: 78, lead: leadOf(pairOf(f)!, lq, daily, '2026-12-01', live)! })!);
+  assert.notEqual(two[0].long, two[1].long, `one side each at ${price}`);
+  assert.equal(two[0].agree, two[1].agree);
+}
+assert.equal(pairOf('NVDA'), null);
+assert.equal(leadOf(pairOf('SOXS')!, undefined, daily, '2026-12-01', true), null, 'no up-fund price, no side');
 console.log('time machine ok');
 if (process.argv[2]) {
   const [f, e, s, t, b, before] = process.argv.slice(2);
