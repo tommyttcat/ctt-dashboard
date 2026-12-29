@@ -63,6 +63,7 @@ import type { AlertStore } from '@/lib/chart/drawings';
 import { squeeze, fmtShares } from '@/lib/chart/squeeze';
 import { useFloat } from '@/components/chart/useFloat';
 import { AlertToasts, useAlertFiring } from '@/components/chart/AlertToasts';
+import { useDeskAlerts } from '@/components/chart/useDeskAlerts';
 import { LastTenStrip, TEST_EVENT } from '@/components/chart/CloseBreak';
 import { IndicatorDialog, LayerDialog, SettingsDialog, newInst, type StudyInst } from './studiesUi';
 import { cleanLooks, LAYER_PARTS, type Looks } from '@/lib/chart/look';
@@ -381,6 +382,7 @@ export default function CttChart() {
   const fixtureRef = useRef(false);
   fixtureRef.current = fixture;
   const alertHits = useAlertFiring(alerts, setAlerts, fixture, ready);   // pop-up + bell the moment a price alert trades (lib/chart/alertWatch)
+  const deskHits = useDeskAlerts(ready && !fixture);   // the Trading Desk's names: broke out, failed, new, news (owner, 29 Dec 2026)
   /* Favorites watchlist (owner, 30 Nov 2026): ⌥W or the star adds / removes the charted ticker; the flag beside it puts it
      on a coloured list (2 Dec). Loaded once the page knows whether it is in sample mode. */
   const { favorites, flags, toggleFav, setFlag, sections: favSections, order: favOrder, looseAfter: favLoose, saveSections } = useFavorites(ready, fixture, setFlash);
@@ -1515,7 +1517,7 @@ export default function CttChart() {
   return (
     <div className="ctt-chart fixed inset-0 flex flex-col bg-[var(--bg)] text-[var(--text)] font-sans antialiased" style={pal.vars as React.CSSProperties}>
       {!fixture && <CardsHarvester />}
-      <AlertToasts hits={alertHits.hits} dismiss={alertHits.dismiss} onPick={go} />
+      <AlertToasts hits={[...alertHits.hits, ...deskHits.hits]} dismiss={id => { alertHits.dismiss(id); deskHits.dismiss(id); }} onPick={go} />
       {/* ---------------- header ---------------- */}
       <header className={`relative z-30 ${barUp ? 'h-14' : 'h-11'} shrink-0 flex items-center gap-2 px-3 border-b border-[var(--line)] bg-[var(--panel)]`}>
         <div className={`flex items-center gap-2 ${barUp ? 'shrink-0' : 'flex-1 basis-0 min-w-max'}`}>

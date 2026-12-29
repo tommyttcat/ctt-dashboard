@@ -6,10 +6,10 @@
  */
 
 import { useEffect, useSyncExternalStore } from 'react';
-import type { Desk } from '../desk';
+import type { DeskLive } from '../deskLive';
 import { poll, pollMs } from '../poll';
 
-export type DeskData = Desk & { earningsChecked?: boolean };
+export type DeskData = DeskLive;
 export interface DeskFeed { data: DeskData | null; failed: boolean }
 const EMPTY: DeskFeed = { data: null, failed: false }, subs = new Set<() => void>();
 let now: DeskFeed = EMPTY, busy = false, users = 0, stop: (() => void) | null = null, wait: ReturnType<typeof setTimeout> | null = null;

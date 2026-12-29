@@ -175,6 +175,22 @@
     {
       "path": "/api/large-orders/tick",
       "schedule": "*/3 13-23 * * 1-5"
+    },
+    {
+      "path": "/api/desk/log",
+      "schedule": "25 13,14 * * 1-5"
+    },
+    {
+      "path": "/api/desk/log",
+      "schedule": "0 15,16 * * 1-5"
+    },
+    {
+      "path": "/api/desk/log",
+      "schedule": "50 19,20 * * 1-5"
+    },
+    {
+      "path": "/api/desk/log",
+      "schedule": "35 20,21 * * 1-5"
     }
   ]
 }

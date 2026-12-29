@@ -41,6 +41,7 @@ import { VPCI_TONE_COLOR } from '@/lib/chart/vpci';
 import { peelQty } from '@/lib/broker/peel';
 import type { AlertStore } from '@/lib/chart/drawings';
 import { AlertToasts, useAlertFiring } from '@/components/chart/AlertToasts';
+import { useDeskAlerts } from '@/components/chart/useDeskAlerts';
 import { LastTenStrip, TEST_EVENT } from '@/components/chart/CloseBreak';
 import { ConfirmHost, ask } from './confirm';
 import TickerStrip from './TickerStrip';
@@ -190,6 +191,7 @@ export default function PhoneApp() {
   // ---- price alerts
   const [alerts, setAlerts] = useState<AlertStore>({ alerts: [], fired: [] });
   const alertHits = useAlertFiring(alerts, setAlerts, fixture, ready);   // pop-up + bell while the app is open (lib/chart/alertWatch)
+  const deskHits = useDeskAlerts(ready && !fixture);   // the Trading Desk's names: broke out, failed, new, news (owner, 29 Dec 2026)
   useEffect(() => {
     if (!ready || fixture) return;
     fetch('/api/admin/chart/alerts').then(r => (r.ok ? r.json() : null)).then(j => { if (j) setAlerts(j); }).catch(() => {});
@@ -486,7 +488,7 @@ export default function PhoneApp() {
   return (
     <div ref={root} className="ctt-chart ctt-phone fixed inset-0 flex flex-col bg-[var(--bg)] text-[var(--text)] font-sans antialiased" style={{ ...(pal.vars as React.CSSProperties), paddingTop: full ? 0 : 'env(safe-area-inset-top)' }}
       onClickCapture={e => { const r = (e.target as HTMLElement).closest<HTMLElement>('[data-wl-row]'); if (r) at.current = { list: r.dataset.wlList ?? '', t: r.dataset.wlRow! }; }}>
-      <AlertToasts hits={alertHits.hits} dismiss={alertHits.dismiss} onPick={go} phone />
+      <AlertToasts hits={[...alertHits.hits, ...deskHits.hits]} dismiss={id => { alertHits.dismiss(id); deskHits.dismiss(id); }} onPick={go} phone />
       <LastTenStrip fixture={fixture} ready={ready} onPick={go} phone />
       {(() => { const inst = editingStudy ? setup.studies.find(x => x.uid === editingStudy) : null; return inst ? (
         <SettingsDialog key={inst.uid} inst={inst} onClose={() => setEditingStudy(null)}

@@ -9,7 +9,7 @@ import { tapTicks, tickSession } from '@/lib/chart/liveTicks';
 import { playAlert } from '@/lib/chart/fillSound';
 import { poll } from '@/lib/poll';
 
-export interface AlertHit { id: string; s: string; price: number; dir: PriceAlert['dir']; at: number; when: number }
+export interface AlertHit { id: string; s: string; price: number; dir: PriceAlert['dir']; at: number; when: number; note?: string }   // note: a Trading Desk event (useDeskAlerts), in place of the price line
 
 /** `ready`: the page knows whether it is in sample mode; nothing is fetched before that. */
 export function useAlertFiring(alerts: AlertStore, setAlerts: (f: (a: AlertStore) => AlertStore) => void, fixture: boolean, ready = true) {
@@ -88,13 +88,15 @@ export function AlertToasts({ hits, dismiss, onPick, phone = false }: { hits: Al
       className={`fixed z-[9998] flex flex-col gap-2 ${phone ? 'inset-x-3 top-[calc(env(safe-area-inset-top)+8px)]' : 'bottom-4 right-4 w-[300px]'}`}>
       {hits.map(h => (
         <div key={h.id} className="flex items-start gap-3 rounded-xl border border-[var(--line2)] bg-[var(--panel)] p-3 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.6)]"
-          style={{ borderLeft: '3px solid var(--warn)' }}>
+          style={{ borderLeft: `3px solid var(${!h.note ? '--warn' : h.dir === 'above' ? '--up' : '--down'})` }}>
           <button onClick={() => { onPick(h.s); dismiss(h.id); }} className="min-w-0 flex-1 text-left">
             <div className="flex items-baseline gap-2 text-[13px]">
               <span className="font-semibold">{h.s}</span>
-              <span className="tabular-nums" style={{ color: 'var(--warn)' }}>{h.dir === 'above' ? '↑ up to' : '↓ down to'} {fmt(h.price)}</span>
+              {!h.note && <span className="tabular-nums" style={{ color: 'var(--warn)' }}>{h.dir === 'above' ? '↑ up to' : '↓ down to'} {fmt(h.price)}</span>}
+              {h.note && <span className="text-[12px] text-[var(--muted)]">Trading Desk</span>}
             </div>
-            <div className="mt-0.5 text-[12px] tabular-nums text-[var(--muted)]">Now {fmt(h.at)} · {clock(h.when)} ET</div>
+            {h.note && <div className="mt-0.5 text-[13px] leading-[1.45] text-[var(--text)]">{h.note}</div>}
+            <div className="mt-0.5 text-[12px] tabular-nums text-[var(--muted)]">{h.at > 0 && <>Now {fmt(h.at)} · </>} {clock(h.when)} ET</div>
           </button>
           <button onClick={() => dismiss(h.id)} aria-label={`Close the ${h.s} alert`} className={`${phone ? 'h-11 w-11 -m-2' : 'h-6 w-6'} shrink-0 text-[16px] leading-none text-[var(--faint)] hover:text-[var(--text)]`}>×</button>
         </div>

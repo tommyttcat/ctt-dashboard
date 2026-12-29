@@ -23,6 +23,7 @@ export interface DeskIdea {
   t: string; name: string; sector: string; side: Side; price: number | null; chg: number | null;
   why: string; whyUrl: string | null; pros: string[]; cons: string[];
   breaks: { at: number; what: string } | null; overhead: { at: number; what: string } | null;
+  hi?: number | null;   // the day's high, for the break-out alert (lib/chart/deskWatch)
   scans: string[]; score: number; stats: DeskStats;
 }
 export interface DeskPass { t: string; chg: number | null; reason: string }
@@ -34,15 +35,16 @@ export interface Desk { asOf: number | null; market: DeskMarket; day: DeskIdea[]
 /** In play: a reason, real volume, a real move, and enough money trading to get in and out. */
 export const DAY_RULES = { pace: 2, move: 3, dollars: 50e6, price: 5 };
 /** A liquid leader resting in its uptrend. $100M and $10 are the Liquid Leaders floors. */
-export const SWING_RULES = { rs: 85, adr: 3, dollars: 100e6, price: 10, stretch: 2, earnings: 5 };
+export const SWING_RULES = { rs: 85, adr: 3, dollars: 100e6, price: 10, stretch: 2, earnings: 5, wild: 8 };   // wild: 29 Dec 2026, names moving 8%+ a day lost 4% a pick since 2021 (scripts/backtest/desk-swing.ts)
+export const DESK_MAX = 3;   // names a side (owner, 29 Dec 2026: fewer names, each with a plan)
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 const etDate = (ms: number) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 /* A deal price caps the stock: nothing left to trade. The company being bought, not the buyer. */
 export const BUYOUT = /to be acquired|take (it |[\w ]{0,40})?private|go(ing)? private|agreed to be (bought|acquired)|\bbuyout\b|per (share|unit) (in )?cash/i;
 /* Lists of what moved and routine filings say nothing about why. */
-const EMPTY_NEWS = /stocks? (are )?moving|shares are (trading|moving)|movers\b|^why .*(stock|shares)|8-K: (executive|other|exhibits|shareholder)|law (firm|offices)|SBS Law|class action|fraud investigation|investors? (have|who|with).*(opportunity|loss)|normal course issuer|highlights .*(leadership|track record)/i;
-const cleanName = (s: string) => s.replace(/,?\s*(Class [A-Z]\b|Series \d+|Common (Stock|Shares)|Ordinary Shares|American Depositary).*$/i, '').trim();
+export const EMPTY_NEWS = /stocks? (are )?moving|shares are (trading|moving)|movers\b|^why .*(stock|shares)|8-K: (executive|other|exhibits|shareholder)|law (firm|offices)|SBS Law|class action|fraud investigation|investors? (have|who|with).*(opportunity|loss)|normal course issuer|highlights .*(leadership|track record)/i;
+export const cleanName = (s: string) => s.replace(/,?\s*(Class [A-Z]\b|Series \d+|Common (Stock|Shares)|Ordinary Shares|American Depositary).*$/i, '').trim();
 
 export function deskMarket(ex: { qqq?: number; sma200?: number; breadth?: number | null } | null): DeskMarket {
   const q = num(ex?.qqq), s = num(ex?.sma200), b = num(ex?.breadth);
@@ -83,7 +85,9 @@ export function deskStats(r: Row, asOf: number | null): DeskStats {
   };
 }
 
-export function buildDesk({ scans, catalysts, exposure, asOf, today }: {
+/** `swingOnly`: before the open the scans' day movers are yesterday's; lib/deskPre finds today's. */
+export function buildDesk({ scans, catalysts, exposure, asOf, today, swingOnly = false }: {
+  swingOnly?: boolean;
   scans: DeskScan[]; catalysts: CatalystsPayload | null; asOf: number | null; today?: string;
   exposure: { qqq?: number; sma200?: number; breadth?: number | null } | null;
 }): Desk {
@@ -127,7 +131,7 @@ export function buildDesk({ scans, catalysts, exposure, asOf, today }: {
     const was = chg != null && chg > -100 ? price / (1 + chg / 100) : null, kept = was != null && hi != null && hi > was ? (price - was) / (hi - was) : null;
     const D = DAY_RULES, S = SWING_RULES;
 
-    const notDay = chg == null || chg < D.move ? 'Not moving enough today'
+    const notDay = swingOnly ? 'Not moving enough today' : chg == null || chg < D.move ? 'Not moving enough today'
       : !story ? `Up ${chg.toFixed(0)}% with no news that explains it`
       : pace == null || pace < D.pace ? `Only ${pace?.toFixed(1) ?? '?'}x its usual volume`
       : price < D.price || Math.max(today$, avg$) < D.dollars ? 'Too small or too thin to trade cleanly'
@@ -138,11 +142,12 @@ export function buildDesk({ scans, catalysts, exposure, asOf, today }: {
       : !uptrend || /^[34]/.test(stage) ? 'Not in an uptrend'
       : stretch != null && stretch >= S.stretch ? `A leader, but ${d21!.toFixed(0)}% above its 21-day average. Wait for a pullback`
       : adr == null || adr < S.adr ? 'Moves too little to be worth it'
+      : adr >= S.wild ? `A leader, but it moves ${adr.toFixed(0)}% a day. Too wild to hold for days`
       : soon(S.earnings) ? due : red ? 'Fails the scan checks' : null;
     const side: Side | null = !notDay ? 'day' : !notSwing ? 'swing' : null;
     if (!side) {
       /* Worth saying no to out loud: today's movers, and leaders that are only too stretched or about to report. */
-      const mover = chg != null && chg >= D.move && hits.some(h => h.src !== 'leaders'), leader = rs != null && rs >= 90 && avg$ >= S.dollars && (/Wait for/.test(notSwing!) || notSwing === due);
+      const mover = !swingOnly && chg != null && chg >= D.move && hits.some(h => h.src !== 'leaders'), leader = rs != null && rs >= 90 && avg$ >= S.dollars && (/Wait for|Too wild/.test(notSwing!) || notSwing === due);
       if (leader || mover) pass.push({ t, chg, reason: leader ? notSwing! : notDay!, weight: Math.max(today$, 1) });
       continue;
     }
@@ -186,10 +191,9 @@ export function buildDesk({ scans, catalysts, exposure, asOf, today }: {
     ideas.push({
       t, name: cleanName(read?.name || text(r.name)), sector: read?.sector || text(r.sector), side, price, chg,
       why: story || (chg != null && chg >= 2 ? 'A leading stock moving up from near its 21-day average. No clear news today.' : 'A leading stock resting in its uptrend. No fresh news.'),
-      whyUrl: story && /^https:\/\//.test(url) ? url : null, pros, cons, breaks, overhead, scans: hits.map(h => h.label), score: Math.round(score * 100) / 100, stats, head,
+      whyUrl: story && /^https:\/\//.test(url) ? url : null, pros, cons, breaks, overhead, hi, scans: hits.map(h => h.label), score: Math.round(score * 100) / 100, stats, head,
     });
   }
-  const most = market.stance === 'Defensive' ? 3 : 4;   // the market line says "fewer names"
   const top = (s: Side): DeskIdea[] => {
     const out: Ranked[] = [];
     for (const i of ideas.filter(x => x.side === s).sort((a, b) => b.score - a.score || (b.stats.dvol ?? 0) - (a.stats.dvol ?? 0))) {
@@ -198,13 +202,13 @@ export function buildDesk({ scans, catalysts, exposure, asOf, today }: {
       if (twin) { const p = twin.pros.findIndex(x => x.startsWith('Same news is moving')); if (p < 0) twin.pros.push(`Same news is moving ${i.t} too`); else twin.pros[p] = twin.pros[p].replace(/ too$/, `, ${i.t} too`); continue; }
       out.push(i);
     }
-    return out.slice(0, most).map(i => { const { head, ...idea } = i; void head; return idea; });
+    return out.slice(0, DESK_MAX).map(i => { const { head, ...idea } = i; void head; return idea; });
   };
   return { asOf, market, day: top('day'), swing: top('swing'), looked: names.size,
     pass: pass.sort((a, b) => b.weight - a.weight).slice(0, 6).map(({ t, chg, reason }) => ({ t, chg, reason })) };
 }
 const growthOf = (r: Row) => num((r._fund as { attrs?: { revGrowthPct?: number } } | undefined)?.attrs?.revGrowthPct);
-const short$ = (n: number) => (n >= 1e9 ? `$${(n / 1e9).toFixed(1)}B` : `$${Math.round(n / 1e6)}M`);
+export const short$ = (n: number) => (n >= 1e9 ? `$${(n / 1e9).toFixed(1)}B` : `$${Math.round(n / 1e6)}M`);
 
 /** Liquid Leaders rows (lib/leaders: $10+, $100M+ a day) in the scans' field names. */
 export function leaderRows(live: { rsHigh?: unknown[]; priceHigh?: unknown[]; gainers?: unknown[]; volume?: unknown[] } | null): Row[] {

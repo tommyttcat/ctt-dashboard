@@ -8,6 +8,9 @@ import { sampleDesk, sortVolume, type VolKey, type Desk, type DeskIdea } from '@
 import { loadDesk, useDesk, useDeskFeed, type DeskData as Data } from '@/lib/chart/deskFeed';
 import PlanTrade, { type PlanSeed } from './PlanTrade';
 import PlatRecord from './PlatRecord';
+import SoxBox from './SoxBox';
+import { setDeskAlerts, useDeskAlertsOn } from './useDeskAlerts';
+import { KIND_NAME, verdictOf, type Recap } from '@/lib/deskLog';
 
 const shares = (v: number) => (v >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : `${Math.round(v / 1e3)}K`);
 const dollars = (v: number) => `$${shares(v)}`;
@@ -15,6 +18,10 @@ const money = (n: number) => `$${n.toFixed(2)}`;
 const pct = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`;
 const tone = (n: number | null) => (n == null ? 'text-[var(--muted)]' : n >= 0 ? 'text-[var(--up)]' : 'text-[var(--down)]');
 const STANCE: Record<Desk['market']['stance'], string> = { 'Risk on': 'text-[var(--up)]', Selective: 'text-[var(--warn)]', Defensive: 'text-[var(--down)]', Unknown: 'text-[var(--muted)]' };
+
+/* Sample mode (?fixture=1). */
+const sampleLive = (): Data => ({ ...sampleDesk(Date.now()), phase: 'open', preAt: null, earningsChecked: true, events: [{ at: '14:00', name: 'Sample Fed minutes' }],
+  recap: { on: '2026-12-28', rows: [{ t: 'AAAA', k: 'day', from: '2026-12-28', r: 2.1, q: 0.3 }, { t: 'BBBB', k: 'pre', from: '2026-12-28', r: -1.4, q: 0.2 }], totals: [{ k: 'pre', n: 1, up: 0, avg: -1.4, qqq: 0.2, open: 0 }, { k: 'day', n: 1, up: 1, avg: 2.1, qqq: 0.3, open: 0 }, { k: 'swing', n: 0, up: 0, avg: 0, qqq: 0, open: 3 }] } });
 
 function Points({ title, items, mark, color }: { title: string; items: string[]; mark: string; color: string }) {
   return (
@@ -93,12 +100,12 @@ const VCOLS: { k: VolKey; h: string; tip: string; cls?: string }[] = [
 ];
 /** Most shares traded today (owner, 26 Dec 2026: "show the highest volume, rvol, % vol"). */
 function Volume({ v, onPick }: { v: NonNullable<Data['volume']>; onPick: (s: string) => void }) {
-  const [sort, setSort] = useState<{ k: VolKey; up: boolean }>({ k: 'rvol', up: false });
+  const [sort, setSort] = useState<{ k: VolKey; up: boolean }>({ k: 'dvol', up: false });
   const at = new Date(v.at).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' });
   return (
     <section className="mt-6" data-desk-volume>
       <h3 className="text-[15px] font-semibold text-[var(--text)]">Highest volume</h3>
-      <p className="mb-3 text-[12px] text-[var(--muted)]">Most shares traded, {v.all ? 'whole market, $3 and up' : 'from your scans only until the next market open'}. As of {at} ET.</p>
+      <p className="mb-3 text-[12px] text-[var(--muted)]">The {v.rows.length} names with the most shares traded, {v.all ? 'whole market, $3 and up' : 'from your scans only until the next market open'}. As of {at} ET.</p>
       <div className="rounded-xl border border-[var(--line)] bg-[var(--panel)] px-3 sm:px-4">
         <table className="w-full text-[12px] tabular-nums sm:text-[13px]">
           <thead><tr className="text-[12px] text-[var(--muted)]">{VCOLS.map((c, i) => {
@@ -120,9 +127,30 @@ function Volume({ v, onPick }: { v: NonNullable<Data['volume']>; onPick: (s: str
   );
 }
 
+/** How the Desk's own picks did (lib/deskLog): the last scored day, then every pick so far. */
+function Score({ r }: { r: Recap | null }) {
+  const day = r && new Date(`${r.on}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return (
+    <section className="mt-6" data-desk-score>
+      <h3 className="text-[15px] font-semibold text-[var(--text)]">How the Desk is doing</h3>
+      <p className="mb-3 text-[12px] text-[var(--muted)]">Every pick is saved at a set time and scored after the close against QQQ over the same hours or days. Before costs, with no stops.</p>
+      {!r ? <p className="text-[13px] text-[var(--muted)]">No picks scored yet. The first results come after the close on the next trading day.</p> : <div className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4">
+        <h4 className="text-[13px] font-semibold text-[var(--text)]">{day}</h4>
+        {r.rows.length ? <ul className="mt-1 text-[13px] tabular-nums">{r.rows.map(x => (
+          <li key={x.k + x.t} className="flex items-baseline gap-3 border-t border-[var(--line)] py-1.5 first:border-t-0"><b className="w-14 shrink-0 font-semibold text-[var(--text)]">{x.t}</b><span className="min-w-0 flex-1 text-[var(--muted)]">{KIND_NAME[x.k]}</span><span className={tone(x.r)}>{pct(x.r)}</span><span className="w-24 shrink-0 text-right text-[var(--muted)]">QQQ {pct(x.q)}</span></li>))}</ul>
+          : <p className="mt-1 text-[13px] text-[var(--muted)]">Nothing finished that day.</p>}
+        <h4 className="mt-4 text-[13px] font-semibold text-[var(--text)]">So far</h4>
+        <ul className="mt-1 text-[13px] leading-[1.5] tabular-nums text-[var(--text)]">{r.totals.map(t => (
+          <li key={t.k} className="border-t border-[var(--line)] py-1.5 first:border-t-0"><b className="font-semibold">{KIND_NAME[t.k]}</b> {t.n ? <>{t.n} finished, {Math.round((100 * t.up) / t.n)}% up, average <span className={tone(t.avg)}>{t.avg >= 0 ? '+' : ''}{t.avg.toFixed(2)}%</span> against QQQ {t.qqq >= 0 ? '+' : ''}{t.qqq.toFixed(2)}%.</> : 'none finished yet.'}{t.open > 0 && ` ${t.open} still running.`} <span className="text-[var(--muted)]">{verdictOf(t)}.</span></li>))}</ul>
+      </div>}
+    </section>
+  );
+}
+const clock12 = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+
 /** `planFor`: PLAT on a chart opened this page on its ticker. */
 export default function DeskPage({ onPick, fixture = false, planFor = null }: { onPick: (s: string) => void; fixture?: boolean; planFor?: PlanSeed | null }) {
-  const feed = useDesk(), [demo] = useState<Data | null>(() => (fixture ? sampleDesk(Date.now()) : null));
+  const feed = useDesk(), [demo] = useState<Data | null>(() => (fixture ? sampleLive() : null)), alertsOn = useDeskAlertsOn();
   const d = fixture ? demo : feed.data, failed = !fixture && feed.failed;
   const [seed, setSeed] = useState<PlanSeed | null>(planFor), [asked, setAsked] = useState(planFor);
   if (planFor !== asked) { setAsked(planFor); if (planFor) setSeed(planFor); }
@@ -131,23 +159,26 @@ export default function DeskPage({ onPick, fixture = false, planFor = null }: { 
   useDeskFeed(!fixture);
   useEffect(() => { if (!fixture && !feed.data && !feed.failed) void loadDesk(); }, [fixture, feed.data, feed.failed]);
 
-  const when = d?.asOf ? new Date(d.asOf).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
+  const shown = d?.phase === 'pre' ? d.preAt : d?.asOf, when = shown ? new Date(shown).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
   return (
     <div className="mx-auto max-w-[1100px] pb-8">
       <header className="flex flex-wrap items-baseline gap-x-3">
         <h2 className="text-[18px] font-semibold text-[var(--text)]">Trading Desk</h2>
-        {when && <span className="text-[12px] text-[var(--muted)]">Scans from {when} ET</span>}
+        {when && <span className="text-[12px] text-[var(--muted)]">{d?.phase === 'pre' ? 'Premarket, ' : 'Scans from '}{when} ET</span>}
         {failed && <span className="text-[12px] text-[var(--warn)]">Last refresh failed</span>}
+        <button onClick={() => setDeskAlerts(!alertsOn)} aria-pressed={alertsOn} title="Pop-ups when a pick breaks out, fails, or gets news, while TapeDeck is open" className="ml-auto h-9 rounded-lg border border-[var(--line)] px-3 text-[13px] text-[var(--text)] hover:bg-[var(--raise)]">Alerts {alertsOn ? 'on' : 'off'}</button>
       </header>
+      <SoxBox fixture={fixture} onPick={onPick} />
       <PlanTrade seed={seed} fixture={fixture} onPick={onPick} />
-      <PlatRecord fixture={fixture} />
       {!d ? <p className="p-8 text-center text-[13px] text-[var(--muted)]">{failed ? 'The desk could not load. Open the tab again to retry.' : 'Loading the desk…'}</p> : <>
       <section className="mt-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4">
         <p className="text-[14px] leading-[1.5] text-[var(--text)]"><b className={`font-semibold ${STANCE[d.market.stance]}`}>{d.market.stance}.</b> {d.market.line}</p>
         {d.market.facts.length > 0 && <p className="mt-1 text-[13px] text-[var(--muted)]">{d.market.facts.join('. ')}.</p>}
+        {d.events?.length > 0 && <p className="mt-1 text-[13px] text-[var(--text)]">Still to come today: {d.events.map(e => `${e.name} at ${clock12(e.at)} ET`).join('; ')}.</p>}
       </section>
-      {d.volume && d.volume.rows.length > 0 && <Volume v={d.volume} onPick={onPick} />}
-      <Group title="Day trades" note="In play today: news that explains the move, at least 2x usual volume, up 3% or more. Out by the close." ideas={d.day} onPick={onPick} onPlan={plan} />
+      {d.phase === 'shut' && <Score r={d.recap} />}
+      {d.preError && <p role="alert" className="mt-6 text-[13px] text-[var(--warn)]">The premarket list could not load. It tries again every 5 minutes.</p>}
+      <Group title={d.phase === 'pre' ? 'Premarket movers' : 'Day trades'} note={d.phase === 'pre' ? 'Up 4% or more before the open on news that explains it, with real volume. Regular day trades take over at 9:40 ET.' : 'In play today: news that explains the move, at least 2x usual volume, up 3% or more. Out by the close.'} ideas={d.day} onPick={onPick} onPlan={plan} />
       <Group title="Swing trades" note="Liquid market leaders near their 21-day average, for a few days to a few weeks." ideas={d.swing} onPick={onPick} onPlan={plan} />
       {d.pass.length > 0 && (
         <section className="mt-6">
@@ -163,8 +194,11 @@ export default function DeskPage({ onPick, fixture = false, planFor = null }: { 
           </ul>
         </section>
       )}
+      {d.volume && d.volume.rows.length > 0 && <Volume v={d.volume} onPick={onPick} />}
+      {d.phase !== 'shut' && <Score r={d.recap} />}
+      <PlatRecord fixture={fixture} />
       <p className="mt-6 text-[12px] leading-[1.5] text-[var(--muted)]">
-        Picked from {d.looked} names on your scans and Liquid Leaders. These rules have not been tested, and earlier stock picks here did worse than SPY, so treat it as a researched watchlist.
+        Picked from {d.looked} names on your scans and Liquid Leaders. On past data the swing rules did not reliably beat QQQ, and the premarket rules are untested, so treat it as a researched watchlist.
         {d.earningsChecked === false && ' Earnings dates could not be checked this time.'}
       </p>
       </>}
