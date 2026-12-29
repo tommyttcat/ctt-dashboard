@@ -2,12 +2,15 @@
  * a high level desk like SMB"). TapeDeck's tab beside News.
  *
  * Built from what the scans and the catalyst routine already saved: no model call, no new KV writes. A name's case
- * is every fact on its row that helps, against every fact that hurts, each in one plain line. The order is
- * points for minus points against, all listed on the card. NOT a tested signal: the site's earlier picks lost to
- * SPY (9 Oct 2026) and came down, so the page says what it is and gives no buy price.
+ * is every fact on its row that helps, against every fact that hurts, each in one plain line. NOT a tested signal:
+ * the site's earlier picks lost to SPY (9 Oct 2026) and came down, so the page says what it is and gives no buy price.
+ *
+ * 29 Dec 2026 (owner: "seems like random stocks to me"): it was. Names tied on a handful of round points and the ties
+ * were listed A to Z, law-firm ads and buyback notices counted as news, and a stock on 1.1x volume could be a day trade.
+ * Now a name must pass every rule for its side first (DAY_RULES / SWING_RULES), and the order uses the size of each number.
  */
 
-import { daysToEarnings, paceOf } from './scans/checklist';
+import { daysToEarnings, groupOf, paceOf } from './scans/checklist';
 import type { CatalystsPayload } from './catalysts';
 import type { ActiveRow } from './scans/runners';
 
@@ -28,16 +31,18 @@ export interface Desk { asOf: number | null; market: DeskMarket; day: DeskIdea[]
   /** The day's volume leaders; `all` = the whole market, else only names on the scans. */
   volume?: { at: number; all: boolean; rows: ActiveRow[] } | null }
 
-const DAY = new Set(['sip', 'ep9m', 'daily']);
+/** In play: a reason, real volume, a real move, and enough money trading to get in and out. */
+export const DAY_RULES = { pace: 2, move: 3, dollars: 50e6, price: 5 };
+/** A liquid leader resting in its uptrend. $100M and $10 are the Liquid Leaders floors. */
+export const SWING_RULES = { rs: 85, adr: 3, dollars: 100e6, price: 10, stretch: 2, earnings: 5 };
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 const etDate = (ms: number) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 /* A deal price caps the stock: nothing left to trade. The company being bought, not the buyer. */
 export const BUYOUT = /to be acquired|take (it |[\w ]{0,40})?private|go(ing)? private|agreed to be (bought|acquired)|\bbuyout\b|per (share|unit) (in )?cash/i;
 /* Lists of what moved and routine filings say nothing about why. */
-const EMPTY_NEWS = /stocks? (are )?moving|shares are (trading|moving)|movers\b|^why .*(stock|shares)|8-K: (executive|other|exhibits|shareholder)/i;
+const EMPTY_NEWS = /stocks? (are )?moving|shares are (trading|moving)|movers\b|^why .*(stock|shares)|8-K: (executive|other|exhibits|shareholder)|law (firm|offices)|SBS Law|class action|fraud investigation|investors? (have|who|with).*(opportunity|loss)|normal course issuer|highlights .*(leadership|track record)/i;
 const cleanName = (s: string) => s.replace(/,?\s*(Class [A-Z]\b|Series \d+|Common (Stock|Shares)|Ordinary Shares|American Depositary).*$/i, '').trim();
-const pct = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`;
 
 export function deskMarket(ex: { qqq?: number; sma200?: number; breadth?: number | null } | null): DeskMarket {
   const q = num(ex?.qqq), s = num(ex?.sma200), b = num(ex?.breadth);
@@ -96,89 +101,117 @@ export function buildDesk({ scans, catalysts, exposure, asOf, today }: {
   const same = catalysts?.runAt && asOf ? etDate(Date.parse(catalysts.runAt)) === etDate(asOf) : false;
   const reads = new Map((same ? [...(catalysts!.ranked ?? []), ...(catalysts!.passed ?? [])] : []).map(c => [c.ticker.toUpperCase(), c]));
 
-  const ideas: DeskIdea[] = [], pass: (DeskPass & { score: number })[] = [];
+  type Ranked = DeskIdea & { head: string };
+  const ideas: Ranked[] = [], pass: (DeskPass & { weight: number })[] = [];
   for (const [t, { row: r, hits }] of names) {
-    if (/^(ETF|ETN|ETV|FUND)$/i.test(text(r.type))) continue;
-    const pros: string[] = [], cons: string[] = [];
-    let score = 0;
-    const pro = (n: number, s: string) => { score += n; pros.push(s); };
-    const con = (n: number, s: string) => { score -= n; cons.push(s); };
+    if (/^(ETF|ETN|ETV|FUND)$/i.test(text(r.type)) || /^ETF$/i.test(text(r.sector))) continue;
     const price = num(r.price), chg = num(r.changePct), rs = num(r.rsRating) ?? num(r.rs), adr = num(r.adrPct) ?? num(r.atrPct);
-    const greens = hits.filter(h => h.tier === 'green');
-    const lead = greens[0] ?? hits.find(h => h.tier === 'yellow') ?? hits[0];
-    const side: Side = DAY.has(lead.src) ? 'day' : 'swing';
-    const read = reads.get(t);
+    if (price == null) continue;
+    const read = reads.get(t), stats = deskStats(r, asOf), pace = stats.rvol, today$ = stats.dvol ?? 0;
+    const avg$ = num(r.avgDollarVol) ?? (num(r.avgDollarVolM) != null ? num(r.avgDollarVolM)! * 1e6 : null) ?? (num(r.avgVol) != null ? num(r.avgVol)! * price : null) ?? 0;
 
-    /* A one-word tag ("M&A", "Management") is not a reason; only a real headline or the routine's read is. */
-    const story = read?.summary || [text(r.headline), text(r.thesis)].find(s => s && !EMPTY_NEWS.test(s)) || '';
-    const url = read?.url || text(r.catalystUrl);
-    if (BUYOUT.test(story) && chg != null && chg >= 15) { pass.push({ t, chg, reason: 'Being bought out, so the deal price caps it', score: -99 }); continue; }
+    /* The scans mark whether a headline explains the move (newsCausal); one that does not is not a reason. */
+    const head = [text(r.headline), text(r.thesis)].find(x => x && !EMPTY_NEWS.test(x)) || '';
+    const story = read?.summary || (r.newsCausal === false ? '' : head);
+    const url = (read?.summary ? read.url : text(r.catalystUrl)) || '';
+    if (BUYOUT.test(story || head) && chg != null && chg >= 15) { pass.push({ t, chg, reason: 'Being bought out, so the deal price caps it', weight: Infinity }); continue; }
 
-    if (read && (read.grade === 'A★' || read.grade === 'A')) pro(1.5, `Strong news behind it (graded ${read.grade})`);
-    else if (side === 'day' && story) pro(0.5, 'There is a news reason for the move');
-    else if (side === 'day') con(0.5, 'No clear news behind the move');
+    const red = hits.length > 0 && hits.every(h => h.tier === 'red' || h.tier == null) && hits.some(h => h.tier === 'red');
+    const dte = daysToEarnings({ ...r, ticker: t }, today), soon = (n: number) => dte != null && dte >= 0 && dte <= n;
+    const due = dte === 0 ? 'Reports earnings today' : `Reports earnings in ${dte} day${dte === 1 ? '' : 's'}`;
+    const d21 = num(r.distToEma21), e21 = num(r.ema21) ?? (d21 != null ? price / (1 + d21 / 100) : null), e50 = num(r.ema50), stage = stats.stage;
+    const stretch = d21 != null && adr != null && adr > 0 ? d21 / adr : null, uptrend = e21 != null && e50 != null && price > e21 && price > e50 && r.ema21Rising === true;
+    const hi = num(r.dayHigh) ?? num(r.high), lo = num(r.dayLow) ?? num(r.low), at = hi != null && lo != null && hi > lo ? (price - lo) / (hi - lo) : null;
+    const D = DAY_RULES, S = SWING_RULES;
 
-    if (greens.length >= 2) pro(1, `Passes the checks on ${greens.length} scans (${greens.map(g => g.label).join(', ')})`);
-    else if (greens.length) pro(1, `Passes the ${greens[0].label} checks`);
-
-    if (rs != null) {
-      if (rs >= 80) pro(1, `A market leader: relative strength ${Math.round(rs)} of 99`);
-      else if (rs < 50) con(1, `Lagging the market: relative strength ${Math.round(rs)} of 99`);
+    const notDay = chg == null || chg < D.move ? 'Not moving enough today'
+      : !story ? `Up ${chg.toFixed(0)}% with no news that explains it`
+      : pace == null || pace < D.pace ? `Only ${pace?.toFixed(1) ?? '?'}x its usual volume`
+      : price < D.price || Math.max(today$, avg$) < D.dollars ? 'Too small or too thin to trade cleanly'
+      : at != null && at < 0.5 ? 'Already gave back more than half of the day’s range'
+      : soon(3) ? due : red ? 'Fails the scan checks' : null;
+    const notSwing = rs == null || rs < S.rs ? 'Not a market leader'
+      : price < S.price || avg$ < S.dollars ? 'Too small or too thin to trade cleanly'
+      : !uptrend || /^[34]/.test(stage) ? 'Not in an uptrend'
+      : stretch != null && stretch >= S.stretch ? `A leader, but ${d21!.toFixed(0)}% above its 21-day average. Wait for a pullback`
+      : adr == null || adr < S.adr ? 'Moves too little to be worth it'
+      : soon(S.earnings) ? due : red ? 'Fails the scan checks' : null;
+    const side: Side | null = !notDay ? 'day' : !notSwing ? 'swing' : null;
+    if (!side) {
+      /* Worth saying no to out loud: today's movers, and leaders that are only too stretched or about to report. */
+      const mover = chg != null && chg >= D.move && hits.some(h => h.src !== 'leaders'), leader = rs != null && rs >= 90 && avg$ >= S.dollars && (/Wait for/.test(notSwing!) || notSwing === due);
+      if (leader || mover) pass.push({ t, chg, reason: leader ? notSwing! : notDay!, weight: Math.max(today$, 1) });
+      continue;
     }
-    const e21 = num(r.ema21), e50 = num(r.ema50), d21 = num(r.distToEma21), stage = text(r.stage).replace(/^Stage\s*/i, '');
-    if (price != null && e21 != null && e50 != null) {
-      if (price > e21 && price > e50 && r.ema21Rising === true) pro(1, 'Uptrend: above its rising 21-day and its 50-day average');
-      else if (price < e50) con(1, 'Still under its 50-day average');
-      else if (price < e21) con(0.5, 'Under its 21-day average');
-    }
-    if (/^4/.test(stage)) con(1, 'The bigger trend is still down');
-    else if (/^3/.test(stage)) con(0.5, 'The bigger trend looks like it is topping');
-    if (d21 != null && adr != null && adr > 0 && d21 / adr >= 2) con(d21 / adr >= 3 ? 1.5 : 1, `Stretched: ${d21.toFixed(0)}% above its 21-day average`);
 
-    const pace = num(r.rvolPace) ?? num(r.rvol), hi = num(r.dayHigh) ?? num(r.high), lo = num(r.dayLow) ?? num(r.low);
-    if (side === 'day' && pace != null) {
-      if (pace >= 1.5) pro(pace >= 3 ? 1 : 0.5, `Trading ${pace.toFixed(1)}x its usual volume`);
-      else if (pace < 1) con(1, `Volume is light, ${pace.toFixed(1)}x usual`);
+    const pros: string[] = [], cons: string[] = [];
+    const more = growthOf(r), short = num(r.shortPct), dry = num(r.volDry), lh = num(r.lowerHigh), off = num(r.pctOffHigh), grp = groupOf({ ticker: t });
+    let score = 0;
+    if (side === 'day') {
+      const top = read?.grade === 'A★' || read?.grade === 'A';
+      score = (top ? 2 : 1) + Math.min(2, Math.log2(pace!) * 0.75) + Math.min(1.5, adr ? (chg! / adr) * 0.75 : 0.5) + (at != null ? at - 0.5 : 0) + Math.min(1, Math.log10(Math.max(today$, 1e6) / D.dollars) * 0.75);
+      pros.push(top ? `Strong news behind it (graded ${read!.grade})` : 'News that explains the move', `Trading ${pace!.toFixed(1)}x its usual volume, ${short$(today$)} so far`);
+      if (adr && chg! / adr >= 1) pros.push(`Already moved more than a usual day (${adr.toFixed(0)}%)`);
+      if (at != null && at >= 0.8) pros.push('Holding near the high of the day');
+      if (uptrend) pros.push('Above its rising 21-day and its 50-day average');
+      if (/^4/.test(stage) || (e50 != null && price < e50)) cons.push('The bigger trend is still down, so a day trade only');
+      else if (rs != null && rs < 50) cons.push(`Lagging the market before today: relative strength ${Math.round(rs)} of 99`);
+      if (stretch != null && stretch >= 3) { score -= 0.5; cons.push(`Stretched: ${d21!.toFixed(0)}% above its 21-day average`); }
+    } else {
+      score = ((rs! - S.rs) / 14) * 2 + Math.min(1, Math.log10(avg$ / S.dollars)) + Math.min(1, adr! / 6) + (stretch != null ? 1 - Math.max(0, stretch) / S.stretch : 0);
+      pros.push(`A market leader: relative strength ${Math.round(rs!)} of 99`);
+      if (grp === 0) { score += 1; pros.push('In one of the strongest industry groups'); }
+      else if (grp === 2) { score -= 0.5; cons.push('Its industry group is weak'); }
+      pros.push(stretch != null && stretch <= 0.75 ? 'Close to its rising 21-day average' : 'Above its rising 21-day and its 50-day average');
+      if (dry != null && dry <= 0.8) { score += 0.5; pros.push('Pulling in on quiet volume'); }
+      if (off != null && Math.abs(off) <= 10) { score += 0.5; pros.push('Within 10% of its 52-week high'); }
+      if (more != null && more >= 20) score += 0.5;
+      if (lh != null && lh > 0 && price < lh) { score -= 0.5; cons.push(`Its last bounce failed at $${lh.toFixed(2)}`); }
+      if (soon(14)) cons.push(due);
+      if (market.stance === 'Defensive') cons.push('The market is working against swings, so start small');
     }
-    if (side === 'day' && price != null && hi != null && lo != null && hi > lo) {
-      const at = (price - lo) / (hi - lo);
-      if (at >= 0.8) pro(0.5, 'Holding near the high of the day');
-      else if (at < 0.5) con(1, 'Gave back more than half of the day’s range');
-    }
-    const dry = num(r.volDry);
-    if (side === 'swing' && dry != null && dry <= 0.8) pro(0.5, 'Pulling in on quiet volume');
-    const lh = num(r.lowerHigh);
-    if (lh != null && lh > 0 && price != null && price < lh) con(0.5, `Its last bounce failed at $${lh.toFixed(2)}`);
-    const off = num(r.pctOffHigh);
-    if (off != null) { if (Math.abs(off) <= 10) pro(0.5, 'Within 10% of its 52-week high'); else if (Math.abs(off) > 25) con(0.5, `${Math.abs(off).toFixed(0)}% below its 52-week high, so sellers may be waiting`); }
-    const growth = num((r._fund as { attrs?: { revGrowthPct?: number } } | undefined)?.attrs?.revGrowthPct);
-    if (growth != null) { if (growth >= 20) pro(0.5, `Sales growing about ${growth.toFixed(0)}% a year`); else if (growth < 0) con(0.5, `Sales shrinking about ${Math.abs(growth).toFixed(0)}% a year`); }
-    const short = num(r.shortPct);
+    if (more != null && more >= 20) pros.push(`Sales growing about ${more.toFixed(0)}% a year`);
+    else if (more != null && more < 0) cons.push(`Sales shrinking about ${Math.abs(more).toFixed(0)}% a year`);
+    if (off != null && Math.abs(off) > 25) cons.push(`${Math.abs(off).toFixed(0)}% below its 52-week high, so sellers may be waiting`);
     if (short != null && short >= 15) cons.push(`${short.toFixed(0)}% sold short: can squeeze, or can be right`);
-    const dte = daysToEarnings({ ...r, ticker: t }, today);
-    if (dte != null && dte >= 0 && dte <= 7) con(dte <= 3 ? 2 : 0.5, dte === 0 ? 'Reports earnings today' : `Reports earnings in ${dte} day${dte === 1 ? '' : 's'}`);
     if (adr != null && adr >= 8) cons.push(`Moves about ${adr.toFixed(0)}% a day, so size smaller`);
-    if (market.stance === 'Defensive' && !cons.length) cons.push('The market is working against longs');
 
     const breaks = side === 'day'
-      ? lo != null && price != null && lo < price ? { at: lo, what: 'the day’s low' } : null
-      : e21 != null && price != null && e21 < price ? { at: e21, what: 'its 21-day average' }
-      : e50 != null && price != null && e50 < price ? { at: e50, what: 'its 50-day average' } : null;
-    const ph = num(r.priorSwingHigh), overhead = ph != null && price != null && ph > price ? { at: ph, what: 'the prior high' } : null;
-
-    const liquid = (num(r.avgDollarVol) ?? (num(r.avgDollarVolM) != null ? num(r.avgDollarVolM)! * 1e6 : null) ?? num(r.dvol) ?? num(r.dVol) ?? 0) >= 20e6;
-    const bad = lead.tier === 'red' || score < 1.5 || (dte != null && dte >= 0 && dte <= 3);
-    if (bad) { if (cons.length) pass.push({ t, chg, reason: cons.slice(0, 2).join(' · '), score: score - Math.min(3, Math.abs(chg ?? 0) / 5) }); continue; }
-    if (!liquid || price == null) continue;
+      ? lo != null && lo < price ? { at: lo, what: 'the day’s low' } : null
+      : e21 != null && e21 < price ? { at: e21, what: 'its 21-day average' } : null;
+    const ph = num(r.priorSwingHigh), overhead = ph != null && ph > price ? { at: ph, what: 'the prior high' } : null;
     ideas.push({
       t, name: cleanName(read?.name || text(r.name)), sector: read?.sector || text(r.sector), side, price, chg,
-      why: story || (side === 'swing' ? `${text(r.setupName) === 'EMA PB' ? 'A pullback to its short-term averages' : 'A pause'} in a leading trend, with no fresh news.` : `Up on volume (${chg != null ? pct(chg) : 'today'}), with no clear story.`),
-      whyUrl: story && /^https:\/\//.test(url) ? url : null, pros, cons, breaks, overhead, scans: hits.map(h => h.label), score: Math.round(score * 10) / 10, stats: deskStats(r, asOf),
+      why: story || (chg != null && chg >= 2 ? 'A leading stock moving up from near its 21-day average. No clear news today.' : 'A leading stock resting in its uptrend. No fresh news.'),
+      whyUrl: story && /^https:\/\//.test(url) ? url : null, pros, cons, breaks, overhead, scans: hits.map(h => h.label), score: Math.round(score * 100) / 100, stats, head,
     });
   }
-  const top = (s: Side) => ideas.filter(i => i.side === s).sort((a, b) => b.score - a.score || a.t.localeCompare(b.t)).slice(0, 4);
+  const most = market.stance === 'Defensive' ? 3 : 4;   // the market line says "fewer names"
+  const top = (s: Side): DeskIdea[] => {
+    const out: Ranked[] = [];
+    for (const i of ideas.filter(x => x.side === s).sort((a, b) => b.score - a.score || (b.stats.dvol ?? 0) - (a.stats.dvol ?? 0))) {
+      /* One card per story: the strongest name on it, with the others named there. */
+      const twin = s === 'day' && i.head ? out.find(x => x.head === i.head) : undefined;
+      if (twin) { const p = twin.pros.findIndex(x => x.startsWith('Same news is moving')); if (p < 0) twin.pros.push(`Same news is moving ${i.t} too`); else twin.pros[p] = twin.pros[p].replace(/ too$/, `, ${i.t} too`); continue; }
+      out.push(i);
+    }
+    return out.slice(0, most).map(i => { const { head, ...idea } = i; void head; return idea; });
+  };
   return { asOf, market, day: top('day'), swing: top('swing'), looked: names.size,
-    pass: pass.sort((a, b) => a.score - b.score).slice(0, 5).map(({ t, chg, reason }) => ({ t, chg, reason })) };
+    pass: pass.sort((a, b) => b.weight - a.weight).slice(0, 6).map(({ t, chg, reason }) => ({ t, chg, reason })) };
+}
+const growthOf = (r: Row) => num((r._fund as { attrs?: { revGrowthPct?: number } } | undefined)?.attrs?.revGrowthPct);
+const short$ = (n: number) => (n >= 1e9 ? `$${(n / 1e9).toFixed(1)}B` : `$${Math.round(n / 1e6)}M`);
+
+/** Liquid Leaders rows (lib/leaders: $10+, $100M+ a day) in the scans' field names. */
+export function leaderRows(live: { rsHigh?: unknown[]; priceHigh?: unknown[]; gainers?: unknown[]; volume?: unknown[] } | null): Row[] {
+  const by = new Map<string, Row>();
+  for (const x of [...(live?.rsHigh ?? []), ...(live?.priceHigh ?? []), ...(live?.gainers ?? []), ...(live?.volume ?? [])] as Row[]) {
+    const t = text(x.t), price = num(x.price), vol = num(x.vol), track = num(x.track);
+    if (!t || price == null || by.has(t)) continue;
+    by.set(t, { ...x, ticker: t, name: x.n, changePct: x.chg, stage: x.stg, rvolPace: track != null ? 1 + track / 100 : null, dVol: vol != null ? vol * price : null, avgDollarVol: SWING_RULES.dollars });
+  }
+  return [...by.values()];
 }
 
 /** Made-up names for sample mode (?fixture=1), run through the real rules. */
@@ -188,7 +221,7 @@ export function sampleDesk(now: number): Desk {
   const volume: Desk['volume'] = { at: now, all: true, rows: [['SOXS', 37, -3.9, 212e6, 1.6, 148], ['SOXL', 38.83, 4.1, 141e6, 1.3, 122], ['NVDA', 140.81, 5.2, 96e6, 2.1, 190], ['AAAA', 100, 6.2, 18e6, null, null]].map(([t, price, pct, vol, rvol, pctVol]) => ({ t, price, pct, vol, rvol, pctVol }) as ActiveRow) };
   return { volume, ...buildDesk({ asOf: now, catalysts: null, exposure: { qqq: 99, sma200: 100, breadth: 41 }, scans: [
     { src: 'sip', label: 'Stocks in Play', tierOf: green, rows: [{ ticker: 'AAAA', name: 'Sample Robotics', ...base, headline: 'Sample Robotics wins a five-year supply order from a large automaker', newsCausal: true, catalystUrl: 'https://example.com', shortPct: 22 },
-      { ticker: 'BBBB', name: 'Sample Foods', ...base, changePct: 95, headline: 'Sample Foods to be acquired for $11.00 per share in cash' }, { ticker: 'CCCC', name: 'Sample Drilling', ...base, price: 80, rsRating: 12, stage: 'Stage 4B' }] },
+      { ticker: 'BBBB', name: 'Sample Foods', ...base, changePct: 95, newsCausal: true, headline: 'Sample Foods to be acquired for $11.00 per share in cash' }, { ticker: 'CCCC', name: 'Sample Drilling', ...base, price: 80, rsRating: 12, stage: 'Stage 4B' }] },
     { src: 'swing', label: 'Swing', tierOf: green, rows: [{ symbol: 'DDDD', name: 'Sample Software', ...base, changePct: -0.8, setupName: 'EMA PB', lowerHigh: 104 }, { symbol: 'EEEE', name: 'Sample Medical', ...base, changePct: 0.4 }] },
   ] }) };
 }

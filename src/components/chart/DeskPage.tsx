@@ -80,7 +80,7 @@ function Group({ title, note, ideas, onPick, onPlan }: { title: string; note: st
       <h3 className="text-[15px] font-semibold text-[var(--text)]">{title}</h3>
       <p className="mb-3 text-[12px] text-[var(--muted)]">{note}</p>
       {ideas.length ? <div className="grid items-start gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,400px),1fr))]">{ideas.map(i => <Idea key={i.t} i={i} onPick={onPick} onPlan={onPlan} />)}</div>
-        : <p className="text-[13px] text-[var(--muted)]">Nothing is good enough right now.</p>}
+        : <p className="text-[13px] text-[var(--muted)]">Nothing passes the rules right now.</p>}
     </section>
   );
 }
@@ -147,8 +147,8 @@ export default function DeskPage({ onPick, fixture = false, planFor = null }: { 
         {d.market.facts.length > 0 && <p className="mt-1 text-[13px] text-[var(--muted)]">{d.market.facts.join('. ')}.</p>}
       </section>
       {d.volume && d.volume.rows.length > 0 && <Volume v={d.volume} onPick={onPick} />}
-      <Group title="Day trades" note="Moving today on volume. Out by the close." ideas={d.day} onPick={onPick} onPlan={plan} />
-      <Group title="Swing trades" note="Trending names for a few days to a few weeks." ideas={d.swing} onPick={onPick} onPlan={plan} />
+      <Group title="Day trades" note="In play today: news that explains the move, at least 2x usual volume, up 3% or more. Out by the close." ideas={d.day} onPick={onPick} onPlan={plan} />
+      <Group title="Swing trades" note="Liquid market leaders near their 21-day average, for a few days to a few weeks." ideas={d.swing} onPick={onPick} onPlan={plan} />
       {d.pass.length > 0 && (
         <section className="mt-6">
           <h3 className="mb-2 text-[15px] font-semibold text-[var(--text)]">Passing on</h3>
@@ -164,7 +164,7 @@ export default function DeskPage({ onPick, fixture = false, planFor = null }: { 
         </section>
       )}
       <p className="mt-6 text-[12px] leading-[1.5] text-[var(--muted)]">
-        Ranked by pros minus cons from {d.looked} names on the scans. This ranking has not been tested, and earlier stock picks here did worse than SPY, so treat it as a researched watchlist.
+        Picked from {d.looked} names on your scans and Liquid Leaders. These rules have not been tested, and earlier stock picks here did worse than SPY, so treat it as a researched watchlist.
         {d.earningsChecked === false && ' Earnings dates could not be checked this time.'}
       </p>
       </>}

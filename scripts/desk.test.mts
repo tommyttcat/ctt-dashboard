@@ -1,7 +1,7 @@
 /* npx tsx scripts/desk.test.mts [live.json] — the Trading Desk's rules (lib/desk). */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildDesk, deskMarket, deskStats, sortVolume, type DeskScan } from '../src/lib/desk';
+import { buildDesk, deskMarket, deskStats, leaderRows, sortVolume, type DeskScan } from '../src/lib/desk';
 import { checkedFor } from '../src/lib/scans/edge';
 import { setEarnings, setMarketUp } from '../src/lib/scans/checklist';
 
@@ -12,17 +12,31 @@ const go = (scans: DeskScan[], catalysts: unknown = null) => buildDesk({ scans, 
 
 const d = go([sip([{ ticker: 'GOOD', ...base }, { ticker: 'DEAL', ...base, changePct: 95, headline: 'DEAL to be acquired by Ares for $11.00 in cash' }, { ticker: 'BUYER', ...base, changePct: 4, headline: 'BUYER agrees to buy a rival' },
   { ticker: 'THIN', ...base, avgDollarVol: 5e6 }, { ticker: 'SOON', ...base, earningsDate: '2026-12-26' }, { ticker: 'WEAK', ...base, rsRating: 20, price: 80, ema50: 90, dayHigh: 90, dayLow: 79, rvolPace: 0.6, stage: 'Stage 4B' }])]);
-assert.deepEqual(d.day.map(i => i.t), ['BUYER', 'GOOD'], 'a buyout target, a thin name, earnings within 3 days and a weak name stay off; the buyer stays');
+assert.deepEqual(d.day.map(i => i.t).sort(), ['BUYER', 'GOOD'], 'a buyout target, a thin name, earnings within 3 days and a weak name stay off; the buyer stays');
 assert.match(d.pass.find(p => p.t === 'DEAL')!.reason, /deal price/);
 assert.ok(d.pass.some(p => p.t === 'SOON') && d.pass.some(p => p.t === 'WEAK'));
 assert.deepEqual(d.day[0].breaks, { at: 94, what: 'the day’s low' });
 assert.equal(go([sip([{ ticker: 'RED', ...base }], 'red')]).day.length, 0, 'a red name is never an idea');
-assert.equal(go([{ ...sip([{ symbol: 'SWG', ...base }]), src: 'swing' }]).swing[0].breaks!.at, 95);
+assert.equal(go([{ ...sip([{ symbol: 'SWG', ...base, changePct: 0.5 }]), src: 'swing' }]).swing[0].breaks!.at, 95);
 const read = (runAt: string) => ({ runAt, ranked: [{ ticker: 'GOOD', name: 'Good Co', grade: 'A★', summary: 'Fresh read', tags: [], url: 'https://x.y' }], passed: [] });
 assert.equal(go([sip([{ ticker: 'GOOD', ...base }])], read('2026-12-24T17:00:00Z')).day[0].why, 'Fresh read');
 assert.equal(go([sip([{ ticker: 'GOOD', ...base }])], read('2026-12-23T17:00:00Z')).day[0].why, 'Wins a large order', "yesterday's read is not today's reason");
 assert.equal(deskMarket({ qqq: 99, sma200: 100, breadth: 40 }).stance, 'Defensive');
 assert.equal(deskMarket(null).stance, 'Unknown');
+// 29 Dec 2026, "seems like random stocks": every rule keeps a name off on its own, and ties never fall back to A to Z
+const off = (x: Record<string, unknown>, why: RegExp) => { const o = go([sip([{ ticker: 'X', ...base, rsRating: 50, ...x }])]); assert.equal(o.day.length + o.swing.length, 0, JSON.stringify(x)); assert.match(o.pass[0]?.reason ?? '', why); };
+off({ newsCausal: false }, /no news that explains/); off({ headline: 'X Investors Have Opportunity to Join X Fraud Investigation with SBS Law' }, /no news that explains/);
+off({ headline: 'X Announces Renewal of Normal Course Issuer Bids' }, /no news that explains/);
+off({ rvolPace: 1.1 }, /1\.1x/); off({ dayLow: 99.5, dayHigh: 110 }, /gave back/);
+const sw = (x: Record<string, unknown>) => ({ ...base, changePct: 0.5, headline: undefined, ...x });
+const swing = (rows: Record<string, unknown>[]) => go([{ ...sip(rows), src: 'swing', label: 'Swing' }]);
+assert.deepEqual(swing([{ symbol: 'AAA', ...sw({ rsRating: 88 }) }, { symbol: 'ZZZ', ...sw({ rsRating: 98 }) }]).swing.map(i => i.t), ['ZZZ', 'AAA'], 'the stronger leader first');
+for (const x of [{ rsRating: 80 }, { avgDollarVol: 5e7 }, { adrPct: 2 }, { price: 8, ema21: 7.6, ema50: 7 }, { ema21Rising: false }]) assert.equal(swing([{ symbol: 'X', ...sw(x) }]).swing.length, 0, JSON.stringify(x));
+assert.match(swing([{ symbol: 'X', ...sw({ distToEma21: 14 }) }]).pass[0].reason, /Wait for a pullback/);
+const pair = go([sip([{ ticker: 'P1', ...base, rvolPace: 5 }, { ticker: 'P2', ...base }])]);
+assert.equal(pair.day.length, 1, 'one card per story'); assert.ok(pair.day[0].pros.includes('Same news is moving P2 too'));
+const lead = leaderRows({ gainers: [{ t: 'LDR', n: 'Leader Inc', price: 100, chg: 1, track: 50, vol: 2e6, rsRating: 95, ema50: 90, ema21Rising: true, distToEma21: 4, adrPct: 5, stg: '2A' }] });
+assert.equal(go([{ src: 'leaders', label: 'Liquid Leaders', rows: lead, tierOf: () => null }]).swing[0].t, 'LDR');
 console.log('desk ok');
 
 if (process.argv[2]) {

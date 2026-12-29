@@ -13,7 +13,8 @@ import { checkedFor } from '@/lib/scans/edge';
 import { EXPOSURE_KEY } from '@/lib/exposure';
 import { SYSTEM_SCORES_KEY } from '@/lib/system';
 import { CATALYSTS_KEY, type CatalystsPayload } from '@/lib/catalysts';
-import { buildDesk, type Desk } from '@/lib/desk';
+import { buildDesk, leaderRows, type Desk } from '@/lib/desk';
+import { LEADERS_LIVE_KEY } from '@/lib/leaders';
 import { infoOf } from '@/lib/runnerInfo';
 import { RUNNERS_KEY, finishActive, type Runner, type RunnersStored } from '@/lib/scans/runners';
 
@@ -24,7 +25,8 @@ export const maxDuration = 20;
 const SOURCES: [string, string, string][] = [
   ['stocks_in_play_v6', 'Stocks in Play', 'sip'], ['ep9m_v1', 'EP9M', 'ep9m'],
   ['swing_candidates_v1', 'Swing', 'swing'], ['consol_1021_v1', '10/21', 'coil'], ['vcp_v1', 'VCP', 'vcp'],
-  ['daily_setups_v6', 'Daily', 'daily'], ['dvol_rows_v1', '$Vol', 'dvol'], ['hrs_results_v1', 'HRS', 'hrs'],
+  ['daily_setups_v6', 'Daily', 'daily'], ['dvol_rows_v1', '$Vol', 'dvol'],
+  [LEADERS_LIVE_KEY, 'Liquid Leaders', 'leaders'],   // 29 Dec 2026: in for Hidden RS, same size (55 KB against 54)
 ];
 
 export async function GET(req: NextRequest) {
@@ -43,6 +45,7 @@ export async function GET(req: NextRequest) {
     if (dates) setEarnings(dates);
     const scans = SOURCES.map(([, label, src], i) => {
       const v = vals[i] as unknown;
+      if (src === 'leaders') return { src, label, rows: leaderRows(v as Parameters<typeof leaderRows>[0]), tierOf: () => null };
       const rows = (Array.isArray(v) ? v : (v as { rows?: unknown[] } | null)?.rows ?? []) as Record<string, unknown>[];
       return { src, label, rows, tierOf: (r: Record<string, unknown>) => checkedFor(src, r)?.tier ?? null };
     });
