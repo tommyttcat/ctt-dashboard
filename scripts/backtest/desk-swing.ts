@@ -22,6 +22,9 @@ import { rawRsScore } from '@/lib/indicators/vcp';
 import { swingFieldsOf } from '@/lib/scans/swingFields';
 import { computeStageDetail } from '@/lib/indicators/stage';
 import fs from 'node:fs';
+/* ADDED AFTER THE FIRST RUN (29 Dec 2026), so exploratory: the first run failed and the loss sat in picks moving 8%+ a day.
+   CAPS re-picks with wild names left out at several cut-offs in one pass; a cut-off that only works at 8 would be luck. */
+const CAPS = [Infinity, 12, 10, 8, 7, 6, 5];
 
 const c = loadAdjusted(), ref = loadReference(), { sessions, syms, O, H, C, V } = c, N = sessions.length, Q = c.idOf.get('QQQ')!, COST = 0.001;
 const from = sessions.findIndex(x => x >= '2016-02-01'), end = N - 22;
@@ -37,7 +40,7 @@ const stopped = (id: number, d: number) => {
 let breadth = 50;
 const HS = [5, 10, 20] as const;
 type Day = { d: number; picks: { t: string; id: number; rank: number }[]; pick: number[]; skip: number[]; qqq: number[]; stop: number };
-const days: Day[] = [];
+const runs: Day[][] = CAPS.map(() => []);
 for (let d = from; d < end; d++) {
   const raws: [number, number][] = []; let above = 0, counted = 0;
   for (let id = 0; id < syms.length; id++) {
@@ -61,14 +64,19 @@ for (let d = from; d < end; d++) {
     rows.push({ ticker: syms[id], price: C[id][d], changePct: (C[id][d] / prev - 1) * 100, rsRating: rs, avgDollarVol: dv, avgVol: v / 20, vol: V[id][d], dVol: V[id][d] * C[id][d],
       stage: bars.length >= 210 ? computeStageDetail(bars.map(b => b.c)).label : '', pctOffHigh: (C[id][d] / hi - 1) * 100, dayHigh: H[id][d], dayLow: c.L[id][d], ...f });
   });
-  const desk = buildDesk({ scans: [{ src: 'swing', label: 'Swing', rows, tierOf: () => null }], catalysts: null, exposure: { qqq: C[Q][d], sma200: ma(Q, d, 200), breadth }, asOf: null, today: sessions[d] });
-  const ids = desk.swing.map((x, rank) => ({ t: x.t, id: c.idOf.get(x.t)!, rank })), took = new Set(ids.map(x => x.id));
   const mean = (a: number[]) => { const b = a.filter(Number.isFinite); return b.length ? b.reduce((x, y) => x + y, 0) / b.length : NaN; };
-  days.push({ d, picks: ids, pick: HS.map(h => mean(ids.map(x => gain(x.id, d, h)))), skip: HS.map(h => mean(pool.filter(x => !took.has(x)).map(x => gain(x, d, h)))), qqq: HS.map(h => gain(Q, d, h)), stop: mean(ids.map(x => stopped(x.id, d))) });
-  if (d % 500 === 0) console.error(sessions[d], days.length);
+  CAPS.forEach((cap, w) => {
+  const desk = buildDesk({ scans: [{ src: 'swing', label: 'Swing', rows: rows.filter(r => (r.adrPct as number) < cap), tierOf: () => null }], catalysts: null, exposure: { qqq: C[Q][d], sma200: ma(Q, d, 200), breadth }, asOf: null, today: sessions[d] });
+  const ids = desk.swing.map((x, rank) => ({ t: x.t, id: c.idOf.get(x.t)!, rank })), took = new Set(ids.map(x => x.id));
+  runs[w].push({ d, picks: ids, pick: HS.map(h => mean(ids.map(x => gain(x.id, d, h)))), skip: HS.map(h => mean(pool.filter(x => !took.has(x)).map(x => gain(x, d, h)))), qqq: HS.map(h => gain(Q, d, h)), stop: mean(ids.map(x => stopped(x.id, d))) });
+  });
+  if (d % 500 === 0) console.error(sessions[d]);
 }
-fs.writeFileSync('../backtest-data/replay/desk_swing.json', JSON.stringify(days.map(x => ({ ...x, d: sessions[x.d] }))));
+fs.writeFileSync('../backtest-data/replay/desk_swing.json', JSON.stringify(runs[0].map(x => ({ ...x, d: sessions[x.d] }))));
 
+runsReport();
+function runsReport() { CAPS.forEach((cap, w) => { console.log(`\n=== moves under ${cap}% a day`); report(runs[w]); }); }
+function report(days: Day[]) {
 const got = days.filter(x => x.picks.length && Number.isFinite(x.pick[1])), P = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(2)}%`, avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
 console.log(`${days.length} sessions ${sessions[days[0].d]} to ${sessions[days[days.length - 1].d]}; picks on ${got.length}, ${avg(got.map(x => x.picks.length)).toFixed(1)} a day`);
 const all = got.flatMap(x => x.picks.map(p => gain(p.id, x.d, 10))).filter(Number.isFinite); console.log(`single picks at 10 sessions: ${all.length}, up ${(100 * all.filter(x => x > 0).length / all.length).toFixed(0)}%, average ${P(avg(all))}, median ${P(all.sort((a, b) => a - b)[all.length >> 1])}`);
@@ -85,3 +93,4 @@ const acct = (a: number, z: number) => { let v = 1, q = 1, pk = 1, qp = 1, dd = 
 const mid = sessions.findIndex(x => x >= '2021-01-01'); console.log('2016-20', acct(from, mid)); console.log('2021-26', acct(mid, end));
 const ok = [half('2016', '2020'), half('2021', '2026')].every(g => avg(g.map(x => x.pick[1])) > avg(g.map(x => x.qqq[1])) && avg(g.map(x => x.pick[1])) > avg(g.filter(x => Number.isFinite(x.skip[1])).map(x => x.skip[1]))) && bq[0] > 0;
 console.log('VERDICT', ok ? 'PASS' : 'FAIL');
+}
