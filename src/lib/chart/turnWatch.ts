@@ -9,11 +9,11 @@ export const TURN = { crossBars: 6, freshMs: 90_000, quietMs: 10 * 60_000 };
 interface Dot { t: number; kind: 'BD' | 'RD'; price: number; visible: boolean }
 
 /** Marks on the bar that has just finished. `cross`: the bar index of the latest + each way. */
-export function turnsNow(s: string, tf: string, mins: number, bars: { t: number; c: number }[], dots: Dot[], cross: { up: number; down: number }, now: number): TurnEvent[] {
+export function turnsNow(s: string, tf: string, mins: number, bars: { t: number; c: number }[], dots: Dot[], cross: { up: number; down: number }, now: number, freshMs = TURN.freshMs): TurnEvent[] {
   const ms = mins * 60_000;
   let k = bars.length - 2;   // the next bar has started, so this one's close is final
   while (k >= 0 && bars[k].t + ms > now) k--;
-  if (k < 0 || now - (bars[k].t + ms) > TURN.freshMs) return [];
+  if (k < 0 || now - (bars[k].t + ms) > freshMs) return [];
   const out: TurnEvent[] = [], b = bars[k], seen = dots.filter(d => d.visible);
   const add = (up: boolean, step: TurnEvent['step'], note: string) => out.push({ id: `turn|${s}|${tf}|${b.t}|${up ? 'up' : 'dn'}|${step}`, s, tf, t: b.t, up, step, price: b.c, note });
   for (const d of seen) {
@@ -42,7 +42,14 @@ export function makeTurnGate() {
   };
 }
 
-const gate = makeTurnGate(), bus = new EventTarget();
+const gate = makeTurnGate(), bus = new EventTarget(), charted = new Map<string, number>();
+/** An open 5-minute chart is already watching this ticker, so the Favorites sweep skips it. */
+export const markCharted = (s: string, tf: string) => { if (tf === '5m') charted.set(s, Date.now()); };
+export const isCharted = (s: string) => Date.now() - (charted.get(s) ?? 0) < 15_000;
+/** Favorites the sweep asks about (components/chart/favorites sets it; at most 30, no crypto). */
+let favs: string[] = [];
+export const setTurnFavs = (f: string[]) => { favs = f; };
+export const turnFavs = () => favs.filter(s => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s) && !/^(BTC|ETH|SOL|XRP|DOGE|LTC|AVAX|LINK|ADA)USD$/.test(s)).slice(0, 30);
 export const noteTurns = (es: TurnEvent[]) => { for (const e of es) if (gate(e, Date.now())) bus.dispatchEvent(new CustomEvent('turn', { detail: e })); };
 export const onTurn = (f: (e: TurnEvent) => void) => {
   const h = (x: Event) => f((x as CustomEvent<TurnEvent>).detail);

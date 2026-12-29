@@ -45,7 +45,7 @@ import { cleanDrawings, TOOL_POINTS, defaultTarget, type Drawing, type DrawKind,
 import { DrawLayer } from './drawLayer';
 import { steadyAxis } from '@/lib/chart/steadyAxis';
 import { Flip310Tag } from './Flip310Tag';
-import { noteTurns, turnsNow } from '@/lib/chart/turnWatch';
+import { markCharted, noteTurns, turnsNow } from '@/lib/chart/turnWatch';
 import { drawStudy, computeInst, instLabel, lastValues, type StudyInst } from './studiesUi';
 import { restyle, type Looks } from '@/lib/chart/look';
 import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/lib/chart/fixture';
@@ -743,9 +743,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
      Checked when the bars change and every 5 s, so a mark on the bar that just closed is not missed between polls. */
   useEffect(() => {
     if (fixture || !bdrdOut || !intraday(tf) || !view.length || barsKey !== `${sym}|${tf}`) return;
-    const g = studyOut.find(x => x.st.id === 'ctt-macdx')?.out?.glyphs ?? [];
+    const g = studyOut.find(x => x.st.id === 'ctt-macdx')?.out?.glyphs ?? [], hasX = g.length > 0;   // without the + this chart cannot confirm a turn, so the Favorites sweep keeps the ticker
     const cross = { up: g.find(x => x.below)?.i ?? -1, down: g.find(x => !x.below)?.i ?? -1 };
-    const check = () => noteTurns(turnsNow(sym, tf, TF_MIN[tf], view, bdrdOut.baseDots, cross, Date.now()));
+    const check = () => { if (hasX) markCharted(sym, tf); noteTurns(turnsNow(sym, tf, TF_MIN[tf], view, bdrdOut.baseDots, cross, Date.now())); };
     check();
     return poll(check, 5_000);
   }, [fixture, bdrdOut, studyOut, view, barsKey, sym, tf]);

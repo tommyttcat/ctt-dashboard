@@ -62,7 +62,7 @@ import { poll } from '@/lib/poll';
 import type { AlertStore } from '@/lib/chart/drawings';
 import { squeeze, fmtShares } from '@/lib/chart/squeeze';
 import { useFloat } from '@/components/chart/useFloat';
-import { AlertToasts, useAlertFiring } from '@/components/chart/AlertToasts';
+import { AlertList, AlertToasts, useAlertFiring } from '@/components/chart/AlertToasts';
 import { useDeskAlerts } from '@/components/chart/useDeskAlerts';
 import { LastTenStrip, TEST_EVENT } from '@/components/chart/CloseBreak';
 import { IndicatorDialog, LayerDialog, SettingsDialog, newInst, type StudyInst } from './studiesUi';
@@ -381,8 +381,9 @@ export default function CttChart() {
   const [fixture, setFixture] = useState(false);
   const fixtureRef = useRef(false);
   fixtureRef.current = fixture;
-  const alertHits = useAlertFiring(alerts, setAlerts, fixture, ready);   // pop-up + bell the moment a price alert trades (lib/chart/alertWatch)
-  const deskHits = useDeskAlerts(ready && !fixture);   // the Trading Desk's names: broke out, failed, new, news (owner, 29 Dec 2026)
+  const alertHits = useAlertFiring(alerts, setAlerts, fixture, ready, 20);   // pop-up + bell the moment a price alert trades (lib/chart/alertWatch)
+  const [wasDocked, setWasDocked] = useState(false), [popFrom, setPopFrom] = useState(0);
+  const deskHits = useDeskAlerts(ready && !fixture, 20);   // the Trading Desk's names: broke out, failed, new, news (owner, 29 Dec 2026)
   /* Favorites watchlist (owner, 30 Nov 2026): ⌥W or the star adds / removes the charted ticker; the flag beside it puts it
      on a coloured list (2 Dec). Loaded once the page knows whether it is in sample mode. */
   const { favorites, flags, toggleFav, setFlag, sections: favSections, order: favOrder, looseAfter: favLoose, saveSections } = useFavorites(ready, fixture, setFlash);
@@ -1504,6 +1505,11 @@ export default function CttChart() {
     </>
   );
   const toolbar = <>{tickerBox}{toolbarRest}{toolbarRight}</>;
+  // Alerts: a list in the left column while that column stays on screen, pop-ups otherwise (owner, 29 Dec 2026: "move alerts here").
+  const allHits = [...alertHits.hits, ...deskHits.hits].sort((a, b) => b.when - a.when);
+  const dismissHit = (id: string) => { alertHits.dismiss(id); deskHits.dismiss(id); };
+  const alertsDocked = panelOpen && dockPin.right;
+  if (wasDocked !== alertsDocked) { setWasDocked(alertsDocked); if (!alertsDocked) setPopFrom(allHits[0]?.when ?? 0); }   // hiding the column does not pop old ones back up
   const barRow = (
     /* The ticker search at the far left, the rest centred in the bar (owner, 9 Dec 2026: "move the ticker search to the left").
        A short bar keeps the ticker's room and lets the middle slide right rather than overlap it. */
@@ -1517,7 +1523,8 @@ export default function CttChart() {
   return (
     <div className="ctt-chart fixed inset-0 flex flex-col bg-[var(--bg)] text-[var(--text)] font-sans antialiased" style={pal.vars as React.CSSProperties}>
       {!fixture && <CardsHarvester />}
-      <AlertToasts hits={[...alertHits.hits, ...deskHits.hits]} dismiss={id => { alertHits.dismiss(id); deskHits.dismiss(id); }} onPick={go} />
+      {/* The left column lists the alerts; pop-ups only for what arrives while it is hidden (or on a narrow window). */}
+      <AlertToasts hits={allHits.filter(h => alertsDocked || h.when > popFrom).slice(0, 6)} dismiss={dismissHit} onPick={go} className={alertsDocked ? 'md:hidden' : ''} />
       {/* ---------------- header ---------------- */}
       <header className={`relative z-30 ${barUp ? 'h-14' : 'h-11'} shrink-0 flex items-center gap-2 px-3 border-b border-[var(--line)] bg-[var(--panel)]`}>
         <div className={`flex items-center gap-2 ${barUp ? 'shrink-0' : 'flex-1 basis-0 min-w-max'}`}>
@@ -1897,6 +1904,8 @@ export default function CttChart() {
                 </FoldSection>
               );
             })()}
+
+            <AlertList hits={allHits} dismiss={dismissHit} onPick={go} />
 
             {/* Account, positions, ticket and orders (Alpaca paper), pinned to the bottom of the column as one block, with a clear
                 break above it (owner, 2 Dec 2026: "always in the same spot", "this should stay with it"). */}

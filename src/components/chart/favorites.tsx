@@ -5,6 +5,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FLAGS, FLAG_COLORS, flagName, withFlag, type Flag, type Flags } from '@/lib/chart/flags';
+import { setTurnFavs } from '@/lib/chart/turnWatch';
 
 const URL = '/api/admin/chart/favorites';
 export type FavSection = { name: string; tickers: string[] };
@@ -20,6 +21,7 @@ export function useFavorites(ready: boolean, fixture: boolean, onError: (msg: st
   const fav = useRef<string[]>([]), flg = useRef<Flags>({}), secs = useRef<FavSection[]>([]), ord = useRef<string[]>([]), loaded = useRef(false);
   const err = useRef(onError);
   useEffect(() => { err.current = onError; });
+  useEffect(() => { setTurnFavs(favorites); }, [favorites]);   // reversal alerts cover Favorites too (useDeskAlerts)
   const show = useCallback((f: string[], g: Flags) => { fav.current = f; flg.current = g; setFavorites(f); setFlags(g); }, []);
   useEffect(() => {
     if (!ready) return;

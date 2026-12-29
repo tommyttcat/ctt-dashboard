@@ -1,6 +1,7 @@
 'use client';
 /* components/chart/AlertToasts.tsx — the price alerts' on-screen side (lib/chart/alertWatch): the watcher hook and the pop-ups.
- * Used by the desktop chart (CttChart) and the phone app (PhoneApp). A pop-up stays until it is closed, like TradingView's. */
+ * Used by the desktop chart (CttChart) and the phone app (PhoneApp). A pop-up stays until it is closed, like TradingView's.
+ * AlertList: the same alerts as a list in the desktop's left column, under BDRD (owner, 29 Dec 2026: "move alerts here"). */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AlertStore, PriceAlert } from '@/lib/chart/drawings';
@@ -12,7 +13,7 @@ import { poll } from '@/lib/poll';
 export interface AlertHit { id: string; s: string; price: number; dir: PriceAlert['dir']; at: number; when: number; note?: string; from?: string }   // note: a Trading Desk event (useDeskAlerts), in place of the price line
 
 /** `ready`: the page knows whether it is in sample mode; nothing is fetched before that. */
-export function useAlertFiring(alerts: AlertStore, setAlerts: (f: (a: AlertStore) => AlertStore) => void, fixture: boolean, ready = true) {
+export function useAlertFiring(alerts: AlertStore, setAlerts: (f: (a: AlertStore) => AlertStore) => void, fixture: boolean, ready = true, keep = 6) {
   const [hits, setHits] = useState<AlertHit[]>([]);
   const live = useRef(alerts.alerts);
   useEffect(() => { live.current = alerts.alerts; }, [alerts.alerts]);
@@ -22,13 +23,13 @@ export function useAlertFiring(alerts: AlertStore, setAlerts: (f: (a: AlertStore
   const check = useCallback((sym: string, p: number) => {
     for (const a of hitsFor(live.current, sym, p, fired.current)) {
       fired.current.add(a.id);
-      setHits(h => [{ id: a.id, s: a.s, price: a.price, dir: a.dir, at: p, when: Date.now() }, ...h].slice(0, 6));
+      setHits(h => [{ id: a.id, s: a.s, price: a.price, dir: a.dir, at: p, when: Date.now() }, ...h].slice(0, keep));
       playAlert(a.id);
       if (fixture) { setAlerts(st => ({ alerts: st.alerts.filter(x => x.id !== a.id), fired: [{ ...a, firedAt: new Date().toISOString(), at: p }, ...st.fired].slice(0, 20) })); continue; }
       fetch('/api/admin/chart/alerts', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: a.id, fire: true, at: p }) })
         .then(r => (r.ok ? r.json() : null)).then(j => { if (j?.alerts) setAlerts(() => ({ alerts: j.alerts, fired: j.fired ?? [] })); }).catch(() => {});
     }
-  }, [fixture, setAlerts]);
+  }, [fixture, setAlerts, keep]);
 
   // Every price the chart panes already get.
   useEffect(() => tapTicks((s, t) => { seen.current.set(s, Date.now()); check(s, t.p); }), [check]);
@@ -81,26 +82,57 @@ export function useAlertFiring(alerts: AlertStore, setAlerts: (f: (a: AlertStore
 const fmt = (n: number) => (n >= 1000 ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : n.toFixed(n < 1 ? 4 : 2));
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit' });
 
-export function AlertToasts({ hits, dismiss, onPick, phone = false }: { hits: AlertHit[]; dismiss: (id: string) => void; onPick: (s: string) => void; phone?: boolean }) {
+/** One alert's words, shared by the pop-ups and the left column's list. */
+function HitText({ h, at = 'Now' }: { h: AlertHit; at?: string }) {
+  return (
+    <>
+      <div className="flex items-baseline gap-2 text-[13px]">
+        <span className="font-semibold">{h.s}</span>
+        {!h.note && <span className="tabular-nums" style={{ color: 'var(--warn)' }}>{h.dir === 'above' ? '↑ up to' : '↓ down to'} {fmt(h.price)}</span>}
+        {h.note && <span className="text-[12px] text-[var(--muted)]">{h.from ?? 'Trading Desk'}</span>}
+      </div>
+      {h.note && <div className="mt-0.5 text-[13px] leading-[1.45] text-[var(--text)]">{h.note}</div>}
+      <div className="mt-0.5 text-[12px] tabular-nums text-[var(--muted)]">{h.at > 0 && <>{at} {fmt(h.at)} · </>} {clock(h.when)} ET</div>
+    </>
+  );
+}
+const edge = (h: AlertHit) => ({ borderLeft: `3px solid var(${!h.note ? '--warn' : h.dir === 'above' ? '--up' : '--down'})` });
+
+export function AlertToasts({ hits, dismiss, onPick, phone = false, className = '' }: { hits: AlertHit[]; dismiss: (id: string) => void; onPick: (s: string) => void; phone?: boolean; className?: string }) {
   if (!hits.length) return null;
   return (
     <div role="alert" aria-live="assertive"
-      className={`fixed z-[9998] flex flex-col gap-2 ${phone ? 'inset-x-3 top-[calc(env(safe-area-inset-top)+8px)]' : 'bottom-4 right-4 w-[300px]'}`}>
+      className={`fixed z-[9998] flex flex-col gap-2 ${phone ? 'inset-x-3 top-[calc(env(safe-area-inset-top)+8px)]' : 'bottom-4 right-4 w-[300px]'} ${className}`}>
       {hits.map(h => (
-        <div key={h.id} className="flex items-start gap-3 rounded-xl border border-[var(--line2)] bg-[var(--panel)] p-3 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.6)]"
-          style={{ borderLeft: `3px solid var(${!h.note ? '--warn' : h.dir === 'above' ? '--up' : '--down'})` }}>
-          <button onClick={() => { onPick(h.s); dismiss(h.id); }} className="min-w-0 flex-1 text-left">
-            <div className="flex items-baseline gap-2 text-[13px]">
-              <span className="font-semibold">{h.s}</span>
-              {!h.note && <span className="tabular-nums" style={{ color: 'var(--warn)' }}>{h.dir === 'above' ? '↑ up to' : '↓ down to'} {fmt(h.price)}</span>}
-              {h.note && <span className="text-[12px] text-[var(--muted)]">{h.from ?? 'Trading Desk'}</span>}
-            </div>
-            {h.note && <div className="mt-0.5 text-[13px] leading-[1.45] text-[var(--text)]">{h.note}</div>}
-            <div className="mt-0.5 text-[12px] tabular-nums text-[var(--muted)]">{h.at > 0 && <>Now {fmt(h.at)} · </>} {clock(h.when)} ET</div>
-          </button>
+        <div key={h.id} className="flex items-start gap-3 rounded-xl border border-[var(--line2)] bg-[var(--panel)] p-3 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.6)]" style={edge(h)}>
+          <button onClick={() => { onPick(h.s); dismiss(h.id); }} className="min-w-0 flex-1 text-left"><HitText h={h} /></button>
           <button onClick={() => dismiss(h.id)} aria-label={`Close the ${h.s} alert`} className={`${phone ? 'h-11 w-11 -m-2' : 'h-6 w-6'} shrink-0 text-[16px] leading-none text-[var(--faint)] hover:text-[var(--text)]`}>×</button>
         </div>
       ))}
     </div>
+  );
+}
+
+/** The left column's list, newest first. A click charts the ticker and keeps the line; × or Clear removes it. */
+export function AlertList({ hits, dismiss, onPick }: { hits: AlertHit[]; dismiss: (id: string) => void; onPick: (s: string) => void }) {
+  const top = useRef<HTMLElement>(null), newest = hits[0]?.id;
+  // A new alert below the column's fold scrolls into sight; one already in sight moves nothing.
+  useEffect(() => { if (newest) top.current?.scrollIntoView({ block: 'nearest' }); }, [newest]);
+  return (
+    <section data-alert-list className="px-4 py-2.5 border-b border-[var(--line)]">
+      <div className="flex items-baseline">
+        <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Alerts</h3>
+        {hits.length > 0 && <button onClick={() => hits.forEach(h => dismiss(h.id))} className="ml-auto text-[10px] text-[var(--muted)] hover:text-[var(--text)]">Clear</button>}
+      </div>
+      {!hits.length && <p className="mt-1 text-[12px] text-[var(--muted)]">None yet.</p>}
+      <div role="log" aria-live="assertive">
+        {hits.map((h, i) => (
+          <article key={h.id} ref={i === 0 ? top : undefined} className="mt-2 flex items-start gap-2 pl-2.5" style={edge(h)}>
+            <button onClick={() => onPick(h.s)} title={`Chart ${h.s}`} className="min-w-0 flex-1 text-left"><HitText h={h} at="At" /></button>
+            <button onClick={() => dismiss(h.id)} aria-label={`Remove the ${h.s} alert`} className="h-6 w-6 shrink-0 text-[16px] leading-none text-[var(--faint)] hover:text-[var(--text)]">×</button>
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }
