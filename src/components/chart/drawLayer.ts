@@ -71,7 +71,7 @@ export function spanText(bars: number, len: number | 'D' | 'W'): string {
   return ` · ${h ? `${h}h${r ? ` ${r}m` : ''}` : `${r}m`}`;
 }
 
-/** A trend line's label, from its two ends and the last bar (bar positions). A line that runs past the last bar shows what is left from
+/** A trend line's or info line's label, from its two ends and the last bar (bar positions). A line that runs past the last bar shows what is left from
  *  there to its end (owner, 28 Dec 2026: "remaining from last bar to the end of the line"); one drawn over old bars, its whole length. */
 export function trendSpan(a: number, b: number, last: number, len: number | 'D' | 'W'): string {
   const n = Math.abs(Math.round(b - a)), left = Math.round(Math.max(a, b) - last);
@@ -300,9 +300,12 @@ export class DrawLayer implements ISeriesPrimitive<Time> {
       case 'hray': line(q[0], { x: w, y: q[0].y }); break;
       case 'info': {
         line(q[0], q[1]);
-        const dp = d.pts[1].p - d.pts[0].p, n = Math.round(this.map.toLogical(d.pts[1].t) - this.map.toLogical(d.pts[0].t));
-        const mx = (q[0].x + q[1].x) / 2, my = (q[0].y + q[1].y) / 2, right = mx + 150 < w;
-        tag(`${dp >= 0 ? '+' : '−'}${Math.abs(dp).toFixed(2)} (${pct(d.pts[0].p, d.pts[1].p)})${showSpan ? ` · ${Math.abs(n)} bars${spanText(Math.abs(n), this.barLen)}` : ''}`, right ? mx + 10 : mx - 10, my + ((q[1].y < q[0].y) === (q[1].x > q[0].x) ? 14 : -14), dp >= 0 ? '#3ddc97' : '#f0566a', right ? 'left' : 'right');
+        const dp = d.pts[1].p - d.pts[0].p, span = showSpan ? trendSpan(this.map.toLogical(d.pts[0].t), this.map.toLogical(d.pts[1].t), this.bars.length - 1, this.barLen) : '';
+        const txt = `${dp >= 0 ? '+' : '−'}${Math.abs(dp).toFixed(2)} (${pct(d.pts[0].p, d.pts[1].p)})${span ? ` · ${span}` : ''}`;
+        // Beside the middle of the line, on whichever side has room (the first 50 px can sit under the order-size strip); with room on neither, as on a phone, against the right edge.
+        const mx = (q[0].x + q[1].x) / 2, my = (q[0].y + q[1].y) / 2, tw = ctx.measureText(txt).width + 10;
+        const x = mx + 10 + tw < w ? mx + 10 : mx - 10 - tw > 50 ? mx - 10 - tw : w - tw - 2;
+        tag(txt, x, my + ((q[1].y < q[0].y) === (q[1].x > q[0].x) ? 14 : -14), dp >= 0 ? '#3ddc97' : '#f0566a');
         break;
       }
       case 'arrow': {

@@ -63,7 +63,7 @@ const TABS: [Tab, string, React.ReactNode][] = [
   ['alerts', 'Alerts', <path key="e" d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20h4" />],
   ['trades', 'Trades', <path key="d" d="M4 8h16v11H4zM9 8V5h6v3M4 13h16" />],
 ];
-const TFS: Tf[] = ['3m', '5m', '15m', '45m', '65m', 'D', 'W'];
+const TFS: Tf[] = ['1m', '3m', '5m', '15m', '45m', '65m', 'D', 'W'];
 /* VPCI's full Day Trader profile, as on the desktop strip, on two rows of 6 (owner, 19 Dec 2026: "yes, two rows with MKM";
    was Day Trader Mobile's 7). */
 /* One row of 10 in the owner's order, TRD and VM dropped (owner, 19 Dec 2026: "ditch TRD and VM. try and fit it in one row but have it ordered like this"). */
