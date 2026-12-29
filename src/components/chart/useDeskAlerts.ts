@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useDesk } from '@/lib/chart/deskFeed';
 import { emptyWatch, onList, onPrice, type DeskEvent, type WatchState } from '@/lib/chart/deskWatch';
+import { onTurn } from '@/lib/chart/turnWatch';
 import { tapTicks } from '@/lib/chart/liveTicks';
 import { playAlert } from '@/lib/chart/fillSound';
 import { etClock } from '@/lib/chart/indicators';
@@ -55,6 +56,12 @@ export function useDeskAlerts(run: boolean) {
         .then(j => { for (const [t, q] of Object.entries((j?.quotes ?? {}) as Record<string, { p: number }>)) price(t, q.p); }).catch(() => {}).finally(() => { busy = false; });
     }, () => (inHours() ? 5_000 : 60_000));
   }, [run, on, price]);
+  // Reversal marks on the open charts (lib/chart/turnWatch), under the same switch.
+  useEffect(() => (run ? onTurn(e => {
+    if (!live.current || !inHours()) return;
+    setHits(h => [{ id: e.id, s: e.s, price: 0, dir: e.up ? 'above' as const : 'below' as const, at: last.current.get(e.s) ?? e.price, when: Date.now(), note: e.note, from: `Reversal · ${e.tf}` }, ...h].slice(0, 4));
+    playAlert(e.id);
+  }) : undefined), [run]);
   const dismiss = useCallback((id: string) => setHits(h => h.filter(x => x.id !== id)), []);
   return { hits, dismiss };
 }

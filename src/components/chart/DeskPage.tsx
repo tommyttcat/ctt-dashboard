@@ -166,7 +166,7 @@ export default function DeskPage({ onPick, fixture = false, planFor = null }: { 
         <h2 className="text-[18px] font-semibold text-[var(--text)]">Trading Desk</h2>
         {when && <span className="text-[12px] text-[var(--muted)]">{d?.phase === 'pre' ? 'Premarket, ' : 'Scans from '}{when} ET</span>}
         {failed && <span className="text-[12px] text-[var(--warn)]">Last refresh failed</span>}
-        <button onClick={() => setDeskAlerts(!alertsOn)} aria-pressed={alertsOn} title="Pop-ups when a pick breaks out, fails, or gets news, while TapeDeck is open" className="ml-auto h-9 rounded-lg border border-[var(--line)] px-3 text-[13px] text-[var(--text)] hover:bg-[var(--raise)]">Alerts {alertsOn ? 'on' : 'off'}</button>
+        <button onClick={() => setDeskAlerts(!alertsOn)} aria-pressed={alertsOn} title="Pop-ups when a pick breaks out, fails, or gets news, and when a reversal mark prints on an open chart" className="ml-auto h-9 rounded-lg border border-[var(--line)] px-3 text-[13px] text-[var(--text)] hover:bg-[var(--raise)]">Alerts {alertsOn ? 'on' : 'off'}</button>
       </header>
       <SoxBox fixture={fixture} onPick={onPick} />
       <PlanTrade seed={seed} fixture={fixture} onPick={onPick} />
@@ -178,7 +178,7 @@ export default function DeskPage({ onPick, fixture = false, planFor = null }: { 
       </section>
       {d.phase === 'shut' && <Score r={d.recap} />}
       {d.preError && <p role="alert" className="mt-6 text-[13px] text-[var(--warn)]">The premarket list could not load. It tries again every 5 minutes.</p>}
-      <Group title={d.phase === 'pre' ? 'Premarket movers' : 'Day trades'} note={d.phase === 'pre' ? 'Up 4% or more before the open on news that explains it, with real volume. Regular day trades take over at 9:40 ET.' : 'In play today: news that explains the move, at least 2x usual volume, up 3% or more. Out by the close.'} ideas={d.day} onPick={onPick} onPlan={plan} />
+      <Group title={d.phase === 'pre' ? 'Premarket movers' : 'Moving today, and why'} note={d.phase === 'pre' ? 'Up 4% or more before the open on news that explains it, with real volume. The regular-hours list takes over at 9:40 ET.' : 'In play today: news that explains the move, at least 2x usual volume, up 3% or more. Buying these at 11:00 lost money on past data, so use it to see what is moving, not as a buy list.'} ideas={d.day} onPick={onPick} onPlan={plan} />
       <Group title="Swing trades" note="Liquid market leaders near their 21-day average, for a few days to a few weeks." ideas={d.swing} onPick={onPick} onPlan={plan} />
       {d.pass.length > 0 && (
         <section className="mt-6">
@@ -198,7 +198,7 @@ export default function DeskPage({ onPick, fixture = false, planFor = null }: { 
       {d.phase !== 'shut' && <Score r={d.recap} />}
       <PlatRecord fixture={fixture} />
       <p className="mt-6 text-[12px] leading-[1.5] text-[var(--muted)]">
-        Picked from {d.looked} names on your scans and Liquid Leaders. On past data the swing picks were close to a coin flip, and the premarket rules are untested, so treat it as a researched watchlist.
+        Picked from {d.looked} names on your scans and Liquid Leaders. On past data the movers lost money when bought and held to the close, the swing picks were close to a coin flip, and the premarket rules are untested. Treat it as a researched watchlist.
         {d.earningsChecked === false && ' Earnings dates could not be checked this time.'}
       </p>
       </>}

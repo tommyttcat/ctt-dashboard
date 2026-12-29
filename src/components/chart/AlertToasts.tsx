@@ -9,7 +9,7 @@ import { tapTicks, tickSession } from '@/lib/chart/liveTicks';
 import { playAlert } from '@/lib/chart/fillSound';
 import { poll } from '@/lib/poll';
 
-export interface AlertHit { id: string; s: string; price: number; dir: PriceAlert['dir']; at: number; when: number; note?: string }   // note: a Trading Desk event (useDeskAlerts), in place of the price line
+export interface AlertHit { id: string; s: string; price: number; dir: PriceAlert['dir']; at: number; when: number; note?: string; from?: string }   // note: a Trading Desk event (useDeskAlerts), in place of the price line
 
 /** `ready`: the page knows whether it is in sample mode; nothing is fetched before that. */
 export function useAlertFiring(alerts: AlertStore, setAlerts: (f: (a: AlertStore) => AlertStore) => void, fixture: boolean, ready = true) {
@@ -93,7 +93,7 @@ export function AlertToasts({ hits, dismiss, onPick, phone = false }: { hits: Al
             <div className="flex items-baseline gap-2 text-[13px]">
               <span className="font-semibold">{h.s}</span>
               {!h.note && <span className="tabular-nums" style={{ color: 'var(--warn)' }}>{h.dir === 'above' ? '↑ up to' : '↓ down to'} {fmt(h.price)}</span>}
-              {h.note && <span className="text-[12px] text-[var(--muted)]">Trading Desk</span>}
+              {h.note && <span className="text-[12px] text-[var(--muted)]">{h.from ?? 'Trading Desk'}</span>}
             </div>
             {h.note && <div className="mt-0.5 text-[13px] leading-[1.45] text-[var(--text)]">{h.note}</div>}
             <div className="mt-0.5 text-[12px] tabular-nums text-[var(--muted)]">{h.at > 0 && <>Now {fmt(h.at)} · </>} {clock(h.when)} ET</div>
