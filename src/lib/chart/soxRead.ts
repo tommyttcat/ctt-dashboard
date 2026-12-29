@@ -4,6 +4,9 @@ import { dayRange } from './dayRange';
 import { etClock, sessionLevels, type Bar } from './indicators';
 import { inRth } from '../marketCalendar';
 
+/** The bars route sends each bar as [t, o, h, l, c, v]; anything without a usable time and price is dropped. */
+export const unpackBars = (raw: unknown): Bar[] => (Array.isArray(raw) ? raw as number[][] : []).filter(b => Array.isArray(b) && Number.isFinite(b[0]) && b[4] > 0).map(b => ({ t: b[0], o: b[1], h: b[2], l: b[3], c: b[4], v: b[5] || 0 }));
+
 export interface SoxLevel { name: string; at: number }
 export interface SoxRead { price: number; chg: number | null; date: string; live: boolean; range: { likely: number; used: number; high: number; low: number } | null; above: SoxLevel | null; below: SoxLevel | null; vwap: number | null }
 

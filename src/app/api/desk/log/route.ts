@@ -46,10 +46,9 @@ export async function GET(req: NextRequest) {
     return intradayMove(day, r.at);
   };
   const saved: Record<string, PickRec> = {};
-  await five('QQQ');
   for (let i = 0; i < due.length; i += 6) await Promise.all(due.slice(i, i + 6).map(async r => {
-    const [a, q] = await Promise.all([move(r.t, r), move('QQQ', r)]);
-    if (a != null && q != null) saved[recKey(r)] = { ...r, r: a, q };
+    const a = await move(r.t, r);
+    if (a != null) saved[recKey(r)] = { ...r, r: a };
     else if (sessionsBetween(r.until, date) > 5) saved[recKey(r)] = { ...r, v: true };
   }));
   Object.assign(all, saved);

@@ -21,7 +21,7 @@ const STANCE: Record<Desk['market']['stance'], string> = { 'Risk on': 'text-[var
 
 /* Sample mode (?fixture=1). */
 const sampleLive = (): Data => ({ ...sampleDesk(Date.now()), phase: 'open', preAt: null, earningsChecked: true, events: [{ at: '14:00', name: 'Sample Fed minutes' }],
-  recap: { on: '2026-12-28', rows: [{ t: 'AAAA', k: 'day', from: '2026-12-28', r: 2.1, q: 0.3 }, { t: 'BBBB', k: 'pre', from: '2026-12-28', r: -1.4, q: 0.2 }], totals: [{ k: 'pre', n: 1, up: 0, avg: -1.4, qqq: 0.2, open: 0 }, { k: 'day', n: 1, up: 1, avg: 2.1, qqq: 0.3, open: 0 }, { k: 'swing', n: 0, up: 0, avg: 0, qqq: 0, open: 3 }] } });
+  recap: { on: '2026-12-28', rows: [{ t: 'AAAA', k: 'day', from: '2026-12-28', r: 2.1 }, { t: 'BBBB', k: 'pre', from: '2026-12-28', r: -1.4 }], totals: [{ k: 'pre', n: 1, up: 0, avg: -1.4, open: 0 }, { k: 'day', n: 1, up: 1, avg: 2.1, open: 0 }, { k: 'swing', n: 0, up: 0, avg: 0, open: 3 }] } });
 
 function Points({ title, items, mark, color }: { title: string; items: string[]; mark: string; color: string }) {
   return (
@@ -133,15 +133,15 @@ function Score({ r }: { r: Recap | null }) {
   return (
     <section className="mt-6" data-desk-score>
       <h3 className="text-[15px] font-semibold text-[var(--text)]">How the Desk is doing</h3>
-      <p className="mb-3 text-[12px] text-[var(--muted)]">Every pick is saved at a set time and scored after the close against QQQ over the same hours or days. Before costs, with no stops.</p>
+      <p className="mb-3 text-[12px] text-[var(--muted)]">Every pick is saved at a set time and scored once it finishes: day trades at the close, swings after 10 trading days. Before costs, with no stops.</p>
       {!r ? <p className="text-[13px] text-[var(--muted)]">No picks scored yet. The first results come after the close on the next trading day.</p> : <div className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4">
         <h4 className="text-[13px] font-semibold text-[var(--text)]">{day}</h4>
         {r.rows.length ? <ul className="mt-1 text-[13px] tabular-nums">{r.rows.map(x => (
-          <li key={x.k + x.t} className="flex items-baseline gap-3 border-t border-[var(--line)] py-1.5 first:border-t-0"><b className="w-14 shrink-0 font-semibold text-[var(--text)]">{x.t}</b><span className="min-w-0 flex-1 text-[var(--muted)]">{KIND_NAME[x.k]}</span><span className={tone(x.r)}>{pct(x.r)}</span><span className="w-24 shrink-0 text-right text-[var(--muted)]">QQQ {pct(x.q)}</span></li>))}</ul>
+          <li key={x.k + x.t} className="flex items-baseline gap-3 border-t border-[var(--line)] py-1.5 first:border-t-0"><b className="w-14 shrink-0 font-semibold text-[var(--text)]">{x.t}</b><span className="min-w-0 flex-1 text-[var(--muted)]">{KIND_NAME[x.k]}</span><span className={tone(x.r)}>{pct(x.r)}</span></li>))}</ul>
           : <p className="mt-1 text-[13px] text-[var(--muted)]">Nothing finished that day.</p>}
         <h4 className="mt-4 text-[13px] font-semibold text-[var(--text)]">So far</h4>
         <ul className="mt-1 text-[13px] leading-[1.5] tabular-nums text-[var(--text)]">{r.totals.map(t => (
-          <li key={t.k} className="border-t border-[var(--line)] py-1.5 first:border-t-0"><b className="font-semibold">{KIND_NAME[t.k]}</b> {t.n ? <>{t.n} finished, {Math.round((100 * t.up) / t.n)}% up, average <span className={tone(t.avg)}>{t.avg >= 0 ? '+' : ''}{t.avg.toFixed(2)}%</span> against QQQ {t.qqq >= 0 ? '+' : ''}{t.qqq.toFixed(2)}%.</> : 'none finished yet.'}{t.open > 0 && ` ${t.open} still running.`} <span className="text-[var(--muted)]">{verdictOf(t)}.</span></li>))}</ul>
+          <li key={t.k} className="border-t border-[var(--line)] py-1.5 first:border-t-0"><b className="font-semibold">{KIND_NAME[t.k]}</b> {t.n ? <>{t.n} finished, {Math.round((100 * t.up) / t.n)}% up, average <span className={tone(t.avg)}>{t.avg >= 0 ? '+' : ''}{t.avg.toFixed(2)}%</span>.</> : 'none finished yet.'}{t.open > 0 && ` ${t.open} still running.`} <span className="text-[var(--muted)]">{verdictOf(t)}.</span></li>))}</ul>
       </div>}
     </section>
   );
@@ -198,7 +198,7 @@ export default function DeskPage({ onPick, fixture = false, planFor = null }: { 
       {d.phase !== 'shut' && <Score r={d.recap} />}
       <PlatRecord fixture={fixture} />
       <p className="mt-6 text-[12px] leading-[1.5] text-[var(--muted)]">
-        Picked from {d.looked} names on your scans and Liquid Leaders. On past data the swing rules did not reliably beat QQQ, and the premarket rules are untested, so treat it as a researched watchlist.
+        Picked from {d.looked} names on your scans and Liquid Leaders. On past data the swing picks were close to a coin flip, and the premarket rules are untested, so treat it as a researched watchlist.
         {d.earningsChecked === false && ' Earnings dates could not be checked this time.'}
       </p>
       </>}

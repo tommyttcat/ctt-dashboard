@@ -4,11 +4,12 @@
  * Cost, only while the Desk is on screen: each minute one 5-minute bars call per ticker (Webull) and one shared live-quotes call for the
  * chip names; daily bars once; who is in control from the feed the charts already share. No KV. Hidden tabs ask nothing. */
 import React, { useEffect, useMemo, useState } from 'react';
-import { soxRead, type SoxRead } from '@/lib/chart/soxRead';
+import { soxRead, unpackBars, type SoxRead } from '@/lib/chart/soxRead';
 import { subscribeControl, controlPrice } from '@/lib/chart/controlFeed';
 import { priceRead, type Side } from '@/lib/chart/control';
 import { fixtureDaily, fixtureIntraday } from '@/lib/chart/fixture';
 import type { Bar } from '@/lib/chart/indicators';
+import { reportCrash } from '@/lib/chart/crashReport';
 import { poll, pollMs } from '@/lib/poll';
 
 const PAIR = ['SOXL', 'SOXS'] as const, CHIPS = ['SOXX', 'NVDA', 'AVGO', 'AMD', 'MU', 'TSM'];
@@ -20,7 +21,7 @@ function useBars(s: string, fixture: boolean) {
   useEffect(() => {
     if (fixture) return;
     let on = true;
-    const get = (tf: string) => fetch(`/api/admin/chart/bars?s=${s}&tf=${tf}`).then(r => (r.ok ? r.json() : null)).then(j => (Array.isArray(j?.bars) && j.bars.length ? j.bars as Bar[] : null)).catch(() => null);
+    const get = (tf: string) => fetch(`/api/admin/chart/bars?s=${s}&tf=${tf}`).then(r => (r.ok ? r.json() : null)).then(j => { const b = unpackBars(j?.bars); return b.length ? b : null; }).catch(() => null);
     let have = false;
     const load = () => {
       void get('5m').then(b => { if (!on) return; setFailed(!b); if (b) { setFive(b); controlPrice(s, priceRead(b, 5)); } });
@@ -64,7 +65,16 @@ function Body({ r, side }: { r: SoxRead; side: Side | null }) {
   );
 }
 
-export default function SoxBox({ fixture, onPick }: { fixture: boolean; onPick: (s: string) => void }) {
+/** A fault in this box hides the box, never TapeDeck (29 Dec 2026: one bad read reloaded the whole page). */
+class Guard extends React.Component<{ children: React.ReactNode }, { bad: boolean }> {
+  state = { bad: false };
+  static getDerivedStateFromError() { return { bad: true }; }
+  componentDidCatch(e: Error) { reportCrash('error', `SoxBox: ${e.message}`, e.stack ?? ''); }
+  render() { return this.state.bad ? <p className="mt-3 text-[13px] text-[var(--muted)]">The SOXL / SOXS box could not load. The rest of the Desk is fine.</p> : this.props.children; }
+}
+export default function SoxBox(p: { fixture: boolean; onPick: (s: string) => void }) { return <Guard><Box {...p} /></Guard>; }
+
+function Box({ fixture, onPick }: { fixture: boolean; onPick: (s: string) => void }) {
   const [chips, setChips] = useState<{ s: string; pct: number }[]>(() => (fixture ? CHIPS.map((s, i) => ({ s, pct: 1.4 - i * 0.6 })) : []));
   useEffect(() => {
     if (fixture) return;

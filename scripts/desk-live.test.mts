@@ -4,7 +4,7 @@ import { buildPre, preShort, type PreRow } from '../src/lib/deskPre';
 import { buildDesk, sampleDesk } from '../src/lib/desk';
 import { picksOf, slotAt, intradayMove, swingMove, recapOf, recKey, verdictOf, type PickRec } from '../src/lib/deskLog';
 import { emptyWatch, onList, onPrice } from '../src/lib/chart/deskWatch';
-import { soxRead } from '../src/lib/chart/soxRead';
+import { soxRead, unpackBars } from '../src/lib/chart/soxRead';
 import { fixtureDaily, fixtureIntraday } from '../src/lib/chart/fixture';
 
 // premarket
@@ -34,8 +34,8 @@ const bars = Array.from({ length: 78 }, (_, i) => ({ t: i * 300, o: 100 + i, c: 
 assert.equal(intradayMove(bars, 301), 100 * Math.round((178 / 102 - 1) * 1e4) / 1e4); assert.equal(intradayMove(bars, 78 * 300), null);
 const dl = [{ d: '2026-12-28', o: 90, c: 95 }, { d: '2026-12-29', o: 100, c: 101 }, { d: '2026-12-30', o: 102, c: 110 }];
 assert.equal(swingMove(dl, '2026-12-28', '2026-12-30'), 10); assert.equal(swingMove(dl, '2026-12-28', '2026-12-31'), null, 'its last bar must be in');
-const rc = recapOf({ a: { t: 'A', k: 'day', on: '2026-12-29', at: 1, p: 1, until: '2026-12-29', r: 2, q: 1 }, b: { t: 'B', k: 'day', on: '2026-12-29', at: 1, p: 1, until: '2026-12-29' } }, '2026-12-29');
-assert.equal(rc.rows.length, 1); assert.deepEqual(rc.totals[1], { k: 'day', n: 1, up: 1, avg: 2, qqq: 1, open: 1 }); assert.match(verdictOf(rc.totals[1]), /1 of 50/);
+const rc = recapOf({ a: { t: 'A', k: 'day', on: '2026-12-29', at: 1, p: 1, until: '2026-12-29', r: 2 }, b: { t: 'B', k: 'day', on: '2026-12-29', at: 1, p: 1, until: '2026-12-29' } }, '2026-12-29');
+assert.equal(rc.rows.length, 1); assert.deepEqual(rc.totals[1], { k: 'day', n: 1, up: 1, avg: 2, open: 1 }); assert.match(verdictOf(rc.totals[1]), /1 of 50/);
 
 // alerts
 const idea = { ...D.day[0], hi: 101, breaks: { at: 94, what: 'the day’s low' } }, list = { day: [idea], swing: [] };
@@ -51,4 +51,7 @@ assert.equal(onList(w.state, list, 'd2').events.length, 0, 'a new day starts ove
 // SOXL box
 const s = soxRead('SOXL', fixtureIntraday('SOXL', 5), fixtureDaily('SOXL'))!;
 assert.ok(s.price > 0); assert.ok(!s.above || s.above.at > s.price); assert.ok(!s.below || s.below.at < s.price); assert.equal(soxRead('SOXL', [], []), null);
+// exactly what the bars route sends (29 Dec 2026: read as objects, it crashed TapeDeck)
+const wire = JSON.parse(JSON.stringify(fixtureIntraday('SOXL', 5).map(b => [b.t, b.o, b.h, b.l, b.c, b.v])));
+assert.deepEqual(soxRead('SOXL', unpackBars(wire), fixtureDaily('SOXL')), s); assert.deepEqual(unpackBars([[null, 1, 1, 1, 1, 1], { t: 1 }, null]), []); assert.deepEqual(unpackBars(undefined), []);
 console.log('desk-live ok', JSON.stringify(s).slice(0, 260));
