@@ -122,13 +122,16 @@ export function buildDesk({ scans, catalysts, exposure, asOf, today }: {
     const d21 = num(r.distToEma21), e21 = num(r.ema21) ?? (d21 != null ? price / (1 + d21 / 100) : null), e50 = num(r.ema50), stage = stats.stage;
     const stretch = d21 != null && adr != null && adr > 0 ? d21 / adr : null, uptrend = e21 != null && e50 != null && price > e21 && price > e50 && r.ema21Rising === true;
     const hi = num(r.dayHigh) ?? num(r.high), lo = num(r.dayLow) ?? num(r.low), at = hi != null && lo != null && hi > lo ? (price - lo) / (hi - lo) : null;
+    /* How much of today's gain is left, from yesterday's close: a gap up that holds has given back little, whatever its range since
+       the open says (29 Dec 2026: IONQ, up 11% with 68% of its gain kept, was dropped at 45% of its range). */
+    const was = chg != null && chg > -100 ? price / (1 + chg / 100) : null, kept = was != null && hi != null && hi > was ? (price - was) / (hi - was) : null;
     const D = DAY_RULES, S = SWING_RULES;
 
     const notDay = chg == null || chg < D.move ? 'Not moving enough today'
       : !story ? `Up ${chg.toFixed(0)}% with no news that explains it`
       : pace == null || pace < D.pace ? `Only ${pace?.toFixed(1) ?? '?'}x its usual volume`
       : price < D.price || Math.max(today$, avg$) < D.dollars ? 'Too small or too thin to trade cleanly'
-      : at != null && at < 0.5 ? 'Already gave back more than half of the day’s range'
+      : kept != null && kept < 0.5 ? 'Already gave back more than half of today’s gain'
       : soon(3) ? due : red ? 'Fails the scan checks' : null;
     const notSwing = rs == null || rs < S.rs ? 'Not a market leader'
       : price < S.price || avg$ < S.dollars ? 'Too small or too thin to trade cleanly'
@@ -149,7 +152,7 @@ export function buildDesk({ scans, catalysts, exposure, asOf, today }: {
     let score = 0;
     if (side === 'day') {
       const top = read?.grade === 'A★' || read?.grade === 'A';
-      score = (top ? 2 : 1) + Math.min(2, Math.log2(pace!) * 0.75) + Math.min(1.5, adr ? (chg! / adr) * 0.75 : 0.5) + (at != null ? at - 0.5 : 0) + Math.min(1, Math.log10(Math.max(today$, 1e6) / D.dollars) * 0.75);
+      score = (top ? 2 : 1) + Math.min(2, Math.log2(pace!) * 0.75) + Math.min(1.5, adr ? (chg! / adr) * 0.75 : 0.5) + (kept != null ? kept - 0.5 : 0) + Math.min(1, Math.log10(Math.max(today$, 1e6) / D.dollars) * 0.75);
       pros.push(top ? `Strong news behind it (graded ${read!.grade})` : 'News that explains the move', `Trading ${pace!.toFixed(1)}x its usual volume, ${short$(today$)} so far`);
       if (adr && chg! / adr >= 1) pros.push(`Already moved more than a usual day (${adr.toFixed(0)}%)`);
       if (at != null && at >= 0.8) pros.push('Holding near the high of the day');

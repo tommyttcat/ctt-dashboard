@@ -28,6 +28,8 @@ const off = (x: Record<string, unknown>, why: RegExp) => { const o = go([sip([{ 
 off({ newsCausal: false }, /no news that explains/); off({ headline: 'X Investors Have Opportunity to Join X Fraud Investigation with SBS Law' }, /no news that explains/);
 off({ headline: 'X Announces Renewal of Normal Course Issuer Bids' }, /no news that explains/);
 off({ rvolPace: 1.1 }, /1\.1x/); off({ dayLow: 99.5, dayHigh: 110 }, /gave back/);
+// a gap that holds stays: 45% of its range since the open, but two thirds of the gain kept (IONQ, 29 Dec 2026)
+assert.equal(go([sip([{ ticker: 'IONQ', ...base, price: 32.91, changePct: 11.3, dayHigh: 34.45, dayLow: 31.65, ema21: 31, ema50: 30 }])]).day[0].t, 'IONQ');
 const sw = (x: Record<string, unknown>) => ({ ...base, changePct: 0.5, headline: undefined, ...x });
 const swing = (rows: Record<string, unknown>[]) => go([{ ...sip(rows), src: 'swing', label: 'Swing' }]);
 assert.deepEqual(swing([{ symbol: 'AAA', ...sw({ rsRating: 88 }) }, { symbol: 'ZZZ', ...sw({ rsRating: 98 }) }]).swing.map(i => i.t), ['ZZZ', 'AAA'], 'the stronger leader first');
