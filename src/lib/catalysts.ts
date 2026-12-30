@@ -56,7 +56,7 @@ const numOrNull = (v: unknown): number | null => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untrusted routine JSON, validated field by field
 function cleanItem(raw: any): CatalystItem | null {
   const ticker = str(raw?.ticker, 10).toUpperCase().replace(/[^A-Z0-9.\-]/g, '');
-  const summary = str(raw?.summary, 220);
+  const summary = plainSummary(str(raw?.summary, 220));
   if (!ticker || !summary) return null;
   const grade = (GRADES as readonly string[]).includes(raw?.grade) ? (raw.grade as Grade) : 'P2';
   const tags = (Array.isArray(raw?.tags) ? raw.tags : [])
@@ -77,6 +77,10 @@ function cleanItem(raw: any): CatalystItem | null {
     url: /^https:\/\//.test(url) ? url : null,
   };
 }
+
+/** "No company news" sat above a list of headlines about the stock and read as wrong (owner, 30 Dec 2026, BB): it means the company
+ *  itself announced nothing, so say that. */
+export const plainSummary = (t: string) => t.replace(/^No company(?:[- ]specific)? news\b/i, 'No company announcement');
 
 /** Validate a routine write. Returns null when nothing usable came in. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untrusted routine JSON, validated field by field
