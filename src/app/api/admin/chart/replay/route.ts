@@ -1,7 +1,7 @@
 // app/api/admin/chart/replay/route.ts — the Trading Desk's suggestion for one ticker (lib/tradePlan) and its replay odds
 // (lib/timeMachine). Admin cookie only.
 //
-// GET ?s=SOXL → { s, name, basis, open, facts, day: {…plan, replay, verdict} | null, dayWhy, swing: {…} | null, swingWhy }
+// GET ?s=SOXL → { s, name, basis, open, facts, day: {…plan, replay, verdict, wall} | null, dayWhy, swing: {…} | null, swingWhy }
 //
 // Cost (26 Dec 2026, measured): FMP's 5-minute history returns 6 sessions a call (60 KB), so 13 calls, plus a quote, two
 // years of daily bars (148 KB) and 20 headlines (15 KB): about 860 KB of the 150 GB a month, per press of the button.
@@ -23,7 +23,8 @@ import { fmpToRaw } from '@/lib/indicators/newsAlt';
 import { isInverse, readDay, readSwing, type PlanFacts, type ScanHit } from '@/lib/planRead';
 import { HOLD, consolidation, swingPlan, volumeVsUsual, type DBar } from '@/lib/swingPlan';
 import { etDateString, isTradingDay, nextTradingDay, rthClose, sessionsBetween } from '@/lib/marketCalendar';
-import { FULL_DAY, MIN_DAYS, fullSessions, replay } from '@/lib/timeMachine';
+import { dayLevels, swingLevels, wallFor, type Wall } from '@/lib/planLevels';
+import { FULL_DAY, MIN_DAYS, fullSessions, replay, type Bar5 } from '@/lib/timeMachine';
 import { suggest } from '@/lib/tradePlan';
 import { leadOf, pairOf } from '@/lib/fundPairs';
 import { PLAT_LOG_KEY, recKey, type PlatRec } from '@/lib/platLog';
@@ -127,6 +128,12 @@ export async function GET(req: NextRequest) {
   const sw = swingPlan(bars, q.price);
   let until = day; for (let i = 1; i < HOLD; i++) until = nextTradingDay(until);
 
+  /* What stands between each entry and its target. A warning beside the verdict, never part of it; undefined = could not be worked out. */
+  const wall = (f: () => Wall | null) => { try { return f(); } catch { return undefined; } };
+  const soFar = open ? rows.filter(x => x.date.startsWith(today)).sort((a, b) => a.date.localeCompare(b.date)).map((x): Bar5 => [today, (Number(x.date.slice(11, 13)) * 60 + Number(x.date.slice(14, 16)) - 570) / 5, x.open, x.high, x.low, x.close]).filter(b => b[1] >= 0 && b[1] < FULL_DAY) : [];
+  const dayWall = plan ? wall(() => wallFor(dayLevels([...[...(open ? before : pool).values()].flat(), ...soFar], bars, open ? today : null, Date.now()), plan.entry, plan.target)) : undefined;
+  const swingWall = sw ? wall(() => wallFor(swingLevels(bars, Date.now()), sw.entry, sw.target)) : undefined;
+
   /* The verdict log: the first press per ticker per day. Production only: local dev is wired to the live store. */
   const dv = plan && r ? readDay(plan, facts) : null, sv = sw ? readSwing(sw, facts) : null;
   const rec: PlatRec = { s, at: Date.now(), live: open, bar: startBar, end: endBar,
@@ -136,7 +143,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     s, name: q.name ?? '', basis, live: open, facts, price: q.price, chg: q.changePercentage ?? null,
-    day: plan && r && dv ? { ...dv, plan, r, on: day, from: clock(startBar), close: clock(endBar), minute: open ? min : null, closeMin: rthClose(day) } : null, dayWhy,
-    swing: sw && sv ? { ...sv, plan: sw, until } : null, swingWhy: sw ? '' : 'Needs about a year of daily prices for a swing plan.',
+    day: plan && r && dv ? { ...dv, plan, r, on: day, from: clock(startBar), close: clock(endBar), minute: open ? min : null, closeMin: rthClose(day), wall: dayWall } : null, dayWhy,
+    swing: sw && sv ? { ...sv, plan: sw, until, wall: swingWall } : null, swingWhy: sw ? '' : 'Needs about a year of daily prices for a swing plan.',
   }, { headers: { 'Cache-Control': 'private, max-age=60' } });
 }

@@ -5,6 +5,7 @@
  * An answer stays for 10 minutes with its time, so stepping away and back does not fetch again. Mount with key={sym}. */
 
 import React, { useEffect, useRef, useState } from 'react';
+import type { Wall } from '@/lib/planLevels';
 import { CALL, dayLines, fetchPlan, swingLines, type PlanResult } from '@/lib/planResult';
 import { setDeskPlan, type DeskPlan } from '@/lib/chart/deskPlan';
 
@@ -25,7 +26,7 @@ export default function ReadPlan({ sym, fixture, onFull, onShow }: { sym: string
     setBusy(false);
   };
   const res = got?.res;
-  const line = (name: string, call: keyof typeof CALL | null, p: DeskPlan | null, why: string) => (
+  const line = (name: string, call: keyof typeof CALL | null, p: DeskPlan | null, why: string, wall?: Wall | null) => (
     <div className="mt-1.5">
       <div className="flex items-baseline gap-2">
         <span className="w-10 shrink-0 text-[var(--muted)]">{name}</span>
@@ -33,6 +34,7 @@ export default function ReadPlan({ sym, fixture, onFull, onShow }: { sym: string
         {p && <button onClick={() => { setDeskPlan(sym, p); onShow(); }} title={`Draw the ${name.toLowerCase()} plan on the ${sym} chart`} className="ml-auto shrink-0 text-[var(--accent)] hover:underline">Show on chart</button>}
       </div>
       {p && <p className="pl-12 tabular-nums text-[var(--muted)]">{p.long ? 'Buy' : 'Short'} {p.entry.toFixed(2)} · Stop {p.stop.toFixed(2)} · Target {p.target.toFixed(2)}</p>}
+      {p && wall && <p title={wall.names.join(', ')} className="pl-12 tabular-nums text-[var(--warn)]">{p.long ? 'Resistance' : 'Support'} {wall.price.toFixed(2)}, {Math.max(1, Math.round(wall.way * 100))}% of the way</p>}
     </div>
   );
   return (
@@ -45,8 +47,8 @@ export default function ReadPlan({ sym, fixture, onFull, onShow }: { sym: string
       </div>
       {err && <p role="alert" className="mt-1.5 text-[var(--down)]">{err}</p>}
       {res && <>
-        {line('Day', res.day?.call ?? null, res.day && dayLines(res.day), res.dayWhy)}
-        {line('Swing', res.swing?.call ?? null, res.swing && swingLines(res.swing), res.swingWhy)}
+        {line('Day', res.day?.call ?? null, res.day && dayLines(res.day), res.dayWhy, res.day?.wall)}
+        {line('Swing', res.swing?.call ?? null, res.swing && swingLines(res.swing), res.swingWhy, res.swing?.wall)}
       </>}
     </div>
   );

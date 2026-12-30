@@ -7,6 +7,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { HOLD } from '@/lib/swingPlan';
 import { baseText, type ScanHit, type Verdict } from '@/lib/planRead';
+import { wallText, type Wall } from '@/lib/planLevels';
 import { CALL, dayLines, fetchPlan, swingLines, type PlanResult } from '@/lib/planResult';
 import { setDeskPlan, type DeskPlan } from '@/lib/chart/deskPlan';
 import { subscribeCards, type CardList } from '@/lib/cardsBus';
@@ -30,8 +31,8 @@ function Points({ v }: { v: Verdict }) {
   );
 }
 
-function Card({ title, note, v, side, plan, odds, why, onChart, children }: {
-  title: string; note: string; v: Verdict | null; side: string; plan: { entry: number; stop: number; target: number } | null;
+function Card({ title, note, v, side, plan, wall, odds, why, onChart, children }: {
+  title: string; note: string; v: Verdict | null; side: string; plan: { entry: number; stop: number; target: number } | null; wall?: Wall | null;
   odds: [string, number][]; why: string; onChart: () => void; children?: React.ReactNode;
 }) {
   return (
@@ -49,6 +50,7 @@ function Card({ title, note, v, side, plan, odds, why, onChart, children }: {
               <div key={k} className="min-w-0"><dt className="text-[12px] text-[var(--muted)]">{k}</dt><dd className={`text-[17px] font-semibold tabular-nums ${c}`}>{money(p)}</dd></div>
             ))}
           </dl>
+          {wall !== undefined && <p className={`mt-2 text-[13px] leading-[1.5] ${wall ? 'text-[var(--warn)]' : 'text-[var(--muted)]'}`}>{wall ? wallText(wall, plan.target > plan.entry) : 'Clear path: no chart level before the target.'}</p>}
           <p className="mt-2 text-[13px] leading-[1.5] text-[var(--text)]">Every 100 shares risks {money(100 * Math.abs(plan.entry - plan.stop))} to make {money(100 * Math.abs(plan.target - plan.entry))}.</p>
           <p className="mt-1 text-[13px] leading-[1.5] tabular-nums text-[var(--muted)]">{odds.map(([k, n]) => `${k} ${Math.round(n)}%`).join(' · ')}</p>
           {children}
@@ -116,11 +118,11 @@ export default function PlanTrade({ seed, fixture, onPick }: { seed: PlanSeed | 
             ] as [string, React.ReactNode][]).map(([k, v]) => <div key={k} className="flex gap-3"><dt className="w-16 shrink-0 text-[var(--muted)]">{k}</dt><dd className="min-w-0 text-[var(--text)]">{v}</dd></div>)}
           </dl>
           <div className="mt-4 grid items-start gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))]">
-            <Card title="Day trade" note={d ? (d.minute == null ? `As if entered at ${d.from} ET, out by the close` : `${d.from} to ${d.close} ET today`) : 'In and out the same day'} v={d ?? null} side={d?.plan.long === false ? 'Short at' : 'Buy at'} plan={d?.plan ?? null} why={res.dayWhy}
+            <Card title="Day trade" note={d ? (d.minute == null ? `As if entered at ${d.from} ET, out by the close` : `${d.from} to ${d.close} ET today`) : 'In and out the same day'} v={d ?? null} side={d?.plan.long === false ? 'Short at' : 'Buy at'} plan={d?.plan ?? null} wall={d?.wall} why={res.dayWhy}
               odds={d ? [['Target first', d.r.target], ['Stop first', d.r.stop], ['Neither', d.r.neither]] : []} onChart={() => d && toChart(dayLines(d))}>
               {d && <p className="mt-1 text-[13px] leading-[1.5] text-[var(--text)]">{d.r.verdict}{caution && ` ${caution}`}</p>}
             </Card>
-            <Card title="Swing trade" note={`Up to ${HOLD} trading days, buys only`} v={w ?? null} side="Buy at" plan={w?.plan ?? null} why={res.swingWhy}
+            <Card title="Swing trade" note={`Up to ${HOLD} trading days, buys only`} v={w ?? null} side="Buy at" plan={w?.plan ?? null} wall={w?.wall} why={res.swingWhy}
               odds={w ? [['Target first', w.plan.odds.target], ['Stop first', w.plan.odds.stop], ['Neither', w.plan.odds.neither]] : []} onChart={() => w && toChart(swingLines(w))} />
           </div>
           <p className="mt-3 text-[12px] leading-[1.5] text-[var(--muted)]">Stops and targets come from how far {res.s} normally moves, and the odds from its own past days. The verdict adds up the points shown and has not been tested. A chart holds one plan per ticker. No order is placed.</p>
