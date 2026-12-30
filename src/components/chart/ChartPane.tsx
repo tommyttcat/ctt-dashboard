@@ -54,6 +54,7 @@ import { isChop, vwapChop, VWAP_CHOP_AT, HOLD_BARS } from '@/lib/chart/vwapChop'
 import { noteChop } from '@/lib/chart/chopFeed';
 import { getMarketDay, inRth, rthClose } from '@/lib/marketCalendar';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
+import { joinLive, noteLive, type LiveTail } from '@/lib/chart/liveTail';
 import { isMarketSym, marketCells, mkmCell } from '@/lib/chart/vpciMarket';
 import { EM_SYMS, expectedMove } from '@/lib/chart/expectedMove';
 import ControlTag from './ControlTag';
@@ -191,6 +192,9 @@ const toChartTime = (ms: number, daily: boolean): UTCTimestamp => {
   const [y, m, d] = date.split('-').map(Number);
   return (Date.UTC(y, m - 1, d, daily ? 0 : Math.floor(mins / 60), daily ? 0 : mins % 60) / 1000) as UTCTimestamp;
 };
+/** A covered window paints rarely, and one paint takes only the newest price: a price from the next minute flushes the last one first,
+ *  so no minute's candle is lost (30 Dec 2026). */
+const sameMinute = (a: number, b: number) => Math.floor(a / 60_000) === Math.floor(b / 60_000);
 const unpack = (rows: number[][]): Bar[] => rows.map(r => ({ t: r[0], o: r[1], h: r[2], l: r[3], c: r[4], v: r[5] }));
 
 /* ---- icons (1.6px strokes, 16px) ------------------------------------------------------------ */
@@ -819,6 +823,8 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const touchedRef = useRef(false);
   const keepSpacing = useRef<number | null>(null);   // px per bar before a ticker / timeframe flip
   const barsRef = useRef<Bar[]>([]);
+  // Every candle ticked since the last reload (lib/chart/liveTail), and when a hole last forced one.
+  const liveTailRef = useRef<LiveTail | null>(null), gapAt = useRef(0);
   // The forming candle as the live ticks last left it (chart time), so a bar reload can't pull it back.
   const liveBarRef = useRef<{ s: string; tf: string; at: number; b: { t: number; o: number; h: number; l: number; c: number } } | null>(null);
   const marksByTime = useRef<Map<number, string[]>>(new Map());
@@ -1081,18 +1087,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const dayExt: { price: number; color: string; title: string }[] = [];   // HOD / LOD: full-width lines with their own price tag
     const T = (ms: number) => toChartTime(ms, isDaily);
     // `view` is empty until bars for this ticker and timeframe arrive, and strictly ordered.
-    const shown = view.map(b => ({ ...b, t: T(b.t) as number }));
+    const reloaded = view.map(b => ({ ...b, t: T(b.t) as number }));
     const prevFirst = barsRef.current[0]?.t, prevRange = chart.timeScale().getVisibleLogicalRange();
     /* Keep the live-tick candle over a reload's (owner, 1 Dec 2026: "the chart is kind of twitching" on the iPad):
        the 15 s bar reload lags the 1 s ticks, so it pulled the forming candle back and the next tick pushed it on,
        re-scaling the price axis twice a reload. The ticked bar wins at its own time, or is appended when the
-       reload doesn't have it yet. */
-    const lt = liveBarRef.current;
-    if (lt && lt.s === sym && lt.tf === tf && Date.now() - lt.at < 20_000 && shown.length) {   // a fresh tick only
-      const lastB = shown[shown.length - 1];
-      if (lt.b.t === lastB.t) shown[shown.length - 1] = { ...lastB, h: Math.max(lastB.h, lt.b.h), l: Math.min(lastB.l, lt.b.l), c: lt.b.c };
-      else if (lt.b.t > lastB.t && lt.b.t - lastB.t <= (isDaily ? 7 * 86400 : TF_MIN[tf] * 60 * 2)) shown.push({ ...lt.b, v: 0 });   // one bar more than `view` and everything in `calc`: read those with ?. (3 Dec 2026: this crashed the iPad)
-    }
+       reload doesn't have it yet. Every ticked candle since, not only the newest (lib/chart/liveTail).
+       So `shown` can run past `view` and everything in `calc`: read those with ?. (3 Dec 2026: this crashed the iPad) */
+    const shown = joinLive(reloaded, liveTailRef.current, `${sym}|${tf}`, Date.now());
     barsRef.current = shown;
     const src = chartType === 'ha' ? heikinAshi(shown) : shown;
     if (chartType === 'line' || chartType === 'area' || chartType === 'baseline') {
@@ -1543,6 +1545,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (time < last.t) return;
       const b = time === last.t ? { ...last, h: Math.max(last.h, tk.p), l: Math.min(last.l, tk.p), c: tk.p } : { t: time, o: tk.p, h: tk.p, l: tk.p, c: tk.p, v: 0 };
       if (time === last.t) bars[bars.length - 1] = b; else bars.push(b);
+      liveTailRef.current = noteLive(liveTailRef.current, `${sym}|${tf}`, { t: b.t, o: b.o, h: b.h, l: b.l, c: b.c }, Date.now());
       try {
         if (chartType === 'line' || chartType === 'area' || chartType === 'baseline') candle.update({ time: time as UTCTimestamp, value: b.c } as never);
         else candle.update({ time: time as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c } as never);
@@ -1555,7 +1558,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         let j: { type?: string; price?: string; time?: string };
         try { j = JSON.parse(ev.data as string); } catch { return; }
         if (j.type !== 'ticker' || !j.price || !j.time) return;
-        pending = { t: Date.parse(j.time), p: Number(j.price) };
+        const at = Date.parse(j.time);
+        if (pending && !sameMinute(pending.t, at)) flush();
+        pending = { t: at, p: Number(j.price) };
         if (!raf) raf = requestAnimationFrame(flush);
       };
       ws.onclose = () => { if (!closed) retry = setTimeout(open, 3000); };   // dropped: reconnect
@@ -1602,6 +1607,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       if (time < last.t) return;
       const b = time === last.t ? { ...last, h: Math.max(last.h, tk.p), l: Math.min(last.l, tk.p), c: tk.p } : { t: time, o: tk.p, h: tk.p, l: tk.p, c: tk.p, v: 0 };
       if (time === last.t) bars[bars.length - 1] = b; else bars.push(b);
+      liveTailRef.current = noteLive(liveTailRef.current, `${sym}|${tf}`, { t: b.t, o: b.o, h: b.h, l: b.l, c: b.c }, Date.now());
+      // A hole before a new candle (the tab was hidden, or a reload failed): fetch now, not at the next poll.
+      if (!isDaily && time - last.t > n * 60 && Date.now() - gapAt.current > 15_000) { gapAt.current = Date.now(); loadBars(sym, tf, sigRef.current); }
       liveBarRef.current = { s: sym, tf, at: Date.now(), b: { t: b.t, o: b.o, h: b.h, l: b.l, c: b.c } };
       try {
         if (chartType === 'line' || chartType === 'area' || chartType === 'baseline') candle.update({ time: time as UTCTimestamp, value: b.c } as never);
@@ -1609,9 +1617,9 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       } catch { /* series rebuilt meanwhile — the next reload catches up */ }
       show(tk.p);
     };
-    const unsub = subscribeTick(sym, tk => { pending = tk; if (!raf) raf = requestAnimationFrame(flush); });
+    const unsub = subscribeTick(sym, tk => { if (pending && !sameMinute(pending.t, tk.t)) flush(); pending = tk; if (!raf) raf = requestAnimationFrame(flush); });
     return () => { unsub(); if (raf) cancelAnimationFrame(raf); if (later) clearTimeout(later); };
-  }, [sym, tf, chartType, fixture, isDaily, ext]);
+  }, [sym, tf, chartType, fixture, isDaily, ext, loadBars]);
 
   // Scroll-back: one older page at a time, until the feed has no more.
   const loadOlderRef = useRef<(() => void) | null>(null);
