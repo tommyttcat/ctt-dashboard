@@ -24,7 +24,8 @@ export interface SessionDeps {
   eye?: () => string | null;   // a picture of the screen (JPEG), only while the owner shares it (lib/voice/eye)
   done?: (heard: string, said: string) => void;   // one question and its answer, finished
 }
-export const WAIT = { tap: 400, tail: 200, idle: 90_000, answer: 25_000, hold: 60_000, quiet: 800, more: 30_000, echo: 500, longest: 30_000, deaf: 3000 };
+export const WAIT = { tap: 400, tail: 200, idle: 110_000, answer: 25_000, hold: 60_000, quiet: 500, more: 30_000, echo: 500, longest: 30_000, deaf: 3000 };
+// quiet: 0.5 s, was 0.8 (owner, 2 Jan 2027: "more responsive"; the model itself starts in about 0.5 s). Talking on after a pause cuts in and carries on. idle: just under Google's own 120 s.
 const PIECE = 100;
 /** Speech against the room: louder than three times the room's own level, which it learns as it goes. */
 export function speechGate() {

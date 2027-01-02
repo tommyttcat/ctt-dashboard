@@ -19,6 +19,7 @@ import { openEye, type Eye } from '@/lib/voice/eye';
 import { hush, sayAloud } from '@/lib/voice/reader';
 import { INBOX, inboxOn, onInbox, setInbox, watchInbox, type Mail } from '@/lib/voice/inbox';
 import { dueOn, onDue, readRows, setDue, watchDue } from '@/lib/voice/due';
+import type { Found, MusicKind } from '@/lib/voice/music';
 import { studies, type Src } from '@/lib/voice/study';
 import { WebLinks } from './BaxtorPanels';
 import { sawBuild } from '@/lib/voice/fresh';
@@ -62,11 +63,11 @@ async function askGoogle(body: object): Promise<Record<string, unknown>> {
   if (!r.ok || !j) throw new Error(GOOGLE_ERR[j?.error] ?? 'Google could not be read right now');
   return j;
 }
-const SEARCH_ERR: Record<string, string> = { limit: 'The free web searches are used up for now. Try later', refused: 'Google is not allowing web search on this key right now', nothing: 'The search found nothing useful. Try other words', slow: 'The search took too long' };
-async function askSearch(q: string): Promise<{ text: string; web: Src[] }> {
-  const r = await fetch('/api/admin/websearch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q }), signal: AbortSignal.timeout(28_000) }), j = await r.json().catch(() => null);
-  if (!r.ok || !j) throw new Error(SEARCH_ERR[j?.error] ?? 'The web could not be searched right now');
-  return j;
+const MUSIC_ERR: Record<string, string> = { 'no-key': 'Playing by name needs a free Spotify key, which the user has not added yet. Play, pause, skip and volume work without it', limit: 'Spotify is busy. Try in a minute', refused: 'Spotify refused the key' };
+async function askMusic(q: string, kind: MusicKind): Promise<Found[]> {
+  const r = await fetch('/api/admin/spotify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q, kind }), signal: AbortSignal.timeout(15_000) }), j = await r.json().catch(() => null);
+  if (!r.ok || !Array.isArray(j?.found)) throw new Error(MUSIC_ERR[j?.error] ?? 'Spotify could not be searched right now');
+  return j.found;
 }
 type Alerts = { alerts: { id: string; s: string; price: number; dir: string }[] };
 const askJson = async (url: string, method = 'GET', body?: object): Promise<Record<string, unknown>> => {
@@ -209,7 +210,7 @@ export default function VoiceDock(props: VoiceDockProps) {
         desk: () => now.current.desk, events: () => now.current.events, lists: () => now.current.lists, tiles: () => now.current.tiles,
         chart: () => ({ symbol: p().symbol, timeframe: p().timeframe, page: p().page, flow: p().flow }),
         word: wordOf, plan: s => fetchPlan(s, p().fixture),
-        showChart: (s, tf) => p().onChart(s, tf), openPage: x => p().onPage(x), openPlan: s => p().onPlan(s), setFlow: on => p().onFlow(on), memory: browserMemory, board: () => boardRef.current, setBoard: draw, google: askGoogle, announce: appRef.current ? setInbox : undefined, mac: appRef.current ? a => appRef.current!.mac(a) : undefined, headlines: getHeadlines, search: async q => { const r = await askSearch(q); found.current = [...found.current, ...r.web.filter(s => !found.current.some(x => x.url === s.url))].slice(0, 8); return r; }, clearAlerts: () => { const n = appRef.current; if (!n && p().onClearAlerts) p().onClearAlerts!(); else if (n?.linked()) n.whisper({ do: 'clearAlerts' }); else throw new Error('TapeDeck is not open on the Mac right now'); }, get study() { return study.current ?? undefined; }, turn: () => session.current?.turns ?? 0, heard: () => session.current?.heard ?? '', tasks: browserTasks, pictures: findPics, ready: now.current.props.ready,
+        showChart: (s, tf) => p().onChart(s, tf), openPage: x => p().onPage(x), openPlan: s => p().onPlan(s), setFlow: on => p().onFlow(on), memory: browserMemory, board: () => boardRef.current, setBoard: draw, google: askGoogle, announce: appRef.current ? setInbox : undefined, mac: appRef.current ? a => appRef.current!.mac(a) : undefined, headlines: getHeadlines, sources: w => { found.current = [...found.current, ...w.filter(s => !found.current.some(x => x.url === s.url))].slice(0, 8); }, music: askMusic, clearAlerts: () => { const n = appRef.current; if (!n && p().onClearAlerts) p().onClearAlerts!(); else if (n?.linked()) n.whisper({ do: 'clearAlerts' }); else throw new Error('TapeDeck is not open on the Mac right now'); }, get study() { return study.current ?? undefined; }, turn: () => session.current?.turns ?? 0, heard: () => session.current?.heard ?? '', tasks: browserTasks, pictures: findPics, ready: now.current.props.ready,
         alerts: async a => { const j = await askAlerts(a); if (a.what !== 'list') { if (appRef.current) appRef.current.whisper({ do: 'alerts' }); else p().onAlerts?.(); } return j; },
         favorites: async a => { const f = await askFavorites(a); if (a.what !== 'list') { if (appRef.current) appRef.current.whisper({ do: 'favorites' }); else p().onFavorites?.(); } return f; }, dots: () => now.current.dots,
         speakUp: on => { const n = appRef.current; if (!n && p().stage) throw new Error('Speaking up first works from TapeDeck on the Mac, not from this web app'); if (!n) aloudRef.current(on); else if (n.linked()) n.whisper({ do: 'aloud', on }); else throw new Error('TapeDeck is not open on the Mac, so nothing is being said aloud'); }, told: () => told.current, calls: CALLS, squawk: squawkLines.all,
