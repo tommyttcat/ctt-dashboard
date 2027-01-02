@@ -43,6 +43,7 @@ import SocialTalk from './SocialTalk';
 import type { StreetItem } from '@/lib/news/street';
 import { YAHOO_NAMES, type YahooItem } from '@/lib/news/yahoo';
 import { allView, buildFeed, sameNews, streetOrder, type FeedItem, type FeedScope, type FeedStory } from '@/lib/newsFeed';
+import { cleanPool, cleanWire, feedItems, poolTag, type WireItem } from '@/lib/newsTab';
 import { TOPD } from '@/lib/topd';
 import { turnFavs } from '@/lib/chart/turnWatch';
 import type { CryptoItem } from '@/lib/news/crypto';
@@ -50,7 +51,7 @@ import { type EdgeTier } from '@/lib/scans/edge';
 import { headlineOf, decodeEntities, type CatalystRow } from '@/lib/catalyst';
 import { rvolColor } from '@/lib/indicators/columnColors';
 import { isLawsuitNoise, isEvergreenNoise, isForeignHeadline, FRESH_MIN,
-  TAG_META, tagOf, minutesSince, ageLabelMinutes, relTime, fmtMove,
+  TAG_META, tagOf, minutesSince, relTime, fmtMove,
   type NewsTag,
 } from '@/lib/newsView';
 
@@ -82,19 +83,6 @@ type PoolItem = CatalystRow & {
   tier?: EdgeTier | null;
   stars: number;
   plan?: { buy: number; stop: number; dip: boolean; mkt?: boolean; status: string } | null;
-};
-
-type WireItem = {
-  id: string;
-  ticker: string;
-  tickers?: string[];
-  title: string;
-  cleanHeadline?: string;
-  aiTag?: string;
-  url: string;
-  publishedUtc?: string;
-  publisher?: string;
-  summary?: string;
 };
 
 /* The row tint the first version used, as words. Each scan's own measured
@@ -255,9 +243,6 @@ function NewsCard({ tag, tagHint, headline, summary, url, move, flags, tickers, 
   );
 }
 
-const poolTag = (it: PoolItem): NewsTag => tagOf(it.catalyst);
-const wireTag = (a: WireItem): NewsTag => tagOf(a.aiTag);
-
 /* A story older than this reads amber: the scans keep a headline up to 5 days, and a day-old
    opinion piece beside today's move looked like the reason for it (27 Oct 2026). */
 const STALE_MIN = 12 * 60;
@@ -395,31 +380,16 @@ export default function NewsPage({ embedded = false, compact = false }: { embedd
 
   /* A pool item without a headline never renders, so it does not count
      anywhere either — the pills and the hero add up to what is on screen. */
-  const poolWithNews = React.useMemo(() => pool.filter(it => {
-    const h = headlineOf(it);
-    if (!h || isLawsuitNoise(h, poolTag(it)) || isEvergreenNoise(h) || isForeignHeadline(h)) return false;
-    const m = ageLabelMinutes(it.newsAge);
-    return m == null || m < FRESH_MIN;
-  }), [pool]);
+  const poolWithNews = React.useMemo(() => cleanPool(pool), [pool]);
   // Lawsuit / class-action releases are dropped from both sections.
-  const cleanWire = React.useMemo(() => wire.filter(a => {
-    const h = decodeEntities(a.cleanHeadline || a.title);
-    if (isLawsuitNoise(h, wireTag(a)) || isEvergreenNoise(h) || isForeignHeadline(h)) return false;
-    const m = minutesSince(a.publishedUtc, Date.now());
-    return m == null || m < FRESH_MIN;
-  }), [wire]);
+  const wireNews = React.useMemo(() => cleanWire(wire, loadedAt), [wire, loadedAt]);
 
   /* One list from every source. A scan headline counts only when it gives a reason for the move (two stars), as before. */
   const feed = React.useMemo(() => {
-    const items: FeedItem[] = [
-      ...poolWithNews.filter(i => i.stars >= 2).map((i): FeedItem => ({ id: `b-${i.ticker}-${i.scan}`, from: 'board', tag: poolTag(i), headline: headlineOf(i) ?? '', summary: '', url: i.catalystUrl ?? null, tickers: [i.ticker], mins: ageLabelMinutes(i.newsAge), publisher: i.newsPublisher ?? '' })),
-      ...cleanWire.map((a): FeedItem => ({ id: `w-${a.id}`, from: 'wire', tag: wireTag(a), headline: decodeEntities(a.cleanHeadline || a.title), summary: a.summary ? decodeEntities(a.summary) : '', url: a.url, tickers: [...new Set((a.tickers?.length ? a.tickers : [a.ticker]).map(t => String(t).toUpperCase()))], mins: minutesSince(a.publishedUtc, loadedAt), publisher: a.publisher ?? '' })),
-      ...(Array.isArray(yahoo) ? yahoo : []).map((y): FeedItem => ({ id: `y-${y.id}`, from: 'yahoo', tag: 'general', headline: y.title, summary: y.summary, url: y.url, tickers: y.tickers, mins: minutesSince(y.publishedUtc, yahooAt), publisher: 'Yahoo Finance' })),
-      ...(crypto ?? []).map((c): FeedItem => ({ id: `c-${c.id}`, from: 'crypto', tag: 'general', headline: decodeEntities(c.title), summary: decodeEntities(c.summary), url: c.url, tickers: c.coins.map(x => `${x}USD`), mins: minutesSince(c.publishedUtc, cryptoAt), publisher: c.publisher })),
-    ];
+    const items = feedItems({ pool: poolWithNews, wire: wireNews, yahoo: Array.isArray(yahoo) ? yahoo : [], crypto: crypto ?? [] }, { wire: loadedAt, yahoo: yahooAt, crypto: cryptoAt });
     const mine = new Set([...Object.keys(stats), ...TOPD.map(x => x.t), ...turnFavs()]);
     return buildFeed(items, t => mine.has(t), { skip: onTop, ownNames: t => YAHOO_NAMES[t] ?? null });
-  }, [poolWithNews, cleanWire, yahoo, crypto, stats, loadedAt, yahooAt, cryptoAt, onTop]);
+  }, [poolWithNews, wireNews, yahoo, crypto, stats, loadedAt, yahooAt, cryptoAt, onTop]);
   const inAll = allView(feed), shown = scope === 'all' ? inAll : feed.filter(x => x.scope === scope);
 
   /* Analyst moves and press releases: upgrades and downgrades first. A release the feed already carries is left out. */

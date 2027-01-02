@@ -5,7 +5,9 @@
  * the next press picks the conversation up again.
  *
  * Hands-free (after "Baxtor", lib/voice/wake): `converse` starts a turn, `feed` brings the sound, a second of quiet ends the turn, and after each
- * answer there are 20 seconds to say more without the name. Outside a turn, what `feed` brings is dropped here and never sent. */
+ * answer there are 30 seconds to say more without the name. The owner can also cut in while it thinks or talks (lib/voice/cutIn). Anything else `feed` brings
+ * is dropped here and never sent. */
+import { cutIn } from './cutIn';
 import type { VoiceSetup } from './setup';
 
 export type Phase = 'off' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'ready' | 'open';   // open: hands-free, waiting for a follow-up
@@ -13,7 +15,7 @@ export interface Piece { data: string; level: number }   // 0.1 s of sound
 export interface VoiceState { phase: Phase; heard: string; said: string; error: string | null }
 export interface Pass { token: string; setup: VoiceSetup; expires: number }
 export interface Mic { start: (on: (b64: string) => void) => Promise<void>; stop: () => void; rate: () => number }
-export interface Speaker { play: (b64: string) => void; stop: () => void; onIdle: (f: () => void) => void; busy: () => boolean }
+export interface Speaker { play: (b64: string) => void; stop: () => void; onIdle: (f: () => void) => void; busy: () => boolean; level: () => number; duck: (low: boolean) => void }
 export interface Socket { send: (s: string) => void; close: (code?: number, why?: string) => void; onopen: ((e: never) => void) | null; onmessage: ((e: never) => void) | null; onclose: ((e: never) => void) | null }
 export interface SessionDeps {
   pass: () => Promise<Pass>; open: (url: string) => Socket; mic: Mic; speaker: Speaker;
@@ -22,12 +24,13 @@ export interface SessionDeps {
   eye?: () => string | null;   // a picture of the screen (JPEG), only while the owner shares it (lib/voice/eye)
   done?: (heard: string, said: string) => void;   // one question and its answer, finished
 }
-export const WAIT = { tap: 400, tail: 200, idle: 90_000, answer: 25_000, hold: 60_000, quiet: 1000, more: 20_000, echo: 500, longest: 30_000, deaf: 3000 };
+export const WAIT = { tap: 400, tail: 200, idle: 90_000, answer: 25_000, hold: 60_000, quiet: 800, more: 30_000, echo: 500, longest: 30_000, deaf: 3000 };
 const PIECE = 100;
 /** Speech against the room: louder than three times the room's own level, which it learns as it goes. */
 export function speechGate() {
   let room = 0.004;
-  return (level: number) => { const talk = level > Math.max(0.012, room * 3); room += (level - room) * (talk ? 0.005 : 0.1); return talk; };
+  const over = () => Math.max(0.012, room * 3);
+  return Object.assign((level: number) => { const talk = level > over(); room += (level - room) * (talk ? 0.005 : 0.1); return talk; }, { over });
 }
 const URL_ = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=';
 export const WORDS: Record<string, string> = {
@@ -55,7 +58,7 @@ export class VoiceSession {
   private typed: string | null = null;
   private chunks: string[] = []; private turnOpen = false; private drop = false; private leaving = false;
   private pass: Pass | null = null; private handle: string | null = null; private cancelled = new Set<string>();
-  private hands = false; private mode: 'talk' | 'wait' | null = null; private quiet = 0; private long = 0; private loud = 0; private ring: string[] = []; private talking = speechGate();
+  private hands = false; private mode: 'talk' | 'wait' | null = null; private quiet = 0; private long = 0; private loud = 0; private ring: string[] = []; private talking = speechGate(); private cut = cutIn(); private lastFeed = 0;
   private timers: Record<string, ReturnType<typeof setTimeout> | undefined> = {};
 
   constructor(private d: SessionDeps) { d.speaker.onIdle(() => { if (this.s.phase === 'speaking' && !this.turnOpen) this.rest(); }); }
@@ -116,6 +119,8 @@ export class VoiceSession {
   }
   /** Sound from the open microphone. Used only inside a hands-free conversation. */
   feed(p: Piece) {
+    this.lastFeed = Date.now();
+    if (this.hands && !this.mode && !this.held && !this.started && !this.typed && (this.turnOpen || this.d.speaker.busy())) { this.over(p); return; }
     const talk = this.talking(p.level);
     if (!this.hands || !this.mode) return;
     this.stopTimer('deaf');
@@ -130,6 +135,19 @@ export class VoiceSession {
     this.loud = talk ? this.loud + 1 : 0;
     if (this.loud >= 2) this.turn(this.ring);
     else if (this.long >= WAIT.more) { this.hands = false; this.mode = null; this.ring = []; this.rest(); }
+  }
+  /** Sound while it thinks or talks. Nothing is sent unless it turns out to be the owner; then the last second goes with it, so the first words are kept. */
+  private over(p: Piece) {
+    this.ring.push(p.data); if (this.ring.length > 10) this.ring.shift();
+    const c = this.cut.push(p.level, this.d.speaker.level(), this.talking.over());
+    if (c === 'duck') this.d.speaker.duck(true);
+    else if (c === 'back') this.d.speaker.duck(false);
+    else if (c === 'cut') {
+      const before = this.ring;
+      if (this.s.said) this.d.done?.(this.s.heard, this.s.said);
+      if (this.turnOpen) { this.turnOpen = false; this.drop = true; }
+      this.stopTimer('answer'); this.d.speaker.stop(); this.d.speaker.duck(false); this.turn(before);
+    }
   }
   /** Close everything: the page is going away or the user pressed ×. */
   end() {
@@ -162,7 +180,8 @@ export class VoiceSession {
     if (this.ended) { this.ended = false; this.started = false; this.turnOpen = true; this.drop = false; this.look1(); this.send({ realtimeInput: { activityEnd: {} } }); this.set({ phase: 'thinking' }); this.waitAnswer(); }
   }
   private finish() {
-    this.stopTimer('tail'); this.capturing = false;
+    this.stopTimer('tail'); this.capturing = false; this.ring = []; this.cut.reset(); this.d.speaker.duck(false);
+    if (Date.now() - this.lastFeed < 1000) this.hands = true;   // Space was held, but the microphone is open anyway: go on without it
     if (!this.sent && !this.chunks.length) { this.started = false; this.rest(); return; }   // nothing was heard (the browser was still asking for the mic)
     this.ended = true; this.waitAnswer(); this.flush();
   }

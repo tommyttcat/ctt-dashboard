@@ -17,7 +17,7 @@ import type { Call } from './planRead';
 
 export const PLAT_LOG_KEY = 'plat_log_v1';
 export type Exit = 'target' | 'stop' | 'close' | 'void';
-export interface Leg { c: Call; long: boolean; e: number; st: number; tg: number; on: string; until: string; pT: number; pS: number; x?: Exit; p?: number }
+export interface Leg { c: Call; long: boolean; e: number; st: number; tg: number; on: string; until: string; pT: number; pS: number; x?: Exit; p?: number; no?: string }   // no: the main reason against, on Baxtor's calls
 export interface PlatRec { s: string; at: number; live: boolean; bar: number; end: number; day?: Leg; swing?: Leg }
 export interface OHLC { o: number; h: number; l: number; c: number }
 
@@ -62,11 +62,11 @@ export function tally(recs: PlatRec[], kind: 'day' | 'swing'): { rows: Row[]; do
 
 export const NEED = 50, NEED_EACH = 15;
 /** What the count can support so far, in plain words. */
-export function reading(t: ReturnType<typeof tally>): string {
+export function reading(t: ReturnType<typeof tally>, yes = 'Worth a look'): string {
   const [w, , p] = t.rows;
-  if (t.done < NEED || w.n < NEED_EACH || p.n < NEED_EACH) return `Too few to judge: ${t.done} finished. It needs about ${NEED}, with at least ${NEED_EACH} each of Worth a look and Pass.`;
+  if (t.done < NEED || w.n < NEED_EACH || p.n < NEED_EACH) return `Too few to judge: ${t.done} finished. It needs about ${NEED}, with at least ${NEED_EACH} each of ${yes} and Pass.`;
   const gap = w.avg - p.avg;
-  return gap > 0 ? `So far Worth a look beats Pass by ${gap.toFixed(2)}% a trade. Still a small sample.` : `So far Worth a look does no better than Pass (${gap.toFixed(2)}% a trade). The verdicts are not helping.`;
+  return gap > 0 ? `So far ${yes} beats Pass by ${gap.toFixed(2)}% a trade. Still a small sample.` : `So far ${yes} does no better than Pass (${gap.toFixed(2)}% a trade). The verdicts are not helping.`;
 }
 
 type Bars = Record<string, unknown>[];

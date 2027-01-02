@@ -65,7 +65,12 @@ export function useFavorites(ready: boolean, fixture: boolean, onError: (msg: st
     put({ sections: clean, ...(nextOrder ? { order: ord.current } : {}), ...(nextLoose !== undefined ? { looseAfter: nextLoose } : {}) },
       () => { secs.current = old; setSecs(old); ord.current = oldOrd; setOrd(oldOrd); loose.current = oldLoose; setLoose(oldLoose); });
   }, [put]);
-  return { favorites, flags, toggleFav, setFlag, sections, order, looseAfter, saveSections };
+  /** Baxtor changed the stored list: read it again. */
+  const reload = useCallback(() => {
+    if (fixture || !loaded.current) return;
+    fetch(URL, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => { if (Array.isArray(j?.tickers)) show(j.tickers, flg.current); }).catch(() => undefined);
+  }, [fixture, show]);
+  return { favorites, flags, toggleFav, setFlag, sections, order, looseAfter, saveSections, reload };
 }
 
 export const FlagIcon = ({ f, size = 10 }: { f: Flag; size?: number }) => (

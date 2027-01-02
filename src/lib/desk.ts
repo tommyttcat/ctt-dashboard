@@ -12,6 +12,7 @@
 
 import { daysToEarnings, groupOf, paceOf } from './scans/checklist';
 import type { CatalystsPayload } from './catalysts';
+import type { Gappers } from './gappers';
 import type { ActiveRow } from './scans/runners';
 
 type Row = Record<string, unknown>;
@@ -30,7 +31,8 @@ export interface DeskPass { t: string; chg: number | null; reason: string }
 export interface DeskMarket { stance: 'Risk on' | 'Selective' | 'Defensive' | 'Unknown'; line: string; facts: string[] }
 export interface Desk { asOf: number | null; market: DeskMarket; day: DeskIdea[]; swing: DeskIdea[]; pass: DeskPass[]; looked: number;
   /** The day's volume leaders; `all` = the whole market, else only names on the scans. */
-  volume?: { at: number; all: boolean; rows: ActiveRow[] } | null }
+  volume?: { at: number; all: boolean; rows: ActiveRow[] } | null;
+  gappers?: Gappers | null }
 
 /** In play: a reason, real volume, a real move, and enough money trading to get in and out. */
 export const DAY_RULES = { pace: 2, move: 3, dollars: 50e6, price: 5 };

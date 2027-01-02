@@ -10,6 +10,8 @@ import PlanTrade, { type PlanSeed } from './PlanTrade';
 import PlatRecord from './PlatRecord';
 import TopD from './TopD';
 import MarketFeed from './MarketFeed';
+import Gappers from './Gappers';
+import Recommendations from './Recommendations';
 import SoxBox from './SoxBox';
 import { setDeskAlerts, useDeskAlertsOn } from './useDeskAlerts';
 import { KIND_NAME, verdictOf, type Recap } from '@/lib/deskLog';
@@ -22,7 +24,8 @@ const tone = (n: number | null) => (n == null ? 'text-[var(--muted)]' : n >= 0 ?
 const STANCE: Record<Desk['market']['stance'], string> = { 'Risk on': 'text-[var(--up)]', Selective: 'text-[var(--warn)]', Defensive: 'text-[var(--down)]', Unknown: 'text-[var(--muted)]' };
 
 /* Sample mode (?fixture=1). */
-const sampleLive = (): Data => ({ ...sampleDesk(Date.now()), phase: 'open', preAt: null, earningsChecked: true, catalyst: { t: 'FFFF', text: 'Sample story: a new import tariff lifts every miner of the metal.', url: 'https://example.com', runAt: '2026-12-31T20:31:00Z', big: [{ t: 'FFFF', chg: 13.3 }, { t: 'GGGG', chg: 12.7 }], small: [{ t: 'HHHH', chg: 166.3 }] }, events: [{ at: '14:00', name: 'Sample Fed minutes' }],
+const gapRow = (t: string, gap: number, pctNow: number, why: string | null, filled = false) => ({ t, gap, pct: pctNow, price: 20, vol: 4.2e6, rvol: 3.4, filled, why, url: why ? 'https://example.com' : null });
+const sampleLive = (): Data => ({ ...sampleDesk(Date.now()), gappers: { at: Date.now(), pre: false, up: [gapRow('AAAA', 18.2, 24.1, 'Sample story: the company raised its sales forecast for the year after a record quarter'), gapRow('BBBB', 7.5, -1.2, null, true)], down: [gapRow('CCCC', -12.4, -9.8, 'Sample story: weak guidance')] }, phase: 'open', preAt: null, earningsChecked: true, catalyst: { t: 'FFFF', text: 'Sample story: a new import tariff lifts every miner of the metal.', url: 'https://example.com', runAt: '2026-12-31T20:31:00Z', big: [{ t: 'FFFF', chg: 13.3 }, { t: 'GGGG', chg: 12.7 }], small: [{ t: 'HHHH', chg: 166.3 }] }, events: [{ at: '14:00', name: 'Sample Fed minutes' }],
   recap: { on: '2026-12-28', rows: [{ t: 'AAAA', k: 'day', from: '2026-12-28', r: 2.1 }, { t: 'BBBB', k: 'pre', from: '2026-12-28', r: -1.4 }], totals: [{ k: 'pre', n: 1, up: 0, avg: -1.4, open: 0 }, { k: 'day', n: 1, up: 1, avg: 2.1, open: 0 }, { k: 'swing', n: 0, up: 0, avg: 0, open: 3 }] } });
 
 function Points({ title, items, mark, color }: { title: string; items: string[]; mark: string; color: string }) {
@@ -209,6 +212,8 @@ export default function DeskPage({ current, onPick, fixture = false, planFor = n
         {d.events?.length > 0 && <p className="mt-1 text-[13px] text-[var(--text)]">Still to come today: {d.events.map(e => `${e.name} at ${clock12(e.at)} ET`).join('; ')}.</p>}
       </section>
       {d.catalyst && <Catalyst c={d.catalyst} onPick={onPick} />}
+      <Recommendations desk={d} fixture={fixture} onPick={onPick} />
+      <Gappers g={d.gappers} onPick={onPick} />
       </>}
       {current != null && <MarketFeed current={current} onPick={onPick} fixture={fixture} />}
       <SoxBox fixture={fixture} onPick={onPick} />
@@ -235,6 +240,7 @@ export default function DeskPage({ current, onPick, fixture = false, planFor = n
       {d.volume && d.volume.rows.length > 0 && <Volume v={d.volume} onPick={onPick} />}
       <Score r={d.recap} />
       <PlatRecord fixture={fixture} />
+      <PlatRecord fixture={fixture} baxtor />
       <p className="mt-6 text-[12px] leading-[1.5] text-[var(--muted)]">
         Picked from {d.looked} names on your scans and Liquid Leaders. On past data the movers lost money when bought and held to the close, the swing picks were close to a coin flip, and the premarket rules are untested. Treat it as a researched watchlist.
         {d.earningsChecked === false && ' Earnings dates could not be checked this time.'}

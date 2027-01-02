@@ -11,6 +11,8 @@ export const saidName = (t: string) => /\b(baxtor|baxter|baxster|bakster|backste
 export const recClass = (): RecClass | null => (typeof window === 'undefined' ? null : (window as unknown as { SpeechRecognition?: RecClass }).SpeechRecognition ?? null);
 
 export type PackState = 'ready' | 'needed' | 'none';
+/** This browser can listen for the name on the device itself (every browser on an iPhone or iPad cannot). */
+export const canListen = () => { const R = recClass(); return !!R?.available && 'processLocally' in R.prototype; };
 export async function packState(R = recClass()): Promise<PackState> {
   if (!R?.available || !('processLocally' in R.prototype)) return 'none';
   const s = await R.available(PACK).catch(() => 'unavailable');
@@ -30,12 +32,16 @@ export async function getPack(R = recClass(), limit = 240_000, step = 1500): Pro
   }
 }
 
+let waitingFor = 0;
+/** Is this tab waiting for the name? */
+export const wakeIsOn = () => waitingFor > 0;
 /** Listens until `stop`; `pause` while a conversation is on. */
 export function wakeListener(o: { track: MediaStreamTrack; onName: () => void; onHeard?: (t: string) => void; onDead: (why: string) => void; R?: RecClass | null; gap?: number }) {
   const R = o.R ?? recClass();
-  let rec: Rec | null = null, on = false, quick = 0, last = '', timer: ReturnType<typeof setTimeout> | undefined;
+  let rec: Rec | null = null, on = false, quick = 0, last = '', timer: ReturnType<typeof setTimeout> | undefined, mine = false;
+  const count = (x: boolean) => { if (x !== mine) { mine = x; waitingFor += x ? 1 : -1; } };
   const halt = () => { clearTimeout(timer); const r = rec; rec = null; if (r) { r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch { /* not running */ } } };
-  const dead = (why: string) => { on = false; halt(); o.onDead(why); };
+  const dead = (why: string) => { on = false; halt(); count(false); o.onDead(why); };
   const run = () => {
     if (!on || rec || !R) return;
     const r = rec = new R(), began = Date.now();
@@ -46,5 +52,5 @@ export function wakeListener(o: { track: MediaStreamTrack; onName: () => void; o
     r.onend = () => { if (rec !== r) return; rec = null; quick = Date.now() - began < 1000 ? quick + 1 : 0; if (quick > 8) { dead(last ? `it keeps stopping: ${last}` : 'it keeps stopping'); return; } timer = setTimeout(run, o.gap ?? 250); };   // Chrome ends a long listen by itself
     try { r.start(o.track); } catch { dead('would not start'); }
   };
-  return { listen: () => { if (on) return; on = true; quick = 0; run(); }, pause: () => { on = false; halt(); }, stop: () => { on = false; halt(); } };
+  return { listen: () => { if (on) return; on = true; count(true); quick = 0; run(); }, pause: () => { on = false; halt(); }, stop: () => { on = false; halt(); count(false); } };
 }

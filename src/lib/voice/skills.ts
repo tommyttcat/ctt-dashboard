@@ -8,7 +8,23 @@
 import { TOPICS } from '@/lib/news/google';
 import type { MacAsk } from './native';
 import { hideSecrets } from './redact';
-import { PROOF, barsOf, leanOf, readChart } from './chartRead';
+import { adrPct } from '../chart/adr';
+import { etClock, rmeSeries, rmvSeries, rmveRegime } from '../chart/indicators';
+import { cttRead, type Hit } from '../chart/rating';
+import type { Fundamentals } from '../fundamentals';
+import { computeStageDetail } from '../indicators/stage';
+import { allView, buildFeed, streetOrder } from '../newsFeed';
+import { cleanPool, cleanWire, feedItems, type PoolNews, type WireItem } from '../newsTab';
+import { isForeignHeadline, isLawsuitNoise, relTime } from '../newsView';
+import type { CryptoItem } from '../news/crypto';
+import type { StreetItem } from '../news/street';
+import { YAHOO_NAMES, type YahooItem } from '../news/yahoo';
+import { recallSquawk, type SquawkLine } from './squawkLog';
+import { weather } from './weather';
+import { callList, scoreWords, type CallScore } from './calls';
+import type { PlatRec } from '../platLog';
+import { PROOF, barsOf, readChart } from './chartRead';
+import { findCalls, namesToCheck, takeOf } from './findCalls';
 import type { DeskLive } from '../deskLive';
 import type { DeskIdea } from '../desk';
 import type { CatalystsPayload } from '../catalysts';
@@ -52,6 +68,13 @@ export interface VoiceDeps {
   tiles: () => string | null;       // the market scorecard (cardsBus 'scoreTiles')
   tasks: TaskStore;
   pictures: (q: string) => Promise<Pic[]>;
+  alerts: (ask: { what: 'list' } | { what: 'add'; s: string; price: number; now: number } | { what: 'remove'; ids: string[] }) => Promise<{ alerts: { id: string; s: string; price: number; dir: string }[] }>;   // price alerts, set or removed on TapeDeck
+  speakUp: (on: boolean) => void;   // whether TapeDeck says alerts aloud without being asked
+  told: () => { text: string; at: number }[];   // what it said that way, newest first
+  calls: { add: (r: PlatRec) => Promise<unknown>; score: () => Promise<CallScore> };   // this assistant's own recommendations
+  squawk: () => SquawkLine[];       // the Benzinga squawk as it was written down on the Mac
+  favorites: (ask: { what: 'list' } | { what: 'add' | 'remove'; s: string }) => Promise<string[]>;   // the owner's Favorites, as they stand after
+  dots: () => { averages: Record<string, unknown>[]; market: Record<string, unknown> };   // SPY and QQQ against their averages, and the Market card's chop reading
   ready?: (what: Want) => Promise<void>;   // the Mac app loads the lists or the Desk only when a question needs them
 }
 
@@ -61,9 +84,11 @@ let going: { ids: string[]; turn: number; at: number } | null = null, gone: stri
 
 const SYM = '[A-Z][A-Z0-9.\\-]{0,9}';
 const READS = [
+  /^https:\/\/geocoding-api\.open-meteo\.com\/v1\/search\?count=20&language=en&name=[^&#]{1,200}$/, /^https:\/\/api\.open-meteo\.com\/v1\/forecast\?latitude=-?[\d.]+&longitude=-?[\d.]+&[a-z0-9_=&,]+$/,   // the weather, and nothing else off this site
   new RegExp(`^/api/live-quotes\\?s=${SYM}(,${SYM}){0,9}$`),
-  new RegExp(`^/api/admin/chart/(context|name|news|control)\\?s=${SYM}$`),
+  new RegExp(`^/api/admin/chart/(context|name|news|control|float|fundamentals)\\?s=${SYM}$`),
   new RegExp(`^/api/admin/chart/bars\\?s=${SYM}&tf=(1m|3m|5m|15m|45m|65m|D|W)$`),
+  /^\/api\/news(\/(pool|street|yahoo|crypto))?$/,
   /^\/api\/(catalysts|sentiment\/latest|large-orders\/latest|admin\/chart\/(topd|sectors))$/,
 ];
 /** The only addresses a skill may read. Nothing about the account is on the list. */
@@ -116,12 +141,87 @@ export function findLists(name: string, all: CardList[]): CardList[] {
 const openTasks = (d: VoiceDeps) => { if (!d.board()?.panels.some(p => p.kind === 'tasks')) d.setBoard(put(d.board(), { kind: 'tasks', title: 'To do', at: Date.now() }, true)); };
 const oneTask = (about: unknown, d: VoiceDeps): Task | { problem: string; tasks: string[] } => { const f = d.tasks.find(String(about ?? '')), open = f.filter(t => t.in !== 'done'), t = f.length === 1 ? f[0] : open.length === 1 ? open[0] : null; return t ?? { problem: f.length ? 'More than one task matches. Ask which' : 'No task matches that', tasks: (f.length ? f : d.tasks.get()).map(x => x.text).slice(0, 12) }; };
 /** The ticker asked about, else the one on the user's chart. */
+const priceOf = (v: unknown): number => { const n = Number(String(v ?? '').replace(/[$,\s]/g, '')); if (!(n > 0) || n > 1e6) throw new Error('No clear price was given. Ask the user for it'); return Math.round(n * 10000) / 10000; };
 const symOn = (a: Args, d: VoiceDeps) => { if (say(a.symbol)) return symOf(a.symbol); const c = d.chart(); if (!c.symbol) throw new Error('No chart is open in TapeDeck. Ask which stock'); return symOf(c.symbol); };
 const barsFor = async (s: string, tf: string, d: VoiceDeps) => barsOf(obj(await d.get(`/api/admin/chart/bars?s=${s}&tf=${tf}`).catch(() => null)).bars);
 const LISTED = 10;
 const T: Param = { type: 'STRING', description: 'Ticker symbol, like NVDA' };
 
+/** The right-hand panel's Stage, daily range and CTT Read, worked out the same way (CttChart): the Read uses the bars of the chart on screen, else the daily ones. */
+function panelOf(daily: Awaited<ReturnType<typeof barsFor>>, view: Awaited<ReturnType<typeof barsFor>>, hits: Record<string, unknown>[], rs: number | null) {
+  try {
+    const st = daily.length >= 170 ? computeStageDetail(daily.map(b => b.c)) : null, short = st?.short && st.short !== '—' ? st.short : null, adr = adrPct(daily, etClock(Date.now()).date, t => etClock(t).date);
+    const rmv = view.length ? rmvSeries(view) : [], rme = view.length ? rmeSeries(view).rme : [], reg = view.length ? rmveRegime(view, rmv, rme).at(-1) : undefined;
+    const r = cttRead({ hits: hits.map(h => ({ label: String(h.label ?? ''), tier: typeof h.tier === 'string' ? h.tier : null, checks: Array.isArray(h.checks) ? h.checks as Hit['checks'] : [] })), rs, stage: short, regime: reg?.regime || null, rme: rme.at(-1) ?? null });
+    return { stage: short, stageMeans: say(st?.description), dailyRangePct: num(adr, 1), cttRead: { grade: r.grade, score: r.score, line: r.line, for: r.pros.slice(0, 5), against: r.cons.slice(0, 6) } };
+  } catch { return {}; }
+}
+/** Several look-ups at once; one that fails says so and the rest still stand. */
+const together = async (want: [name: string, args: Args][], d: VoiceDeps) => Object.fromEntries(await Promise.all(want.map(async ([n, a]) => { try { return [n, await SKILLS.find(s => s.name === n)!.run(a, d)]; } catch (e) { return [n, { error: String((e as Error).message).slice(0, 120) }]; } })));
+const favs = (d: VoiceDeps) => d.favorites({ what: 'list' }).catch(() => [] as string[]);
+
 export const SKILLS: Skill[] = [
+  { name: 'analyze_stock', about: 'A full analyst work-up of one stock in one go: your long, short or pass with entry, stop and target, the chart, the CTT Read, company numbers, its news, its sector, and what the squawk said. Use it for "analyze", "break down", "deep dive", "full read", "what is the case for". For a quick opinion use trade_take.', params: { symbol: { type: 'STRING', description: 'Ticker. Leave out for the chart on screen' } }, run: async (a, d) => {
+    const s = symOn(a, d), got = await together([['trade_take', { symbol: s }], ['stock_info', { symbol: s }], ['company_numbers', { symbol: s }], ['stock_news', { symbol: s }], ['index_prices', {}]], d), info = obj(got.stock_info);
+    const group = say(info.industry) ?? say(info.sector), sector = group ? await together([['sectors', { name: say(info.sector) ?? group }]], d) : {}, company = String(info.company ?? '').split(' ')[0], heard = recallSquawk(d.squawk(), { about: company.length > 3 ? `${s} ${company}` : s, hours: 24, now: Date.now() });
+    return { ticker: s, ...got, ...sector, squawk: heard.lines.slice(-5).map(l => ({ at: et(l.at), text: l.text })), onYourFavorites: (await favs(d)).includes(s) };
+  } },
+  { name: 'analyze_market', about: 'The whole market in one go: index prices, the scorecard, strongest and weakest sectors, the top catalysts, the newest headlines, large orders and today\'s events. Use it for "analyze the market", "what matters today", "what should I focus on".', run: async (_, d) => {
+    const got = await together([['index_prices', {}], ['market_health', {}], ['sectors', {}], ['top_catalysts', {}], ['large_orders', {}], ['calendar', {}], ['market_overview', {}], ['news_tab', { part: 'feed' }]], d), heard = recallSquawk(d.squawk(), { hours: 12, now: Date.now() });
+    return { ...got, squawkMajor: heard.lines.filter(l => l.major).slice(-8).map(l => ({ at: et(l.at), text: l.text })) };
+  } },
+  { name: 'news_tab', about: 'What is on TapeDeck\'s News tab right now: the feed (the user\'s names, the market, crypto), the top catalysts, analyst upgrades, downgrades and price targets, press releases, and social sentiment. Use it for "what\'s on the news tab", "what\'s in the news", "any upgrades today". Stories marked yours are about a stock on the user\'s Favorites.',
+    params: { part: { type: 'STRING', description: 'One part only; leave out for all of it', enum: ['feed', 'catalysts', 'analysts', 'social', 'crypto'] }, about: { type: 'STRING', description: 'A ticker or word to look for. Leave out for everything' } }, run: async (a, d) => {
+      const part = String(a.part ?? ''), all = !part, q = (say(a.about, 40) ?? '').toLowerCase(), now = Date.now(), read = (p: string) => d.get(p).then(obj).catch(() => null), out: Record<string, unknown> = {};
+      const mine = new Set(await favs(d)), yours = (t: string[]) => (t.some(x => mine.has(x)) ? { yours: true } : {}), hit = (...x: unknown[]) => !q || x.some(v => String(v ?? '').toLowerCase().split(/[^a-z0-9.&]+/).some(w => w === q || (q.length > 3 && w.startsWith(q))) || (q.includes(' ') && String(v ?? '').toLowerCase().includes(q)));
+      const jobs: Promise<unknown>[] = [];
+      if (all || part === 'feed' || part === 'crypto') jobs.push((async () => {
+        const [p, w, y, c] = await Promise.all([read('/api/news/pool'), read('/api/news'), read('/api/news/yahoo'), read('/api/news/crypto')]), missing = [['your scans', p], ['the market wire', w], ['Yahoo Finance', y], ['crypto', c]].filter(x => !x[1]).map(x => x[0]);
+        if (missing.length === 4) { out.feed = { error: 'The news feed could not be read right now' }; return; }
+        const on = new Set([...Object.keys(obj(p?.stats)), ...mine]), items = feedItems({ pool: cleanPool(list(p?.items) as unknown as PoolNews[]), wire: cleanWire(list(w?.results) as unknown as WireItem[], now), yahoo: list(y?.items) as unknown as YahooItem[], crypto: list(c?.items) as unknown as CryptoItem[] }, { wire: now, yahoo: now, crypto: now });
+        const feed = buildFeed(items, t => on.has(t), { ownNames: t => YAHOO_NAMES[t] ?? null }), seen = (part === 'crypto' ? feed.filter(x => x.scope === 'crypto') : q ? feed : allView(feed)).filter(x => hit(x.headline, x.summary, x.tickers.join(' ')));
+        out.feed = { total: seen.length, newestFirst: seen.slice(0, all ? 12 : 16).map(x => ({ headline: say(x.headline, 180), ...(x.summary ? { detail: say(x.summary, 140) } : {}), stocks: x.tickers.slice(0, 4), age: relTime(x.mins) || null, from: say(x.publisher, 40), ...(x.scope === 'mine' ? { onYourLists: true } : {}), ...yours(x.tickers) })), ...(missing.length ? { missing } : {}) };
+      })());
+      if (all || part === 'analysts') jobs.push(read('/api/news/street').then(j => {
+        if (!j) { out.analysts = { error: 'Analyst moves could not be read right now' }; return; }
+        const rows = streetOrder((list(j.items) as unknown as StreetItem[]).filter(i => !isLawsuitNoise(i.title) && !isForeignHeadline(i.title) && hit(i.title, i.ticker, i.detail)), now), say1 = (i: StreetItem) => ({ ticker: i.ticker, title: say(i.title, 150), detail: say(i.detail, 120), when: Date.parse(i.publishedUtc) ? et(Date.parse(i.publishedUtc)) : null, ...yours([i.ticker]) }), moves = rows.filter(i => i.kind === 'grade' || i.kind === 'target'), pr = rows.filter(i => i.kind === 'pr');
+        out.analysts = { total: moves.length, moves: moves.slice(0, all ? 7 : 14).map(say1) }; if (!all || q) out.pressReleases = pr.slice(0, 6).map(say1);
+      }));
+      if (all || part === 'catalysts') jobs.push(together([['top_catalysts', {}]], d).then(g => { const c = obj(g.top_catalysts); out.catalysts = q ? { ...c, stocks: list(c.stocks).filter(x => hit(x.ticker, x.name, x.why)) } : c; }));
+      if (all || part === 'social') jobs.push(together([['social_sentiment', {}]], d).then(g => { const c = obj(g.social_sentiment); out.social = { ...c, stocks: list(c.stocks).filter(x => hit(x.ticker)).slice(0, 5) }; }));
+      await Promise.all(jobs);
+      return out;
+    } },
+  { name: 'company_numbers', about: 'The business behind a stock: sales and profit growth by quarter, beats and misses, next earnings date, margins, debt, what you pay for it (P/E, price to sales) and analysts\' average price target.', params: { symbol: { type: 'STRING', description: 'Ticker. Leave out for the chart on screen' } }, run: async (a, d) => {
+    const s = symOn(a, d), f = await d.get(`/api/admin/chart/fundamentals?s=${s}`) as Partial<Fundamentals>, t = f.target;
+    if (!Array.isArray(f.quarters)) throw new Error('There are no company numbers for that one. Funds and ETFs have none');
+    return { ticker: s, quartersNewestFirst: f.quarters.slice(0, 4).map(x => ({ reported: x.reported, revenue: big(x.revenue), revenueGrowthPct: x.revenueGrowthPct, eps: num(x.eps), epsExpected: num(x.epsExpected), epsGrowthPct: x.epsGrowthPct, beatEps: x.beatEps })), nextEarnings: f.next ? { date: f.next.date, epsExpected: num(f.next.epsExpected), revenueExpected: big(f.next.revenueExpected) } : null,
+      priceToEarnings: f.pe ?? null, losingMoney: f.lossMaking === true, priceToSales: f.priceToSales ?? null, grossMarginPct: f.grossMarginPct ?? null, netMarginPct: f.netMarginPct ?? null, debtToEquity: f.debtToEquity ?? null, analystTarget: t ? { average: num(t.average), high: num(t.high), low: num(t.low) } : null, note: 'Growth is against the same quarter a year before' };
+  } },
+  { name: 'gappers', about: 'The Trading Desk\'s Gappers: stocks that opened (or trade premarket) 4% or more above or below the prior close, with the reason when known and whether the gap has filled. Use it for "what\'s gapping". Names to look at, not signals.', run: (_, d) => {
+    const g = need(d).gappers, row = (r: NonNullable<typeof g>['up'][number]) => ({ ticker: r.t, gapPct: num(r.gap, 1), changeNowPct: num(r.pct, 1), price: num(r.price), volume: big(r.vol), timesUsualVolume: num(r.rvol, 1), gapFilled: r.filled, why: say(r.why, 180) });
+    if (!g) throw new Error('There is no gappers list yet. The first one comes before the next market open');
+    return { dataFrom: et(g.at), premarket: g.pre, up: g.up.map(row), down: g.down.map(row) };
+  } },
+  { name: 'weather', about: 'The weather now, the next hours and the next 7 days for a city. Use the user\'s home city from what you remember when they name none. If you don\'t know it, ask which city and offer to remember it.', params: { place: { type: 'STRING', description: 'City, with the state or country when known, like "Denver, CO"' } }, need: ['place'], run: async (a, d) => {
+    const place = say(a.place, 80);
+    if (!place) throw new Error('Ask which city, and offer to remember it');
+    return weather(place, d.get);
+  } },
+  { name: 'my_favorites', about: 'The stocks on the user\'s Favorites list in TapeDeck, with live prices for the first ten.', run: async (_, d) => {
+    const f = await d.favorites({ what: 'list' }), q = f.length ? obj(obj(await d.get(`/api/live-quotes?s=${f.slice(0, 10).join(',')}`).catch(() => null)).quotes) : {};
+    return { total: f.length, stocks: f.map((t, i) => (i < 10 ? { ticker: t, price: num(obj(q[t]).price), changePct: num(obj(q[t]).pct) } : { ticker: t })) };
+  } },
+  { name: 'add_favorite', about: 'Put a stock on the user\'s Favorites list in TapeDeck, when they ask. Leave the symbol out for the chart on screen.', acts: true, params: { symbol: T }, run: async (a, d) => {
+    const s = symOn(a, d), n = obj(await d.get(`/api/admin/chart/name?s=${s}`).catch(() => null)), company = say(n.name);
+    if ((await d.favorites({ what: 'list' })).includes(s)) return { ticker: s, company, note: 'It is already on Favorites' };
+    if (!company && !num(obj(obj(obj(await d.get(`/api/live-quotes?s=${s}`).catch(() => null)).quotes)[s]).price)) return { problem: `No stock goes by ${s}. Ask which one they mean` };
+    return { added: s, company, total: (await d.favorites({ what: 'add', s })).length };
+  } },
+  { name: 'remove_favorite', about: 'Take a stock off the user\'s Favorites list in TapeDeck, when they ask.', acts: true, need: ['symbol'], params: { symbol: T }, run: async (a, d) => {
+    const s = symOf(a.symbol);
+    return (await d.favorites({ what: 'list' })).includes(s) ? { removed: s, total: (await d.favorites({ what: 'remove', s })).length } : { problem: `${s} is not on Favorites` };
+  } },
   { name: 'market_overview', about: 'How the market looks: the Trading Desk\'s stance, today\'s big events, the top story and the names on the Desk.', run: (_, d) => {
     const k = need(d), c = k.catalyst;
     return { stance: k.market.stance, summary: k.market.line, facts: k.market.facts, phase: k.phase, eventsToday: k.events.slice(0, 8), topStory: c ? { text: say(c.text, 400), stocks: [...c.big, ...c.small].slice(0, 8) } : null,
@@ -139,10 +239,10 @@ export const SKILLS: Skill[] = [
     return { session: say(j.session), prices: s.map(t => { const x = obj(q[t]), e = obj(x.ext); return { ticker: t, price: num(x.price), changePct: num(x.pct), volume: big(x.vol), dayHigh: num(x.hi), dayLow: num(x.lo), ...(e.price ? { extendedHours: { price: num(e.price), changePct: num(e.pct) } } : {}) }; }) };
   } },
   { name: 'index_prices', about: 'The market itself: S&P 500 (SPY), Nasdaq (QQQ), small companies (IWM) and chip stocks (SOXX).', run: (_, d) => SKILLS.find(s => s.name === 'get_prices')!.run({ symbols: 'SPY,QQQ,IWM,SOXX' }, d) },
-  { name: 'stock_info', about: 'What TapeDeck knows about one stock: company, sector, market value, RS rating, why it is moving, which scans it is on, and who is in control (buyers or sellers).', params: { symbol: T }, need: ['symbol'], run: async (a, d) => {
-    const s = symOf(a.symbol), [n, c, f, q] = (await Promise.all([`/api/admin/chart/name?s=${s}`, `/api/admin/chart/context?s=${s}`, `/api/admin/chart/control?s=${s}`, `/api/live-quotes?s=${s}`].map(p => d.get(p).catch(() => null)))).map(obj);
-    const k = obj(c.catalyst), x = obj(obj(q.quotes)[s]), day = control(Number(f.in), Number(f.out));
-    return { ticker: s, company: say(n.name), sector: say(n.sector), industry: say(n.industry), marketValue: big(n.mcap), price: num(x.price), changePct: num(x.pct), volume: big(x.vol), rsRating: num(c.rs, 0),
+  { name: 'stock_info', about: 'What TapeDeck\'s right-hand panel shows for one stock: company, sector, market value, RS rating, Stage, average daily range, float and short interest, the CTT Read (Strong, Constructive, Mixed or Weak) with its reasons, why it is moving, which scans it is on, and who is in control (buyers or sellers).', params: { symbol: T }, need: ['symbol'], run: async (a, d) => {
+    const s = symOf(a.symbol), on = d.chart(), tf = on.symbol === s ? VOICE_TFS.find(t => t === on.timeframe) ?? 'D' : 'D', day1 = barsFor(s, 'D', d), view1 = tf === 'D' ? day1 : barsFor(s, tf, d), [n, c, f, q, fl] = (await Promise.all([`/api/admin/chart/name?s=${s}`, `/api/admin/chart/context?s=${s}`, `/api/admin/chart/control?s=${s}`, `/api/live-quotes?s=${s}`, `/api/admin/chart/float?s=${s}`].map(p => d.get(p).catch(() => null)))).map(obj);
+    const k = obj(c.catalyst), x = obj(obj(q.quotes)[s]), day = control(Number(f.in), Number(f.out)), panel = panelOf(await day1, await view1, list(c.hits), num(c.rs, 0));
+    return { ticker: s, company: say(n.name), sector: say(n.sector), industry: say(n.industry), marketValue: big(n.mcap), price: num(x.price), changePct: num(x.pct), volume: big(x.vol), rsRating: num(c.rs, 0), ...panel, floatShares: big(fl.float), shortedShares: big(fl.shortShares), shortPctOfFloat: Number(fl.shortShares) > 0 && Number(fl.float) > 0 ? num(Number(fl.shortShares) / Number(fl.float) * 100, 1) : null, daysToCover: num(fl.daysToCover, 1),
       whyItMoves: say(k.text), moreOnWhy: say(k.summary, 400), scans: list(c.hits).slice(0, 8).map(h => ({ scan: say(h.label), checklist: CHECK[h.tier as keyof typeof CHECK] ?? null })),
       moneyFlow: day ? { day: say(f.date), boughtPct: Math.round(day.share * 100), bought: big(day.bought), sold: big(day.sold) } : null, inControlNow: d.word(s) };
   } },
@@ -169,12 +269,14 @@ export const SKILLS: Skill[] = [
     return { today, economic: e.econ.filter(x => x.impact !== 'Low' && String(x.date).slice(0, 10) >= today).slice(0, 12).map(x => ({ event: x.event, whenET: x.date, importance: x.impact, actual: x.actual ?? null, expected: x.estimate ?? null, previous: x.previous ?? null })),
       earnings: e.earnings.filter(x => String(x.date).slice(0, 10) >= today).sort((a, b) => a.date.localeCompare(b.date) || (b.importance ?? 0) - (a.importance ?? 0)).slice(0, 15).map(x => ({ ticker: x.symbol, name: x.name, date: String(x.date).slice(0, 10), epsActual: x.epsActual ?? null, epsExpected: x.epsEstimated ?? null })) };
   } },
-  { name: 'market_health', about: 'The market scorecard: tone, direction, fear (VIX), participation, big movers, share of stocks above their 40-day average, Stage 2 share, rising against falling stocks, new highs against new lows.', run: (_, d) => {
+  { name: 'market_health', about: 'The market scorecard: tone, direction, fear (VIX), participation, big movers, share of stocks above their 40-day average, Stage 2 share, rising against falling stocks, new highs against new lows, choppiness, and whether SPY and QQQ are above their 10, 21, 30, 50 and 200 averages, daily and weekly.', run: (_, d) => {
     const raw = d.tiles();
     if (!raw) throw new Error('The market scorecard has not loaded yet');
     const j = obj(JSON.parse(raw));
     return { readings: list(j.tiles).map(t => ({ name: say(t.label), value: say(t.value, 60), detail: say(t.sub, 80), ...(Array.isArray(t.split) ? { up: num(t.split[0], 0), down: num(t.split[1], 0) } : {}) })),
-      stocksRising: num(j.adv, 0), stocksFalling: num(j.dec, 0), newHighs: num(j.nh, 0), newLows: num(j.nl, 0) };
+      stocksRising: num(j.adv, 0), stocksFalling: num(j.dec, 0), newHighs: num(j.nh, 0), newLows: num(j.nl, 0),
+      indexAverages: d.dots().averages.map(b => ({ index: say(b.symbol), ...Object.fromEntries((['day', 'week'] as const).map(k => [k, Object.fromEntries(list(b[k] ?? (k === 'day' ? b.mas : null)).map(m => [String(m.label), m.above ? 'above' : 'below']))])) })),
+      choppiness: d.dots().market.chop == null ? null : { value: num(d.dots().market.chop, 0), word: say(d.dots().market.chopZone), heading: say(d.dots().market.chopTrend), trendingUnder: num(d.dots().market.trendMax, 0), choppyOver: num(d.dots().market.chopMin, 0) } };
   } },
   { name: 'sectors', about: 'How every sector and industry group is doing today, strongest first, with their top stocks. Give a name for one sector or group (like Technology, Semiconductors or Gold); leave it out for all.',
     params: { name: { type: 'STRING', description: 'A sector or industry group; leave out for the whole market' } }, run: async (a, d) => {
@@ -226,10 +328,42 @@ export const SKILLS: Skill[] = [
   { name: 'trade_take', about: 'Your recommendation on one stock: long, short or pass, for a day trade and for a swing, with entry, stop, target and the main reason against. Use it for "what do you think", "would you buy this", "long or short". Leave the symbol out for the chart the user is on. It never places an order.', params: { symbol: { type: 'STRING', description: 'Ticker. Leave out for the chart on screen' } }, run: async (a, d) => {
     const s = symOn(a, d), [p, five, day, info] = await Promise.all([d.plan(s), barsFor(s, '5m', d), barsFor(s, 'D', d), d.get(`/api/admin/chart/context?s=${s}`).then(obj).catch(() => ({} as Args))]);
     if (typeof p === 'string') return { ticker: s, lean: 'pass', problem: p };
-    const now = Date.now(), c5 = readChart('5m', five, day, now), cD = readChart('D', day, day, now), k = d.desk();
-    return { ticker: s, price: num(p.price), changePct: num(p.chg), marketOpen: p.live, dayTrade: leanOf(p, 'day', c5), swingTrade: leanOf(p, 'swing', cD), dailyChart: cD && { trend: cD.trend, patterns: cD.facts.patterns, above: cD.facts.levelsAbove, below: cD.facts.levelsBelow }, fiveMinuteChart: c5 && { trend: c5.trend, vwap: c5.facts.vwap, patterns: c5.facts.patterns },
+    const k = d.desk(), { c5, cD, dayTrade, swingTrade, rec } = takeOf(p, five, day, Date.now());
+    if (rec) void d.calls.add(rec).catch(() => undefined);   // kept to be scored; the answer does not wait for it
+    return { ticker: s, price: num(p.price), changePct: num(p.chg), marketOpen: p.live, dayTrade, swingTrade, dailyChart: cD && { trend: cD.trend, patterns: cD.facts.patterns, above: cD.facts.levelsAbove, below: cD.facts.levelsBelow }, fiveMinuteChart: c5 && { trend: c5.trend, vwap: c5.facts.vwap, patterns: c5.facts.patterns },
       inControlNow: d.word(s), rsRating: num(info.rs, 0), whyItMoves: say(obj(info.catalyst).text), market: k ? { stance: k.market.stance, summary: k.market.line } : null, caution: PROOF };
   } },
+  { name: 'squawk_recall', about: 'What was said on the Benzinga squawk, the live news broadcast that plays in TapeDeck. Use it for "did anything major get announced", "what did I miss", "what did the squawk say about Tesla".', params: { about: { type: 'STRING', description: 'A company, ticker or subject, with the other names it goes by, like "Tesla TSLA Musk". Leave out for everything' }, hours: { type: 'STRING', description: 'How far back, like 1. Leave out for the last 12 hours' } }, run: (a, d) => {
+    const h = Number(a.hours), hours = h > 0 ? Math.min(h, 72) : 12, r = recallSquawk(d.squawk(), { about: say(a.about, 80), hours, now: Date.now() });
+    if (r.since == null) throw new Error(`Nothing from the squawk was written down in the last ${hours} hours. It is written down only while it plays in TapeDeck on the Mac`);
+    return { writtenDownSince: et(r.since), said: r.lines.map(l => ({ at: et(l.at), text: l.text, ...(l.major ? { major: true } : {}) })), ...(r.total > r.lines.length ? { leftOut: r.total - r.lines.length } : {}), ...(r.total ? {} : { note: 'The squawk was on, but nothing matched' }), caution: 'Written down by a computer from the broadcast: names, tickers and numbers can be wrong, and only what played while TapeDeck was open is here' };
+  } },
+  { name: 'recommendations', about: 'Your Recommendations list on the Trading Desk: your long and short calls with entry, stop, target, the main reason against and the result. Use it for "what do you recommend", "any trades", "give me your best ideas". check=true works through today\'s names first (up to 8, can take a minute); do that when the user asks for new or today\'s ideas.', params: { check: { type: 'BOOLEAN', description: 'true to look at today\'s names now' } }, run: async (a, d) => {
+    const names = a.check === true ? namesToCheck(d.desk(), await favs(d)) : [], f = names.length ? await findCalls(names, { plan: d.plan, bars: async (s, tf) => obj(await d.get(`/api/admin/chart/bars?s=${s}&tf=${tf}`)).bars, add: r => d.calls.add(r) }) : null;
+    const line = (c: ReturnType<typeof callList>[number]) => ({ ticker: c.s, call: c.long ? 'long' : 'short', kind: c.kind === 'day' ? 'day trade' : 'swing', entry: num(c.e), stop: num(c.st), target: num(c.tg), mainReasonAgainst: say(c.no, 160), date: c.on, result: c.x ?? 'still running', ...(c.x && c.x !== 'void' ? { pct: num(c.p) } : {}) });
+    const s = await d.calls.score(), w = scoreWords(s);
+    return { ...(f ? { checked: names, couldNotCheck: f.failed, newCalls: callList(f.recs).map(line) } : {}), list: (s.calls ?? []).slice(0, 8).map(line), score: { dayTrades: w.dayTrades.verdict, swingTrades: w.swingTrades.verdict }, caution: PROOF };
+  } },
+  { name: 'my_calls', about: 'How your own recommendations (trade_take) have turned out: long and short calls against passes, for day trades and swings. Use it for "how are your calls doing" or "were you right about".', run: async (_, d) => scoreWords(await d.calls.score()) },
+  { name: 'set_alert', about: 'Set a price alert on TapeDeck: "tell me if NVDA breaks 140". It is said aloud and shown when the price gets there. Leave the symbol out for the chart on screen. It never places an order.', acts: true, need: ['price'],
+    params: { symbol: { type: 'STRING', description: 'Ticker. Leave out for the chart on screen' }, price: { type: 'STRING', description: 'The price, in dollars, as a number' }, direction: { type: 'STRING', description: 'Only when the user says which way', enum: ['up', 'down'] } }, run: async (a, d) => {
+      const s = symOn(a, d), price = priceOf(a.price), now = num(obj(obj(obj(await d.get(`/api/live-quotes?s=${s}`)).quotes)[s]).price, 4);
+      if (!now) throw new Error(`There is no price for ${s} right now, so the alert was not set`);
+      const way = price >= now ? 'up' : 'down', away = num(Math.abs(price / now - 1) * 100, 1);
+      if (a.direction && a.direction !== way) throw new Error(`${s} is at ${num(now)}, already ${way === 'up' ? 'below' : 'above'} ${price}. Ask the user which price they mean`);
+      if ((await d.alerts({ what: 'list' })).alerts.some(x => x.s === s && x.price === price)) return { done: true, note: 'That alert was already set', ticker: s, price };
+      await d.alerts({ what: 'add', s, price, now });
+      return { done: true, ticker: s, alertPrice: price, priceNow: num(now), movesPctToReach: away, direction: way };
+    } },
+  { name: 'my_alerts', about: 'The price alerts set on TapeDeck, and what was said aloud lately without being asked. Use it for "what alerts do I have" or "what was that".', run: async (_, d) => ({ alerts: (await d.alerts({ what: 'list' })).alerts.slice(0, 50).map(x => ({ ticker: say(x.s), when: x.dir === 'above' ? 'rises to' : 'falls to', price: num(x.price) })), saidAloud: d.told().slice(0, 8).map(x => ({ at: et(x.at), text: say(x.text, 300) })) }) },
+  { name: 'remove_alert', about: 'Take a price alert off TapeDeck.', acts: true, need: ['symbol'], params: { symbol: T, price: { type: 'STRING', description: 'Which one, when the stock has several' }, all: { type: 'BOOLEAN', description: 'true only when the user wants every alert on that stock gone' } }, run: async (a, d) => {
+    const s = symOf(a.symbol), all = (await d.alerts({ what: 'list' })).alerts.filter(x => x.s === s), p = say(a.price) || typeof a.price === 'number' ? priceOf(a.price) : null, hit = p == null ? all : all.filter(x => x.price === p);
+    if (!hit.length) throw new Error(`There is no alert on ${s}${p == null ? '' : ` at ${p}`}${all.length ? `. It has ${all.map(x => x.price).join(' and ')}` : ''}`);
+    if (hit.length > 1 && a.all !== true) throw new Error(`${s} has ${hit.length} alerts: ${hit.map(x => x.price).join(', ')}. Ask which one`);
+    await d.alerts({ what: 'remove', ids: hit.map(x => x.id) });
+    return { done: true, ticker: s, removed: hit.map(x => num(x.price)) };
+  } },
+  { name: 'speak_up', about: 'Turn speaking up first on or off: price alerts, control changing hands, news on watched stocks. Use it for "be quiet", "mute alerts" (off) or "start telling me again" (on).', acts: true, need: ['on'], params: { on: { type: 'BOOLEAN', description: 'false to mute' } }, run: (a, d) => { d.speakUp(a.on === true); return { done: true, speaksUpFirst: a.on === true }; } },
   { name: 'current_chart', about: 'Which ticker, timeframe and page are on screen. Use it when the user says "this stock" or "this chart".', run: (_, d) => { const c = d.chart(); if (!c.symbol) throw new Error('TapeDeck is not open on the Mac right now'); return c; } },
   { name: 'show_chart', about: 'Put a ticker on the chart, change the timeframe, or both.', acts: true,
     params: { symbol: { type: 'STRING', description: 'Ticker; leave out to keep the one on screen' }, timeframe: { type: 'STRING', description: 'Candle size; leave out to keep it. m = minutes, D = day, W = week', enum: [...VOICE_TFS] } }, run: (a, d) => {
@@ -379,20 +513,21 @@ export const SKILLS: Skill[] = [
   } },
   { name: 'save_routine', about: 'Make or change a routine when the user asks. Say it back before saving if anything was unclear.', params: {
     name: { type: 'STRING', description: 'Short name, like lunch check' }, steps: { type: 'STRING', description: 'What to say and in what order, in plain words, naming any stocks' },
-    lookups: { type: 'STRING', description: 'Data it needs, separated by commas, from: index_prices, market_overview, market_health, sectors, desk_ideas, top_catalysts, calendar, large_orders, social_sentiment, topd_list, google_news (the top stories), search_email (unread mail of the last day), my_calendar (today\'s appointments), my_reminders' } }, need: ['name', 'steps'], run: (a, d) => {
+    lookups: { type: 'STRING', description: 'Data it needs, separated by commas, from: index_prices, market_overview, market_health, sectors, desk_ideas, gappers, top_catalysts, calendar, large_orders, social_sentiment, topd_list, google_news (the top stories), news_tab (TapeDeck\'s News tab), search_email (unread mail of the last day), my_calendar (today\'s appointments), my_reminders' } }, need: ['name', 'steps'], run: (a, d) => {
       const r = d.memory.saveRoutine(String(a.name ?? ''), String(a.lookups ?? '').split(/[\s,]+/).filter(l => ROUTINE_LOOKUPS.includes(l)), String(a.steps ?? ''));
       return { saved: r.name, steps: r.steps };
     } },
   { name: 'delete_routine', about: 'Delete a routine the user made, when they ask.', params: { name: { type: 'STRING', description: 'The routine\'s name' } }, need: ['name'], run: (a, d) => (d.memory.dropRoutine(String(a.name ?? '')) ? { deleted: true } : { problem: 'No routine of yours has that name. The built-in ones stay' }) },
 ];
 /** Look-ups a routine may bundle: reading only. */
-export const ROUTINE_LOOKUPS = ['index_prices', 'market_overview', 'market_health', 'sectors', 'desk_ideas', 'top_catalysts', 'calendar', 'large_orders', 'social_sentiment', 'topd_list', 'google_news', 'search_email', 'my_calendar', 'my_reminders'];
+export const ROUTINE_LOOKUPS = ['index_prices', 'market_overview', 'market_health', 'sectors', 'desk_ideas', 'gappers', 'top_catalysts', 'calendar', 'large_orders', 'social_sentiment', 'topd_list', 'google_news', 'news_tab', 'search_email', 'my_calendar', 'my_reminders'];
 
 /** What a skill needs loaded first (see VoiceDeps.ready). */
-const WANTS: Record<string, Want> = { stock_list: 'cards', calendar: 'cards', market_health: 'cards', market_overview: 'desk', desk_ideas: 'desk' };
+const WANTS: Record<string, Want> = { stock_list: 'cards', calendar: 'cards', market_health: 'cards', market_overview: 'desk', desk_ideas: 'desk', gappers: 'desk' };
 export function wantsOf(name: string, a: Args, d: Pick<VoiceDeps, 'memory'>): Want[] {
   if (name === 'run_routine') return [...new Set((d.memory.find(String(a.name ?? ''))?.lookups ?? []).flatMap(l => WANTS[l] ?? []))];
   if (name === 'show_board') return a.list && !a.symbols && !/^sectors?$/.test(plain(String(a.list))) ? ['cards'] : [];
+  if (name === 'analyze_market') return ['cards', 'desk'];
   return WANTS[name] ? [WANTS[name]] : [];
 }
 
@@ -400,6 +535,7 @@ export function wantsOf(name: string, a: Args, d: Pick<VoiceDeps, 'memory'>): Wa
  *  starts over when the answer lands (owner, 2 Jan 2027: "it responds then stops and then starts over"). Only allowed while no thinkingLevel above MINIMAL is set. */
 export const declarations = () => SKILLS.map(s => ({ name: s.name, description: s.about, behavior: 'BLOCKING', ...(s.params ? { parameters: { type: 'OBJECT', properties: s.params, ...(s.need ? { required: s.need } : {}) } } : {}) }));
 
+const LONG = ['run_routine', 'analyze_stock', 'analyze_market', 'news_tab'];
 export const MAX_RESULT = 9000, MAX_ROUTINE = 22_000;   // a routine carries several look-ups (about 6,000 tokens)
 /** One call from the model. Always answers, never throws; an unknown skill does nothing. */
 export async function runSkill(name: string, args: Args, d: VoiceDeps, now = Date.now()): Promise<Record<string, unknown>> {
@@ -409,6 +545,6 @@ export async function runSkill(name: string, args: Args, d: VoiceDeps, now = Dat
   try {
     if (d.ready) await Promise.all(wantsOf(name, args ?? {}, d).map(w => d.ready!(w)));
     const result = await k.run(args ?? {}, safe);
-    return JSON.stringify(result).length > (name === 'run_routine' ? MAX_ROUTINE : MAX_RESULT) ? { error: 'Too much to read out. Ask about one stock.' } : { nowET: et(now), result };
+    return JSON.stringify(result).length > (LONG.includes(name) ? MAX_ROUTINE : MAX_RESULT) ? { error: 'Too much to read out. Ask about one stock.' } : { nowET: et(now), result };
   } catch (e) { return { nowET: et(now), error: String((e as Error)?.message ?? e).slice(0, 160) }; }
 }

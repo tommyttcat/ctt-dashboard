@@ -96,7 +96,7 @@ export async function middleware(request: NextRequest) {
 
   const session = await verifySession(request.cookies.get(SESSION_COOKIE)?.value);
   if (!session) {
-    return NextResponse.redirect(new URL('/login', request.url));
+    return NextResponse.redirect(new URL(pathname === '/baxtor' ? '/login?to=baxtor' : '/login', request.url));
   }
 
   const user = await getUserByEmail(session.email);

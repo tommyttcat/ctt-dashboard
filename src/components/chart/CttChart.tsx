@@ -387,7 +387,7 @@ export default function CttChart() {
   const deskHits = useDeskAlerts(ready && !fixture, 20);   // the Trading Desk's names: broke out, failed, new, news (owner, 29 Dec 2026)
   /* Favorites watchlist (owner, 30 Nov 2026): ⌥W or the star adds / removes the charted ticker; the flag beside it puts it
      on a coloured list (2 Dec). Loaded once the page knows whether it is in sample mode. */
-  const { favorites, flags, toggleFav, setFlag, sections: favSections, order: favOrder, looseAfter: favLoose, saveSections } = useFavorites(ready, fixture, setFlash);
+  const { favorites, flags, toggleFav, setFlag, sections: favSections, order: favOrder, looseAfter: favLoose, saveSections, reload: readFavs } = useFavorites(ready, fixture, setFlash);
   const favRef = useRef<string[]>([]);
   favRef.current = favorites;
   const [flagOpen, setFlagOpen] = useState(false);
@@ -748,10 +748,10 @@ export default function CttChart() {
     return poll(load, 300_000);
   }, [ready, fixture]);
 
+  const readAlerts = useCallback(() => { fetch('/api/admin/chart/alerts', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => { if (j) setAlerts(j); }).catch(() => {}); }, []);
   useEffect(() => {
-    if (!ready || fixture) return;
-    fetch('/api/admin/chart/alerts').then(r => (r.ok ? r.json() : null)).then(j => { if (j) setAlerts(j); }).catch(() => {});
-  }, [ready, fixture]);
+    if (ready && !fixture) readAlerts();
+  }, [ready, fixture, readAlerts]);
   /* ⇧X then a click: a paper STOP order at that price (api/admin/broker/hotkey intent 'stop'). Holding the name it
      protects the whole position; flat, it's an entry stop for the hotkey shares, buy above the last price, sell below. */
   const placeStop = useCallback((s: string, price: number, last: number | null) => {
@@ -1946,7 +1946,7 @@ export default function CttChart() {
         </span>
         <SquawkControls onNote={setFlash} />
         <VoiceDock symbol={activePane.sym} timeframe={activePane.tf} page={dash || 'chart'} flow={flow} hits={allHits} fixture={fixture} light={theme === 'light'}
-          onChart={(s, t) => { setDash(false); if (s) go(s); if (t) setTimeframe(t); }} onPage={p => setDash(p === 'chart' ? false : p)} onPlan={planSym} onFlow={on => { setDash(false); setFlow(on); }} />
+          onChart={(s, t) => { setDash(false); if (s) go(s); if (t) setTimeframe(t); }} onPage={p => setDash(p === 'chart' ? false : p)} onPlan={planSym} onFlow={on => { setDash(false); setFlow(on); }} onAlerts={readAlerts} onFavorites={readFavs} />
         <span className="flex items-center gap-0.5 ml-auto">
           <FootBtn on={flow} onClick={() => setFlow(f => !f)} label="Flow: hides your other indicators and shows the trend line, supply and demand zones, shifts and breaks. Your stops and alerts don’t change">Flow</FootBtn>
           {intraday(tf) && <FootBtn on={ext} onClick={() => setExt(e => !e)} label="Pre- and post-market bars">Ext hours</FootBtn>}

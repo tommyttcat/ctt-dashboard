@@ -1,5 +1,6 @@
 /* lib/voice/audio.ts — the browser's microphone and speaker for the voice assistant. Mic: 16-bit mono in 0.1 s pieces. Speaker: Google's 24 kHz pieces back to back. */
 import type { Mic, Piece, Speaker } from './session';
+import { DUCK } from './cutIn';
 
 const WORKLET = `registerProcessor('ctt-mic', class extends AudioWorkletProcessor {
   constructor() { super(); this.b = new Int16Array(Math.round(sampleRate / 10)); this.n = 0; }
@@ -81,18 +82,25 @@ export function browserMic(): Mic {
 export async function openEar(on: (p: Piece) => void, alive: () => boolean, far?: MediaStream) { return capture(on, alive, far); }
 
 export function browserSpeaker(): Speaker {
-  let ctx: AudioContext | null = null, at = 0, idle = () => undefined as void;
+  let ctx: AudioContext | null = null, out: GainNode | null = null, at = 0, idle = () => undefined as void, played: { t: number; level: number }[] = [];
   const on = new Set<AudioBufferSourceNode>();
+  /* iPhone and iPad play nothing until the sound is opened inside a tap, and shut it again after a call or a trip to another app. */
+  const wake = () => { if (!ctx) { ctx = new AudioContext(); out = ctx.createGain(); out.connect(ctx.destination); } if (ctx.state !== 'running') void ctx.resume().catch(() => undefined); };
+  wake(); window.addEventListener('pointerdown', wake, true);
   return {
     busy: () => on.size > 0, onIdle: f => { idle = f; },
-    stop: () => { for (const n of on) { n.onended = null; n.stop(); } on.clear(); at = 0; },
+    stop: () => { for (const n of on) { n.onended = null; n.stop(); } on.clear(); at = 0; played = []; },
+    /* The loudest in the last 0.7 s: the sound takes that long, at most, to come back through the iPad. */
+    level: () => { if (!ctx) return 0; const now = ctx.currentTime; played = played.filter(x => x.t > now - 0.7); return played.reduce((m, x) => (x.t <= now ? Math.max(m, x.level) : m), 0); },
+    duck: low => { if (ctx && out) out.gain.setTargetAtTime(low ? DUCK : 1, ctx.currentTime, low ? 0.02 : 0.08); },
     play: b64 => {
       const f = pcmToFloat(b64);
       if (!f.length) return;
-      ctx ??= new AudioContext(); void ctx.resume();
+      wake(); if (!ctx) return;
       const b = ctx.createBuffer(1, f.length, 24000), n = ctx.createBufferSource();
-      b.copyToChannel(f, 0); n.buffer = b; n.connect(ctx.destination);
+      b.copyToChannel(f, 0); n.buffer = b; n.connect(out!);
       if (at < ctx.currentTime + 0.01) at = ctx.currentTime + 0.25;   // a quarter second in hand, so the first words don't stutter when pieces arrive unevenly
+      for (let i = 0; i < f.length; i += 2400) { let e = 0; const end = Math.min(f.length, i + 2400); for (let k = i; k < end; k++) e += f[k] * f[k]; played.push({ t: at + i / 24000, level: Math.sqrt(e / (end - i)) }); }
       n.start(at); at += b.duration; on.add(n);
       n.onended = () => { on.delete(n); if (!on.size) idle(); };
     },

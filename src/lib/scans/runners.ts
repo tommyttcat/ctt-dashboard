@@ -7,6 +7,7 @@
  * pass; api/admin/chart/runners adds the usual volume and drops funds. */
 import { kv } from '@vercel/kv';
 import type { LiveRow } from '@/lib/liveQuotes';
+import { gapsOf, type Gap } from '@/lib/gappers';
 import { sessionShare } from '@/lib/scans/checklist';
 
 export const RUNNERS_KEY = 'runners_v1';
@@ -14,8 +15,8 @@ export const RUNNER_RULES = { minPrice: 1, maxPrice: 20, minPct: 25, minVol: 1e6
 const KEEP = 60;
 
 export interface Runner { t: string; price: number; pct: number; vol: number }
-/** `act` = the day's volume leaders for the Trading Desk (activeOf), kept in the same record so the tick makes no extra write. */
-export interface RunnersStored { at: number; rows: Runner[]; act?: Runner[] }
+/** `act` = the day's volume leaders for the Trading Desk (activeOf) and `gap` its gappers (lib/gappers), kept in the same record so the tick makes no extra write. */
+export interface RunnersStored { at: number; rows: Runner[]; act?: Runner[]; gap?: Gap[] }
 export interface RunnerInfo { avg: number | null; fund: boolean }
 
 /** The price, move and share-count rules, biggest move first. Rights, units and warrants (a fifth letter R / U / W) are left out. */
@@ -58,4 +59,4 @@ export function finishRunners(s: RunnersStored, info: Record<string, RunnerInfo 
 }
 
 /** Kept 5 days, so a weekend or holiday still shows the last session's list. */
-export const writeRunners = (live: LiveRow[], at: number) => kv.set(RUNNERS_KEY, { at, rows: runnerCandidates(live), act: activeOf(live) } satisfies RunnersStored, { ex: 5 * 86_400 });
+export const writeRunners = (live: LiveRow[], at: number) => kv.set(RUNNERS_KEY, { at, rows: runnerCandidates(live), act: activeOf(live), gap: gapsOf(live) } satisfies RunnersStored, { ex: 5 * 86_400 });

@@ -1,5 +1,6 @@
-/* /baxtor — the page inside the Baxtor Mac app (2 Jan 2027). Admin-only (middleware). */
-import type { Metadata } from 'next';
+/* /baxtor — Baxtor on his own: the page inside the Mac app, and since 2 Jan 2027 a web app to install on the desktop, iPad and phone. Admin-only (middleware). */
+import type { Metadata, Viewport } from 'next';
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Baxtor', icons: { icon: '/baxtor.svg', apple: '/baxtor-touch.png' } };
+export const metadata: Metadata = { title: 'Baxtor', manifest: '/manifest-baxtor.json', icons: { icon: '/baxtor.svg', apple: '/baxtor-touch.png' }, appleWebApp: { capable: true, title: 'Baxtor', statusBarStyle: 'black' } };
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#070b14' };
 export { default } from '@/components/chart/BaxtorApp';

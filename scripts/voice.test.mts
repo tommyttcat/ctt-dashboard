@@ -5,7 +5,7 @@ import { MAX_ROUTINE, ROUTINE_LOOKUPS, SKILLS, allowed, findLists, declarations,
 import { voiceSetup } from '../src/lib/voice/setup.ts';
 import { VoiceSession, WAIT, speechGate, type Socket, type VoiceState } from '../src/lib/voice/session.ts';
 import { BUILT_IN, KEEP, isPrivate, voiceMemory } from '../src/lib/voice/memory.ts';
-import { alertWords, dueSoon } from '../src/lib/voice/aloud.ts';
+import { alertWords, dueSoon, nearestVoice } from '../src/lib/voice/aloud.ts';
 import { inTime, pcmToFloat, pickMic, realMics, toB64 } from '../src/lib/voice/audio.ts';
 import { getPack, packState, saidName, wakeListener, type RecClass } from '../src/lib/voice/wake.ts';
 import { MAX_PANELS, axis, lineOf, put, type Board } from '../src/lib/voice/board.ts';
@@ -23,6 +23,13 @@ import { leanOf, readChart, type ChartRead, type Lean } from '../src/lib/voice/c
 import type { PlanResult } from '../src/lib/planResult.ts';
 import { VOICES, pickOf } from '../src/lib/voice/voices.ts';
 import { appEmail, appToken, fingerprint, goodPrint } from '../src/lib/appSignIn.ts';
+import { cutIn } from '../src/lib/voice/cutIn.ts';
+import { isMajor, recallSquawk, squawkStore, writeDown } from '../src/lib/voice/squawkLog.ts';
+import { HERALD, flip, hear, nextWords, quietHerald, type FlipState, type HeraldState, type Said } from '../src/lib/voice/herald.ts';
+import { findCalls, namesToCheck } from '../src/lib/voice/findCalls.ts';
+import { callList, callRec, readCall, scoreWords } from '../src/lib/voice/calls.ts';
+import { fundamentals } from '../src/lib/fundamentals.ts';
+import { tally, type PlatRec } from '../src/lib/platLog.ts';
 import { done, eq, near, ok } from './testkit.mts';
 
 // ---- what may be read ----
@@ -30,11 +37,11 @@ for (const p of ['/api/live-quotes?s=NVDA,BRK.B', '/api/admin/chart/context?s=NV
 for (const p of ['/api/admin/broker', '/api/admin/broker?id=1', '/api/admin/broker/hotkey', '/api/admin/trades', '/api/admin/chart/layouts', '/api/admin/chart/plat-log', '/api/settings', '/api/catalysts/run', '/api/catalysts?x=1', '/api/admin/chart/bars?s=NVDA&tf=5m&before=1', '/api/admin/chart/bars?s=NVDA&tf=2m',
   '/api/admin/chart/context?s=NVDA&x=1', '/api/admin/chart/context?s=../broker', 'https://evil.example/api/catalysts', '//evil.example/api/catalysts', '/api/live-quotes?s=A/../../admin/broker']) ok(`may not read ${p}`, !allowed(p));
 for (const f of ['../../components/chart/BaxtorRemote', '../../components/chart/BaxtorBoard', '../../components/chart/BaxtorPanels', '../../components/chart/BaxtorApp']) ok(`${f.split('/').pop()} never touches the broker`, !/broker|hotkey'|placeStop|TradePanel/i.test(readFileSync(new URL(`../src/lib/voice/${f}.tsx`, import.meta.url), 'utf8')));
-for (const f of ['tasks', 'diagram', 'pictures', 'tapeLink', 'native', 'board', 'eye', 'skills', 'setup', 'session', 'audio', 'aloud', 'wake', 'memory']) ok(`${f} never touches the broker`, !/from '[^']*(broker|trade-?log|tradestation|webull)/i.test(readFileSync(new URL(`../src/lib/voice/${f}.ts`, import.meta.url), 'utf8')));
+for (const f of ['tasks', 'diagram', 'pictures', 'tapeLink', 'herald', 'calls', 'squawkLog', 'cutIn', 'native', 'board', 'eye', 'skills', 'setup', 'session', 'audio', 'aloud', 'wake', 'memory']) ok(`${f} never touches the broker`, !/from '[^']*(broker|trade-?log|tradestation|webull)/i.test(readFileSync(new URL(`../src/lib/voice/${f}.ts`, import.meta.url), 'utf8')));
 const dock = readFileSync(new URL('../src/components/chart/VoiceDock.tsx', import.meta.url), 'utf8');
 ok('the dock never touches the broker', !/broker|hotkey'|smart-stop|postHot|placeStop/i.test(dock));
 ok('no skill trades', !SKILLS.some(s => /buy|sell|order(?!s$)|stop|position|account|flatten/i.test(s.name)));
-eq('only these skills change the screen', SKILLS.filter(s => s.acts).map(s => s.name).join(), 'plan_trade,read_chart,show_chart,open_page,show_board,draw_diagram,show_pictures,show_note,show_tasks,add_tasks,move_task,remove_task,clear_board,set_flow,delete_email,confirm_delete_email,undo_delete_email');
+eq('only these skills change the screen', SKILLS.filter(s => s.acts).map(s => s.name).join(), 'add_favorite,remove_favorite,plan_trade,read_chart,set_alert,remove_alert,speak_up,show_chart,open_page,show_board,draw_diagram,show_pictures,show_note,show_tasks,add_tasks,move_task,remove_task,clear_board,set_flow,delete_email,confirm_delete_email,undo_delete_email');
 ok('every skill is offered once', new Set(declarations().map(d => d.name)).size === SKILLS.length);
 const setup = voiceSetup();
 ok('hold to talk', setup.realtimeInputConfig.automaticActivityDetection.disabled);
@@ -57,13 +64,26 @@ const BARS = [[at(4, 15, 55), 0, 0, 0, 90, 1], [at(5, 8), 0, 0, 0, 95, 1], [at(5
 const googled: object[] = [], PICS = [{ src: 'https://upload.wikimedia.org/a.jpg', title: 'A cat', credit: 'Pat, CC BY', page: 'https://commons.wikimedia.org/wiki/A' }];
 let shownPics = PICS; const tasks = taskStore(() => shelf, () => clock), readied: string[] = [];
 let turnNo = 1, lastHeard = ''; const newsAsked: object[] = [], ID1 = 'abcdef123456', ID2 = 'abcdef654321';
-const deps: VoiceDeps = { turn: () => turnNo, heard: () => lastHeard, headlines: async a => { newsAsked.push(a); return { items: [{ title: 'Rates held', source: 'Reuters', at: Date.parse('2027-01-04T15:00:00Z'), ...secret }] }; }, tasks, pictures: async () => shownPics, google: async a => { googled.push(a); return { ok: 1 }; }, board: () => drawn, setBoard: b => { drawn = b; }, memory, lists: () => LISTS, tiles: () => JSON.stringify({ tiles: [{ label: 'TONE', value: 'BULLISH', sub: null }, { label: 'BIG MOVERS', value: '', sub: '3.39x', split: [545, 107] }], adv: 3000, dec: 1500, nh: 200, nl: 20, ...secret }),
+const EARN = [{ date: '2027-02-24', epsActual: null, epsEstimated: 2.87, revenueEstimated: 130e9 }, { date: '2026-11-17', epsActual: 2.68, epsEstimated: 2.49, revenueActual: 116e9, revenueEstimated: 109e9 }, { date: '2026-08-26', epsActual: 2.2, epsEstimated: 2.3, revenueActual: 96e9 }, { date: '2025-11-19', epsActual: 1.34, epsEstimated: 1.26, revenueActual: 58e9 }];
+const LINES = [{ at: Date.now() - 7200_000, text: 'Tesla shares halted news pending' }, { at: Date.now() - 60_000, text: 'good morning everybody welcome back' }];
+let alertList = [{ id: 'a1', s: 'NVDA', price: 120, dir: 'below', email: 'pat@example.com' }, { id: 'a2', s: 'AMD', price: 200, dir: 'above' }, { id: 'a3', s: 'AMD', price: 210, dir: 'above' }]; const spoke: boolean[] = [], logged: PlatRec[] = [];
+let favList = ['NVDA', 'AMD']; const DOTS = { averages: [{ symbol: 'QQQ', day: [{ label: '10', value: 1, above: false }], week: [{ label: '200', value: 1, above: true }], ...secret }], market: { chop: 40.2, chopZone: 'MIXED', chopTrend: 'down', trendMax: 23, chopMin: 45, ...secret } };
+const deps: VoiceDeps = { favorites: async a => { if (a.what === 'add') favList.push(a.s); if (a.what === 'remove') favList = favList.filter(t => t !== a.s); return favList; }, dots: () => DOTS, alerts: async a => { if (a.what === 'add') alertList.push({ id: 'n', s: a.s, price: a.price, dir: a.price >= a.now ? 'above' : 'below' }); if (a.what === 'remove') alertList = alertList.filter(x => !a.ids.includes(x.id)); return { alerts: alertList }; }, speakUp: on => { spoke.push(on); }, told: () => [{ text: 'N V D A is up to 140', at: 1 }], squawk: () => LINES, calls: { add: async r => { logged.push(r); }, score: async () => ({ day: tally([], 'day'), swing: tally([], 'swing'), recent: [], left: 0 }) },
+  turn: () => turnNo, heard: () => lastHeard, headlines: async a => { newsAsked.push(a); return { items: [{ title: 'Rates held', source: 'Reuters', at: Date.parse('2027-01-04T15:00:00Z'), ...secret }] }; }, tasks, pictures: async () => shownPics, google: async a => { googled.push(a); return { ok: 1 }; }, board: () => drawn, setBoard: b => { drawn = b; }, memory, lists: () => LISTS, tiles: () => JSON.stringify({ tiles: [{ label: 'TONE', value: 'BULLISH', sub: null }, { label: 'BIG MOVERS', value: '', sub: '3.39x', split: [545, 107] }], adv: 3000, dec: 1500, nh: 200, nl: 20, ...secret }),
   get: async p => { asked.push(p);
+    if (p.includes('geocoding')) return { results: [{ name: 'Portland', admin1: 'Oregon', country: 'United States', latitude: 45.5, longitude: -122.6 }, { name: 'Portland', admin1: 'Maine', country: 'United States', latitude: 43.6, longitude: -70.2 }] };
+    if (p.includes('open-meteo')) return { current: { time: '2027-01-02T15:00', temperature_2m: 31.4, weather_code: 0 }, hourly: { time: ['2027-01-02T14:00', '2027-01-02T16:00'], temperature_2m: [33, 29], weather_code: [0, 61] }, daily: { time: ['2027-01-02', '2027-01-03'], weather_code: [3, 75], temperature_2m_max: [33, 30] } };
     if (p.includes('/bars')) return { bars: p.includes('NOPE') ? [] : BARS, ...secret };
     if (p.includes('sectors')) return structuredClone(SECT);
     if (p.includes('live-quotes')) return { session: 'Open', ...secret, quotes: { NVDA: { price: 134.851, pct: 1.234, vol: 139787428, ...secret } } };
     if (p.includes('/control')) return { in: 6e6, out: 4e6, date: '20270104', ...secret };
     if (p.includes('/context')) return { rs: 8, hits: [{ label: 'Swing', tier: 'green', ...secret }], catalyst: { text: 'Chip news' }, ...secret };
+    if (p === '/api/news/pool') return { stats: { NVDA: {} }, items: [{ ticker: 'NVDA', scan: 'SIP', stars: 2, catalyst: 'Deal', headline: 'Nvidia signs a chip supply deal with Oracle', newsAge: '2h', newsPublisher: 'Reuters', ...secret }, { ticker: 'ZZZ', scan: 'SIP', stars: 2, catalyst: 'Legal', headline: 'ZZZ shareholder class action deadline reminder law firm', newsAge: '2h' }] };
+    if (p === '/api/news') return { results: [{ id: '1', ticker: 'XOM', title: 'Exxon raises its dividend after record output', url: 'https://x.test/1', publishedUtc: new Date(Date.now() - 3600_000).toISOString(), publisher: 'AP', ...secret }] };
+    if (p === '/api/news/yahoo') return { items: [] }; if (p === '/api/news/crypto') throw new Error('down');
+    if (p === '/api/news/street') return { items: [{ id: 'g', kind: 'grade', tag: 'upgrade', ticker: 'AMD', title: 'AMD upgraded to buy', detail: 'Hold to Buy', publishedUtc: new Date(Date.now() - 3600_000).toISOString(), ...secret }, { id: 'p', kind: 'pr', tag: 'general', ticker: 'FCX', title: 'Freeport opens a mine', detail: null, publishedUtc: new Date().toISOString() }] };
+    if (p.includes('/fundamentals')) return p.includes('SPY') ? { error: 'x' } : fundamentals('NVDA', EARN, { priceToEarningsRatioTTM: 40.04, grossProfitMarginTTM: 0.749 }, { targetConsensus: 234, targetHigh: 350, targetLow: 154 }, '2027-01-04');
+    if (p.includes('/float')) return { float: 1e9, shortShares: 5e7, daysToCover: 1.23, ...secret };
     if (p.includes('/news')) return { items: [{ title: 'T', publishedUtc: '2027-01-04T15:00:00.000Z', ...secret }] };
     if (p.includes('/name')) return { name: 'NVIDIA', mcap: 3.2364e12, ...secret };
     if (p.includes('sentiment')) return { live: { asOf: 1, rows: [{ t: 'NVDA', st: { bull: 6 }, ...secret }], ...secret } };
@@ -71,14 +91,14 @@ const deps: VoiceDeps = { turn: () => turnNo, heard: () => lastHeard, headlines:
     if (p.includes('topd')) return { rows: [{ t: 'PLTR', adr: 4.44, pe: 'loss', ...secret }] };
     return { runAt: '2027-01-04T15:00:00Z', ranked: [{ ticker: 'COPR', name: 'Idaho', chg: 166.3, summary: 'x', mktCap: 3e7, ...secret }], ...secret };
   },
-  desk: () => ({ asOf: 1, market: { stance: 'Risk on', line: 'l', facts: [] }, day: [idea], swing: [], pass: [], looked: 1, phase: 'open', preAt: null, events: [], recap: null, earningsChecked: true, catalyst: null, ...secret }) as never,
+  desk: () => ({ gappers: { at: 1, pre: false, up: [{ t: 'DELL', gap: 9.14, pct: 11, price: 130, vol: 9e6, rvol: 4, filled: false, why: 'Beat', url: null, ...secret }], down: [] }, asOf: 1, market: { stance: 'Risk on', line: 'l', facts: [] }, day: [idea], swing: [], pass: [], looked: 1, phase: 'open', preAt: null, events: [], recap: null, earningsChecked: true, catalyst: null, ...secret }) as never,
   events: () => ({ econ: [{ event: 'CPI', date: '2999-01-01 08:30:00', impact: 'High', ...secret }], earnings: [{ symbol: 'CRM', date: '2999-01-01', ...secret }] }),
   chart: () => ({ symbol: 'QQQ', timeframe: '5m', page: 'chart', flow: false }), word: () => 'Buyers',
   plan: async s => ({ s, name: 'N', price: 10, chg: 1, day: { call: 'Mixed', pros: [], cons: [], plan: { long: true, entry: 10, stop: 9, target: 12 }, ...secret }, dayWhy: '', swing: null, swingWhy: 'no base', ...secret }) as never,
   showChart: (s, t) => did.push(`chart ${s} ${t}`), openPage: p => did.push(`page ${p}`), openPlan: s => did.push(`plan ${s}`), setFlow: on => did.push(`flow ${on}`),
 };
 const LONG = Array.from({ length: 80 }, (_, i) => [at(1, 9) - (80 - i) * 86400_000, 100, 101 + (i % 9), 99 - (i % 7), 100 + (i % 5), 1e6]);
-const ARGS: Record<string, Record<string, unknown>> = { read_chart: { symbol: 'NVDA', timeframe: 'D' }, show_board: { kind: 'line', symbols: 'nvda, amd' }, draw_diagram: { title: 'T', links: 'A > B' }, show_pictures: { query: 'cats' }, show_note: { title: 'T', lines: 'a | b' }, add_tasks: { tasks: 'Call Pat' }, move_task: { about: 'pat', column: 'doing' }, remove_task: { about: 'pat' }, delete_email: { ids: 'abcdef123456' }, desk_ideas: { side: 'day' }, get_prices: { symbols: 'nvda, $amd' }, stock_info: { symbol: 'nvda' }, stock_news: { symbol: 'NVDA' }, plan_trade: { symbol: 'FCX' }, show_chart: { symbol: 'nvda', timeframe: '5m' }, open_page: { page: 'news' }, set_flow: { on: true },
+const ARGS: Record<string, Record<string, unknown>> = { weather: { place: 'Portland, ME' }, remove_favorite: { symbol: 'QQQ' }, read_chart: { symbol: 'NVDA', timeframe: 'D' }, show_board: { kind: 'line', symbols: 'nvda, amd' }, draw_diagram: { title: 'T', links: 'A > B' }, show_pictures: { query: 'cats' }, show_note: { title: 'T', lines: 'a | b' }, add_tasks: { tasks: 'Call Pat' }, move_task: { about: 'pat', column: 'doing' }, remove_task: { about: 'pat' }, set_alert: { price: '$140' , symbol: 'nvda' }, remove_alert: { symbol: 'NVDA', price: '140' }, speak_up: { on: false }, delete_email: { ids: 'abcdef123456' }, desk_ideas: { side: 'day' }, get_prices: { symbols: 'nvda, $amd' }, stock_info: { symbol: 'nvda' }, stock_news: { symbol: 'NVDA' }, plan_trade: { symbol: 'FCX' }, show_chart: { symbol: 'nvda', timeframe: '5m' }, open_page: { page: 'news' }, set_flow: { on: true },
   remember: { note: 'I like five minute charts' }, forget: { about: 'five minute' }, run_routine: { name: 'my morning briefing' }, save_routine: { name: 'Chip check', steps: 'Cover NVDA and SOXL', lookups: 'index_prices, place_order, large_orders' }, delete_routine: { name: 'chip check' } };
 for (const s of [...SKILLS].sort((a, b) => Number(a.name === 'delete_routine' || a.name === 'forget') - Number(b.name === 'delete_routine' || b.name === 'forget'))) {
   const r = await runSkill(s.name, ARGS[s.name] ?? {}, { ...deps, ...(s.name === 'read_chart' ? { get: async () => ({ bars: LONG }) } : {}), ...(/reminder|note$|notes$/.test(s.name) ? { mac: async () => [] } : {}) }), t = JSON.stringify(r);
@@ -254,6 +274,7 @@ const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 Object.assign(WAIT, { echo: 0, tap: 20, tail: 15, idle: 120, answer: 150, hold: 5000 });
 let picture: string | null = null;
 function rig(opts: { micFails?: boolean; noKey?: boolean; silent?: boolean; refuseResume?: boolean } = {}) {
+  let loudNow = 0; const ducks: boolean[] = [];
   const sent: Record<string, unknown>[] = [], states: VoiceState[] = [], socks: (Socket & { closed?: number })[] = [], played: string[] = [], skills: string[] = [];
   let heard: ((b: string) => void) | null = null, passes = 0, stops = 0, micOff = 0, idle = () => undefined as void;
   const say = (m: object, i = socks.length - 1) => (socks[i].onmessage as never as (e: object) => void)?.({ data: JSON.stringify(m) });
@@ -265,11 +286,11 @@ function rig(opts: { micFails?: boolean; noKey?: boolean; silent?: boolean; refu
       socks.push(s); setTimeout(() => (s.onopen as never as () => void)?.(), 5); return s;
     },
     mic: { start: async f => { if (opts.micFails) throw new Error('denied'); heard = f; }, stop: () => { micOff++; heard = null; }, rate: () => 16000 },
-    speaker: { play: b => { played.push(b); }, stop: () => { stops++; }, onIdle: f => { idle = f; }, busy: () => false },
+    speaker: { play: b => { played.push(b); }, stop: () => { stops++; }, onIdle: f => { idle = f; }, busy: () => loudNow > 0, level: () => loudNow, duck: low => { ducks.push(low); } },
     skill: async (n, a) => { skills.push(n); return runSkill(n, a, deps); }, on: s => states.push(s), eye: () => picture,
   });
   const kinds = () => sent.map(m => { const r = (m as { realtimeInput?: object }).realtimeInput; return r ? Object.keys(r)[0] : Object.keys(m)[0]; }).join();
-  return { v, sent, states, socks, played, skills, say, kinds, talk: (b: string) => heard?.(b), last: () => states[states.length - 1], get passes() { return passes; }, get stops() { return stops; }, get micOff() { return micOff; }, idle: () => idle() };
+  return { ducks, playing: (x: number) => { loudNow = x; }, v, sent, states, socks, played, skills, say, kinds, talk: (b: string) => heard?.(b), last: () => states[states.length - 1], get passes() { return passes; }, get stops() { return stops; }, get micOff() { return micOff; }, idle: () => idle() };
 }
 const audio = { modelTurn: { parts: [{ inlineData: { data: 'AAAA' } }] } };
 {
@@ -314,15 +335,15 @@ const many = (r: ReturnType<typeof rig>, p: { data: string; level: number }, n: 
 {
   const r = rig();
   many(r, LOUD, 50); await wait(20); eq('sound before the name goes nowhere', r.sent.length + r.passes, 0);
-  r.v.converse(['b1', 'b2']); many(r, LOUD, 5); await wait(40); many(r, SOFT, 9); ok('a short pause does not cut in', r.last().phase === 'listening');
-  many(r, SOFT, 1); await wait(20); eq('a second of quiet ends the turn', r.last().phase, 'thinking');
+  r.v.converse(['b1', 'b2']); many(r, LOUD, 5); await wait(40); many(r, SOFT, 7); ok('a short pause does not cut in', r.last().phase === 'listening');
+  many(r, SOFT, 1); await wait(20); eq('0.8 seconds of quiet ends the turn', r.last().phase, 'thinking');
   ok('the words said with the name are kept', JSON.stringify(r.sent).indexOf('b1') > 0); eq('one turn', r.kinds().split(',').filter(k => k === 'activityEnd').length, 1);
-  const n = r.sent.length; many(r, LOUD, 30); r.say({ serverContent: audio }); await wait(10); many(r, LOUD, 30); eq('nothing is sent while it thinks or speaks', r.sent.length, n);
+  const n = r.sent.length; many(r, SOFT, 30); r.say({ serverContent: audio }); await wait(10); many(r, LOUD, 2); many(r, SOFT, 30); eq('a quiet room or a knock sends nothing while it thinks', r.sent.length, n);
   r.say({ serverContent: { turnComplete: true } }); await wait(10); eq('then it waits for more', r.last().phase, 'open');
   many(r, SOFT, 40); eq('silence is not sent', r.sent.length, n);
   many(r, LOUD, 1); many(r, SOFT, 1); eq('a click is not speech', r.sent.length, n);
   many(r, LOUD, 4); ok('a follow-up needs no name', r.sent.length > n && r.last().phase === 'listening'); many(r, SOFT, 10); r.say({ serverContent: audio }); r.say({ serverContent: { turnComplete: true } }); await wait(20);
-  eq('open again', r.last().phase, 'open'); const m = r.sent.length; many(r, SOFT, 190); eq('still open after 19', r.last().phase, 'open'); many(r, SOFT, 10); eq('twenty quiet seconds close it', r.last().phase, 'ready');
+  eq('open again', r.last().phase, 'open'); const m = r.sent.length; many(r, SOFT, 290); eq('still open after 29', r.last().phase, 'open'); many(r, SOFT, 10); eq('thirty quiet seconds close it', r.last().phase, 'ready');
   many(r, LOUD, 50); eq('and nothing more is sent', r.sent.length, m);
   await wait(130); eq('then the line closes', r.last().phase, 'off'); r.v.end();
 }
@@ -384,4 +405,98 @@ ok('the name is never favoured (Chrome then repeats it)', !/\.phrases\s*=/.test(
 eq('only a phone: use it', pickMic([mic('default', 'Default - iPhone Microphone'), ph]), ph.deviceId);
 eq('no names yet', pickMic([mic('', '')]), null);
 const back = pcmToFloat(toB64(new Int16Array([0, 16384, -32768]).buffer)); near('sound survives the trip', back[1], 0.5); near('and the low end', back[2], -1);
+// ---- price alerts by voice ----
+{
+  const run = async (n: string, a: Record<string, unknown>, d = deps) => (await runSkill(n, a, d)) as { error?: string; result: Record<string, unknown> };
+  eq('the two skills above left the list as it was', alertList.map(x => x.id).join(), 'a1,a2,a3'); eq('muted by voice', spoke.join(), 'false');
+  const r = await run('set_alert', { symbol: 'NVDA', price: '$1,40.5' }); eq('the price is read', r.result.alertPrice, 140.5); eq('the way comes from the price now', r.result.direction, 'up'); near('how far away', r.result.movesPctToReach as number, 4.2);
+  eq('set once', (await run('set_alert', { symbol: 'NVDA', price: '140.5' })).result.note, 'That alert was already set'); eq('not twice', alertList.filter(x => x.price === 140.5).length, 1);
+  ok('the wrong way is asked about', /already above 120/.test((await run('set_alert', { symbol: 'NVDA', price: '120.5', direction: 'up' })).error?.replace('120.5', '120') ?? ''));
+  for (const price of ['', 'abc', '-5', '0']) ok(`no price: ${price}`, !!(await run('set_alert', { symbol: 'NVDA', price })).error);
+  ok('no live price: not set', /not set/.test((await run('set_alert', { symbol: 'ZZZZ', price: '5' })).error ?? '')); eq('and nothing was', alertList.some(x => x.s === 'ZZZZ'), false);
+  ok('two on one stock: asks', /Ask which/.test((await run('remove_alert', { symbol: 'AMD' })).error ?? '')); ok('a wrong price says what there is', /200 and 210/.test((await run('remove_alert', { symbol: 'AMD', price: '205' })).error ?? ''));
+  await run('remove_alert', { symbol: 'AMD', all: true }); eq('all gone when asked', alertList.some(x => x.s === 'AMD'), false);
+  const l = await run('my_alerts', {}); ok('the email on an alert stays here', !/pat@|email/.test(JSON.stringify(l))); ok('what was said aloud', /up to 140/.test(JSON.stringify(l)));
+}
+// ---- speaking first ----
+{
+  const t0 = 1e9, x = (id: string, kind: Said['kind'], at = t0, s = 'NVDA'): Said => ({ id, kind, s, text: id, at }), all = (...l: Said[]) => l.reduce(hear, quietHerald()), ids = (r: { say: Said[] }) => r.say.map(y => y.id).join();
+  eq('the same thing once', all(x('a', 'price'), x('a', 'price')).queue.length, 1);
+  const b = nextWords(all(x('p', 'price'), x('d', 'desk')), t0, true); eq('never over a conversation', ids(b), ''); eq('it waits', b.state.queue.length, 2);
+  eq('after it, the price alert still', ids(nextWords(b.state, t0 + 100_000, false)), 'p'); eq('but not one 3 minutes old', ids(nextWords(b.state, t0 + 181_000, false)), '');
+  const p = nextWords(all(x('p', 'price'), x('q', 'price'), x('d', 'desk')), t0, false); eq('price alerts first, all of them', ids(p), 'p,q'); ok('the rest comes after', p.again === 5000 && ids(nextWords(p.state, t0 + 5000, false)) === 'd');
+  const d = nextWords(all(x('d', 'desk'), x('e', 'desk', t0 + 1)), t0, false); eq('one at a time', ids(d), 'd'); eq('45 seconds apart', ids(nextWords(d.state, t0 + 20_000, false)), ''); eq('then the next', ids(nextWords(d.state, t0 + HERALD.gap, false)), 'e');
+  const n = nextWords(all(x('n', 'news')), t0, false).state; eq('one stock, one story in 10 minutes', ids(nextWords(hear(n, x('m', 'news', t0 + 60_000)), t0 + 60_000, false)), ''); eq('another stock is fine', ids(nextWords(hear(n, x('m', 'news', t0 + 60_000, 'AMD')), t0 + 60_000, false)), 'm');
+  let h: HeraldState = quietHerald(), said = 0; for (let i = 0; i < 29; i++) { const r = nextWords(hear(h, x(`k${i}`, 'desk', t0 + i * 60_000, `S${i}`)), t0 + i * 60_000, false); h = r.state; said += r.say.length; } eq('at most 8 in half an hour', said, 8);
+  eq('a price alert passes that limit', ids(nextWords(hear(h, x('z', 'price', t0 + 29 * 60_000)), t0 + 29 * 60_000, false)), 'z');
+  const c = (side: string, at: number, o = {}) => ({ verdict: { side }, today: true, stale: false, list: [{ at }], ...o }) as never; let f: FlipState = { side: null, next: null };
+  const step = (v: never) => { const r = flip(f, v); f = r.state; return r.to; };
+  eq('the first side is not news', step(c('buyers', 1)), null); eq('one read is not enough', step(c('sellers', 2)), null); eq('the same read again is not a second', step(c('sellers', 2)), null); eq('two are', step(c('sellers', 3)), 'sellers');
+  eq('even changes nothing', [step(c('even', 4)), step(c('sellers', 5))].join(), ','); step(c('buyers', 6)); step(c('sellers', 7)); eq('a flicker back is not a flip', step(c('buyers', 8)), null); eq('old data says nothing', step(c('buyers', 9, { stale: true })), null);
+  const v = (name: string, lang: string, localService = true) => ({ name, lang, localService }); eq('a British voice', nearestVoice([v('Samantha', 'en-US'), v('Kate', 'en-GB'), v('Daniel', 'en_GB'), v('Google UK', 'en-GB', false)], 'en-GB')?.name, 'Daniel'); eq('never an online one', nearestVoice([v('Google UK', 'en-GB', false)], 'en-GB'), null);
+}
+// ---- his calls, kept and scored ----
+{
+  const day = { call: 'Mixed', plan: { long: true, entry: 10, stop: 9, target: 12 }, r: { target: 40, stop: 50 } }, sw = { call: 'Worth a look', until: '2027-01-15', plan: { entry: 10, stop: 9, target: 13, odds: { target: 30, stop: 40 } } }, p = { s: 'NVDA', live: true, log: { on: '2027-01-04', bar: 10, end: 78 }, day, swing: sw } as unknown as PlanResult;
+  const r = callRec(p, { lean: 'pass' }, { lean: 'long' }, 5)!; eq('what he said is kept, not what the plan said', `${r.day!.c}|${r.swing!.c}`, 'Pass|Worth a look'); eq('no price to score, no record', callRec({ ...p, log: undefined } as PlanResult, { lean: 'pass' }, { lean: 'pass' }, 5), null);
+  eq('market shut: the swing only', Object.keys(callRec({ ...p, live: false } as PlanResult, { lean: 'pass' }, { lean: 'long' }, 5)!).includes('day'), false);
+  const days = ['2027-01-04', '2027-01-05'], back = readCall(JSON.parse(JSON.stringify({ ...r, account: 'x' })), 9, days)!; eq('the server keeps the same', JSON.stringify({ ...back, at: 5 }), JSON.stringify(r)); eq('with its own clock', back.at, 9);
+  for (const [why, bad] of Object.entries({ 'another day': { ...r, day: { ...r.day, on: '2026-12-01' } }, 'a stop on the wrong side': { ...r, day: { ...r.day, st: 11 } }, 'a ticker': { ...r, s: '<b>' }, 'nothing': { s: 'NVDA', live: true, bar: 1, end: 78 }, 'a long wait': { ...r, swing: { ...r.swing, until: '2028-01-01' } } })) eq(`refused: ${why}`, readCall(bad, 9, days), null);
+  const many = (c: 'Pass' | 'Worth a look', n: number, pc: number) => Array.from({ length: n }, () => ({ ...r, swing: undefined, day: { ...r.day!, c, x: pc > 0 ? 'target' : 'stop', p: pc } }) as PlatRec), words = (l: PlatRec[]) => scoreWords({ day: tally(l, 'day'), swing: tally([], 'swing'), recent: l.slice(0, 2), left: 0 });
+  ok('too few is said, not summed up', /Too few to judge: 5 finished/.test(words(many('Worth a look', 5, 9)).dayTrades.verdict)); ok('enough', /beat the passes by 3%/.test(words([...many('Worth a look', 30, 2), ...many('Pass', 30, -1)]).dayTrades.verdict)); ok('worse is said too', /no better/.test(words([...many('Worth a look', 30, -2), ...many('Pass', 30, 1)]).dayTrades.verdict));
+  logged.length = 0; await runSkill('trade_take', { symbol: 'NVDA' }, { ...deps, plan: async () => ({ ...p, name: 'N', price: 10, chg: 1, day: { ...day, pros: [], cons: [] }, swing: { ...sw, pros: [], cons: [] } }) as never }); eq('each take is logged', logged.length, 1);
+  ok('a failed save does not stop the answer', !(await runSkill('trade_take', { symbol: 'NVDA' }, { ...deps, calls: { ...deps.calls, add: async () => { throw new Error('x'); } }, plan: async () => ({ ...p, name: 'N', price: 10, chg: 1, day: { ...day, pros: [], cons: [] }, swing: null, swingWhy: '' }) as never })).error);
+}
+{ // the Recommendations list
+  const l = (c: 'Pass' | 'Worth a look', o = {}) => ({ c, long: true, e: 10, st: 9, tg: 12, on: '2027-01-04', until: '2027-01-04', pT: 1, pS: 1, ...o }), rec = (s: string, at: number, o: object) => ({ s, at, live: true, bar: 1, end: 78, ...o }) as PlatRec;
+  eq('long and short only, newest first', callList([rec('OLD', 1, { day: l('Worth a look') }), rec('NEW', 2, { day: l('Pass'), swing: l('Worth a look', { no: 'x' }) }), rec('NO', 3, { day: l('Pass') })]).map(c => c.s + c.kind).join(), 'NEWswing,OLDday');
+  const g = (t: string, gap: number, why: string | null) => ({ t, gap, why }), n = namesToCheck({ day: [{ t: 'AMD' }], swing: [{ t: 'MU' }, { t: 'AMD' }], gappers: { up: [g('X', 50, null), g('Y', 9, 'news')], down: [g('Z', -12, 'news')] } } as never, ['NVDA', 'A', 'B', 'C', 'D', 'E', 'F']);
+  eq('who is checked', n.join(), 'AMD,MU,Z,Y,NVDA,A,B,C'); eq('nothing to check', namesToCheck(null).length, 0);
+  const f = await findCalls(['BAD', 'OK'], { plan: async s => (s === 'BAD' ? 'no plan' : ({ s, live: false, log: { on: '2027-01-04', bar: 0, end: 78 }, day: null, dayWhy: '', swing: null, swingWhy: '' }) as never), bars: async () => null, add: async () => undefined }); eq('a failed name is said, the rest go on', `${f.failed} ${f.checked}`, 'BAD 2');
+}
+{ // the weather
+  const w = (await runSkill('weather', { place: 'Portland, ME' }, deps)).result as { place: string; nextHours: { time: string }[]; days: { sky: string }[] }; eq('the state counts', w.place, 'Portland, Maine, United States'); eq('only hours still to come', w.nextHours.map(h => h.time).join(), '16:00'); eq('each day', w.days.map(d => d.sky).join(), 'overcast,heavy snow');
+  ok('no such place', /No place/.test(String((await runSkill('weather', { place: 'Portland, ZZ' }, deps)).error))); ok('nowhere else off the site', !allowed('https://example.com/?a=1') && !allowed('https://api.open-meteo.com.evil.com/v1/forecast?latitude=1&longitude=1&a=b'));
+}
+eq('the quiet messages', ['{"do":"alerts","x":1}', '{"do":"aloud","on":true}', '{"do":"busy"}'].map(m => JSON.stringify(readTapeAsk(m))).join(), '{"do":"alerts"},{"do":"aloud","on":true},{"do":"busy","on":false}'); eq('what was said aloud', JSON.stringify(readTapeSays('{"t":"told","text":"hi","x":1}')), '{"t":"told","text":"hi"}');
+// ---- the analyst ----
+{
+  const run = async (n: string, a: object = {}) => (await runSkill(n, a as never, deps)) as { result?: Record<string, never>; error?: string }, txt = async (n: string, a: object = {}) => JSON.stringify(await run(n, a));
+  const t = await txt('news_tab'); ok('the News tab: scan and wire stories', /chip supply deal/.test(t) && /Exxon raises/.test(t)); ok('no law-firm notices', !/class action/.test(t)); ok('upgrades', /AMD upgraded/.test(t)); ok('a feed that failed is named', /"missing":\["crypto"\]/.test(t)); ok('favourites are marked', /"yours":true/.test(t)); ok('nothing private', !/4321|98765|ACCT-777/.test(t));
+  const x = await txt('news_tab', { part: 'feed', about: 'Exxon' }); ok('by word', /Exxon raises/.test(x) && !/chip supply/.test(x)); ok('one part only', !/"analysts"|"social"/.test(x));
+  const n = (await run('company_numbers', { symbol: 'NVDA' })).result as unknown as { quartersNewestFirst: { revenueGrowthPct: number | null; beatEps: boolean }[]; nextEarnings: { date: string }; grossMarginPct: number }; eq('sales growth on the year', n.quartersNewestFirst[0].revenueGrowthPct, 100); eq('no year before, no growth', n.quartersNewestFirst[1].revenueGrowthPct, null); eq('a miss is a miss', n.quartersNewestFirst[1].beatEps, false); eq('next report', n.nextEarnings.date, '2027-02-24'); eq('margin', n.grossMarginPct, 74.9); ok('a fund says so', /Funds and ETFs/.test(await txt('company_numbers', { symbol: 'SPY' })));
+  const i = await txt('stock_info', { symbol: 'NVDA' }); ok('the panel: CTT Read, float, short', /"cttRead":\{"grade"/.test(i) && /"shortPctOfFloat":5/.test(i)); const h = await txt('market_health'); ok('index averages and chop', /"index":"QQQ","day":\{"10":"below"\},"week":\{"200":"above"\}/.test(h) && /"word":"MIXED"/.test(h)); ok('still nothing private', !/4321|98765|ACCT-777/.test(i + h));
+  ok('gappers', /"ticker":"DELL","gapPct":9.1/.test(await txt('gappers')));
+  const s = await txt('analyze_stock', { symbol: 'NVDA' }); for (const k of ['trade_take', 'stock_info', 'company_numbers', 'stock_news', 'index_prices', 'squawk', 'onYourFavorites']) ok(`work-up has ${k}`, s.includes(`"${k}"`)); ok('fits', s.length < MAX_ROUTINE && !/Too much/.test(s)); const m = await txt('analyze_market'); for (const k of ['market_health', 'sectors', 'top_catalysts', 'news_tab', 'squawkMajor']) ok(`market has ${k}`, m.includes(`"${k}"`)); ok('market fits and is clean', !/Too much|4321|98765|ACCT-777/.test(m + s));
+  ok('added', /"added":"NVDA"/.test(await txt('add_favorite', { symbol: 'NVDA' })) === false); await run('remove_favorite', { symbol: 'NVDA' }); eq('taken off', favList.join(), 'AMD'); ok('put on', /"added":"NVDA"/.test(await txt('add_favorite', { symbol: 'NVDA' }))); eq('others kept', favList.join(), 'AMD,NVDA'); ok('not there', /not on Favorites/.test(await txt('remove_favorite', { symbol: 'TSLA' }))); eq('the link', JSON.stringify(readTapeAsk('{"do":"favorites","x":1}')), '{"do":"favorites"}');
+  for (const p of ['/api/news', '/api/news/pool', '/api/admin/chart/float?s=NVDA', '/api/admin/chart/fundamentals?s=NVDA']) ok(`may read ${p}`, allowed(p)); ok('not the favourites route itself', !allowed('/api/admin/chart/favorites')); ok('a dash of news is not any news', !allowed('/api/news/run'));
+}
+// ---- cutting in ----
+{
+  const r = rig(), ends = () => r.kinds().split(',').filter(k => k === 'activityEnd').length; r.v.converse(['a']); many(r, LOUD, 3); await wait(40); many(r, SOFT, 8); await wait(10); eq('thinking', r.last().phase, 'thinking');
+  many(r, LOUD, 3); await wait(10); eq('more said while it thinks is heard', r.last().phase, 'listening'); r.say({ serverContent: audio }); await wait(10); eq('the old answer is dropped', r.played.length, 0);
+  r.say({ serverContent: { interrupted: true } }); r.say({ serverContent: { turnComplete: true } }); await wait(10); eq('still listening', r.last().phase, 'listening'); many(r, SOFT, 8); await wait(10); eq('a second question', ends(), 2);
+  r.say({ serverContent: { ...audio, outputTranscription: { text: 'Well' } } }); await wait(10); r.playing(0.2); const n = r.sent.length, E = { data: 'E', level: 0.04 }; many(r, E, 60); eq('its own voice sends nothing', r.sent.length, n); eq('and it does not waver', r.ducks.filter(Boolean).length, 0);
+  const stops = r.stops; many(r, { data: 'ME', level: 0.3 }, 3); await wait(10); ok('a voice over it stops it', r.stops > stops); eq('and is heard', r.last().phase, 'listening'); ok('from its first word', JSON.stringify(r.sent.slice(n)).split('"ME"').length === 4); r.v.end();
+}
+{ const r = rig(); r.v.converse(['a']); many(r, LOUD, 3); await wait(40); many(r, SOFT, 8); r.say({ serverContent: audio }); r.say({ serverContent: { turnComplete: true } }); r.playing(0.2); await wait(10); many(r, { data: 'E', level: 0.04 }, 20); many(r, { data: 'ME', level: 0.3 }, 3); await wait(5); r.playing(0); many(r, SOFT, 8); await wait(5); r.say({ serverContent: audio }); await wait(10); eq('cut in on the last words: the next answer still plays', r.played.length, 2); r.v.end(); }
+{ const r = rig(); r.v.press(); many(r, SOFT, 2); r.talk('a'); await wait(60); many(r, SOFT, 1); r.v.release(); await wait(25); many(r, SOFT, 1); r.say({ serverContent: audio }); r.say({ serverContent: { turnComplete: true } }); await wait(20); eq('after Space, an open mic carries on without it', r.last().phase, 'open'); r.v.end(); }
+{ /* close in loudness: his voice drops, and what is left decides */
+  const c = cutIn(), run = (f: (i: number) => [number, number], n: number) => { const out: string[] = []; for (let i = 0; i < n; i++) { const x = c.push(...f(i), 0.012); if (x) out.push(x); } return out.join(); };
+  run(() => [0.05, 0.2], 30); let low = false; const person: string[] = []; for (let i = 0; i < 12 && !person.includes('cut'); i++) { const x = c.push((low ? 0.006 : 0.05) + 0.07, 0.2, 0.012); if (x) person.push(x); if (x === 'duck') low = true; } eq('a person is still there', person.join(), 'duck,cut');
+  c.reset(); low = false; const echo: string[] = []; for (let i = 0; i < 12; i++) { const x = c.push(low ? 0.012 * 0.9 : 0.1, 0.2, 0.012); if (x) echo.push(x); if (x) low = x === 'duck'; if (x === 'back') break; } eq('a louder echo is not', echo.join(), 'duck,back');
+}
+// ---- the squawk, written down ----
+{
+  const box = new Map<string, string>(), st = squawkStore(() => ({ getItem: k => box.get(k) ?? null, setItem: (k, v) => { box.set(k, v); } }), () => 10 * 86400_000), D = 10 * 86400_000; const got: string[] = []; st.subscribe(l => got.push(l.text));
+  st.add({ at: D - 4 * 86400_000, text: 'too old now' }); st.add({ at: D - 5000, text: '  Fed  holds rates ' }); st.add({ at: D - 5000, text: 'the same again' }); st.add({ at: D - 9000, text: 'um' }); st.add({ at: D - 9000, text: 'an earlier line' }); eq('in order, once, no single words, three days', st.all().map(l => l.text).join('|'), 'an earlier line|Fed holds rates'); eq('passed on as they come', got.length, 3);
+  for (const t of ['Nvidia to acquire a stake in Intel', 'Federal Reserve: FOMC holds', 'Tesla halted', 'FDA approves the drug']) ok(`major: ${t}`, isMajor(t)); ok('chatter is not', !isMajor('good morning everybody welcome back'));
+  const now = Date.now(), lots = Array.from({ length: 400 }, (_, i) => ({ at: now - (400 - i) * 30_000, text: i === 3 ? 'Apple to acquire a robot maker' : `line number ${i} of plain talk about nothing much` })), r = recallSquawk(lots, { hours: 12, now });
+  ok('major news is never crowded out', r.lines[0].text.startsWith('Apple') && r.lines[0].major); ok('the rest is the newest', r.lines.at(-1)!.text.includes('399')); eq('the total is told', r.total, 400); eq('by subject', recallSquawk(lots, { about: 'Apple AAPL', hours: 12, now }).lines.length, 1); eq('by time', recallSquawk(lots, { hours: 0.1, now }).total, 12);
+  const ask = async (a: object, d = deps) => JSON.stringify(await runSkill('squawk_recall', a as never, d)); ok('fits', JSON.stringify(await runSkill('squawk_recall', {}, { ...deps, squawk: () => lots })).length < 9000); ok('says it can be wrong', /can be wrong/.test(await ask({}))); ok('nothing written down says why', /only while it plays/.test(await ask({}, { ...deps, squawk: () => [] }))); ok('on, but no match', /nothing matched/.test(await ask({ about: 'zebra' })));
+  const made: { processLocally: boolean; onresult: ((e: object) => void) | null; onend: (() => void) | null }[] = []; class K { processLocally = false; onresult = null; onend = null; onerror = null; constructor() { made.push(this); } start() { if (!this.processLocally) throw new Error('online!'); } abort() { /* */ } static available = async () => 'available'; } (K.prototype as unknown as { processLocally: boolean }).processLocally = false;
+  const lines: string[] = [], stop = writeDown(() => ({ readyState: 'live' }) as never, l => lines.push(l.text), K as unknown as RecClass, 5); await wait(10); ok('read on this computer', made[0].processLocally); made[0].onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'Oil up' }], { isFinal: true })] }); eq('a line', lines.join(), 'Oil up'); made[0].onend?.(); await wait(40); eq('goes on when Chrome stops', made.length, 2); stop(); made[1].onend?.(); await wait(40); eq('until stopped', made.length, 2);
+  const w = wakeListener({ track: 'm' as never, R: K as unknown as RecClass, onName: () => undefined, onDead: () => undefined }); w.listen(); const was = made.length, s2 = writeDown(() => ({ readyState: 'live' }) as never, () => undefined, K as unknown as RecClass, 2); await wait(10); eq('the name comes first', made.length, was); w.stop(); await wait(40); eq('then the squawk', made.length, was + 1); s2();
+  eq('the link', JSON.stringify(readTapeSays('{"t":"squawk","at":5,"text":"Oil up","x":1}')), '{"t":"squawk","at":5,"text":"Oil up"}'); eq('odd lines are dropped', readTapeSays('{"t":"squawk","text":"x"}'), null);
+}
 done('voice');

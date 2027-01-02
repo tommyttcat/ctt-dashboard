@@ -142,7 +142,7 @@ export async function GET(req: NextRequest) {
   if ((rec.day || rec.swing) && process.env.VERCEL_ENV === 'production') after(() => kv.hsetnx(PLAT_LOG_KEY, recKey(day, s, open), rec).then(() => {}, () => {}));
 
   return NextResponse.json({
-    s, name: q.name ?? '', basis, live: open, facts, price: q.price, chg: q.changePercentage ?? null,
+    s, name: q.name ?? '', basis, live: open, log: { on: day, bar: startBar, end: endBar }, facts, price: q.price, chg: q.changePercentage ?? null,
     day: plan && r && dv ? { ...dv, plan, r, on: day, from: clock(startBar), close: clock(endBar), minute: open ? min : null, closeMin: rthClose(day), wall: dayWall } : null, dayWhy,
     swing: sw && sv ? { ...sv, plan: sw, until, wall: swingWall } : null, swingWhy: sw ? '' : 'Needs about a year of daily prices for a swing plan.',
   }, { headers: { 'Cache-Control': 'private, max-age=60' } });

@@ -1,6 +1,6 @@
 'use client';
 
-/* components/chart/BaxtorApp.tsx — Baxtor's own window (owner, 2 Jan 2027: "taking it out of TD … I dont want to have to enable it from there"). The Mac app
+/* components/chart/BaxtorApp.tsx — Baxtor's own window, in the Mac app or as an installed web app (owner, 2 Jan 2027: "taking it out of TD … I dont want to have to enable it from there"). The Mac app
  * (../baxtor-mac) shows this page; the talking, skills, memory and board are VoiceDock's, the same code TapeDeck uses.
  *
  * Cost: this stays open day and night, so nothing here may run on a timer. TapeDeck's lists (CardsHarvester, which polls) are loaded only when a
@@ -10,6 +10,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import dynamic from 'next/dynamic';
 import { subscribeCards, subscribeData } from '@/lib/cardsBus';
 import BaxtorLogo from './BaxtorLogo';
+import { Gear } from './BaxtorSettings';
 import { poll } from '@/lib/poll';
 import { loadDesk } from '@/lib/chart/deskFeed';
 import { nativeApp, nativePort, type NativeApp } from '@/lib/voice/native';
@@ -21,6 +22,9 @@ import BaxtorBoard from './BaxtorBoard';
 const CardsHarvester = dynamic(() => import('./Watchlists').then(m => m.CardsHarvester), { ssr: false });
 const VARS = { '--bg': '#070b14', '--panel': '#0a101c', '--raise': '#111a2b', '--line': 'rgba(255,255,255,0.06)', '--line2': 'rgba(255,255,255,0.10)', '--text': '#e7eaf3', '--muted': '#8a94a8', '--faint': '#5b6478', '--accent': '#8b7cf6', '--accent-soft': 'rgba(139,124,246,0.16)', '--down': '#f0566a', '--warn': '#f5b94a', '--up': '#3ddc97' } as React.CSSProperties;
 export const KEEP_LISTS = 10 * 60_000, DESK_OLD = 5 * 60_000;
+const touch = () => window.matchMedia('(pointer: coarse)').matches;
+/** No Mac app around this page: what would move TapeDeck's screen says so, and he draws on the board instead. */
+const alone = () => { throw new Error('TapeDeck’s screen can’t be moved from this web app. Draw it on the board instead'); };
 const NONE = () => () => undefined, wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 const TRY = ['How’s the market?', 'Compare Nvidia and AMD this year', 'Show my to-do board', 'Morning briefing'];
 
@@ -51,28 +55,28 @@ const PAD: Record<PadState, [says: string, dot: string, hover: string]> = {
   silent: ['No sound from iPad', 'var(--warn)', 'Keep the Baxtor page open on the iPad, or tap Connect there again.'],
 };
 function Window({ s }: { s: Stage }) {
-  const { app, linked, denied } = useContext(AppCtx), [text, setText] = useState(''), box = useRef<HTMLInputElement>(null);
+  const { app, linked, denied } = useContext(AppCtx), tap = useSyncExternalStore(NONE, touch, () => false), [text, setText] = useState(''), box = useRef<HTMLInputElement>(null);
   const btn = (on = false) => `h-8 rounded-md px-3 text-[13px] ${on ? 'bg-[var(--accent-soft)] text-[var(--text)]' : 'text-[var(--muted)] hover:bg-[var(--raise)] hover:text-[var(--text)]'}`;
   const send = (q: string) => { const t = q.trim(); if (!t) return; s.ask(t); setText(''); };
   return (
     <main style={VARS} className="fixed inset-0 flex flex-col bg-[var(--bg)] font-sans text-[var(--text)] antialiased" data-baxtor={s.st.phase}>
       <header className="flex h-12 shrink-0 items-center gap-1 px-4">
-        <span className="mr-auto flex items-center gap-2 text-[13px] text-[var(--muted)]">{s.board && <span className="mr-1.5 flex items-center gap-1.5 font-semibold text-[var(--text)]"><BaxtorLogo size={24} />Baxtor</span>}<span aria-hidden className="h-2 w-2 rounded-full" style={{ background: linked ? 'var(--up)' : 'var(--faint)' }} />{linked ? 'Linked to TapeDeck' : 'TapeDeck is not open'}{s.pad && <span role="status" className="ml-3 flex items-center gap-2" title={PAD[s.pad][2] || undefined}><span aria-hidden className="h-2 w-2 rounded-full" style={{ background: PAD[s.pad][1] }} />{PAD[s.pad][0]}</span>}</span>
+        <span className="mr-auto flex items-center gap-2 text-[13px] text-[var(--muted)]">{s.board && <span className="mr-1.5 flex items-center gap-1.5 font-semibold text-[var(--text)]"><BaxtorLogo size={24} />Baxtor</span>}{app && <><span aria-hidden className="h-2 w-2 rounded-full" style={{ background: linked ? 'var(--up)' : 'var(--faint)' }} />{linked ? 'Linked to TapeDeck' : 'TapeDeck is not open'}</>}{s.pad && <span role="status" className="ml-3 flex items-center gap-2" title={PAD[s.pad][2] || undefined}><span aria-hidden className="h-2 w-2 rounded-full" style={{ background: PAD[s.pad][1] }} />{PAD[s.pad][0]}</span>}</span>
         {s.board && <button type="button" onClick={() => s.draw(null)} className={btn()}>Clear board</button>}
         <button type="button" onClick={s.tasks} className={btn()}>To do</button>
-        {app && <button type="button" aria-pressed={s.sees} onClick={s.toggleEye} title="Sends a picture of the screen your mouse is on to Google with each question, so Baxtor can talk about what you are looking at. It can include your positions and account" className={btn(s.sees)}>{s.sees ? 'Sees your screen' : 'Share screen'}</button>}
-        <button type="button" aria-pressed={s.mem} onClick={s.toggleMem} className={btn(s.mem)}>Memory</button>
+        {s.sees && <button type="button" onClick={s.toggleEye} title="Baxtor gets a picture of the screen your mouse is on with each question. Press to stop" className={btn(true)}>Sees your screen</button>}
+        <button type="button" onClick={s.toggleMem} aria-label="Settings" title="Settings" className={`grid w-8 place-items-center !px-0 ${btn(s.mem)}`}><Gear /></button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-4">
         {s.board ? <BaxtorBoard full board={s.board} light={false} onClose={() => s.draw(null)} onDrop={s.drop} /> : (
           <div className="mx-auto flex h-full max-w-[640px] flex-col items-center justify-center pb-8 text-center">
             <BaxtorLogo size={112} />
             <h1 className="mt-4 text-[34px] font-semibold tracking-[-0.02em]">Baxtor</h1>
-            <p className="mt-2 text-[16px] leading-[1.5] text-[var(--muted)]">{s.listening ? 'Say “Baxtor”, then ask.' : 'Type below, or hold Space and speak.'}</p>
+            <p className="mt-2 text-[16px] leading-[1.5] text-[var(--muted)]">{s.listening ? 'Say “Baxtor”, then ask.' : tap ? 'Tap the microphone and talk, or type.' : 'Type below, or hold Space and speak.'}</p>
             <div className="mt-7 flex flex-wrap justify-center gap-2">{TRY.map(t => <button type="button" key={t} onClick={() => send(t)} className="h-10 rounded-lg border border-[var(--line2)] px-4 text-[14px] hover:bg-[var(--raise)]">{t}</button>)}</div>
           </div>)}
       </div>
-      <footer className="mx-auto w-full max-w-[820px] shrink-0 px-4 pb-5 pt-3">
+      <footer className="mx-auto w-full max-w-[820px] shrink-0 px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-3">
         <div aria-live="polite" className="max-h-[38vh] overflow-y-auto px-2 text-[15px] leading-[1.55]">
           {denied && <p className="mb-2 text-[var(--warn)]">Baxtor can’t listen for its name yet. In System Settings, Privacy &amp; Security, turn Baxtor on under Microphone and Speech Recognition, then reopen it.</p>}
           {s.says}
@@ -81,10 +85,11 @@ function Window({ s }: { s: Stage }) {
           <button type="button" onClick={s.quiet ? s.talk : s.stop} aria-label={s.quiet ? 'Talk' : 'Stop'} className="relative h-9 w-9 shrink-0 rounded-full" style={{ background: s.st.phase === 'listening' ? 'var(--down)' : 'var(--accent)' }}>
             <svg viewBox="0 0 24 24" className="mx-auto h-5 w-5" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" aria-hidden>{s.quiet ? <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></> : <rect x="7" y="7" width="10" height="10" rx="1.5" fill="#fff" />}</svg>
           </button>
-          <input ref={box} value={text} onChange={e => setText(e.target.value)} placeholder={s.label} aria-label="Ask Baxtor" className="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-[var(--muted)]" />
+          <input ref={box} value={text} onChange={e => setText(e.target.value)} placeholder={tap && s.quiet ? 'Ask Baxtor' : s.label} aria-label="Ask Baxtor" className="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-[var(--muted)]" />
           <button type="submit" disabled={!text.trim()} className="h-10 rounded-xl px-4 text-[14px] font-semibold text-[var(--accent)] disabled:opacity-40">Ask</button>
         </form>
       </footer>
+      {s.settings}
     </main>
   );
 }
@@ -102,7 +107,7 @@ export default function BaxtorApp() {
     <AppCtx.Provider value={{ app, linked, denied }}>
       {lists && <CardsHarvester />}
       <VoiceDock symbol={linked ? tape?.symbol ?? '' : ''} timeframe={tape?.timeframe ?? ''} page={tape?.page ?? 'chart'} flow={tape?.flow ?? false} hits={[]} fixture={false} light={false} app={app} ready={ready}
-        onChart={(s, tf) => go?.({ do: 'chart', s, tf })} onPage={p => go?.({ do: 'page', page: p })} onPlan={s => go?.({ do: 'plan', s })} onFlow={on => go?.({ do: 'flow', on })}
+        onChart={(s, tf) => (go ?? alone)({ do: 'chart', s, tf })} onPage={p => (go ?? alone)({ do: 'page', page: p })} onPlan={s => go?.({ do: 'plan', s })} onFlow={on => (go ?? alone)({ do: 'flow', on })}
         stage={Window} onIdle={i => { idle.current = i; }} />
     </AppCtx.Provider>
   );

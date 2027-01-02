@@ -4,8 +4,10 @@
 import { VOICE_TFS, type VoicePage, type VoiceTf } from './skills';
 
 export const TAPE_PORT = 47811, AGAIN_MS = 15_000;
-export type TapeAsk = { do: 'chart'; s: string | null; tf: VoiceTf | null } | { do: 'page'; page: VoicePage } | { do: 'plan'; s: string } | { do: 'flow'; on: boolean };
-export type TapeSays = { t: 'state'; symbol: string; timeframe: string; page: VoicePage; flow: boolean } | { t: 'press' } | { t: 'release' };
+export type TapeAsk = { do: 'chart'; s: string | null; tf: VoiceTf | null } | { do: 'page'; page: VoicePage } | { do: 'plan'; s: string } | { do: 'flow'; on: boolean }
+  /* The ones below are said only to a TapeDeck that is already open. alerts, favorites: read them again, one was added or removed. aloud: speak up first, or not. busy: a conversation is on. */
+  | { do: 'alerts' } | { do: 'favorites' } | { do: 'aloud'; on: boolean } | { do: 'busy'; on: boolean };
+export type TapeSays = { t: 'state'; symbol: string; timeframe: string; page: VoicePage; flow: boolean } | { t: 'press' } | { t: 'release' } | { t: 'told'; text: string } | { t: 'squawk'; at: number; text: string };   // told: what TapeDeck just said aloud; squawk: one line of it, written down
 const SYM = /^[A-Z][A-Z0-9.\-]{0,9}$/, page = (v: unknown): VoicePage | null => (v === 'chart' || v === 'news' || v === 'desk' ? v : null);
 const parse = (raw: unknown): Record<string, unknown> => { try { const j = JSON.parse(String(raw)); return j && typeof j === 'object' ? j : {}; } catch { return {}; } };
 export function readTapeAsk(raw: unknown): TapeAsk | null {
@@ -13,11 +15,14 @@ export function readTapeAsk(raw: unknown): TapeAsk | null {
   if (m.do === 'chart') return s || tf ? { do: 'chart', s, tf } : null;
   if (m.do === 'page') return p ? { do: 'page', page: p } : null;
   if (m.do === 'plan') return s ? { do: 'plan', s } : null;
-  return m.do === 'flow' ? { do: 'flow', on: m.on === true } : null;
+  if (m.do === 'alerts' || m.do === 'favorites') return { do: m.do };
+  return m.do === 'flow' || m.do === 'aloud' || m.do === 'busy' ? { do: m.do, on: m.on === true } : null;
 }
 export function readTapeSays(raw: unknown): TapeSays | null {
   const m = parse(raw), p = page(m.page);
   if (m.t === 'press' || m.t === 'release') return { t: m.t };
+  if (m.t === 'told') return typeof m.text === 'string' && m.text ? { t: 'told', text: m.text.slice(0, 300) } : null;
+  if (m.t === 'squawk') return typeof m.text === 'string' && m.text && typeof m.at === 'number' && m.at > 0 ? { t: 'squawk', at: m.at, text: m.text.slice(0, 400) } : null;
   return m.t === 'state' && typeof m.symbol === 'string' && SYM.test(m.symbol) && p ? { t: 'state', symbol: m.symbol, timeframe: String(m.timeframe ?? '').slice(0, 6), page: p, flow: m.flow === true } : null;
 }
 /** TapeDeck's end: keeps trying while the page is open. Tries cost nothing; they never leave the Mac. */

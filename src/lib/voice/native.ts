@@ -7,7 +7,7 @@ import { saidName } from './wake';
 /** What the app can read on the Mac itself. Reading only. */
 export type MacAsk = { what: 'calendar'; days: number } | { what: 'reminders' } | { what: 'notes'; q: string } | { what: 'note'; note: string };
 const MAC_SAYS: Record<string, string> = { denied: 'The Mac has not allowed it. The user can turn Baxtor on in System Settings, Privacy and Security, under Calendars, Reminders, or Automation for Notes', gone: 'That note could not be found' };
-type Out = ({ do: 'mac'; id: number } & MacAsk) | { do: 'hello' } | { do: 'hear'; pcm: string } | { do: 'hush'; drop?: boolean } | { do: 'shot'; id: number } | { do: 'tape'; msg: string; url: string } | { do: 'open'; url: string } | { do: 'busy'; on: boolean };
+type Out = ({ do: 'mac'; id: number } & MacAsk) | { do: 'hello' } | { do: 'hear'; pcm: string } | { do: 'hush'; drop?: boolean } | { do: 'shot'; id: number } | { do: 'tape'; msg: string; url?: string } | { do: 'open'; url: string } | { do: 'busy'; on: boolean };
 interface Port { postMessage: (m: Out) => void }
 export const nativePort = (): Port | null => (typeof window === 'undefined' ? null : (window as unknown as { webkit?: { messageHandlers?: { baxtor?: Port } } }).webkit?.messageHandlers?.baxtor ?? null);
 
@@ -54,6 +54,8 @@ export function nativeApp(port: Port) {
     },
     /** To TapeDeck, or opens it in Chrome when it isn't there. */
     tape: (a: TapeAsk) => { const q = a.do === 'chart' ? `?${new URLSearchParams({ ...(a.s ? { s: a.s } : {}), ...(a.tf ? { tf: a.tf } : {}) })}` : a.do === 'plan' ? `?s=${a.s}` : ''; port.postMessage({ do: 'tape', msg: JSON.stringify(a), url: `/tapedeck${q}` }); },
+    /** To TapeDeck only if it is there; never opens it. */
+    whisper: (a: TapeAsk) => { if (linked) port.postMessage({ do: 'tape', msg: JSON.stringify(a) }); },
     onTape: (f: (m: TapeSays) => void) => { tape.add(f); return () => { tape.delete(f); }; },
     open: (url: string) => port.postMessage({ do: 'open', url }), busy: (on: boolean) => port.postMessage({ do: 'busy', on }),
   };

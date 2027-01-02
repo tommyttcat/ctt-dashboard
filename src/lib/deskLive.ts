@@ -3,7 +3,7 @@
  *
  * Cost (29 Dec 2026): one KV mget of 14 keys (about half a MB), no writes; the edge-cached earnings dates and economic calendar. The
  * volume leaders' usual volume: ~4 KB of FMP a name, once a day. Before the open also one Webull ranking and FMP headlines for at
- * most 20 names (up to ~180 KB, kept 5 minutes). */
+ * most 20 names (up to ~180 KB, kept 5 minutes), and a second Webull ranking for the gappers down (2 Jan 2027). */
 import { kv } from '@vercel/kv';
 import { setEarnings, setGroups, setMarketUp } from '@/lib/scans/checklist';
 import { checkedFor } from '@/lib/scans/edge';
@@ -15,9 +15,10 @@ import { buildPre, preShort, PRE_FROM, PRE_TO, type PreRow } from '@/lib/deskPre
 import { DESK_RECAP_KEY, type Recap } from '@/lib/deskLog';
 import { topCatalyst, type TopCatalyst } from '@/lib/topCatalyst';
 import { LEADERS_LIVE_KEY } from '@/lib/leaders';
+import { finishGaps, preGaps } from '@/lib/gappers';
 import { infoOf } from '@/lib/runnerInfo';
-import { RUNNERS_KEY, finishActive, type Runner, type RunnersStored } from '@/lib/scans/runners';
-import { webullConfigured, webullGainersLosers } from '@/lib/webull';
+import { RUNNERS_KEY, finishActive, runnerRvol, type Runner, type RunnersStored } from '@/lib/scans/runners';
+import { webullConfigured, webullGainersLosers, type WebullRankRow } from '@/lib/webull';
 import { fetchFmpNewsBatched } from '@/lib/indicators/newsAlt';
 import { pickBestNews, type PolygonNewsRaw } from '@/lib/indicators/news';
 import { etClock } from '@/lib/chart/indicators';
@@ -39,9 +40,8 @@ export interface DeskLive extends Desk {
 
 let held: { key: string; at: number; news: Map<string, PolygonNewsRaw[]> } | null = null;
 /** Webull's premarket gainers with their usual volume and headlines. Throws when the ranking cannot be read. */
-async function premarketRows(day: string, known: Map<string, { rs: number | null; adr: number | null }>): Promise<PreRow[]> {
-  if (!webullConfigured()) throw new Error('Webull not configured');
-  const short = preShort(await webullGainersLosers('PRE_MARKET', 'gainers')), syms = short.map(r => r.symbol), key = [...syms].sort().join(',');
+async function premarketRows(ranked: WebullRankRow[], day: string, known: Map<string, { rs: number | null; adr: number | null }>): Promise<PreRow[]> {
+  const short = preShort(ranked), syms = short.map(r => r.symbol), key = [...syms].sort().join(',');
   if (!syms.length) return [];
   /* A changed list asks again, so a new name never waits for its headline. */
   if (!held || held.key !== key || Date.now() - held.at > 290_000) held = { key, at: Date.now(), news: (await fetchFmpNewsBatched(syms, (process.env.FMP_API_KEY || '').trim(), 12_000)).index };
@@ -73,13 +73,30 @@ export async function readDesk(origin: string, now = Date.now()): Promise<DeskLi
   });
   const at = Number(vals[n + 3]), catalysts = vals[n + 2] as CatalystsPayload | null;
   const desk = buildDesk({ scans, catalysts, exposure: ex, asOf: Number.isFinite(at) && at > 0 ? at : null, swingOnly: pre });
-  let preError = false;
+  let preError = false, preRanks: WebullRankRow[] = [], gappers: Desk['gappers'] = null;
   if (pre) {
     const known = new Map<string, { rs: number | null; adr: number | null }>(), num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
     for (const s of scans) for (const r of s.rows) { const t = String(r.ticker ?? r.symbol ?? '').toUpperCase(), k = known.get(t); known.set(t, { rs: k?.rs ?? num(r.rsRating) ?? num(r.rs), adr: k?.adr ?? num(r.adrPct) ?? num(r.atrPct) }); }
-    try { const p = buildPre(await premarketRows(clock.date, known), catalysts, clock.date); desk.day = p.day; desk.pass = [...p.pass, ...desk.pass].slice(0, 6); }
+    const rank = (side: 'gainers' | 'losers') => (webullConfigured() ? webullGainersLosers('PRE_MARKET', side) : Promise.reject(new Error('Webull not configured'))), [ups, downs] = await Promise.allSettled([rank('gainers'), rank('losers')]);
+    preRanks = [ups, downs].flatMap(x => (x.status === 'fulfilled' ? x.value : []));
+    try { if (ups.status === 'rejected') throw ups.reason; const p = buildPre(await premarketRows(ups.value, clock.date, known), catalysts, clock.date); desk.day = p.day; desk.pass = [...p.pass, ...desk.pass].slice(0, 6); }
     catch (e) { console.error('desk premarket', e); preError = true; desk.day = []; }
   }
+  /* Why a name moves: this morning's catalyst read, else the headline a scan row carries, else the premarket headlines already in hand. */
+  const today = (ms: number) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  const whyOn = (day: string) => (t: string): { text: string; url: string | null } | null => {
+    const c = catalysts?.runAt && today(Date.parse(catalysts.runAt)) === day ? [...(catalysts.ranked ?? []), ...(catalysts.passed ?? [])].find(x => x.ticker?.toUpperCase() === t) : null;
+    if (c?.summary) return { text: c.summary, url: c.url ?? null };
+    if (!pre) for (const s of scans) { const r = s.rows.find(x => String(x.ticker ?? x.symbol ?? '').toUpperCase() === t) as Record<string, unknown> | undefined; if (typeof r?.headline === 'string' && r.headline.trim()) return { text: r.headline.trim(), url: typeof r.catalystUrl === 'string' ? r.catalystUrl : null }; }
+    const n = pre ? pickBestNews(held?.news.get(t), t) : null;
+    return n ? { text: n.title, url: n.url ?? null } : null;
+  };
+  const gapList = async (all: ReturnType<typeof preGaps>, at: number, early: boolean) => {
+    const day = today(at), info = new Map<string, { avg: number | null; fund: boolean }>();
+    await Promise.all(all.map(async g => { try { info.set(g.t, await infoOf(g.t, day)); } catch { /* shown without RVOL this time */ } }));
+    return finishGaps(all, { at, pre: early, fund: t => info.get(t)?.fund === true, rvol: g => { const a = info.get(g.t)?.avg; return a ? +runnerRvol(g.vol, a, at, now).toFixed(1) : null; }, why: whyOn(day) });
+  };
+  if (pre && preRanks.length) gappers = await gapList(preGaps(preRanks), now, true);
   /* Highest volume: the whole market from the minute tick; until its first run, whatever the scans carry. */
   const st = vals[n + 4] as RunnersStored | null; let volume: Desk['volume'] = null;
   if (st?.at && st.act?.length) {
@@ -99,5 +116,6 @@ export async function readDesk(origin: string, now = Date.now()): Promise<DeskLi
     .filter(e => e.impact === 'High' && e.country === 'US' && String(e.date).startsWith(clock.date))
     .map(e => ({ at: String(e.date).slice(11, 16), name: String(e.event ?? '').slice(0, 60) })).filter(e => +e.at.slice(0, 2) * 60 + +e.at.slice(3) >= clock.mins - 5).slice(0, 5);
   const { close } = closeMinutes(clock.date);
-  return { ...desk, volume, events, catalyst: topCatalyst(catalysts), recap: vals[n + 5] as Recap | null, phase: pre ? 'pre' : trading && clock.mins >= PRE_TO && clock.mins < close ? 'open' : 'shut', preAt: pre ? now : null, preError, earningsChecked: !!dates };
+  if (!gappers && !pre && st?.at && st.gap) gappers = await gapList(st.gap, st.at, false);
+  return { ...desk, volume, gappers, events, catalyst: topCatalyst(catalysts), recap: vals[n + 5] as Recap | null, phase: pre ? 'pre' : trading && clock.mins >= PRE_TO && clock.mins < close ? 'open' : 'shut', preAt: pre ? now : null, preError, earningsChecked: !!dates };
 }

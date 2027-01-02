@@ -18,6 +18,7 @@ export interface PlanResult {
   facts: PlanFacts & { halfDay: boolean; hadScans: boolean; earningsChecked: boolean };
   day: (Verdict & { plan: Suggestion; r: Replay; on: string; from: string; close: string; minute: number | null; closeMin: number; wall?: Wall | null }) | null; dayWhy: string;
   swing: (Verdict & { plan: Swing; until: string; wall?: Wall | null }) | null; swingWhy: string;
+  log?: { on: string; bar: number; end: number };   // the day and 5-minute bar the plan starts on, for scoring Baxtor's calls
   chop?: VwapChop | null;   // today's crosses of VWAP while the market is open; null = could not be read
 }
 

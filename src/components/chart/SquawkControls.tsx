@@ -5,6 +5,7 @@
  * signed in to and plays the sound in THIS tab, so the Benzinga tab never needs a visit. Shows nothing unless the add-on answers. Messages stay inside the browser: no server calls, no login. */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { squawkLines, writeDown } from '@/lib/voice/squawkLog';
 import { hearSquawk, serveSquawk, type PadState } from './squawkRelay';
 
 type Reply = { id?: number; hello?: boolean; version?: string; state?: string; muted?: boolean; volume?: number; detail?: string; talking?: boolean; heardAt?: number | null; panel?: string; link?: string; a?: { total?: number } | null; b?: { total?: number } | null };
@@ -96,6 +97,12 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
   useEffect(() => {
     if (!live) return;
     return serveSquawk(() => ((document.getElementById('ctt-squawk-audio') as HTMLAudioElement | null)?.srcObject as MediaStream | null) ?? null, setPads);
+  }, [live]);
+
+  /* And it is written down here, so Baxtor can be asked what was said (lib/voice/squawkLog). On this computer only. */
+  useEffect(() => {
+    if (!live) return;
+    return writeDown(() => ((document.getElementById('ctt-squawk-audio') as HTMLAudioElement | null)?.srcObject as MediaStream | null)?.getAudioTracks().find(t => t.readyState === 'live') ?? null, squawkLines.add);
   }, [live]);
 
   const [checking, setChecking] = useState(false), [found, setFound] = useState('');

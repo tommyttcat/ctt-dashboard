@@ -2,7 +2,7 @@
 
 /* components/chart/VoiceDock.tsx — talk to TapeDeck (owner, 2 Jan 2027: "a Baxtor / ultron setup … so I can interact via voice"). Hold Space or the
  * Talk button, speak, let go, or turn on Say “Baxtor” and use no keys (lib/voice/wake: the name is listened for on this computer only); it answers aloud and in a small box. What it can look up and do: lib/voice/skills (market data only; never the account,
- * never an order). It sees the screen only while the owner shares it (lib/voice/eye), draws on BaxtorBoard, and can be worked from the iPad (/tapedeck/remote). Alerts aloud uses the computer's own voice and sends nothing anywhere. Desktop only. */
+ * never an order). It sees the screen only while the owner shares it (lib/voice/eye), draws on BaxtorBoard, and can be worked from the iPad (/tapedeck/remote). Speaking first (useHerald) uses the computer's own voice and sends nothing anywhere. Desktop only. */
 
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { subscribeCards, subscribeData, type CardList } from '@/lib/cardsBus';
@@ -11,18 +11,20 @@ import { useDesk } from '@/lib/chart/deskFeed';
 import { CONTROL_NAME } from '@/components/chart/ControlRead';
 import { subscribeControl } from '@/lib/chart/controlFeed';
 import { fetchPlan } from '@/lib/planResult';
-import { etDayKey, getEstDateInfo, parseEtDateTime } from '@/lib/summary/insights';
 import { browserMic, browserSpeaker, listMics, openEar, saveMic, savedMic } from '@/lib/voice/audio';
 import { PAD_MIC, onIpad, waitForPad, type PadAsk, type PadLink } from './padMic';
 import BaxtorBoard from './BaxtorBoard';
 import type { Board } from '@/lib/voice/board';
 import { openEye, type Eye } from '@/lib/voice/eye';
-import { alertWords, dueSoon, hush, speak } from '@/lib/voice/aloud';
+import { hush, speak } from '@/lib/voice/aloud';
+import BaxtorSettings, { Gear, Part, Switch } from './BaxtorSettings';
+import { useHerald } from './useHerald';
+import { squawkLines } from '@/lib/voice/squawkLog';
 import { browserMemory } from '@/lib/voice/memory';
 import { VoiceSession, WORDS, type Mic, type Pass, type VoiceState } from '@/lib/voice/session';
 import { ACCENTS, VOICES, pickOf, savedVoice, saveVoice, type VoicePick } from '@/lib/voice/voices';
 import { runSkill, type VoiceDeps, type VoicePage, type VoiceTf, type Want } from '@/lib/voice/skills';
-import { getPack, packState, wakeListener } from '@/lib/voice/wake';
+import { canListen, getPack, packState, wakeListener } from '@/lib/voice/wake';
 import type { AlertHit } from './AlertToasts';
 import { browserTasks } from '@/lib/voice/tasks';
 import { findPics } from '@/lib/voice/pictures';
@@ -31,7 +33,7 @@ import { nativePort, type NativeApp } from '@/lib/voice/native';
 import { put, type Panel } from '@/lib/voice/board';
 import { FIXTURE, type KeyEvents } from './TodayEvents';
 
-const ALOUD = 'ctt_voice_alerts', WAKE = 'ctt_voice_wake', BEFORE = 15;   // BEFORE: 1.5 s kept in the page, so "Baxtor, how's the market" in one breath is heard whole
+const WAKE = 'ctt_voice_wake', BEFORE = 15;   // BEFORE: 1.5 s kept in the page, so "Baxtor, how's the market" in one breath is heard whole
 const LABEL = { off: '', connecting: 'Connecting…', listening: 'Listening…', thinking: 'Looking…', speaking: 'Speaking', ready: '', open: 'Go ahead…' } as const;
 
 function wordOf(s: string): string | null {
@@ -47,13 +49,36 @@ async function getPass(): Promise<Pass> {
 
 const NEVER = () => () => undefined;
 
-const GOOGLE_SAYS: Record<string, string> = { ok: 'Gmail, Calendar and Drive are connected. Ask “Baxtor, any new email?”', again: 'That sign-in ran out. Open Memory and click Connect again.', declined: 'Google sign-in was cancelled.', scopes: 'Google did not give access to everything. Connect again and tick every box on Google’s page.', failed: 'Google sign-in did not finish. Try Connect again.' };
-const GOOGLE_ERR: Record<string, string> = { 'no-client': 'Gmail is not set up yet', 'not-connected': 'Gmail and Calendar are not connected. Open Memory and click Connect', reconnect: 'Google needs the user to connect again, from Memory', more: 'Deleting email and reading Drive were added after the user connected Google. They need to open Memory and click Allow more, once', 'drive-off': 'The Google Drive API is not switched on yet in the user\'s Google project' };
+const GOOGLE_SAYS: Record<string, string> = { ok: 'Gmail, Calendar and Drive are connected. Ask “Baxtor, any new email?”', again: 'That sign-in ran out. Open Settings and click Connect again.', declined: 'Google sign-in was cancelled.', scopes: 'Google did not give access to everything. Connect again and tick every box on Google’s page.', failed: 'Google sign-in did not finish. Try Connect again.' };
+const GOOGLE_ERR: Record<string, string> = { 'no-client': 'Gmail is not set up yet', 'not-connected': 'Gmail and Calendar are not connected. Open Settings and click Connect', reconnect: 'Google needs the user to connect again, from Settings', more: 'Deleting email and reading Drive were added after the user connected Google. They need to open Settings and click Allow more, once', 'drive-off': 'The Google Drive API is not switched on yet in the user\'s Google project' };
 async function askGoogle(body: object): Promise<Record<string, unknown>> {
   const r = await fetch('/api/admin/google', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) }), j = await r.json().catch(() => null);
   if (!r.ok || !j) throw new Error(GOOGLE_ERR[j?.error] ?? 'Google could not be read right now');
   return j;
 }
+type Alerts = { alerts: { id: string; s: string; price: number; dir: string }[] };
+const askJson = async (url: string, method = 'GET', body?: object): Promise<Record<string, unknown>> => {
+  const r = await fetch(url, { method, cache: 'no-store', ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(20_000) }), j = await r.json().catch(() => null);
+  if (!r.ok || !j) throw new Error(typeof j?.error === 'string' && r.status === 400 ? j.error : 'TapeDeck could not do that right now');
+  return j;
+};
+async function askAlerts(a: Parameters<VoiceDeps['alerts']>[0]): Promise<Alerts> {
+  const url = '/api/admin/chart/alerts';
+  if (a.what === 'add') return await askJson(url, 'POST', { s: a.s, price: a.price, now: a.now }) as unknown as Alerts;
+  if (a.what === 'list') return await askJson(url) as unknown as Alerts;
+  let j = { alerts: [] } as unknown as Record<string, unknown>;
+  for (const id of a.ids) j = await askJson(`${url}?id=${encodeURIComponent(id)}`, 'DELETE');   // one at a time: each rewrites the whole list
+  return j as unknown as Alerts;
+}
+/** Adds to or takes from the stored list as it stands now, so nothing else on it is lost; an unreadable list is never written over. */
+async function askFavorites(a: Parameters<VoiceDeps['favorites']>[0]): Promise<string[]> {
+  const url = '/api/admin/chart/favorites', j = await askJson(url), now = j.tickers;
+  if (!Array.isArray(now)) throw new Error('Favorites could not be read right now');
+  if (a.what === 'list') return now as string[];
+  const next = a.what === 'add' ? [...now.filter(t => t !== a.s), a.s] : now.filter(t => t !== a.s);
+  return (await askJson(url, 'PUT', { tickers: next })).tickers as string[];
+}
+const CALLS: VoiceDeps['calls'] = { add: r => askJson('/api/admin/chart/calls', 'POST', r), score: async () => await askJson('/api/admin/chart/calls') as unknown as Awaited<ReturnType<VoiceDeps['calls']['score']>> };
 async function getHeadlines(body: object): Promise<unknown> {
   const r = await fetch('/api/admin/gnews', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
   if (!r.ok) throw new Error('Google News could not be read right now');
@@ -64,7 +89,7 @@ function VoiceRow({ onPick }: { onPick: () => void }) {
   const [v, setV] = useState(savedVoice), pick = (x: Partial<VoicePick>) => { const n = pickOf({ ...v, ...x }); setV(n); saveVoice(n); onPick(); };
   const box = 'h-7 min-w-0 flex-1 rounded-md border border-[var(--line2)] bg-[var(--panel)] px-1 text-[var(--text)]';
   return (
-    <div data-voice-pick className="mt-2 flex items-center gap-2"><span>Voice</span>
+    <div data-voice-pick className="mt-2 flex items-center gap-2">
       <select aria-label="Voice" value={v.voice} onChange={e => pick({ voice: e.target.value as VoicePick['voice'] })} className={box}>{Object.entries(VOICES).map(([k, d]) => <option key={k} value={k}>{k}, {d}</option>)}</select>
       <select aria-label="Accent" value={v.accent} onChange={e => pick({ accent: e.target.value as VoicePick['accent'] })} className={box}>{Object.entries(ACCENTS).map(([k, d]) => <option key={k} value={k}>{d}</option>)}</select>
     </div>
@@ -88,20 +113,22 @@ function GoogleRow() {
 function MemoryList({ onVoice }: { onVoice: () => void }) {
   const m = useSyncExternalStore(browserMemory.subscribe, browserMemory.get, browserMemory.get), x = 'ml-2 h-6 w-6 shrink-0 text-[16px] leading-none text-[var(--faint)] hover:text-[var(--text)]', h = 'mt-2 text-[12px] text-[var(--muted)]';
   return (
-    <div data-voice-memory className="mt-2 max-h-[260px] overflow-y-auto border-t border-[var(--line)] pt-1">
-      <VoiceRow onPick={onVoice} />
-      <GoogleRow />
+    <>
+      <Part title="Voice"><VoiceRow onPick={onVoice} /></Part>
+      <Part title="Google"><GoogleRow /></Part>
+      <Part title="Routines and memory">
       <h4 className={h}>Routines, by name</h4>
       {browserMemory.all().map(r => <div key={r.name} className="flex items-start" title={r.steps}><span className="min-w-0 flex-1 truncate"><b className="font-semibold">{r.name}</b> <span className="text-[var(--muted)]">{r.steps}</span></span>{r.own && <button type="button" onClick={() => browserMemory.dropRoutine(r.name)} aria-label={`Delete ${r.name}`} className={x}>×</button>}</div>)}
       <h4 className={h}>Remembered</h4>
       {m.notes.length ? m.notes.map(n => <div key={n.id} className="flex items-start"><span className="min-w-0 flex-1">{n.text}</span><button type="button" onClick={() => browserMemory.dropNote(n.id)} aria-label="Forget this" className={x}>×</button></div>) : <p className="text-[var(--muted)]">Nothing yet. Say “Baxtor, remember that…”</p>}
       <div className="mt-2 flex items-center text-[12px] text-[var(--muted)]"><span>{m.talk.length} recent question{m.talk.length === 1 ? '' : 's'} kept for 14 days, on this computer</span>{m.talk.length > 0 && <button type="button" onClick={browserMemory.clearTalk} className="ml-auto hover:text-[var(--text)]">Clear</button>}</div>
-    </div>
+      </Part>
+    </>
   );
 }
 
 /** What the app's window draws from. */
-export interface Stage { st: VoiceState; quiet: boolean; listening: boolean; label: string; board: Board | null; draw: (b: Board | null) => void; drop: (id: number) => void; tasks: () => void; ask: (q: string) => void; talk: () => void; stop: () => void; sees: boolean; toggleEye: () => void; mem: boolean; toggleMem: () => void; says: React.ReactNode; pad: PadState | null }
+export interface Stage { st: VoiceState; quiet: boolean; listening: boolean; label: string; board: Board | null; draw: (b: Board | null) => void; drop: (id: number) => void; tasks: () => void; ask: (q: string) => void; talk: () => void; stop: () => void; sees: boolean; toggleEye: () => void; mem: boolean; toggleMem: () => void; settings: React.ReactNode; says: React.ReactNode; pad: PadState | null }
 /** The iPad as the app's microphone, in the two or three words its window shows. null: another microphone is in use. */
 export type PadState = 'on' | 'waiting' | 'failed' | 'silent';
 const BOARD = 'baxtor_board_v1';
@@ -109,30 +136,41 @@ export interface VoiceDockProps {
   symbol: string; timeframe: string; page: VoicePage; flow: boolean; hits: AlertHit[]; fixture: boolean; light: boolean;
   /** The Baxtor Mac app: its ears and eyes, what to load before a skill runs, and its own window in place of the bar. undefined: this is TapeDeck. */
   app?: NativeApp | null; ready?: (w: Want) => Promise<void>; stage?: React.ComponentType<{ s: Stage }>; onIdle?: (idle: boolean) => void;
-  onChart: (s: string | null, tf: VoiceTf | null) => void; onPage: (p: VoicePage) => void; onPlan: (s: string) => void; onFlow: (on: boolean) => void;
+  onChart: (s: string | null, tf: VoiceTf | null) => void; onPage: (p: VoicePage) => void; onPlan: (s: string) => void; onFlow: (on: boolean) => void; onAlerts?: () => void; onFavorites?: () => void;   // an alert was set or removed by voice: read them again
 }
 
 export default function VoiceDock(props: VoiceDockProps) {
   const { hits, fixture } = props, desk = useDesk().data;
   const [st, setSt] = useState<VoiceState>({ phase: 'off', heard: '', said: '', error: null });
-  const [open, setOpen] = useState(false), [aloud, setAloud] = useState(false), [wake, setWake] = useState<'off' | 'getting' | 'on'>('off'), [note, setNote] = useState(''), [mem, setMem] = useState(false), [check, setCheck] = useState(false), [hears, setHears] = useState(''), [mics, setMics] = useState<{ all: string[]; now: string }>({ all: [], now: '' }), [silent, setSilent] = useState(false), [again, setAgain] = useState(0), [padWait, setPadWait] = useState<false | 'wait' | 'auto' | 'failed'>(false);
+  const [open, setOpen] = useState(false), [wake, setWake] = useState<'off' | 'getting' | 'on'>('off'), [note, setNote] = useState(''), [mem, setMem] = useState(false), [check, setCheck] = useState(false), [hears, setHears] = useState(''), [mics, setMics] = useState<{ all: string[]; now: string }>({ all: [], now: '' }), [silent, setSilent] = useState(false), [again, setAgain] = useState(0), [padWait, setPadWait] = useState<false | 'wait' | 'auto' | 'failed'>(false);
   const isPad = useSyncExternalStore(NEVER, onIpad, () => false), [board, setBoard] = useState<Board | null>(null), boardRef = useRef<Board | null>(null), [sees, setSees] = useState(false), eye = useRef<Eye | null>(null), padLink = useRef<PadLink | null>(null);
   const own = !!props.stage, app = props.app ?? null, appRef = useRef(app), [appOn, setAppOn] = useState(false), toApp = useRef<ReturnType<typeof linkToApp> | null>(null), picture = useRef<string | null>(null);
+  /* What was said without being asked, newest first: "what was that?" */
+  const told = useRef<{ text: string; at: number }[]>([]), keepTold = useCallback((text: string) => { told.current = [{ text, at: Date.now() }, ...told.current].slice(0, 10); }, []), aloudRef = useRef<(on: boolean) => void>(() => undefined), [appBusy, setAppBusy] = useState(false);
   const draw = useCallback((b: Board | null) => { boardRef.current = b && b.panels.length ? b : null; setBoard(boardRef.current); if (own) try { localStorage.setItem(BOARD, JSON.stringify(boardRef.current)); } catch { /* storage off */ } }, [own]);   // check: just turned on, so the box stays and shows what it hears until the name works once
-  const now = useRef({ props, desk, events: null as KeyEvents | null, lists: [] as CardList[], tiles: null as string | null }), session = useRef<VoiceSession | null>(null);
+  const now = useRef({ props, desk, events: null as KeyEvents | null, lists: [] as CardList[], tiles: null as string | null, dots: { averages: [], market: {} } as ReturnType<VoiceDeps['dots']> }), session = useRef<VoiceSession | null>(null);
   useEffect(() => { now.current.props = props; now.current.desk = desk; appRef.current = app; });
   /* The app's board is still there after a restart. */
   useEffect(() => { if (!own) return; try { const b = JSON.parse(localStorage.getItem(BOARD) || 'null') as Board | null; if (b?.panels?.length && b.slots) { boardRef.current = b; setBoard(b); } } catch { /* start empty */ } }, [own]);   // eslint-disable-line react-hooks/set-state-in-effect -- read once, after the server's markup
   /* TapeDeck beside the app: Baxtor talks from the app only, and works this page's charts. Holding Space here still works; the app hears it. */
   useEffect(() => {
     if (own || onIpad() || window.innerWidth < 768) return;
-    const l = toApp.current = linkToApp({ onState: setAppOn, onAsk: a => { const p = now.current.props; if (a.do === 'chart') p.onChart(a.s, a.tf); else if (a.do === 'page') p.onPage(a.page); else if (a.do === 'plan') p.onPlan(a.s); else p.onFlow(a.on); } });
+    const l = toApp.current = linkToApp({ onState: x => { setAppOn(x); setAppBusy(false); }, onAsk: a => { const p = now.current.props; if (a.do === 'chart') p.onChart(a.s, a.tf); else if (a.do === 'page') p.onPage(a.page); else if (a.do === 'plan') p.onPlan(a.s); else if (a.do === 'alerts') p.onAlerts?.(); else if (a.do === 'favorites') p.onFavorites?.(); else if (a.do === 'aloud') aloudRef.current(a.on); else if (a.do === 'busy') setAppBusy(a.on); else p.onFlow(a.on); } });
     return () => { l.stop(); toApp.current = null; };
   }, [own]);
   useEffect(() => { if (appOn) toApp.current?.send({ t: 'state', symbol: props.symbol, timeframe: props.timeframe, page: props.page, flow: props.flow }); }, [appOn, props.symbol, props.timeframe, props.page, props.flow]);
+  /* The app keeps its own copy of the squawk's words: the last 12 hours when it links, then each line as it comes. */
+  useEffect(() => {
+    if (!appOn) return;
+    const send = (l: { at: number; text: string }) => toApp.current?.send({ t: 'squawk', ...l });
+    for (const l of squawkLines.all()) if (Date.now() - l.at < 12 * 3600_000) send(l);
+    return squawkLines.subscribe(send);
+  }, [appOn]);
   /* The lists and the scorecard as the page already holds them: nothing extra is fetched. */
   useEffect(() => { if (fixture) { now.current.lists = FIXTURE_LISTS; return; } return subscribeCards(l => { now.current.lists = l; }); }, [fixture]);
   useEffect(() => subscribeData<string>('scoreTiles', t => { now.current.tiles = t; }), []);
+  useEffect(() => subscribeData<Record<string, unknown>[]>('benchmarks', b => { now.current.dots = { ...now.current.dots, averages: b ?? [] }; }), []);
+  useEffect(() => subscribeData<Record<string, unknown>>('market', m => { now.current.dots = { ...now.current.dots, market: m ?? {} }; }), []);
   useEffect(() => { if (fixture) { now.current.events = FIXTURE; return; } return subscribeData<KeyEvents>('keyEvents', e => { now.current.events = e; }); }, [fixture]);
 
   /* Back from Google's sign-in page. */
@@ -159,6 +197,9 @@ export default function VoiceDock(props: VoiceDockProps) {
         chart: () => ({ symbol: p().symbol, timeframe: p().timeframe, page: p().page, flow: p().flow }),
         word: wordOf, plan: s => fetchPlan(s, p().fixture),
         showChart: (s, tf) => p().onChart(s, tf), openPage: x => p().onPage(x), openPlan: s => p().onPlan(s), setFlow: on => p().onFlow(on), memory: browserMemory, board: () => boardRef.current, setBoard: draw, google: askGoogle, mac: appRef.current ? a => appRef.current!.mac(a) : undefined, headlines: getHeadlines, turn: () => session.current?.turns ?? 0, heard: () => session.current?.heard ?? '', tasks: browserTasks, pictures: findPics, ready: now.current.props.ready,
+        alerts: async a => { const j = await askAlerts(a); if (a.what !== 'list') { if (appRef.current) appRef.current.whisper({ do: 'alerts' }); else p().onAlerts?.(); } return j; },
+        favorites: async a => { const f = await askFavorites(a); if (a.what !== 'list') { if (appRef.current) appRef.current.whisper({ do: 'favorites' }); else p().onFavorites?.(); } return f; }, dots: () => now.current.dots,
+        speakUp: on => { const n = appRef.current; if (!n && p().stage) throw new Error('Speaking up first works from TapeDeck on the Mac, not from this web app'); if (!n) aloudRef.current(on); else if (n.linked()) n.whisper({ do: 'aloud', on }); else throw new Error('TapeDeck is not open on the Mac, so nothing is being said aloud'); }, told: () => told.current, calls: CALLS, squawk: squawkLines.all,
       };
       const solo = browserMic();
       const mic: Mic = { rate: () => earMic.current?.rate ?? solo.rate(), stop: () => { tap.current = null; solo.stop(); }, start: async on => { if (earMic.current) tap.current = on; else await solo.start(on); } };
@@ -174,7 +215,7 @@ export default function VoiceDock(props: VoiceDockProps) {
   const newVoice = useCallback(() => { session.current?.end(); session.current = null; hush(); setNote(''); setCheck(false); talk().ask('Say hello in your new voice, in one short sentence.'); }, [talk]);   // the voice is fixed when a talk starts, so this starts a new one
   const press = useCallback(() => { if (appOnRef.current) { toApp.current?.send({ t: 'press' }); return; } hush(); setNote(''); talk().press(); }, [talk]);
   const release = useCallback(() => { if (appOnRef.current) toApp.current?.send({ t: 'release' }); else session.current?.release(); }, []);
-  useEffect(() => app?.onTape(m => { if (m.t === 'press') press(); else if (m.t === 'release') release(); }), [app, press, release]);
+  useEffect(() => app?.onTape(m => { if (m.t === 'press') press(); else if (m.t === 'release') release(); else if (m.t === 'told') { keepTold(m.text); setNote(m.text); } else if (m.t === 'squawk') squawkLines.add(m); }), [app, press, release, keepTold]);
   useEffect(() => () => { session.current?.end(); session.current = null; hush(); }, []);
 
   /* Hold Space (owner, 2 Jan 2027). Taken ahead of everything else on the page, both down and up: Space would otherwise click the button used last,
@@ -199,7 +240,7 @@ export default function VoiceDock(props: VoiceDockProps) {
   useEffect(() => { waitingRef.current = waiting; if (waiting) ear.current?.listen(); else ear.current?.pause(); }, [waiting, st]);   // st too: an answer that fails at once never leaves `waiting`, and the ear must still open again
   const wakeOff = useCallback((why?: string) => { setWake('off'); setCheck(false); setHears(''); localStorage.setItem(WAKE, '0'); if (why) { setNote(why); setOpen(true); } }, []);
   useEffect(() => { if (app) setWake('on'); }, [app]);   // eslint-disable-line react-hooks/set-state-in-effect -- the app always listens; nothing to turn on
-  useEffect(() => { void (async () => { if (own || localStorage.getItem(WAKE) !== '1') return; if ((await packState()) === 'ready') setWake('on'); else { setNote('“Baxtor” is not listening yet. Click Turn on “Baxtor” to finish setting it up.'); setOpen(true); } })(); }, [own]);
+  useEffect(() => { void (async () => { if (nativePort() || localStorage.getItem(WAKE) !== '1') return; if ((await packState()) === 'ready') setWake('on'); else { setNote('“Baxtor” is not listening yet. Click Turn on “Baxtor” to finish setting it up.'); setOpen(true); } })(); }, [own]);
   useEffect(() => {
     if (wake !== 'on' || appOn) return;
     let alive = true, mic: Awaited<ReturnType<typeof openEar>> = null, pad: PadLink | null = null, free = () => undefined as void, retry: ReturnType<typeof setTimeout> | undefined;
@@ -256,7 +297,7 @@ export default function VoiceDock(props: VoiceDockProps) {
   };
   useEffect(() => () => eye.current?.stop(), []);
   useEffect(() => { if (app && sees && st.phase === 'listening') void app.shot().then(d => { picture.current = d; }); }, [app, sees, st.phase]);   // taken as you start to speak
-  useEffect(() => { now.current.props.onIdle?.(waiting); app?.busy(!waiting); }, [app, waiting]);
+  useEffect(() => { now.current.props.onIdle?.(waiting); app?.busy(!waiting); app?.whisper({ do: 'busy', on: !waiting }); }, [app, waiting]);
   /* The squawk drops low during a conversation, so it is not taken for the owner, and comes back after. */
   useEffect(() => {
     if (waiting) return;
@@ -270,30 +311,11 @@ export default function VoiceDock(props: VoiceDockProps) {
   const quiet = st.phase === 'off' || st.phase === 'ready';
   useEffect(() => { if (!open || !quiet || mem || check || wake === 'getting') return; const t = setTimeout(() => setOpen(false), 15_000); return () => clearTimeout(t); }, [open, quiet, st, mem, check, wake]);
 
-  // ---- alerts aloud ----
-  useEffect(() => { setAloud(localStorage.getItem(ALOUD) === '1'); }, []);   // eslint-disable-line react-hooks/set-state-in-effect -- read once, after the server's markup
-  const seen = useRef<Set<string> | null>(null), busy = useRef(false);
-  useEffect(() => { busy.current = !quiet; }, [quiet]);
-  useEffect(() => {
-    const fresh = seen.current ? hits.filter(h => !seen.current!.has(h.id)) : [];   // what was already listed is not news
-    seen.current = new Set([...(seen.current ?? []), ...hits.map(h => h.id)]);
-    if (aloud && !busy.current) for (const h of fresh.slice(0, 3).reverse()) speak(alertWords(h));
-  }, [hits, aloud]);
-  useEffect(() => {
-    if (!aloud) return;
-    const told = new Set<string>();
-    const look = () => {
-      const et = getEstDateInfo();
-      for (const e of dueSoon((now.current.events?.econ ?? []).map(x => ({ ...x, ...parseEtDateTime(x.date) })), etDayKey(0), et.getHours() * 60 + et.getMinutes())) {
-        if (told.has(e.event) || busy.current) continue;
-        told.add(e.event); speak(`${e.event} in ${e.minutes! - (et.getHours() * 60 + et.getMinutes())} minutes`);
-      }
-    };
-    look();
-    const t = setInterval(look, 30_000);   // in the browser only: no requests
-    return () => clearInterval(t);
-  }, [aloud]);
-  const toggle = () => { const on = !aloud; setAloud(on); localStorage.setItem(ALOUD, on ? '1' : '0'); if (on) speak('Alerts on'); else hush(); };
+  // ---- speaking first ----
+  const herald = useHerald({ run: !own && !isPad, fixture, hits, symbol: props.symbol, busy: !quiet || appBusy, events: () => now.current.events, onTold: text => { keepTold(text); toApp.current?.send({ t: 'told', text }); } });
+  const aloud = herald.on, setAloud = herald.set, toggle = () => { setAloud(!aloud); if (!aloud) speak('I’ll speak up', savedVoice().accent); };
+  useEffect(() => { aloudRef.current = setAloud; }, [setAloud]);
+
 
   const says = (
     <>
@@ -301,28 +323,41 @@ export default function VoiceDock(props: VoiceDockProps) {
       {st.said && <p className="mt-1 max-h-[180px] overflow-y-auto text-[var(--text)]">{st.said}</p>}
       {(note || (padWait && !own)) && <p className="mt-1 text-[var(--text)]">{own ? note : padWait === 'failed' ? 'The iPad answered but the two could not connect. Put both on the same Wi-Fi and turn off any VPN. Still trying.' : padWait ? `${padWait === 'auto' ? 'No sound from this computer’s microphone (a MacBook’s is off while its lid is shut), so Baxtor will use your iPad. ' : ''}On the iPad, open ${location.host}/tapedeck/remote and tap Connect.` : note}</p>}
       {check && !padWait && <p data-voice-hears className="mt-1 text-[var(--muted)]">{hears ? `I’m hearing: “${hears}”` : 'I haven’t heard anything yet.'}</p>}
-      {wake === 'on' && mics.now && (check || mem || (silent && !(own && mics.now === PAD_MIC))) && (
-        <div data-voice-mic className="mt-2 flex items-center gap-2 text-[12px] text-[var(--muted)]">
-          <select aria-label="Microphone" value={mics.now} onChange={e => { saveMic(e.target.value); setNote('Listening. Say “Baxtor” now to test it.'); setCheck(true); setHears(''); setAgain(n => n + 1); }} className="h-7 min-w-0 flex-1 rounded-md border border-[var(--line2)] bg-[var(--panel)] px-1 text-[var(--text)]">
-            {[...new Set([mics.now, ...mics.all])].map(m => <option key={m} value={m}>{m}</option>)}
-          </select>
-          <span aria-hidden className="h-1.5 w-24 overflow-hidden rounded-full bg-[var(--line2)]"><span ref={bar} className="block h-full bg-[var(--up)]" style={{ width: 0 }} /></span>
-        </div>
-      )}
-      {wake === 'on' && silent && !(own && mics.now === PAD_MIC) && <p className="mt-1 text-[var(--warn)]">{mics.now === PAD_MIC ? 'No sound is coming from your iPad. Keep the Baxtor page open on it, or tap Connect there again.' : 'No sound is coming from this microphone. A MacBook’s own mic is off while its lid is shut. Open the lid or choose another one.'}</p>}
+      {wake === 'on' && silent && !(own && mics.now === PAD_MIC) && <p className="mt-1 text-[var(--warn)]">{mics.now === PAD_MIC ? 'No sound is coming from your iPad. Keep the Baxtor page open on it, or tap Connect there again.' : 'No sound is coming from this microphone. A MacBook’s own mic is off while its lid is shut. Open the lid or choose another one.'} <button type="button" onClick={() => setMem(true)} className="text-[var(--accent)] hover:underline">Choose a microphone</button></p>}
       {st.error && !note && <p className="mt-1 text-[var(--warn)]">{st.error}</p>}
-      {mem && <MemoryList onVoice={newVoice} />}
     </>
   );
+  const settings = mem && (
+    <BaxtorSettings onClose={() => { setMem(false); setCheck(false); }}>
+      <Part title="Listening">
+        {!app && !appOn && canListen() && <Switch label="Wake to “Baxtor”" on={wake === 'on'} disabled={wake === 'getting'} set={() => void toggleWake()} note="Say the name and ask, no keys. The name is listened for on this computer only; what you say next goes to Google. The first time, Chrome downloads its English speech pack." />}
+        {!own && !isPad && <Switch label="Speak up first" on={aloud} set={toggle} note="Says price and Trading Desk alerts, control changing hands on your chart, news on your Favorites, and big events 5 minutes ahead. Uses this computer’s own voice." />}
+        {!isPad && !appOn && (app || 'getDisplayMedia' in navigator.mediaDevices) && <Switch label="See my screen" on={sees} set={() => void toggleEye()} note="Sends a picture of your screen to Google with each question. It can include your positions and account." />}
+        {wake === 'on' && !appOn && mics.now && (
+          <div data-voice-mic className="py-2.5">
+            <label className="block text-[14px]" htmlFor="baxtor-mic">Microphone</label>
+            <div className="mt-1 flex items-center gap-3">
+              <select id="baxtor-mic" value={mics.now} onChange={e => { saveMic(e.target.value); setNote(''); setCheck(true); setHears(''); setAgain(n => n + 1); }} className="h-8 min-w-0 flex-1 rounded-md border border-[var(--line2)] bg-[var(--panel)] px-2 text-[var(--text)]">
+                {[...new Set([mics.now, ...mics.all])].map(m => <option key={m} value={m}>{m}</option>)}
+              </select>
+              <span aria-hidden className="h-1.5 w-24 overflow-hidden rounded-full bg-[var(--line2)]"><span ref={bar} className="block h-full bg-[var(--up)]" style={{ width: 0 }} /></span>
+            </div>
+            {check && <p className="mt-1 text-[12px] text-[var(--muted)]">{hears ? `I’m hearing: “${hears}”` : 'Say “Baxtor” to test it.'}</p>}
+          </div>)}
+      </Part>
+      {appOn ? <p className="border-t border-[var(--line)] pt-3 text-[var(--muted)]">His voice, microphone, Google and memory are set in the Baxtor app.</p> : <MemoryList onVoice={newVoice} />}
+    </BaxtorSettings>
+  );
+  const gear = (on: string) => <button type="button" onClick={() => setMem(true)} aria-label="Baxtor settings" title="Baxtor settings" className={on}><Gear size={14} /></button>;
   const drop = (id: number) => { if (board) draw({ ...board, panels: board.panels.filter((x: Panel) => x.id !== id) }); };
   const openTasks = useCallback(() => { const b = boardRef.current; if (!b?.panels.some(x => x.kind === 'tasks')) draw(put(b, { kind: 'tasks', title: 'To do', at: Date.now() }, true)); }, [draw]);
   const live = st.phase === 'listening', cls = (on: boolean) => `px-1.5 h-5 rounded text-[11px] ${on ? 'text-[var(--accent)] bg-[var(--accent-soft)]' : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--raise)]'}`;
   const Own = props.stage;
   if (Own) return <Own s={{
-    st, quiet, board, draw, drop, sees, mem, says, pad: wake !== 'on' ? null : padWait === 'failed' ? 'failed' : padWait ? 'waiting' : mics.now !== PAD_MIC ? null : silent ? 'silent' : 'on', listening: wake === 'on' && !padWait, label: LABEL[st.phase] || (padWait ? 'Ask Baxtor' : wake === 'on' ? 'Say “Baxtor”, or type here' : 'Hold Space to talk, or type here'),
+    st, quiet, board, draw, drop, sees, mem, settings, says, pad: wake !== 'on' ? null : padWait === 'failed' ? 'failed' : padWait ? 'waiting' : mics.now !== PAD_MIC ? null : silent ? 'silent' : 'on', listening: wake === 'on' && !padWait, label: LABEL[st.phase] || (padWait ? 'Ask Baxtor' : wake === 'on' ? 'Say “Baxtor”, or type here' : 'Hold Space to talk, or type here'),
     tasks: openTasks, ask: q => { hush(); setNote(''); setCheck(false); talk().ask(q); }, talk: () => { hush(); setNote(''); talk().converse([]); }, stop: () => session.current?.end(), toggleEye: () => void toggleEye(), toggleMem: () => setMem(m => !m),
   }} />;
-  if (appOn) return <span className="hidden shrink-0 items-center md:flex" data-voice="app"><span className="px-1.5 text-[11px] text-[var(--muted)]" title="Baxtor is running in its own app and can work this chart. Say its name, or hold Space here">Baxtor app linked</span><button type="button" aria-pressed={aloud} onClick={toggle} className={`h-5 rounded px-1.5 text-[11px] ${aloud ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>Alerts aloud</button></span>;
+  if (appOn) return <span className="hidden shrink-0 items-center md:flex" data-voice="app"><span className="px-1.5 text-[11px] text-[var(--muted)]" title="Baxtor is running in its own app and can work this chart. Say its name, or hold Space here">Baxtor app linked</span>{gear(cls(false))}{settings}</span>;
   return (
     <>
       <span className="hidden md:flex shrink-0 items-center gap-0.5 whitespace-nowrap" data-voice={st.phase}>
@@ -331,21 +366,21 @@ export default function VoiceDock(props: VoiceDockProps) {
           onPointerDown={e => { if (e.button) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); press(); }} onPointerUp={release} onPointerCancel={release} onContextMenu={e => e.preventDefault()}>
           {LABEL[st.phase] || 'Hold to talk'}
         </button>
-        {isPad ? <a href="/tapedeck/remote" className={`${cls(false)} flex items-center`} title="Use this iPad to talk to Baxtor on your Mac">Baxtor remote</a> : <button type="button" aria-pressed={wake === 'on'} disabled={wake === 'getting'} onClick={() => void toggleWake()} className={cls(wake === 'on')}
-          title="Say “Baxtor” and ask, no keys. The name is listened for on your computer only. Once it hears it, that moment of sound and what you say next go to Google until the conversation ends, 20 quiet seconds after an answer. The first time, Chrome downloads its English speech pack. The microphone stays on while this is on.">
+        {isPad ? <a href="/tapedeck/remote" className={`${cls(false)} flex items-center`} title="Use this iPad to talk to Baxtor on your Mac">Baxtor remote</a> : wake === 'on' && !padWait ? null : <button type="button" aria-pressed={wake === 'on'} disabled={wake === 'getting'} onClick={() => void toggleWake()} className={cls(wake === 'on')}
+          title="Say “Baxtor” and ask, no keys. The name is listened for on your computer only. Once it hears it, that moment of sound and what you say next go to Google until the conversation ends, 30 quiet seconds after an answer. The first time, Chrome downloads its English speech pack. The microphone stays on while this is on.">
           {wake === 'getting' ? 'Downloading…' : padWait ? 'Waiting for iPad mic' : wake === 'on' ? '“Baxtor” is listening' : 'Turn on “Baxtor”'}
         </button>}
-        <button type="button" aria-pressed={aloud} onClick={toggle} className={cls(aloud)} title="Reads new price and Trading Desk alerts aloud, and warns 5 minutes before big economic events. Uses your computer’s own voice; nothing is sent anywhere">Alerts aloud</button>
-        {!isPad && <button type="button" aria-pressed={sees} onClick={() => void toggleEye()} className={cls(sees)} title="Sends a picture of the tab or screen you choose to Google with each question you speak, so Baxtor can talk about what you are looking at. It can include your positions and account. Off until you press it, and off again when you refresh">{sees ? 'Baxtor can see your screen' : 'Share screen'}</button>}
-        <button type="button" aria-pressed={open && mem} onClick={() => { const on = !(open && mem); setMem(on); setOpen(on); }} className={cls(open && mem)} title="Baxtor’s routines and what it remembers. Kept on this computer">Memory</button>
+        {sees && <button type="button" onClick={() => void toggleEye()} className={cls(true)} title="Baxtor gets a picture of your screen with each question. Press to stop">Sees your screen</button>}
+        {gear(cls(mem))}
       </span>
+      {settings}
       {board && <BaxtorBoard board={board} light={props.light} onClose={() => draw(null)} onDrop={drop} />}
       {open && (
         <section data-voice-box aria-live="polite" className="fixed bottom-9 left-1/2 z-50 w-[420px] max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-xl border border-[var(--line2)] bg-[var(--panel)] p-3 text-[13px] leading-[1.5] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.6)]">
           <div className="flex items-center gap-2 text-[12px] text-[var(--muted)]">
             <span aria-hidden className={`h-2 w-2 rounded-full ${live ? 'animate-pulse bg-[var(--down)]' : quiet ? 'bg-[var(--faint)]' : 'bg-[var(--accent)]'}`} />
             <span>{LABEL[st.phase] || (wake === 'on' ? 'Say “Baxtor” or hold Space' : 'Hold Space to talk')}</span>
-            <button type="button" onClick={() => { session.current?.end(); setNote(''); setMem(false); setCheck(false); setOpen(false); }} aria-label="Close the voice assistant" className="ml-auto h-6 w-6 text-[16px] leading-none text-[var(--faint)] hover:text-[var(--text)]">×</button>
+            <button type="button" onClick={() => { session.current?.end(); setNote(''); setCheck(false); setOpen(false); }} aria-label="Close the voice assistant" className="ml-auto h-6 w-6 text-[16px] leading-none text-[var(--faint)] hover:text-[var(--text)]">×</button>
           </div>
           {says}
         </section>
