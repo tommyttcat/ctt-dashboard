@@ -92,7 +92,8 @@ export function browserSpeaker(): Speaker {
       ctx ??= new AudioContext(); void ctx.resume();
       const b = ctx.createBuffer(1, f.length, 24000), n = ctx.createBufferSource();
       b.copyToChannel(f, 0); n.buffer = b; n.connect(ctx.destination);
-      at = Math.max(at, ctx.currentTime + 0.05); n.start(at); at += b.duration; on.add(n);
+      if (at < ctx.currentTime + 0.01) at = ctx.currentTime + 0.25;   // a quarter second in hand, so the first words don't stutter when pieces arrive unevenly
+      n.start(at); at += b.duration; on.add(n);
       n.onended = () => { on.delete(n); if (!on.size) idle(); };
     },
   };

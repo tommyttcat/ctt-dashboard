@@ -16,7 +16,7 @@ export const isPrivate = (t: string) => PRIVATE.test(t);
 
 /** Built in; saving one under the same name replaces it. */
 export const BUILT_IN: Routine[] = [
-  { name: 'morning briefing', lookups: ['index_prices', 'market_overview', 'sectors', 'top_catalysts', 'calendar'], steps: 'Say how the indexes look before the open, then the main story, then the strongest and weakest sector, then the two or three stocks moving most and why, then today\'s big events with their times, then the names on the Trading Desk with the main point against each.' },
+  { name: 'morning briefing', lookups: ['index_prices', 'market_overview', 'sectors', 'top_catalysts', 'calendar', 'google_news'], steps: 'Say how the indexes look before the open, then the main story, then one or two of the biggest general headlines and who reported them, then the strongest and weakest sector, then the two or three stocks moving most and why, then today\'s big events with their times, then the names on the Trading Desk with the main point against each.' },
   { name: 'midday check', lookups: ['index_prices', 'market_overview', 'market_health', 'sectors', 'large_orders'], steps: 'Say how the indexes are doing, how many stocks are rising against falling, which sectors lead and lag, whether the market stance is helping, where the big orders are buying and selling, and what events are left today.' },
   { name: 'closing recap', lookups: ['index_prices', 'market_health', 'sectors', 'top_catalysts', 'large_orders', 'calendar'], steps: 'Say how the indexes finished, which sectors led and lagged, what moved most and why, where the big orders went, and what is coming tomorrow.' },
 ];

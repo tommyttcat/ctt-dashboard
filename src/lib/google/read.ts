@@ -15,6 +15,11 @@ export function mailText(m: GmailMessage, max = 5000) {
   const { start: _s, ...row } = mailRow(m); void _s;
   return { ...row, text: t.slice(0, max), cutShort: t.length > max };
 }
+export interface DriveFile { id: string; name?: string; mimeType?: string; modifiedTime?: string; size?: string; owners?: { displayName?: string }[] }
+const KIND: Record<string, string> = { document: 'Google Doc', spreadsheet: 'Google Sheet', presentation: 'Google Slides' };
+export const fileRow = (f: DriveFile) => ({ id: f.id, name: (f.name ?? '').slice(0, 140), kind: KIND[f.mimeType?.split('google-apps.')[1] ?? ''] ?? f.mimeType?.split('/').pop()?.slice(0, 30) ?? 'file', changed: f.modifiedTime ? when(Date.parse(f.modifiedTime)) : null, owner: f.owners?.[0]?.displayName?.slice(0, 60) ?? null });
+/** How to get a file's words: what to export it as, 'media' as it is, or null when it has none we can read. */
+export const readAs = (type = ''): string | null => (/google-apps\.(document|presentation)$/.test(type) ? 'text/plain' : /google-apps\.spreadsheet$/.test(type) ? 'text/csv' : /^text\/|\/(json|csv)$/.test(type) ? 'media' : null);
 interface Ev { summary?: string; location?: string; status?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string } }
 export const agenda = (j: { items?: Ev[]; timeZone?: string }) => (j.items ?? []).filter(e => e.status !== 'cancelled').map(e => ({
   what: (e.summary ?? 'Busy').slice(0, 120), when: e.start?.dateTime ? when(Date.parse(e.start.dateTime), j.timeZone) : `${e.start?.date ?? ''} all day`, until: e.end?.dateTime ? new Date(e.end.dateTime).toLocaleTimeString('en-US', { timeZone: j.timeZone, hour: 'numeric', minute: '2-digit' }) : null, where: e.location?.slice(0, 120) ?? null }));

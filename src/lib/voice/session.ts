@@ -95,14 +95,18 @@ export class VoiceSession {
   ask(text: string): boolean {
     if (this.held || this.started || this.turnOpen || this.typed) return false;
     this.hands = true; this.mode = null; this.ring = []; this.stopTimer('idle', 'deaf'); this.d.speaker.stop();
-    this.typed = text;
+    this.turns++; this.typed = text;
     this.set({ phase: this.ready ? 'thinking' : 'connecting', heard: text, said: '', error: null });
     if (!this.ws) void this.connect(true);
     this.waitAnswer(); this.flush();
     return true;
   }
   private look1() { const data = this.d.eye?.(); if (data) this.send({ realtimeInput: { video: { data, mimeType: 'image/jpeg' } } }); }
+  /** How many times the user has spoken or asked, and what was last heard: deleting needs a yes said after the question. */
+  turns = 0;
+  get heard() { return this.s.heard; }
   private turn(before: string[]) {
+    this.turns++;
     this.stopTimer('idle');
     this.started = true; this.ended = this.sent = this.capturing = false; this.chunks = [...before]; this.ring = [];
     this.mode = 'talk'; this.quiet = this.long = this.loud = 0;
@@ -136,6 +140,7 @@ export class VoiceSession {
   }
 
   private begin() {
+    this.turns++;
     this.started = true;
     this.set({ phase: this.ready ? 'listening' : 'connecting', heard: '', said: '', error: null });
     this.after('hold', WAIT.hold, () => this.release());

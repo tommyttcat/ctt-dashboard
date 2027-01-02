@@ -2,9 +2,12 @@
  * its code, so a new one is added here and nowhere else.
  *
  * PRIVACY: what a skill returns goes to Google's free tier, which may keep it and have people read it. So a skill returns market data only, picked
- * field by field, and every read goes through `allowed` below. The one exception is the owner's own email and calendar, read only and only once they sign in to
+ * field by field, and every read goes through `allowed` below. The one exception is the owner's own email and calendar, only once they sign in to
  * Google (owner, 2 Jan 2027, told the above: "I dont care. I have nothing to hide"). No positions, orders, account size or trade log, and no skill can place an order.
  * scripts/voice.test.mts holds both rules. */
+import { TOPICS } from '@/lib/news/google';
+import type { MacAsk } from './native';
+import { hideSecrets } from './redact';
 import type { DeskLive } from '../deskLive';
 import type { DeskIdea } from '../desk';
 import type { CatalystsPayload } from '../catalysts';
@@ -37,7 +40,11 @@ export interface VoiceDeps {
   openPlan: (s: string) => void;
   setFlow: (on: boolean) => void;
   memory: VoiceMemory;
-  google: (ask: { what: 'mail'; q: string } | { what: 'message'; id: string } | { what: 'calendar'; days: number }) => Promise<unknown>;   // the owner's Gmail and Calendar, read only
+  google: (ask: { what: 'mail'; q: string } | { what: 'message'; id: string } | { what: 'calendar'; days: number } | { what: 'files'; q: string } | { what: 'file'; id: string } | { what: 'peek' | 'trash' | 'untrash'; ids: string[] }) => Promise<unknown>;   // the owner's Gmail, Calendar and Drive
+  mac?: (ask: MacAsk) => Promise<unknown>;   // the Mac's own Calendar, Reminders and Notes: only in the Baxtor app
+  turn: () => number;               // goes up each time the user speaks
+  heard: () => string;              // the user's last words, as far as they have been written down
+  headlines: (ask: { q: string | null; topic: string; days: number }) => Promise<unknown>;   // Google News
   board: () => Board | null;        // what Baxtor has drawn
   setBoard: (b: Board | null) => void;
   lists: () => CardList[];          // the lists on the right, as they are on screen
@@ -46,6 +53,10 @@ export interface VoiceDeps {
   pictures: (q: string) => Promise<Pic[]>;
   ready?: (what: Want) => Promise<void>;   // the Mac app loads the lists or the Desk only when a question needs them
 }
+
+/* Deleting email takes two turns: what was read back to the user, waiting for their yes, and what went last, for undo. Only these ids can go. */
+const ONLY_APP = 'Only the Baxtor app on the Mac can read that', here = (ms: number) => new Date(ms).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+let going: { ids: string[]; turn: number; at: number } | null = null, gone: string[] = [];
 
 const SYM = '[A-Z][A-Z0-9.\\-]{0,9}';
 const READS = [
@@ -292,9 +303,49 @@ export const SKILLS: Skill[] = [
   { name: 'remove_task', about: 'Delete a task from the to-do board, when the user asks.', acts: true, params: { about: { type: 'STRING', description: 'Words from the task' } }, need: ['about'], run: (a, d) => { const t = oneTask(a.about, d); if (!('id' in t)) return t; openTasks(d); d.tasks.drop(t.id); return { removed: t.text }; } },
   { name: 'clear_board', about: 'Clear the board. Tasks are kept and come back with show_tasks.', acts: true, run: (_, d) => { d.setBoard(null); return { done: true }; } },
   { name: 'set_flow', about: 'Turn Flow mode on the chart on or off.', acts: true, params: { on: { type: 'BOOLEAN', description: 'true for on' } }, need: ['on'], run: (a, d) => { d.setFlow(a.on === true); return { done: true, flow: a.on === true }; } },
-  { name: 'search_email', about: 'The user\'s own Gmail: who wrote, the subject and how it starts, newest first, up to 8. Leave the query out for unread mail of the last day. Read only.', params: { query: { type: 'STRING', description: 'Gmail search, like from:amazon newer_than:7d, or subject:invoice, or is:unread' } }, run: (a, d) => d.google({ what: 'mail', q: say(a.query, 200) ?? 'in:inbox is:unread newer_than:1d' }) },
+  { name: 'search_email', about: 'The user\'s own Gmail: who wrote, the subject and how it starts, newest first, up to 20. Leave the query out for unread mail of the last day.', params: { query: { type: 'STRING', description: 'Gmail search, like from:amazon newer_than:7d, or subject:invoice, or is:unread' } }, run: (a, d) => d.google({ what: 'mail', q: say(a.query, 200) ?? 'in:inbox is:unread newer_than:1d' }) },
   { name: 'read_email', about: 'The text of one email found with search_email, to sum up or answer a question about it.', params: { id: { type: 'STRING', description: 'The id from search_email' } }, need: ['id'], run: (a, d) => d.google({ what: 'message', id: String(a.id ?? '') }) },
-  { name: 'my_calendar', about: 'The user\'s own Google Calendar: appointments and meetings from today on. Not the market calendar.', params: { days: { type: 'STRING', description: 'How many days, 1 (today only) to 14' } }, run: (a, d) => d.google({ what: 'calendar', days: Math.max(1, Math.min(14, Math.round(Number(a.days)) || 1)) }) },
+  { name: 'delete_email', about: 'Step one of deleting email, only when the user asks for it in their own words. Deletes nothing yet: it returns what would go. Read that back, ask "Shall I delete them?", and stop.', acts: true, params: { ids: { type: 'STRING', description: 'The ids from search_email, separated by commas, up to 20' } }, need: ['ids'], run: async (a, d) => {
+    const ids = [...new Set(String(a.ids ?? '').split(/[\s,]+/).filter(i => /^[a-zA-Z0-9]{8,40}$/.test(i)))];
+    going = null;
+    if (!ids.length) throw new Error('Find the emails with search_email first');
+    if (ids.length > 20) throw new Error('Twenty at a time at most');
+    const turn = d.turn(), { emails } = obj(await d.google({ what: 'peek', ids }));
+    going = { ids, turn, at: Date.now() };
+    return { notDeletedYet: true, count: ids.length, emails: list(emails).map(e => ({ from: e.from, subject: e.subject, when: e.when })), next: 'Say how many and from whom, ask for a yes, and wait for the user. Then use confirm_delete_email.' };
+  } },
+  { name: 'confirm_delete_email', about: 'Step two: after the user has answered yes, moves the emails just read back to Gmail\'s Trash.', acts: true, run: async (_, d) => {
+    const g = going, now = d.turn();
+    if (!g) return { problem: 'Nothing is waiting to be deleted. Start with delete_email' };
+    if (now === g.turn) return { problem: 'The user has not answered yet. Ask, then wait' };
+    going = null;
+    if (now > g.turn + 2 || Date.now() - g.at > 3 * 60_000) return { problem: 'That was a while ago. Start again with delete_email' };
+    if (/\b(no|nope|don'?t|do not|stop|wait|cancel|never ?mind)\b/i.test(d.heard())) return { problem: 'The user did not say yes. Nothing was deleted' };
+    const r = obj(await d.google({ what: 'trash', ids: g.ids })), moved = list(r.moved) as unknown as string[];
+    gone = moved;
+    return { deleted: moved.length, failed: num(r.failed) ?? 0, note: 'In Gmail\'s Trash for 30 days. undo_delete_email brings them back' };
+  } },
+  { name: 'undo_delete_email', about: 'Bring back the emails just deleted, when the user asks.', acts: true, run: async (_, d) => {
+    if (!gone.length) return { problem: 'Nothing was deleted in this talk. Older ones are in Gmail\'s Trash' };
+    const r = obj(await d.google({ what: 'untrash', ids: gone })); gone = [];
+    return { restored: list(r.moved).length };
+  } },
+  { name: 'google_news', about: 'Headlines from Google News: the top stories, one topic, or a search for anything. For world and general news, and for a stock when stock_news has too little. Headlines only, not the stories.', params: { query: { type: 'STRING', description: 'What to search for. Leave out for the top stories or a topic' }, topic: { type: 'STRING', description: 'When there is no query', enum: [...TOPICS] }, days: { type: 'STRING', description: 'For a search: how many days back, 1 to 30. 2 if left out' } }, run: async (a, d) => {
+    const q = say(a.query, 120), j = obj(await d.headlines({ q, topic: String(a.topic ?? 'top'), days: Math.max(1, Math.min(30, Math.round(Number(a.days)) || 2)) })), items = list(j.items).map(x => ({ title: x.title, source: x.source, when: typeof x.at === 'number' ? et(x.at) : null }));
+    return items.length ? { headlines: items } : { problem: 'Google News has nothing on that' };
+  } },
+  { name: 'my_calendar', about: 'The user\'s own calendar, from their Mac and Google together: appointments and meetings from today on. Not the market calendar.', params: { days: { type: 'STRING', description: 'How many days, 1 (today only) to 14' } }, run: async (a, d) => {
+    const days = Math.max(1, Math.min(14, Math.round(Number(a.days)) || 1)), [m, g] = await Promise.allSettled([d.mac ? d.mac({ what: 'calendar', days }) : Promise.reject(new Error('')), d.google({ what: 'calendar', days })]);
+    if (m.status === 'rejected' && g.status === 'rejected') throw new Error(d.mac ? (m.reason as Error).message : (g.reason as Error).message);
+    const mac = m.status === 'fulfilled' ? list(m.value).map(e => ({ at: Number(e.at), what: say(e.what, 120) ?? 'Busy', when: e.allDay ? `${new Date(Number(e.at)).toLocaleDateString('en-CA')} all day` : here(Number(e.at)), until: e.allDay ? null : new Date(Number(e.end)).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), where: say(e.where, 120) })) : [];
+    const has = new Set(mac.map(e => `${e.what}|${e.when}`)), web = g.status === 'fulfilled' ? list(obj(g.value).events).filter(e => !has.has(`${e.what}|${e.when}`)) : [];
+    return { events: [...mac.map(({ at: _a, ...e }) => { void _a; return e; }), ...web].slice(0, 40), ...(d.mac && m.status === 'rejected' ? { missing: `Mac calendar: ${(m.reason as Error).message}` } : {}) };
+  } },
+  { name: 'my_reminders', about: 'Open reminders from the Reminders app on the user\'s Mac. Not the to-do board.', run: async (_, d) => { if (!d.mac) throw new Error(ONLY_APP); return { reminders: list(await d.mac({ what: 'reminders' })).map(r => ({ what: say(r.what, 160), list: say(r.list, 60), due: typeof r.due === 'number' ? here(r.due) : null, late: typeof r.due === 'number' && r.due < Date.now() })) }; } },
+  { name: 'search_notes', about: 'Find notes in the Notes app on the user\'s Mac by words in them, or the latest ones.', params: { query: { type: 'STRING', description: 'Words to look for. Leave out for the latest notes' } }, run: async (a, d) => { if (!d.mac) throw new Error(ONLY_APP); return { notes: list(await d.mac({ what: 'notes', q: say(a.query, 80) ?? '' })).map(n => ({ id: n.id, title: say(n.title, 120), changed: here(Number(n.at)), start: hideSecrets(say(n.start, 160) ?? ''), locked: n.locked === true })) }; } },
+  { name: 'read_note', about: 'The text of one note found with search_notes.', params: { id: { type: 'STRING', description: 'The id from search_notes' } }, need: ['id'], run: async (a, d) => { if (!d.mac) throw new Error(ONLY_APP); const n = obj(await d.mac({ what: 'note', note: String(a.id ?? '') })); return n.locked ? { problem: 'That note is locked' } : { title: n.title, text: hideSecrets(String(n.text ?? '')).slice(0, 6000), cutShort: String(n.text ?? '').length > 6000 }; } },
+  { name: 'search_drive', about: 'Find files in the user\'s Google Drive by words in the name or text, or the ones they opened last.', params: { query: { type: 'STRING', description: 'Words to look for. Leave out for the latest files' } }, run: (a, d) => d.google({ what: 'files', q: say(a.query, 120) ?? '' }) },
+  { name: 'read_drive_file', about: 'The words in one Google Doc, Sheet, Slides or text file found with search_drive. Not PDFs or Word files.', params: { id: { type: 'STRING', description: 'The id from search_drive' } }, need: ['id'], run: (a, d) => d.google({ what: 'file', id: String(a.id ?? '') }) },
   { name: 'recall', about: 'What the user asked you to remember, and your recent talks with them. Use it when they mention an earlier talk or their own preferences, or ask what you remember.', run: (_, d) => {
     const m = d.memory.get();
     return { notes: m.notes.map(n => n.text), recentTalk: m.talk.slice(-12).map(t => ({ when: et(t.at), user: t.you, you: t.said })) };
@@ -310,14 +361,14 @@ export const SKILLS: Skill[] = [
   } },
   { name: 'save_routine', about: 'Make or change a routine when the user asks. Say it back before saving if anything was unclear.', params: {
     name: { type: 'STRING', description: 'Short name, like lunch check' }, steps: { type: 'STRING', description: 'What to say and in what order, in plain words, naming any stocks' },
-    lookups: { type: 'STRING', description: 'Data it needs, separated by commas, from: index_prices, market_overview, market_health, sectors, desk_ideas, top_catalysts, calendar, large_orders, social_sentiment, topd_list, search_email (unread mail of the last day), my_calendar (today\'s appointments)' } }, need: ['name', 'steps'], run: (a, d) => {
+    lookups: { type: 'STRING', description: 'Data it needs, separated by commas, from: index_prices, market_overview, market_health, sectors, desk_ideas, top_catalysts, calendar, large_orders, social_sentiment, topd_list, google_news (the top stories), search_email (unread mail of the last day), my_calendar (today\'s appointments), my_reminders' } }, need: ['name', 'steps'], run: (a, d) => {
       const r = d.memory.saveRoutine(String(a.name ?? ''), String(a.lookups ?? '').split(/[\s,]+/).filter(l => ROUTINE_LOOKUPS.includes(l)), String(a.steps ?? ''));
       return { saved: r.name, steps: r.steps };
     } },
   { name: 'delete_routine', about: 'Delete a routine the user made, when they ask.', params: { name: { type: 'STRING', description: 'The routine\'s name' } }, need: ['name'], run: (a, d) => (d.memory.dropRoutine(String(a.name ?? '')) ? { deleted: true } : { problem: 'No routine of yours has that name. The built-in ones stay' }) },
 ];
 /** Look-ups a routine may bundle: reading only. */
-export const ROUTINE_LOOKUPS = ['index_prices', 'market_overview', 'market_health', 'sectors', 'desk_ideas', 'top_catalysts', 'calendar', 'large_orders', 'social_sentiment', 'topd_list', 'search_email', 'my_calendar'];
+export const ROUTINE_LOOKUPS = ['index_prices', 'market_overview', 'market_health', 'sectors', 'desk_ideas', 'top_catalysts', 'calendar', 'large_orders', 'social_sentiment', 'topd_list', 'google_news', 'search_email', 'my_calendar', 'my_reminders'];
 
 /** What a skill needs loaded first (see VoiceDeps.ready). */
 const WANTS: Record<string, Want> = { stock_list: 'cards', calendar: 'cards', market_health: 'cards', market_overview: 'desk', desk_ideas: 'desk' };
@@ -327,8 +378,9 @@ export function wantsOf(name: string, a: Args, d: Pick<VoiceDeps, 'memory'>): Wa
   return WANTS[name] ? [WANTS[name]] : [];
 }
 
-/** The skills in Google's format, for the session setup. */
-export const declarations = () => SKILLS.map(s => ({ name: s.name, description: s.about, ...(s.params ? { parameters: { type: 'OBJECT', properties: s.params, ...(s.need ? { required: s.need } : {}) } } : {}) }));
+/** The skills in Google's format, for the session setup. BLOCKING: left to itself Google's voice starts talking while a look-up runs, then stops and
+ *  starts over when the answer lands (owner, 2 Jan 2027: "it responds then stops and then starts over"). Only allowed while no thinkingLevel above MINIMAL is set. */
+export const declarations = () => SKILLS.map(s => ({ name: s.name, description: s.about, behavior: 'BLOCKING', ...(s.params ? { parameters: { type: 'OBJECT', properties: s.params, ...(s.need ? { required: s.need } : {}) } } : {}) }));
 
 export const MAX_RESULT = 9000, MAX_ROUTINE = 22_000;   // a routine carries several look-ups (about 6,000 tokens)
 /** One call from the model. Always answers, never throws; an unknown skill does nothing. */

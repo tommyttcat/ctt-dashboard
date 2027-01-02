@@ -1,19 +1,21 @@
-/* lib/google/owner.ts — the owner's Gmail and Calendar for Baxtor (owner, 2 Jan 2027: "I want it to see my gmail etc"). Server only. READ ONLY: the two scopes
- * below cannot send, change or delete anything. The owner signs in on Google's own page; the refresh token is kept in KV (google_owner_v1), encrypted
+/* lib/google/owner.ts — the owner's Gmail, Calendar and Drive for Baxtor (owner, 2 Jan 2027: "I want it to see my gmail etc", then "delete emails if I ask
+ * it to"). Server only. Google has no narrower permission for the Trash than gmail.modify, which could also send; nothing here sends, labels or deletes
+ * for good: it reads, and moves mail to the Trash and back. Calendar and Drive are read only. The owner signs in on Google's own page; the refresh token is kept in KV (google_owner_v1), encrypted
  * with GOOGLE_CLIENT_SECRET, and never reaches the browser. Env: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (a "Web application" client whose redirect is
  * /api/admin/google/callback). What is read goes on to the voice assistant on Google's free tier, which may keep it; the owner was told and agreed.
  *
  * Cost: one KV read per cold function instance. Owner only, flat in subscribers. */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { kv } from '@vercel/kv';
-import { agenda, dayStart, mailRow, mailText, type GmailMessage } from './read';
+import { hideSecrets } from '@/lib/voice/redact';
+import { agenda, dayStart, fileRow, mailRow, mailText, readAs, type DriveFile, type GmailMessage } from './read';
 
 const KEY = 'google_owner_v1';
-export const SCOPES = ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/calendar.readonly'];
+export const SCOPES = ['https://www.googleapis.com/auth/gmail.modify', 'https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/drive.readonly'];
 const id = () => (process.env.GOOGLE_CLIENT_ID || '').trim(), secret = () => (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 export const configured = () => !!id() && !!secret();
-interface Stored { box: string; email: string }
-let mem: { refresh: string; email: string; access?: string; exp?: number } | null = null;
+interface Stored { box: string; email: string; full?: boolean }   // full: signed in since deleting and Drive were added
+let mem: { refresh: string; email: string; full: boolean; access?: string; exp?: number } | null = null;
 
 const lockKey = () => createHash('sha256').update(`ctt-google:${secret()}`).digest();
 function seal(t: string): string { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', lockKey(), iv), b = Buffer.concat([c.update(t, 'utf8'), c.final()]); return Buffer.concat([iv, c.getAuthTag(), b]).toString('base64'); }
@@ -30,15 +32,15 @@ export async function finishSignIn(code: string, redirect: string): Promise<void
   const t = await token({ grant_type: 'authorization_code', code, redirect_uri: redirect });
   if (!t.refresh || !SCOPES.every(s => t.scope.split(' ').includes(s))) throw new Error('scopes');   // a box was left unticked on Google's page
   const p = await call<{ emailAddress?: string }>('https://gmail.googleapis.com/gmail/v1/users/me/profile', t.access);
-  mem = { refresh: t.refresh, email: p.emailAddress ?? '', access: t.access, exp: t.exp };
-  await kv.set(KEY, { box: seal(t.refresh), email: mem.email } satisfies Stored);
+  mem = { refresh: t.refresh, email: p.emailAddress ?? '', full: true, access: t.access, exp: t.exp };
+  await kv.set(KEY, { box: seal(t.refresh), email: mem.email, full: true } satisfies Stored);
 }
 async function load() {
   if (mem) return mem;
   const s = await kv.get<Stored>(KEY), refresh = s?.box ? unseal(s.box) : null;
-  return (mem = refresh ? { refresh, email: s!.email } : null);
+  return (mem = refresh ? { refresh, email: s!.email, full: s!.full === true } : null);
 }
-export const status = async () => ({ configured: configured(), email: configured() ? (await load())?.email ?? null : null });
+export async function status() { const m = configured() ? await load() : null; return { configured: configured(), email: m?.email ?? null, full: m?.full ?? false }; }
 /** Forgets the sign-in here and cancels it at Google. */
 export async function disconnect(): Promise<void> {
   const m = await load(); mem = null; await kv.del(KEY);
@@ -51,19 +53,49 @@ async function access(): Promise<string> {
   try { const t = await token({ grant_type: 'refresh_token', refresh_token: m.refresh }); m.access = t.access; m.exp = t.exp; return t.access; }
   catch (e) { mem = null; throw e; }   // signed in again elsewhere: the next try reads the new one
 }
-async function call<T>(url: string, bearer?: string): Promise<T> {
-  const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10_000), headers: { Authorization: `Bearer ${bearer ?? await access()}` } });
+async function call<T>(url: string, bearer?: string, method = 'GET'): Promise<T> {
+  const r = await fetch(url, { method, cache: 'no-store', signal: AbortSignal.timeout(10_000), headers: { Authorization: `Bearer ${bearer ?? await access()}` } });
   if (!r.ok) throw new Error(r.status === 401 ? 'reconnect' : `google ${r.status}`);
   return (await r.json()) as T;
 }
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me/messages';
+export const MAX_MAIL = 20;
+async function needFull() { const m = await load(); if (!m?.full) throw new Error(m ? 'more' : 'not-connected'); }
+const heads = async (ids: string[]) => (await Promise.all(ids.map(i => call<GmailMessage>(`${GMAIL}/${i}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`)))).map(mailRow);
+/** Who sent these and what about, to read back before they go. */
+export async function peek(ids: string[]) { await needFull(); return { emails: (await heads(ids)).map(({ id, from, subject, when }) => ({ id, from, subject, when })) }; }
+/** To Gmail's Trash, or back out of it. Gmail empties the Trash after 30 days; nothing here deletes for good. */
+export async function bin(ids: string[], back = false) {
+  await needFull();
+  const key = await access(), r = await Promise.allSettled(ids.map(i => call(`${GMAIL}/${i}/${back ? 'untrash' : 'trash'}`, key, 'POST'))), moved = ids.filter((_, i) => r[i].status === 'fulfilled');
+  if (!moved.length) throw (r[0] as PromiseRejectedResult).reason;
+  return { moved, failed: ids.length - moved.length };
+}
 export async function mail(q: string) {
-  const l = await call<{ messages?: { id: string }[]; resultSizeEstimate?: number }>(`${GMAIL}?${new URLSearchParams({ q, maxResults: '8' })}`);
-  const rows = await Promise.all((l.messages ?? []).map(m => call<GmailMessage>(`${GMAIL}/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`)));
-  return { emails: rows.map(mailRow), more: (l.resultSizeEstimate ?? 0) > rows.length };
+  const l = await call<{ messages?: { id: string }[]; resultSizeEstimate?: number }>(`${GMAIL}?${new URLSearchParams({ q, maxResults: String(MAX_MAIL) })}`);
+  const rows = await heads((l.messages ?? []).map(m => m.id));
+  return { emails: rows.map(r => (rows.length > 8 ? { ...r, start: r.start.slice(0, 60) } : r)), more: (l.resultSizeEstimate ?? 0) > rows.length };
 }
 export const message = async (mid: string) => mailText(await call<GmailMessage>(`${GMAIL}/${mid}?format=full`));
 export async function calendar(days: number) {
   const now = Date.now(), tz = 'America/Denver', from = dayStart(now, tz);
   return { events: agenda(await call(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${new URLSearchParams({ timeMin: new Date(from).toISOString(), timeMax: new Date(from + days * 86_400_000).toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: '20' })}`)) };
+}
+
+const DRIVE = 'https://www.googleapis.com/drive/v3/files', MAX_FILE = 2_000_000, off = (e: unknown) => { throw new Error((e as Error).message === 'google 403' ? 'drive-off' : (e as Error).message); };
+/** Files by words in their name or text, or the latest opened ones. */
+export async function files(q: string) {
+  await needFull();
+  const t = q.replace(/[\\']/g, '\\$&'), j = await call<{ files?: DriveFile[] }>(`${DRIVE}?${new URLSearchParams({ q: `trashed = false and mimeType != 'application/vnd.google-apps.folder'${q ? ` and (name contains '${t}' or fullText contains '${t}')` : ''}`, pageSize: '12', fields: 'files(id,name,mimeType,modifiedTime,size,owners(displayName))', ...(q ? {} : { orderBy: 'viewedByMeTime desc' }) })}`).catch(off);
+  return { files: (j.files ?? []).map(fileRow) };
+}
+/** The words in one Google Doc, Sheet, Slides or text file. */
+export async function file(fid: string, max = 6000) {
+  await needFull();
+  const f = await call<DriveFile>(`${DRIVE}/${fid}?fields=id,name,mimeType,modifiedTime,size`).catch(off), as = readAs(f.mimeType);
+  if (!as || Number(f.size ?? 0) > MAX_FILE) return { ...fileRow(f), problem: as ? 'That file is too big to read' : 'Only Google Docs, Sheets, Slides and plain text files can be read so far, not this kind' };
+  const r = await fetch(as === 'media' ? `${DRIVE}/${fid}?alt=media` : `${DRIVE}/${fid}/export?mimeType=${encodeURIComponent(as)}`, { cache: 'no-store', signal: AbortSignal.timeout(12_000), headers: { Authorization: `Bearer ${await access()}` } });
+  if (!r.ok) throw new Error(`google ${r.status}`);
+  const t = hideSecrets((await r.text()).replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim());
+  return { ...fileRow(f), text: t.slice(0, max), cutShort: t.length > max };
 }

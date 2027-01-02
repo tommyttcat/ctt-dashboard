@@ -20,6 +20,7 @@ import { openEye, type Eye } from '@/lib/voice/eye';
 import { alertWords, dueSoon, hush, speak } from '@/lib/voice/aloud';
 import { browserMemory } from '@/lib/voice/memory';
 import { VoiceSession, WORDS, type Mic, type Pass, type VoiceState } from '@/lib/voice/session';
+import { ACCENTS, VOICES, pickOf, savedVoice, saveVoice, type VoicePick } from '@/lib/voice/voices';
 import { runSkill, type VoiceDeps, type VoicePage, type VoiceTf, type Want } from '@/lib/voice/skills';
 import { getPack, packState, wakeListener } from '@/lib/voice/wake';
 import type { AlertHit } from './AlertToasts';
@@ -39,37 +40,56 @@ function wordOf(s: string): string | null {
   return w;
 }
 async function getPass(): Promise<Pass> {
-  const r = await fetch('/api/admin/chart/voice', { method: 'POST', signal: AbortSignal.timeout(15_000) }).catch(() => null), j = await r?.json().catch(() => null);
+  const r = await fetch('/api/admin/chart/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(savedVoice()), signal: AbortSignal.timeout(15_000) }).catch(() => null), j = await r?.json().catch(() => null);
   if (!r?.ok || !j?.token) throw new Error(j?.error || 'google');
   return j as Pass;
 }
 
 const NEVER = () => () => undefined;
 
-const GOOGLE_SAYS: Record<string, string> = { ok: 'Gmail and Calendar are connected. Ask “Baxtor, any new email?”', again: 'That sign-in ran out. Open Memory and click Connect again.', declined: 'Google sign-in was cancelled.', scopes: 'Google did not give access to both. Connect again and tick both boxes on Google’s page.', failed: 'Google sign-in did not finish. Try Connect again.' };
-const GOOGLE_ERR: Record<string, string> = { 'no-client': 'Gmail is not set up yet', 'not-connected': 'Gmail and Calendar are not connected. Open Memory at the bottom of TapeDeck and click Connect', reconnect: 'Google needs the user to connect again, from Memory at the bottom of TapeDeck' };
+const GOOGLE_SAYS: Record<string, string> = { ok: 'Gmail, Calendar and Drive are connected. Ask “Baxtor, any new email?”', again: 'That sign-in ran out. Open Memory and click Connect again.', declined: 'Google sign-in was cancelled.', scopes: 'Google did not give access to everything. Connect again and tick every box on Google’s page.', failed: 'Google sign-in did not finish. Try Connect again.' };
+const GOOGLE_ERR: Record<string, string> = { 'no-client': 'Gmail is not set up yet', 'not-connected': 'Gmail and Calendar are not connected. Open Memory and click Connect', reconnect: 'Google needs the user to connect again, from Memory', more: 'Deleting email and reading Drive were added after the user connected Google. They need to open Memory and click Allow more, once', 'drive-off': 'The Google Drive API is not switched on yet in the user\'s Google project' };
 async function askGoogle(body: object): Promise<Record<string, unknown>> {
   const r = await fetch('/api/admin/google', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) }), j = await r.json().catch(() => null);
   if (!r.ok || !j) throw new Error(GOOGLE_ERR[j?.error] ?? 'Google could not be read right now');
   return j;
 }
+async function getHeadlines(body: object): Promise<unknown> {
+  const r = await fetch('/api/admin/gnews', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
+  if (!r.ok) throw new Error('Google News could not be read right now');
+  return r.json();
+}
+/** Baxtor's voice and accent. Changing either says hello in the new one. */
+function VoiceRow({ onPick }: { onPick: () => void }) {
+  const [v, setV] = useState(savedVoice), pick = (x: Partial<VoicePick>) => { const n = pickOf({ ...v, ...x }); setV(n); saveVoice(n); onPick(); };
+  const box = 'h-7 min-w-0 flex-1 rounded-md border border-[var(--line2)] bg-[var(--panel)] px-1 text-[var(--text)]';
+  return (
+    <div data-voice-pick className="mt-2 flex items-center gap-2"><span>Voice</span>
+      <select aria-label="Voice" value={v.voice} onChange={e => pick({ voice: e.target.value as VoicePick['voice'] })} className={box}>{Object.entries(VOICES).map(([k, d]) => <option key={k} value={k}>{k}, {d}</option>)}</select>
+      <select aria-label="Accent" value={v.accent} onChange={e => pick({ accent: e.target.value as VoicePick['accent'] })} className={box}>{Object.entries(ACCENTS).map(([k, d]) => <option key={k} value={k}>{d}</option>)}</select>
+    </div>
+  );
+}
 /** Connect or disconnect the owner's Gmail and Calendar. */
 function GoogleRow() {
-  const [s, setS] = useState<{ configured?: boolean; email?: string | null } | null>(null);
+  const [s, setS] = useState<{ configured?: boolean; email?: string | null; full?: boolean } | null>(null);
   useEffect(() => { let on = true; askGoogle({ what: 'status' }).then(j => { if (on) setS(j); }, () => undefined); return () => { on = false; }; }, []);
   if (!s) return null;
+  const connect = <a href="/api/admin/google/login" onClick={e => { const n = nativePort(); if (n) { e.preventDefault(); n.postMessage({ do: 'open', url: '/api/admin/google/login' }); } }} title="Opens Google’s own sign-in page. Baxtor can read all three, and move email to the Trash after you say yes. It never sends. What it reads goes to Google’s free AI tier" className="text-[var(--accent)]">{s.email ? 'Allow more' : 'Connect'}</a>;
   return (
-    <div data-voice-google className="mt-2 flex items-center gap-3"><span className="min-w-0 flex-1 truncate">Gmail and Calendar <span className="text-[var(--muted)]">{s.email ? `connected, read only: ${s.email}` : s.configured ? 'not connected' : 'not set up yet'}</span></span>
-      {s.email ? <button type="button" onClick={() => void askGoogle({ what: 'disconnect' }).then(() => setS({ configured: true, email: null }), () => undefined)} className="text-[var(--muted)] hover:text-[var(--text)]">Disconnect</button> : s.configured && <a href="/api/admin/google/login" onClick={e => { const n = nativePort(); if (n) { e.preventDefault(); n.postMessage({ do: 'open', url: '/api/admin/google/login' }); } }} title="Opens Google’s own sign-in page. Baxtor can read, never send or delete. What it reads goes to Google’s free AI tier" className="text-[var(--accent)]">Connect</a>}
+    <div data-voice-google className="mt-2 flex items-center gap-3"><span className="min-w-0 flex-1 truncate">{s.email && !s.full ? 'Gmail and Calendar' : 'Gmail, Calendar and Drive'} <span className="text-[var(--muted)]">{s.email ? `connected: ${s.email}` : s.configured ? 'not connected' : 'not set up yet'}</span></span>
+      {s.email && !s.full && connect}
+      {s.email ? <button type="button" onClick={() => void askGoogle({ what: 'disconnect' }).then(() => setS({ configured: true, email: null }), () => undefined)} className="text-[var(--muted)] hover:text-[var(--text)]">Disconnect</button> : s.configured && connect}
     </div>
   );
 }
 
 /** What Baxtor keeps, in plain sight and removable. */
-function MemoryList() {
+function MemoryList({ onVoice }: { onVoice: () => void }) {
   const m = useSyncExternalStore(browserMemory.subscribe, browserMemory.get, browserMemory.get), x = 'ml-2 h-6 w-6 shrink-0 text-[16px] leading-none text-[var(--faint)] hover:text-[var(--text)]', h = 'mt-2 text-[12px] text-[var(--muted)]';
   return (
     <div data-voice-memory className="mt-2 max-h-[260px] overflow-y-auto border-t border-[var(--line)] pt-1">
+      <VoiceRow onPick={onVoice} />
       <GoogleRow />
       <h4 className={h}>Routines, by name</h4>
       {browserMemory.all().map(r => <div key={r.name} className="flex items-start" title={r.steps}><span className="min-w-0 flex-1 truncate"><b className="font-semibold">{r.name}</b> <span className="text-[var(--muted)]">{r.steps}</span></span>{r.own && <button type="button" onClick={() => browserMemory.dropRoutine(r.name)} aria-label={`Delete ${r.name}`} className={x}>×</button>}</div>)}
@@ -138,7 +158,7 @@ export default function VoiceDock(props: VoiceDockProps) {
         desk: () => now.current.desk, events: () => now.current.events, lists: () => now.current.lists, tiles: () => now.current.tiles,
         chart: () => ({ symbol: p().symbol, timeframe: p().timeframe, page: p().page, flow: p().flow }),
         word: wordOf, plan: s => fetchPlan(s, p().fixture),
-        showChart: (s, tf) => p().onChart(s, tf), openPage: x => p().onPage(x), openPlan: s => p().onPlan(s), setFlow: on => p().onFlow(on), memory: browserMemory, board: () => boardRef.current, setBoard: draw, google: askGoogle, tasks: browserTasks, pictures: findPics, ready: now.current.props.ready,
+        showChart: (s, tf) => p().onChart(s, tf), openPage: x => p().onPage(x), openPlan: s => p().onPlan(s), setFlow: on => p().onFlow(on), memory: browserMemory, board: () => boardRef.current, setBoard: draw, google: askGoogle, mac: appRef.current ? a => appRef.current!.mac(a) : undefined, headlines: getHeadlines, turn: () => session.current?.turns ?? 0, heard: () => session.current?.heard ?? '', tasks: browserTasks, pictures: findPics, ready: now.current.props.ready,
       };
       const solo = browserMic();
       const mic: Mic = { rate: () => earMic.current?.rate ?? solo.rate(), stop: () => { tap.current = null; solo.stop(); }, start: async on => { if (earMic.current) tap.current = on; else await solo.start(on); } };
@@ -151,6 +171,7 @@ export default function VoiceDock(props: VoiceDockProps) {
   }, [draw]);
   useEffect(() => { talkRef.current = talk; }, [talk]);
   const appOnRef = useRef(false); useEffect(() => { appOnRef.current = appOn; if (appOn) { session.current?.end(); setOpen(false); } }, [appOn]);   // eslint-disable-line react-hooks/set-state-in-effect -- the app takes over
+  const newVoice = useCallback(() => { session.current?.end(); session.current = null; hush(); setNote(''); setCheck(false); talk().ask('Say hello in your new voice, in one short sentence.'); }, [talk]);   // the voice is fixed when a talk starts, so this starts a new one
   const press = useCallback(() => { if (appOnRef.current) { toApp.current?.send({ t: 'press' }); return; } hush(); setNote(''); talk().press(); }, [talk]);
   const release = useCallback(() => { if (appOnRef.current) toApp.current?.send({ t: 'release' }); else session.current?.release(); }, []);
   useEffect(() => app?.onTape(m => { if (m.t === 'press') press(); else if (m.t === 'release') release(); }), [app, press, release]);
@@ -290,7 +311,7 @@ export default function VoiceDock(props: VoiceDockProps) {
       )}
       {wake === 'on' && silent && !(own && mics.now === PAD_MIC) && <p className="mt-1 text-[var(--warn)]">{mics.now === PAD_MIC ? 'No sound is coming from your iPad. Keep the Baxtor page open on it, or tap Connect there again.' : 'No sound is coming from this microphone. A MacBook’s own mic is off while its lid is shut. Open the lid or choose another one.'}</p>}
       {st.error && !note && <p className="mt-1 text-[var(--warn)]">{st.error}</p>}
-      {mem && <MemoryList />}
+      {mem && <MemoryList onVoice={newVoice} />}
     </>
   );
   const drop = (id: number) => { if (board) draw({ ...board, panels: board.panels.filter((x: Panel) => x.id !== id) }); };

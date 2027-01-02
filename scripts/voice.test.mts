@@ -15,7 +15,10 @@ import { taskStore, columnOf } from '../src/lib/voice/tasks.ts';
 import { layout, readLinks, BOX } from '../src/lib/voice/diagram.ts';
 import { readPics } from '../src/lib/voice/pictures.ts';
 import { linkToApp, readTapeAsk, readTapeSays } from '../src/lib/voice/tapeLink.ts';
-import { earGate } from '../src/lib/voice/native.ts';
+import { earGate, type MacAsk } from '../src/lib/voice/native.ts';
+import { headlines, newsUrl } from '../src/lib/news/google.ts';
+import { hideSecrets } from '../src/lib/voice/redact.ts';
+import { VOICES, pickOf } from '../src/lib/voice/voices.ts';
 import { appEmail, appToken, fingerprint, goodPrint } from '../src/lib/appSignIn.ts';
 import { done, eq, near, ok } from './testkit.mts';
 
@@ -28,7 +31,7 @@ for (const f of ['tasks', 'diagram', 'pictures', 'tapeLink', 'native', 'board', 
 const dock = readFileSync(new URL('../src/components/chart/VoiceDock.tsx', import.meta.url), 'utf8');
 ok('the dock never touches the broker', !/broker|hotkey'|smart-stop|postHot|placeStop/i.test(dock));
 ok('no skill trades', !SKILLS.some(s => /buy|sell|order(?!s$)|stop|position|account|flatten/i.test(s.name)));
-eq('only these skills change the screen', SKILLS.filter(s => s.acts).map(s => s.name).join(), 'plan_trade,show_chart,open_page,show_board,draw_diagram,show_pictures,show_note,show_tasks,add_tasks,move_task,remove_task,clear_board,set_flow');
+eq('only these skills change the screen', SKILLS.filter(s => s.acts).map(s => s.name).join(), 'plan_trade,show_chart,open_page,show_board,draw_diagram,show_pictures,show_note,show_tasks,add_tasks,move_task,remove_task,clear_board,set_flow,delete_email,confirm_delete_email,undo_delete_email');
 ok('every skill is offered once', new Set(declarations().map(d => d.name)).size === SKILLS.length);
 const setup = voiceSetup();
 ok('hold to talk', setup.realtimeInputConfig.automaticActivityDetection.disabled);
@@ -50,7 +53,8 @@ const at = (d: number, h: number, m = 0) => Date.UTC(2027, 0, d, h + 5, m);   //
 const BARS = [[at(4, 15, 55), 0, 0, 0, 90, 1], [at(5, 8), 0, 0, 0, 95, 1], [at(5, 9, 30), 0, 0, 0, 100, 1], [at(5, 12), 0, 0, 0, 104, 1], [at(5, 15, 55), 0, 0, 0, 110, 1], [at(5, 17), 0, 0, 0, 50, 1]];
 const googled: object[] = [], PICS = [{ src: 'https://upload.wikimedia.org/a.jpg', title: 'A cat', credit: 'Pat, CC BY', page: 'https://commons.wikimedia.org/wiki/A' }];
 let shownPics = PICS; const tasks = taskStore(() => shelf, () => clock), readied: string[] = [];
-const deps: VoiceDeps = { tasks, pictures: async () => shownPics, google: async a => { googled.push(a); return { ok: 1 }; }, board: () => drawn, setBoard: b => { drawn = b; }, memory, lists: () => LISTS, tiles: () => JSON.stringify({ tiles: [{ label: 'TONE', value: 'BULLISH', sub: null }, { label: 'BIG MOVERS', value: '', sub: '3.39x', split: [545, 107] }], adv: 3000, dec: 1500, nh: 200, nl: 20, ...secret }),
+let turnNo = 1, lastHeard = ''; const newsAsked: object[] = [], ID1 = 'abcdef123456', ID2 = 'abcdef654321';
+const deps: VoiceDeps = { turn: () => turnNo, heard: () => lastHeard, headlines: async a => { newsAsked.push(a); return { items: [{ title: 'Rates held', source: 'Reuters', at: Date.parse('2027-01-04T15:00:00Z'), ...secret }] }; }, tasks, pictures: async () => shownPics, google: async a => { googled.push(a); return { ok: 1 }; }, board: () => drawn, setBoard: b => { drawn = b; }, memory, lists: () => LISTS, tiles: () => JSON.stringify({ tiles: [{ label: 'TONE', value: 'BULLISH', sub: null }, { label: 'BIG MOVERS', value: '', sub: '3.39x', split: [545, 107] }], adv: 3000, dec: 1500, nh: 200, nl: 20, ...secret }),
   get: async p => { asked.push(p);
     if (p.includes('/bars')) return { bars: p.includes('NOPE') ? [] : BARS, ...secret };
     if (p.includes('sectors')) return structuredClone(SECT);
@@ -70,10 +74,10 @@ const deps: VoiceDeps = { tasks, pictures: async () => shownPics, google: async 
   plan: async s => ({ s, name: 'N', price: 10, chg: 1, day: { call: 'Mixed', pros: [], cons: [], plan: { long: true, entry: 10, stop: 9, target: 12 }, ...secret }, dayWhy: '', swing: null, swingWhy: 'no base', ...secret }) as never,
   showChart: (s, t) => did.push(`chart ${s} ${t}`), openPage: p => did.push(`page ${p}`), openPlan: s => did.push(`plan ${s}`), setFlow: on => did.push(`flow ${on}`),
 };
-const ARGS: Record<string, Record<string, unknown>> = { show_board: { kind: 'line', symbols: 'nvda, amd' }, draw_diagram: { title: 'T', links: 'A > B' }, show_pictures: { query: 'cats' }, show_note: { title: 'T', lines: 'a | b' }, add_tasks: { tasks: 'Call Pat' }, move_task: { about: 'pat', column: 'doing' }, remove_task: { about: 'pat' }, desk_ideas: { side: 'day' }, get_prices: { symbols: 'nvda, $amd' }, stock_info: { symbol: 'nvda' }, stock_news: { symbol: 'NVDA' }, plan_trade: { symbol: 'FCX' }, show_chart: { symbol: 'nvda', timeframe: '5m' }, open_page: { page: 'news' }, set_flow: { on: true },
+const ARGS: Record<string, Record<string, unknown>> = { show_board: { kind: 'line', symbols: 'nvda, amd' }, draw_diagram: { title: 'T', links: 'A > B' }, show_pictures: { query: 'cats' }, show_note: { title: 'T', lines: 'a | b' }, add_tasks: { tasks: 'Call Pat' }, move_task: { about: 'pat', column: 'doing' }, remove_task: { about: 'pat' }, delete_email: { ids: 'abcdef123456' }, desk_ideas: { side: 'day' }, get_prices: { symbols: 'nvda, $amd' }, stock_info: { symbol: 'nvda' }, stock_news: { symbol: 'NVDA' }, plan_trade: { symbol: 'FCX' }, show_chart: { symbol: 'nvda', timeframe: '5m' }, open_page: { page: 'news' }, set_flow: { on: true },
   remember: { note: 'I like five minute charts' }, forget: { about: 'five minute' }, run_routine: { name: 'my morning briefing' }, save_routine: { name: 'Chip check', steps: 'Cover NVDA and SOXL', lookups: 'index_prices, place_order, large_orders' }, delete_routine: { name: 'chip check' } };
 for (const s of [...SKILLS].sort((a, b) => Number(a.name === 'delete_routine' || a.name === 'forget') - Number(b.name === 'delete_routine' || b.name === 'forget'))) {
-  const r = await runSkill(s.name, ARGS[s.name] ?? {}, deps), t = JSON.stringify(r);
+  const r = await runSkill(s.name, ARGS[s.name] ?? {}, { ...deps, ...(/reminder|note$|notes$/.test(s.name) ? { mac: async () => [] } : {}) }), t = JSON.stringify(r);
   ok(`${s.name} answers`, r.result != null && !r.error);
   ok(`${s.name} passes nothing about an account on`, !/4321|98765|ACCT-777|positions|buyingPower/.test(t));   // even when the data carries it
 }
@@ -128,6 +132,28 @@ eq('nothing else moved the screen', did.length, 4);
   const a = axis([{ t: 'A', pts: [[1, 10], [3, 11]], chg: 10 }, { t: 'B', pts: [[1, 100], [2, 90], [3, 100]], chg: 0 }]); eq('one time axis', a.times.join(), '1,2,3'); eq('a gap stays a gap', a.at[0].vals[1], null); near('compared from the start', a.at[1].vals[1]!, -10); eq('one stock is in dollars', axis([{ t: 'A', pts: [[1, 10], [3, 11]], chg: 10 }]).pct, false);
   eq('colours free up', put(put(null, { kind: 'line', title: '', at: 0, lines: [{ t: 'A', pts: [], chg: 0 }] }, false), { kind: 'line', title: '', at: 0, lines: [{ t: 'B', pts: [], chg: 0 }] }, false).slots.B, 0);
 }
+// ---- deleting email, news, voices, the Mac ----
+{
+  const run = async (n: string, a: Record<string, unknown> = {}, d = deps) => (await runSkill(n, a, d)) as { error?: string; result: Record<string, unknown> }, g: VoiceDeps = { ...deps, google: async a => { googled.push(a); return a.what === 'peek' ? { emails: a.ids.map(id => ({ id, from: 'Shop', subject: 'Sale', when: 'x' })) } : { moved: (a as { ids: string[] }).ids, failed: 0 }; } };
+  const did = () => googled.filter(x => /trash/.test((x as { what: string }).what)).length; googled.length = 0;
+  ok('nothing to confirm', !!(await run('confirm_delete_email', {}, g)).result.problem);
+  const first = await run('delete_email', { ids: `${ID1}, ${ID2}, ${ID1}` }, g); eq('reads back before deleting', `${first.result.count} ${did()}`, '2 0');
+  ok('cannot answer for the user', /not answered/.test(String((await run('confirm_delete_email', {}, g)).result.problem))); eq('still nothing gone', did(), 0);
+  turnNo++; lastHeard = 'No, leave them'; ok('a no is a no', /did not say yes/.test(String((await run('confirm_delete_email', {}, g)).result.problem))); turnNo++; lastHeard = 'yes'; ok('and ends it', !!(await run('confirm_delete_email', {}, g)).result.problem); eq('nothing gone', did(), 0);
+  await run('delete_email', { ids: `${ID1} ${ID2}` }, g); turnNo++; lastHeard = 'Yes please'; eq('a yes moves just those', (await run('confirm_delete_email', {}, g)).result.deleted, 2); eq('to the Trash', JSON.stringify(googled.at(-1)), JSON.stringify({ what: 'trash', ids: [ID1, ID2] })); ok('once', !!(await run('confirm_delete_email', {}, g)).result.problem);
+  eq('and back', (await run('undo_delete_email', {}, g)).result.restored, 2); await run('delete_email', { ids: ID1 }, g); turnNo += 3; ok('an old question does not count', !!(await run('confirm_delete_email', {}, g)).result.problem);
+  ok('made-up ids', !!(await run('delete_email', { ids: '../x' }, g)).error); ok('twenty at most', !!(await run('delete_email', { ids: Array.from({ length: 21 }, (_, i) => `abcdefgh${i}`).join() }, g)).error); ok('no routine can delete', !ROUTINE_LOOKUPS.some(l => /delete/.test(l))); lastHeard = '';
+  await run('google_news', { query: 'Iran', days: '99' }); eq('a news search', JSON.stringify(newsAsked.at(-1)), '{"q":"Iran","topic":"top","days":30}');
+  const now = Date.parse('2027-01-04T16:00:00Z'), item = (t: string, d = 'Mon, 04 Jan 2027 15:00:00 GMT') => `<item><title>${t}</title><link>https://news.google.com/x</link><pubDate>${d}</pubDate></item>`;
+  const hs = headlines(item('Fed holds rates - again - Reuters') + item('Fed holds rates - again - Yahoo') + item('Later - X', 'Tue, 05 Jan 2027 15:00:00 GMT'), now); eq('one of each, with who said it', JSON.stringify(hs.map(h => [h.title, h.source])), '[["Fed holds rates - again","Reuters"]]');
+  ok('only Google News is asked', [newsUrl('a&b=c', 'top', 2), newsUrl(null, 'top', 2), newsUrl(null, 'us', 2)].every(u => u.startsWith('https://news.google.com/rss')) && newsUrl('a&b=c', 'top', 2).includes('a%26b%3Dc%20when%3A2d'));
+  ok('every look-up finishes before he speaks', declarations().every(d => d.behavior === 'BLOCKING') && !JSON.stringify(voiceSetup()).includes('thinking'));
+  eq('British to start with', JSON.stringify(pickOf({ voice: 'constructor', accent: 'xx' })), '{"voice":"Charon","accent":"en-GB"}'); const s2 = JSON.stringify(voiceSetup(pickOf({ voice: 'Sulafat', accent: 'en-US' }))); ok('the chosen voice', s2.includes('"voiceName":"Sulafat"') && s2.includes('"languageCode":"en-US"') && s2.includes('American accent')); eq('thirty voices', Object.keys(VOICES).length, 30);
+  const T = Date.parse('2027-01-04T17:00:00Z'), macAsked: MacAsk[] = [], onMac: VoiceDeps = { ...deps, google: async () => ({ events: [{ what: 'Dentist', when: new Date(T).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }, { what: 'Call', when: 'x' }] }), mac: async a => { macAsked.push(a); return a.what === 'calendar' ? [{ what: 'Dentist', at: T, end: T + 36e5, allDay: false, where: '' }] : a.what === 'reminders' ? [{ what: 'Milk', list: 'Home', due: null }] : a.what === 'notes' ? [{ id: 'x-coredata://1', title: 'WiFi', at: T, start: 'password: hunter2', locked: false }] : { title: 'WiFi', locked: false, text: 'Router\npassword: hunter2\ncard 4111 1111 1111 1111\ncall 303-555-0100' }; } };
+  eq('both calendars, each thing once', ((await run('my_calendar', {}, onMac)).result.events as { what: string }[]).map(e => e.what).join(), 'Dentist,Call'); eq('reminders', JSON.stringify((await run('my_reminders', {}, onMac)).result.reminders), '[{"what":"Milk","list":"Home","due":null,"late":false}]');
+  const note = JSON.stringify((await run('read_note', { id: 'x' }, onMac)).result) + JSON.stringify((await run('search_notes', {}, onMac)).result); ok('passwords and cards stay on the Mac', !/hunter2|4111/.test(note) && note.includes('303-555-0100')); eq('ordinary words are left alone', hideSecrets('The pin fell. I passed. Order 12345678.'), 'The pin fell. I passed. Order 12345678.');
+  ok('TapeDeck alone says so', /Baxtor app/.test(String((await run('my_reminders')).error))); ok('a Mac that says no is named', /not allow/.test(String((await run('my_calendar', {}, { ...onMac, mac: async () => { throw new Error('not allowed'); } })).result.missing)));
+}
 // ---- email and calendar ----
 {
   const b = (s: string) => Buffer.from(s).toString('base64url'), H = [{ name: 'From', value: '"Pat Lee" <pat@example.com>' }, { name: 'Subject', value: 'Lunch?' }], t0 = String(Date.parse('2027-01-04T17:00:00Z'));
@@ -140,7 +166,7 @@ eq('nothing else moved the screen', did.length, 4);
   eq('an attachment is not read', mailText({ id: 'x', snippet: 's', payload: { parts: [{ mimeType: 'text/plain', filename: 'a.txt', body: { data: b('secret') } }] } }).text, 's');
   eq('the day', agenda({ timeZone: 'America/Denver', items: [{ summary: 'Dentist', start: { dateTime: '2027-01-04T17:00:00Z' }, end: { dateTime: '2027-01-04T18:00:00Z' } }, { start: { date: '2027-01-05' } }, { status: 'cancelled' }] }).map(e => `${e.what} ${e.when} ${e.until}`).join('|'), 'Dentist Mon, Jan 4, 10:00 AM 11:00 AM|Busy 2027-01-05 all day null');
   eq('today starts at midnight here', new Date(dayStart(Date.parse('2027-01-05T03:30:10Z'), 'America/Denver')).toISOString(), '2027-01-04T07:00:00.000Z');
-  const own = readFileSync(new URL('../src/lib/google/owner.ts', import.meta.url), 'utf8'); ok('read only', (own.match(/googleapis\.com\/auth\/[\w.]+/g) ?? []).every(s => s.endsWith('.readonly'))); ok('the sign-in is kept encrypted', own.includes('box: seal(t.refresh)'));
+  const own = readFileSync(new URL('../src/lib/google/owner.ts', import.meta.url), 'utf8'); eq('what it may touch at Google', (own.match(/googleapis\.com\/auth\/[\w.]+/g) ?? []).join(), 'googleapis.com/auth/gmail.modify,googleapis.com/auth/calendar.readonly,googleapis.com/auth/drive.readonly'); ok('never sends, never deletes for good', !/messages\/send|drafts|batchDelete|'DELETE'/.test(own)); ok('the sign-in is kept encrypted', own.includes('box: seal(t.refresh)'));
 }
 // ---- the Mac app ----
 {

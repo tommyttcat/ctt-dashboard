@@ -4,7 +4,10 @@ import type { Piece } from './session';
 import { readTapeSays, type TapeAsk, type TapeSays } from './tapeLink';
 import { saidName } from './wake';
 
-type Out = { do: 'hello' } | { do: 'hear'; pcm: string } | { do: 'hush'; drop?: boolean } | { do: 'shot'; id: number } | { do: 'tape'; msg: string; url: string } | { do: 'open'; url: string } | { do: 'busy'; on: boolean };
+/** What the app can read on the Mac itself. Reading only. */
+export type MacAsk = { what: 'calendar'; days: number } | { what: 'reminders' } | { what: 'notes'; q: string } | { what: 'note'; note: string };
+const MAC_SAYS: Record<string, string> = { denied: 'The Mac has not allowed it. The user can turn Baxtor on in System Settings, Privacy and Security, under Calendars, Reminders, or Automation for Notes', gone: 'That note could not be found' };
+type Out = ({ do: 'mac'; id: number } & MacAsk) | { do: 'hello' } | { do: 'hear'; pcm: string } | { do: 'hush'; drop?: boolean } | { do: 'shot'; id: number } | { do: 'tape'; msg: string; url: string } | { do: 'open'; url: string } | { do: 'busy'; on: boolean };
 interface Port { postMessage: (m: Out) => void }
 export const nativePort = (): Port | null => (typeof window === 'undefined' ? null : (window as unknown as { webkit?: { messageHandlers?: { baxtor?: Port } } }).webkit?.messageHandlers?.baxtor ?? null);
 
@@ -21,11 +24,13 @@ export function earGate(hear: (pcm: string) => void, hush: () => void, loud = 0.
 export type EarState = 'ready' | 'denied' | 'none';
 export function nativeApp(port: Port) {
   let said: ((t: string) => void) | null = null, ids = 0, ear: EarState = 'ready', linked = false;
+  const macs = new Map<number, (m: Record<string, unknown> | null) => void>();
   const shots = new Map<number, (d: string | null) => void>(), tape = new Set<(m: TapeSays) => void>(), subs = new Set<() => void>();
   (window as unknown as { baxtorNative?: (m: Record<string, unknown>) => void }).baxtorNative = m => {
     if (typeof m.heard === 'string') said?.(m.heard);
     if (m.ear === 'ready' || m.ear === 'denied' || m.ear === 'none') { ear = m.ear; subs.forEach(f => f()); }
     if (typeof m.shot === 'number') { shots.get(m.shot)?.(typeof m.data === 'string' && m.data ? m.data : null); shots.delete(m.shot); }
+    if (typeof m.mac === 'number') { macs.get(m.mac)?.(m); macs.delete(m.mac); }
     if (typeof m.linked === 'boolean') { linked = m.linked; subs.forEach(f => f()); }
     if (typeof m.tape === 'string') { const s = readTapeSays(m.tape); if (s) tape.forEach(f => f(s)); }
   };
@@ -40,6 +45,13 @@ export function nativeApp(port: Port) {
       return { pause, stop: pause, listen: () => { said = t => { if (t.trim()) o.onHeard(t.trim()); if (saidName(t)) { pause(); o.onName(); } }; } };
     },
     shot: () => new Promise<string | null>(r => { const id = ++ids; shots.set(id, r); port.postMessage({ do: 'shot', id }); setTimeout(() => { if (shots.delete(id)) r(null); }, 8000); }),
+    /** The Mac's own Calendar, Reminders and Notes. The first time, macOS asks the user and this can run out of time. */
+    mac: async (a: MacAsk): Promise<unknown> => {
+      const m = await new Promise<Record<string, unknown> | null>(r => { const id = ++ids; macs.set(id, r); port.postMessage({ do: 'mac', id, ...a }); setTimeout(() => { if (macs.delete(id)) r(null); }, 20_000); });
+      if (!m) throw new Error('The Mac did not answer in time. If it is asking the user to allow something, they should allow it and ask again');
+      if (m.error) throw new Error(MAC_SAYS[String(m.error)] ?? 'The Mac could not read that');
+      return m.data;
+    },
     /** To TapeDeck, or opens it in Chrome when it isn't there. */
     tape: (a: TapeAsk) => { const q = a.do === 'chart' ? `?${new URLSearchParams({ ...(a.s ? { s: a.s } : {}), ...(a.tf ? { tf: a.tf } : {}) })}` : a.do === 'plan' ? `?s=${a.s}` : ''; port.postMessage({ do: 'tape', msg: JSON.stringify(a), url: `/tapedeck${q}` }); },
     onTape: (f: (m: TapeSays) => void) => { tape.add(f); return () => { tape.delete(f); }; },
