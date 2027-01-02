@@ -12,6 +12,7 @@ import { control } from '../chart/control';
 import type { CardList } from '../cardsBus';
 import { RUNNERS_LABEL } from '../scans/runnersLabel';
 import type { VoiceMemory } from './memory';
+import { KINDS, MAX_LINES, RANGES, RANGE_TF, lineOf, put, type Board, type Row } from './board';
 
 export const VOICE_TFS = ['1m', '3m', '5m', '15m', '45m', '65m', 'D', 'W'] as const;
 export type VoiceTf = (typeof VOICE_TFS)[number];
@@ -31,6 +32,8 @@ export interface VoiceDeps {
   openPlan: (s: string) => void;
   setFlow: (on: boolean) => void;
   memory: VoiceMemory;
+  board: () => Board | null;        // what Baxtor has drawn
+  setBoard: (b: Board | null) => void;
   lists: () => CardList[];          // the lists on the right, as they are on screen
   tiles: () => string | null;       // the market scorecard (cardsBus 'scoreTiles')
 }
@@ -39,6 +42,7 @@ const SYM = '[A-Z][A-Z0-9.\\-]{0,9}';
 const READS = [
   new RegExp(`^/api/live-quotes\\?s=${SYM}(,${SYM}){0,9}$`),
   new RegExp(`^/api/admin/chart/(context|name|news|control)\\?s=${SYM}$`),
+  new RegExp(`^/api/admin/chart/bars\\?s=${SYM}&tf=(5m|15m|D)$`),
   /^\/api\/(catalysts|sentiment\/latest|large-orders\/latest|admin\/chart\/(topd|sectors))$/,
 ];
 /** The only addresses a skill may read. Nothing about the account is on the list. */
@@ -201,6 +205,44 @@ export const SKILLS: Skill[] = [
     d.openPage(p);
     return { done: true, page: p };
   } },
+  { name: 'show_board', about: 'Draw on the board on the user\'s screen: a line or area chart comparing up to 6 stocks over time, a bar chart of today\'s moves, big numbers, or a table. TapeDeck fills in the prices. Calling it again replaces the drawing, so name every stock that should be on it; set add to keep what is there and put this beside it.', acts: true, params: {
+    kind: { type: 'STRING', description: 'line or area: price over time. bars: today\'s % moves, biggest first. numbers: big price tiles. table: price, move, volume, high and low', enum: [...KINDS] },
+    symbols: { type: 'STRING', description: 'Tickers separated by commas, like AMZN,ORCL. Leave out when using list' },
+    list: { type: 'STRING', description: 'In place of symbols: the word sectors, or a TapeDeck list such as EP or Top Movers' },
+    range: { type: 'STRING', description: 'How far back, for line and area. 1D is today', enum: [...RANGES] }, add: { type: 'BOOLEAN', description: 'true to keep what is already on the board' } }, need: ['kind'], run: async (a, d) => {
+      const kind = KINDS.find(k => k === a.kind), range = RANGES.find(r => r === a.range) ?? '1D', add = a.add === true, over = kind === 'line' || kind === 'area';
+      if (!kind) throw new Error(`The board can draw ${KINDS.join(', ')}`);
+      const name = say(a.list, 60);
+      let syms = String(a.symbols ?? '').split(/[\s,]+/).filter(Boolean).map(symOf), title = '';
+      if (!syms.length && name && /^sectors?$/.test(plain(name))) {
+        if (over) throw new Error('Sectors can be bars, numbers or a table, not a line');
+        const rows: Row[] = list(obj(await d.get('/api/admin/chart/sectors')).sectors).filter(s => num(s.avg) != null).map(s => ({ t: String(s.sector), price: null, chg: num(s.avg), vol: null, hi: null, lo: null })).sort((x, y) => y.chg! - x.chg!);
+        if (!rows.length) throw new Error('The sectors could not be read right now');
+        d.setBoard(put(d.board(), { kind, title: 'Sectors today', at: Date.now(), rows }, add));
+        return { drawn: 'Sectors today', rows: rows.map(r => ({ sector: r.t, avgChangePct: r.chg })) };
+      }
+      if (!syms.length && name) {
+        const hit = findLists(name, d.lists());
+        if (hit.length !== 1 || !hit[0].tickers.length) return { problem: hit.length > 1 ? 'Which of these lists?' : 'That list is not there, or is empty right now', lists: (hit.length ? hit : d.lists()).map(l => l.label) };
+        syms = hit[0].tickers; title = hit[0].label;
+      }
+      syms = [...new Set(syms)].slice(0, over ? MAX_LINES : LISTED);
+      if (!syms.length) throw new Error('Name the stocks or a list');
+      if (over) {
+        const got = await Promise.all(syms.map(async s => lineOf(s, obj(await d.get(`/api/admin/chart/bars?s=${s}&tf=${RANGE_TF[range]}`).catch(() => null)).bars, range))), lines = got.filter(l => l != null);
+        if (!lines.length) throw new Error('Those prices could not be read right now');
+        const t = `${title || lines.map(l => l.t).join(' vs ')}, ${{ '1D': 'last session', '5D': '5 days', '1M': '1 month', '3M': '3 months', '6M': '6 months', '1Y': '1 year' }[range]}`;
+        d.setBoard(put(d.board(), { kind, title: t, range, at: Date.now(), lines }, add));
+        return { drawn: t, stocks: lines.map(l => ({ ticker: l.t, from: num(l.pts[0][1]), to: num(l.pts[l.pts.length - 1][1]), changePct: num(l.chg) })), missing: syms.filter(s => !lines.some(l => l.t === s)) };
+      }
+      const q = obj(obj(await d.get(`/api/live-quotes?s=${syms.join(',')}`)).quotes), rows: Row[] = syms.map(s => { const x = obj(q[s]); return { t: s, price: num(x.price), chg: num(x.pct), vol: num(x.vol, 0), hi: num(x.hi), lo: num(x.lo) }; }).filter(r => r.price != null);
+      if (!rows.length) throw new Error('Those prices could not be read right now');
+      if (kind === 'bars') rows.sort((x, y) => (y.chg ?? 0) - (x.chg ?? 0));
+      const t = title || (rows.length > 4 ? `${rows.length} stocks today` : `${rows.map(r => r.t).join(', ')} today`);
+      d.setBoard(put(d.board(), { kind, title: t, at: Date.now(), rows }, add));
+      return { drawn: t, stocks: rows.map(r => ({ ticker: r.t, price: r.price, changePct: r.chg })), missing: syms.filter(s => !rows.some(r => r.t === s)) };
+    } },
+  { name: 'clear_board', about: 'Clear the board.', acts: true, run: (_, d) => { d.setBoard(null); return { done: true }; } },
   { name: 'set_flow', about: 'Turn Flow mode on the chart on or off.', acts: true, params: { on: { type: 'BOOLEAN', description: 'true for on' } }, need: ['on'], run: (a, d) => { d.setFlow(a.on === true); return { done: true, flow: a.on === true }; } },
   { name: 'recall', about: 'What the user asked you to remember, and your recent talks with them. Use it when they mention an earlier talk or their own preferences, or ask what you remember.', run: (_, d) => {
     const m = d.memory.get();

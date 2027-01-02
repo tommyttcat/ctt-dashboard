@@ -19,9 +19,10 @@ export interface SessionDeps {
   pass: () => Promise<Pass>; open: (url: string) => Socket; mic: Mic; speaker: Speaker;
   skill: (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   on: (s: VoiceState) => void;
+  eye?: () => string | null;   // a picture of the screen (JPEG), only while the owner shares it (lib/voice/eye)
   done?: (heard: string, said: string) => void;   // one question and its answer, finished
 }
-export const WAIT = { tap: 400, tail: 200, idle: 90_000, answer: 25_000, hold: 60_000, quiet: 1000, more: 20_000, longest: 30_000, deaf: 3000 };
+export const WAIT = { tap: 400, tail: 200, idle: 90_000, answer: 25_000, hold: 60_000, quiet: 1000, more: 20_000, echo: 500, longest: 30_000, deaf: 3000 };
 const PIECE = 100;
 /** Speech against the room: louder than three times the room's own level, which it learns as it goes. */
 export function speechGate() {
@@ -51,6 +52,7 @@ export class VoiceSession {
   private s: VoiceState = { phase: 'off', heard: '', said: '', error: null };
   private ws: Socket | null = null; private ready = false; private micOn = false; private capturing = false;
   private held = false; private started = false; private ended = false; private sent = false;
+  private typed: string | null = null;
   private chunks: string[] = []; private turnOpen = false; private drop = false; private leaving = false;
   private pass: Pass | null = null; private handle: string | null = null; private cancelled = new Set<string>();
   private hands = false; private mode: 'talk' | 'wait' | null = null; private quiet = 0; private long = 0; private loud = 0; private ring: string[] = []; private talking = speechGate();
@@ -66,7 +68,7 @@ export class VoiceSession {
   /** The button goes down. A quick tap only stops the voice. */
   press() {
     if (this.held) return;
-    this.hands = false; this.mode = null; this.stopTimer('deaf');
+    this.typed = null; this.hands = false; this.mode = null; this.stopTimer('deaf');
     if (this.capturing && this.started) this.finish();   // pressed again within the last word's 0.2 s
     this.held = true; this.started = this.ended = this.sent = false; this.chunks = []; this.capturing = true;
     this.stopTimer('idle');
@@ -89,6 +91,17 @@ export class VoiceSession {
     this.hands = true; this.d.speaker.stop(); this.turn(before);
     this.after('deaf', WAIT.deaf, () => this.fail(WORDS.deaf));
   }
+  /** A question by button (the iPad's routines), answered aloud like a spoken one. false while something else is going on. */
+  ask(text: string): boolean {
+    if (this.held || this.started || this.turnOpen || this.typed) return false;
+    this.hands = true; this.mode = null; this.ring = []; this.stopTimer('idle', 'deaf'); this.d.speaker.stop();
+    this.typed = text;
+    this.set({ phase: this.ready ? 'thinking' : 'connecting', heard: text, said: '', error: null });
+    if (!this.ws) void this.connect(true);
+    this.waitAnswer(); this.flush();
+    return true;
+  }
+  private look1() { const data = this.d.eye?.(); if (data) this.send({ realtimeInput: { video: { data, mimeType: 'image/jpeg' } } }); }
   private turn(before: string[]) {
     this.stopTimer('idle');
     this.started = true; this.ended = this.sent = this.capturing = false; this.chunks = [...before]; this.ring = [];
@@ -108,6 +121,7 @@ export class VoiceSession {
       if (this.quiet >= WAIT.quiet || this.long >= WAIT.longest) { this.mode = null; this.finish(); }
       return;
     }
+    if (this.long <= WAIT.echo) return;   // the end of the answer, still in the room or on its way from the iPad
     this.ring.push(p.data); if (this.ring.length > 5) this.ring.shift();
     this.loud = talk ? this.loud + 1 : 0;
     if (this.loud >= 2) this.turn(this.ring);
@@ -116,7 +130,7 @@ export class VoiceSession {
   /** Close everything: the page is going away or the user pressed ×. */
   end() {
     for (const k of Object.keys(this.timers)) clearTimeout(this.timers[k]);
-    this.held = this.capturing = this.started = this.turnOpen = this.drop = this.ended = false; this.chunks = [];
+    this.held = this.capturing = this.started = this.turnOpen = this.drop = this.ended = false; this.chunks = []; this.typed = null;
     this.hangUp(); this.d.speaker.stop();
     this.set({ phase: 'off', heard: '', said: '', error: null });
   }
@@ -136,10 +150,11 @@ export class VoiceSession {
   }
   /** Send what has been said so far, in order, once the line is up. */
   private flush() {
+    if (this.ready && this.typed) { const text = this.typed; this.typed = null; this.turnOpen = true; this.drop = false; this.send({ clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true } }); this.set({ phase: 'thinking' }); this.waitAnswer(); return; }
     if (!this.ready || !this.started || (!this.sent && !this.chunks.length)) return;
     if (!this.sent) { this.sent = true; this.send({ realtimeInput: { activityStart: {} } }); if (this.held || this.mode === 'talk') this.set({ phase: 'listening' }); }
     for (const data of this.chunks.splice(0)) this.send({ realtimeInput: { audio: { data, mimeType: `audio/pcm;rate=${this.d.mic.rate()}` } } });
-    if (this.ended) { this.ended = false; this.started = false; this.turnOpen = true; this.drop = false; this.send({ realtimeInput: { activityEnd: {} } }); this.set({ phase: 'thinking' }); this.waitAnswer(); }
+    if (this.ended) { this.ended = false; this.started = false; this.turnOpen = true; this.drop = false; this.look1(); this.send({ realtimeInput: { activityEnd: {} } }); this.set({ phase: 'thinking' }); this.waitAnswer(); }
   }
   private finish() {
     this.stopTimer('tail'); this.capturing = false;
@@ -164,7 +179,7 @@ export class VoiceSession {
       const was = this.ready; this.ws = null; this.ready = false;
       if (!was && resume && retry) { this.handle = null; void this.connect(false); return; }   // could not pick the old talk up: start a new one
       if (!was) { this.handle = null; this.pass = null; }
-      if (this.started || this.turnOpen || this.ended) { this.turnOpen = false; this.fail(wordsFor(e.code)); } else this.hangUp();
+      if (this.started || this.turnOpen || this.ended || this.typed) { this.turnOpen = false; this.fail(wordsFor(e.code)); } else this.hangUp();
     }) as Socket['onclose'];
   }
 
@@ -209,7 +224,7 @@ export class VoiceSession {
     this.set({ phase: 'off' });
   }
   private fail(error: string) {
-    this.stopTimer('answer', 'hold', 'tap', 'tail'); this.capturing = this.started = this.ended = this.held = false; this.chunks = [];
+    this.stopTimer('answer', 'hold', 'tap', 'tail'); this.capturing = this.started = this.ended = this.held = false; this.chunks = []; this.typed = null;
     this.d.speaker.stop(); this.hangUp(); this.set({ error });
   }
 }

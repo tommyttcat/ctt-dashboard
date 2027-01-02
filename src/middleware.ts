@@ -131,5 +131,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/', '/login', '/pricing', '/dashboard', '/analyst', '/news', '/confluence', '/track', '/scanners', '/admin', '/tapedeck', '/tapedeck/phone', '/invite', '/subscribe', '/welcome'],
+  matcher: ['/', '/login', '/pricing', '/dashboard', '/analyst', '/news', '/confluence', '/track', '/scanners', '/admin', '/tapedeck', '/tapedeck/phone', '/tapedeck/remote', '/invite', '/subscribe', '/welcome'],
 };

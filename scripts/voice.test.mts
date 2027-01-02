@@ -8,18 +8,20 @@ import { BUILT_IN, KEEP, isPrivate, voiceMemory } from '../src/lib/voice/memory.
 import { alertWords, dueSoon } from '../src/lib/voice/aloud.ts';
 import { inTime, pcmToFloat, pickMic, realMics, toB64 } from '../src/lib/voice/audio.ts';
 import { getPack, packState, saidName, wakeListener, type RecClass } from '../src/lib/voice/wake.ts';
-import { lookEvery } from '../src/components/chart/padMic.ts';
+import { MAX_PANELS, axis, lineOf, put, type Board } from '../src/lib/voice/board.ts';
+import { lookEvery, readAsk } from '../src/components/chart/padMic.ts';
 import { done, eq, near, ok } from './testkit.mts';
 
 // ---- what may be read ----
-for (const p of ['/api/live-quotes?s=NVDA,BRK.B', '/api/admin/chart/context?s=NVDA', '/api/catalysts', '/api/admin/chart/topd']) ok(`may read ${p}`, allowed(p));
-for (const p of ['/api/admin/broker', '/api/admin/broker?id=1', '/api/admin/broker/hotkey', '/api/admin/trades', '/api/admin/chart/layouts', '/api/admin/chart/plat-log', '/api/settings', '/api/catalysts/run', '/api/catalysts?x=1',
+for (const p of ['/api/live-quotes?s=NVDA,BRK.B', '/api/admin/chart/context?s=NVDA', '/api/catalysts', '/api/admin/chart/topd', '/api/admin/chart/bars?s=NVDA&tf=5m']) ok(`may read ${p}`, allowed(p));
+for (const p of ['/api/admin/broker', '/api/admin/broker?id=1', '/api/admin/broker/hotkey', '/api/admin/trades', '/api/admin/chart/layouts', '/api/admin/chart/plat-log', '/api/settings', '/api/catalysts/run', '/api/catalysts?x=1', '/api/admin/chart/bars?s=NVDA&tf=5m&before=1', '/api/admin/chart/bars?s=NVDA&tf=1m',
   '/api/admin/chart/context?s=NVDA&x=1', '/api/admin/chart/context?s=../broker', 'https://evil.example/api/catalysts', '//evil.example/api/catalysts', '/api/live-quotes?s=A/../../admin/broker']) ok(`may not read ${p}`, !allowed(p));
-for (const f of ['skills', 'setup', 'session', 'audio', 'aloud', 'wake', 'memory']) ok(`${f} never touches the broker`, !/from '[^']*(broker|trade-?log|tradestation|webull)/i.test(readFileSync(new URL(`../src/lib/voice/${f}.ts`, import.meta.url), 'utf8')));
+for (const f of ['../../components/chart/BaxtorRemote', '../../components/chart/BaxtorBoard']) ok(`${f.split('/').pop()} never touches the broker`, !/broker|hotkey'|placeStop|TradePanel/i.test(readFileSync(new URL(`../src/lib/voice/${f}.tsx`, import.meta.url), 'utf8')));
+for (const f of ['board', 'eye', 'skills', 'setup', 'session', 'audio', 'aloud', 'wake', 'memory']) ok(`${f} never touches the broker`, !/from '[^']*(broker|trade-?log|tradestation|webull)/i.test(readFileSync(new URL(`../src/lib/voice/${f}.ts`, import.meta.url), 'utf8')));
 const dock = readFileSync(new URL('../src/components/chart/VoiceDock.tsx', import.meta.url), 'utf8');
 ok('the dock never touches the broker', !/broker|hotkey'|smart-stop|postHot|placeStop/i.test(dock));
 ok('no skill trades', !SKILLS.some(s => /buy|sell|order(?!s$)|stop|position|account|flatten/i.test(s.name)));
-eq('only these skills change the screen', SKILLS.filter(s => s.acts).map(s => s.name).join(), 'plan_trade,show_chart,open_page,set_flow');
+eq('only these skills change the screen', SKILLS.filter(s => s.acts).map(s => s.name).join(), 'plan_trade,show_chart,open_page,show_board,clear_board,set_flow');
 ok('every skill is offered once', new Set(declarations().map(d => d.name)).size === SKILLS.length);
 const setup = voiceSetup();
 ok('hold to talk', setup.realtimeInputConfig.automaticActivityDetection.disabled);
@@ -36,8 +38,12 @@ const LISTS = [card('Setups Summary', ['NVDA']), card('Top Movers', ['MRVL', 'CR
   card('Daily Setups', ['A']), card('EP9M', ['DELL', 'MU']), card('VCP', ['B']), card('Swing', ['C']), card('10/21', ['WDC']), card('$Vol Scanner', ['NVDA']), card('HRS', ['D']), card('100-Bagger', ['E']), card('Liquid Leaders · Gainers', ['GOOGL']), card('Liquid Leaders · RS Highs', ['STX'])];
 const SECT = { at: 1, pre: false, ...secret, sectors: [{ sector: 'Energy', avg: -1.2, n: 50, top: [{ t: 'XOM', pct: 0.2, price: 1 }], groups: [{ name: 'Oil Drillers', avg: -2, n: 5, top: [] }] },
   { sector: 'Technology', avg: 2.345, n: 200, top: [{ t: 'MU', pct: 9, price: 1, ...secret }], groups: [{ name: 'Semiconductors', avg: 4, n: 30, top: [{ t: 'MU', pct: 9, price: 1 }] }] }] };
-const deps: VoiceDeps = { memory, lists: () => LISTS, tiles: () => JSON.stringify({ tiles: [{ label: 'TONE', value: 'BULLISH', sub: null }, { label: 'BIG MOVERS', value: '', sub: '3.39x', split: [545, 107] }], adv: 3000, dec: 1500, nh: 200, nl: 20, ...secret }),
+let drawn: Board | null = null;
+const at = (d: number, h: number, m = 0) => Date.UTC(2027, 0, d, h + 5, m);   // New York time in January
+const BARS = [[at(4, 15, 55), 0, 0, 0, 90, 1], [at(5, 8), 0, 0, 0, 95, 1], [at(5, 9, 30), 0, 0, 0, 100, 1], [at(5, 12), 0, 0, 0, 104, 1], [at(5, 15, 55), 0, 0, 0, 110, 1], [at(5, 17), 0, 0, 0, 50, 1]];
+const deps: VoiceDeps = { board: () => drawn, setBoard: b => { drawn = b; }, memory, lists: () => LISTS, tiles: () => JSON.stringify({ tiles: [{ label: 'TONE', value: 'BULLISH', sub: null }, { label: 'BIG MOVERS', value: '', sub: '3.39x', split: [545, 107] }], adv: 3000, dec: 1500, nh: 200, nl: 20, ...secret }),
   get: async p => { asked.push(p);
+    if (p.includes('/bars')) return { bars: p.includes('NOPE') ? [] : BARS, ...secret };
     if (p.includes('sectors')) return structuredClone(SECT);
     if (p.includes('live-quotes')) return { session: 'Open', ...secret, quotes: { NVDA: { price: 134.851, pct: 1.234, vol: 139787428, ...secret } } };
     if (p.includes('/control')) return { in: 6e6, out: 4e6, date: '20270104', ...secret };
@@ -55,7 +61,7 @@ const deps: VoiceDeps = { memory, lists: () => LISTS, tiles: () => JSON.stringif
   plan: async s => ({ s, name: 'N', price: 10, chg: 1, day: { call: 'Mixed', pros: [], cons: [], plan: { long: true, entry: 10, stop: 9, target: 12 }, ...secret }, dayWhy: '', swing: null, swingWhy: 'no base', ...secret }) as never,
   showChart: (s, t) => did.push(`chart ${s} ${t}`), openPage: p => did.push(`page ${p}`), openPlan: s => did.push(`plan ${s}`), setFlow: on => did.push(`flow ${on}`),
 };
-const ARGS: Record<string, Record<string, unknown>> = { desk_ideas: { side: 'day' }, get_prices: { symbols: 'nvda, $amd' }, stock_info: { symbol: 'nvda' }, stock_news: { symbol: 'NVDA' }, plan_trade: { symbol: 'FCX' }, show_chart: { symbol: 'nvda', timeframe: '5m' }, open_page: { page: 'news' }, set_flow: { on: true },
+const ARGS: Record<string, Record<string, unknown>> = { show_board: { kind: 'line', symbols: 'nvda, amd' }, desk_ideas: { side: 'day' }, get_prices: { symbols: 'nvda, $amd' }, stock_info: { symbol: 'nvda' }, stock_news: { symbol: 'NVDA' }, plan_trade: { symbol: 'FCX' }, show_chart: { symbol: 'nvda', timeframe: '5m' }, open_page: { page: 'news' }, set_flow: { on: true },
   remember: { note: 'I like five minute charts' }, forget: { about: 'five minute' }, run_routine: { name: 'my morning briefing' }, save_routine: { name: 'Chip check', steps: 'Cover NVDA and SOXL', lookups: 'index_prices, place_order, large_orders' }, delete_routine: { name: 'chip check' } };
 for (const s of [...SKILLS].sort((a, b) => Number(a.name === 'delete_routine' || a.name === 'forget') - Number(b.name === 'delete_routine' || b.name === 'forget'))) {
   const r = await runSkill(s.name, ARGS[s.name] ?? {}, deps), t = JSON.stringify(r);
@@ -95,6 +101,28 @@ eq('nothing else moved the screen', did.length, 4);
   ok('no scorecard yet says so', /not loaded/.test(String((await runSkill('market_health', {}, { ...deps, tiles: () => null })).error)));
 }
 
+// ---- the board ----
+{
+  type D = { drawn: string; stocks: { ticker: string; changePct: number }[]; missing: string[]; problem?: string; rows: { sector: string }[] };
+  const draw = async (a: Record<string, unknown>) => (await runSkill('show_board', a, deps)) as { error?: string; result: D };
+  const one = lineOf('X', BARS, '1D')!; eq('today is regular hours only', one.pts.map(p => p[1]).join(), '100,104,110'); near('and its change', one.chg, 10);
+  eq('before the open it shows what there is', lineOf('X', BARS.slice(0, 2).concat([[at(5, 8, 5), 0, 0, 0, 96, 1]]), '1D')!.pts.length, 2); eq('five days keeps the day before', lineOf('X', BARS, '5D')!.pts[0][1], 90); eq('no prices, no line', lineOf('X', [], '1D'), null);
+  const year = Array.from({ length: 400 }, (_, i) => [Date.UTC(2026, 0, 1) + i * 86_400_000, 0, 0, 0, 10 + i, 1]); ok('a month is a month', Math.abs(lineOf('X', year, '1M')!.pts.length - 31) <= 1); ok('a year is a year', Math.abs(lineOf('X', year, '1Y')!.pts.length - 366) <= 1);
+  drawn = null; await draw({ kind: 'line', symbols: 'AMZN,ORCL' }); eq('two on one chart', drawn!.panels[0].lines!.length, 2); const was = { ...drawn!.slots };
+  await draw({ kind: 'area', symbols: 'GOOGL,AMZN,ORCL' }); eq('redrawn, not stacked', drawn!.panels.length, 1); ok('a stock keeps its colour when one is added', drawn!.slots.AMZN === was.AMZN && drawn!.slots.ORCL === was.ORCL && drawn!.slots.GOOGL === 2);
+  const r = (await draw({ kind: 'line', symbols: 'AMZN,NOPE' })).result; eq('a stock with no prices is named', r.missing.join(), 'NOPE'); ok('and never drawn', !drawn!.panels[0].lines!.some(l => l.t === 'NOPE'));
+  await draw({ kind: 'bars', list: 'sectors', add: true }); eq('put beside it', drawn!.panels.length, 2); eq('strongest first', drawn!.panels[1].rows![0].t, 'Technology');
+  for (let i = 0; i < 6; i++) await draw({ kind: 'table', symbols: 'NVDA', add: true }); eq('never more than four', drawn!.panels.length, MAX_PANELS); eq('each can be closed on its own', new Set(drawn!.panels.map(p => p.id)).size, MAX_PANELS);
+  const keep = drawn; ok('all prices missing draws nothing', !!(await draw({ kind: 'line', symbols: 'NOPE' })).error && drawn === keep); ok('sectors have no line', !!(await draw({ kind: 'line', list: 'sectors' })).error); ok('nothing named', !!(await draw({ kind: 'bars' })).error); ok('unknown form', !!(await draw({ kind: 'pie', symbols: 'NVDA' })).error);
+  ok('a list by name', (await draw({ kind: 'bars', list: 'EP' })).error !== undefined || drawn!.panels[0].title === 'EP9M'); ok('an unknown list says so', !!(await draw({ kind: 'bars', list: 'groceries' })).result.problem);
+  await runSkill('clear_board', {}, deps); eq('cleared', drawn, null);
+  const a = axis([{ t: 'A', pts: [[1, 10], [3, 11]], chg: 10 }, { t: 'B', pts: [[1, 100], [2, 90], [3, 100]], chg: 0 }]); eq('one time axis', a.times.join(), '1,2,3'); eq('a gap stays a gap', a.at[0].vals[1], null); near('compared from the start', a.at[1].vals[1]!, -10); eq('one stock is in dollars', axis([{ t: 'A', pts: [[1, 10], [3, 11]], chg: 10 }]).pct, false);
+  eq('colours free up', put(put(null, { kind: 'line', title: '', at: 0, lines: [{ t: 'A', pts: [], chg: 0 }] }, false), { kind: 'line', title: '', at: 0, lines: [{ t: 'B', pts: [], chg: 0 }] }, false).slots.B, 0);
+}
+// ---- the iPad's taps ----
+for (const bad of ['', '{', 'null', '{"do":"order"}', '{"do":"routine"}', '{"do":"routine","name":" "}', '{"do":"page","page":"admin"}']) eq(`refused: ${bad}`, readAsk(bad), null);
+eq('talk', readAsk('{"do":"talk","x":1}')!.do, 'talk'); eq('a page', JSON.stringify(readAsk('{"do":"page","page":"news","url":"x"}')), '{"do":"page","page":"news"}');
+
 // ---- memory and routines ----
 {
   const run = async (n: string, a: Record<string, unknown> = {}) => (await runSkill(n, a, deps)) as { error?: string; result: unknown };
@@ -118,7 +146,8 @@ eq('nothing else moved the screen', did.length, 4);
 
 // ---- the conversation ----
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
-Object.assign(WAIT, { tap: 20, tail: 15, idle: 120, answer: 150, hold: 5000 });
+Object.assign(WAIT, { echo: 0, tap: 20, tail: 15, idle: 120, answer: 150, hold: 5000 });
+let picture: string | null = null;
 function rig(opts: { micFails?: boolean; noKey?: boolean; silent?: boolean; refuseResume?: boolean } = {}) {
   const sent: Record<string, unknown>[] = [], states: VoiceState[] = [], socks: (Socket & { closed?: number })[] = [], played: string[] = [], skills: string[] = [];
   let heard: ((b: string) => void) | null = null, passes = 0, stops = 0, micOff = 0, idle = () => undefined as void;
@@ -132,7 +161,7 @@ function rig(opts: { micFails?: boolean; noKey?: boolean; silent?: boolean; refu
     },
     mic: { start: async f => { if (opts.micFails) throw new Error('denied'); heard = f; }, stop: () => { micOff++; heard = null; }, rate: () => 16000 },
     speaker: { play: b => { played.push(b); }, stop: () => { stops++; }, onIdle: f => { idle = f; }, busy: () => false },
-    skill: async (n, a) => { skills.push(n); return runSkill(n, a, deps); }, on: s => states.push(s),
+    skill: async (n, a) => { skills.push(n); return runSkill(n, a, deps); }, on: s => states.push(s), eye: () => picture,
   });
   const kinds = () => sent.map(m => { const r = (m as { realtimeInput?: object }).realtimeInput; return r ? Object.keys(r)[0] : Object.keys(m)[0]; }).join();
   return { v, sent, states, socks, played, skills, say, kinds, talk: (b: string) => heard?.(b), last: () => states[states.length - 1], get passes() { return passes; }, get stops() { return stops; }, get micOff() { return micOff; }, idle: () => idle() };
@@ -198,6 +227,14 @@ const many = (r: ReturnType<typeof rig>, p: { data: string; level: number }, n: 
 { const r = rig(); r.v.converse(['a']); many(r, SOFT, 10); await wait(40); (r.socks[0].onclose as never as (e: object) => void)({ code: 1011 }); const n = r.sent.length; many(r, LOUD, 20); eq('a failure ends hands-free', r.sent.length, n); eq('off', r.last().phase, 'off'); }
 { const g = speechGate(); for (let i = 0; i < 100; i++) g(0.01); ok('a humming room is not speech', !g(0.011)); ok('talking over it is', g(0.08)); }
 
+{ const r = rig(); ok('a button question', r.v.ask('Run my closing recap routine.')); ok('one at a time', !r.v.ask('again')); await wait(40); eq('typed, not spoken', r.kinds(), 'setup,clientContent'); eq('thinking', r.last().phase, 'thinking');
+  r.say({ serverContent: audio }); r.say({ serverContent: { turnComplete: true } }); await wait(20); eq('then a follow-up needs no button', r.last().phase, 'open'); many(r, LOUD, 4); eq('and is heard', r.last().phase, 'listening'); r.v.end(); }
+{ const r = rig({ noKey: true }); r.v.ask('x'); await wait(30); ok('a button question says what is wrong', /GEMINI/.test(r.last().error ?? '')); }
+{ const r = rig(); r.v.ask('x'); r.v.press(); r.talk('k'); await wait(60); eq('Space beats a button question', r.kinds().includes('clientContent'), false); r.v.end(); }
+{ WAIT.echo = 500; const r = rig(); r.v.ask('x'); await wait(30); r.say({ serverContent: { turnComplete: true } }); await wait(10); const n = r.sent.length; many(r, LOUD, 5); eq('the tail of its own answer is not a question', r.sent.length, n); many(r, LOUD, 3); ok('speech after it is', r.sent.length > n); r.v.end(); WAIT.echo = 0; }
+{ const r = rig(); r.v.converse([]); many(r, LOUD, 3); await wait(30); many(r, SOFT, 10); eq('not sharing: no picture', r.kinds().includes('video'), false); r.v.end();
+  picture = 'JPG'; const q = rig(); q.v.converse([]); many(q, LOUD, 3); await wait(30); many(q, SOFT, 10); eq('sharing: one picture, with the question', q.kinds().split(',').slice(-2).join(), 'video,activityEnd'); eq('just one', q.kinds().split(',').filter(k => k === 'video').length, 1); q.v.end(); picture = null; }
+
 // ---- the name ----
 for (const t of ['Baxtor', 'hey Baxter how is the market', "Baxter's", 'okay backster']) ok(`hears "${t}"`, saidName(t));
 for (const t of ['back to the store', 'dexter', 'factor', 'the tax story', 'backs the trade', 'jarvis', '']) ok(`ignores "${t}"`, !saidName(t));
@@ -220,8 +257,8 @@ for (const t of ['back to the store', 'dexter', 'factor', 'the tax story', 'back
   eq('pack here', await packState(K), 'ready'); eq('no pack possible: off, never online', await packState(Object.assign(class extends R {}, { available: async () => 'unavailable' }) as unknown as RecClass), 'none');
 }
 const pad = readFileSync(new URL('../src/components/chart/padMic.ts', import.meta.url), 'utf8');
-ok('the iPad link uses no outside server', !/iceServers|stun:|turn:|https?:\/\//.test(pad)); eq('looks less often as it waits', [0, 200_000, 2_000_000].map(lookEvery).join(), '3000,15000,60000');
-ok('the iPad waits longer than the Mac\'s slowest look', 15 * 1500 + 13 * 3300 > lookEvery(1e9));
+ok('the iPad link uses no outside server', !/iceServers|stun:|turn:|https?:\/\//.test(pad)); eq('looks less often as it waits', [0, 200_000, 2_000_000].map(lookEvery).join(), '3000,15000,15000');
+ok('the iPad waits longer than the Mac\'s slowest look', 27 * 1500 > 2 * lookEvery(1e9));
 ok('the online service is never asked for', !/processLocally\s*[:=]\s*false/.test(readFileSync(new URL('../src/lib/voice/wake.ts', import.meta.url), 'utf8')));
 
 // ---- alerts aloud, sound ----
