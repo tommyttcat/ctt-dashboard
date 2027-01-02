@@ -42,6 +42,7 @@ import HelpModal from './HelpModal';
 import InfoDot from './InfoDot';
 import CatalystList from './CatalystList';
 import type { StreetItem } from '@/lib/news/street';
+import type { YahooItem } from '@/lib/news/yahoo';
 import type { CryptoItem } from '@/lib/news/crypto';
 import { type EdgeTier } from '@/lib/scans/edge';
 import { catalystTooltip, headlineOf, decodeEntities, type CatalystRow } from '@/lib/catalyst';
@@ -390,6 +391,9 @@ export default function NewsPage({ embedded = false, compact = false }: { embedd
   const [street, setStreet] = React.useState<StreetItem[]>([]);
   /* Crypto headlines (owner, 3 Dec 2026) — TapeDeck's News tab only. Null until they answer. */
   const [crypto, setCrypto] = React.useState<CryptoItem[] | null>(null);
+  /* Yahoo Finance (owner, 2 Jan 2027), TapeDeck's News tab only. Null until it answers, 'failed' when it does not. */
+  const [yahoo, setYahoo] = React.useState<YahooItem[] | 'failed' | null>(null);
+  const [yahooAt, setYahooAt] = React.useState(0);
   const [streetScope, setStreetScope] = React.useState<'pool' | 'all'>('pool');
   const [tagKey, setTagKey] = React.useState<NewsTag | null>(null);
   const [helpOpen, setHelpOpen] = React.useState(false);
@@ -401,6 +405,7 @@ export default function NewsPage({ embedded = false, compact = false }: { embedd
     setStatus('loading');
     // On its own, so a slow crypto feed never holds up the rest.
     if (embedded) fetch('/api/news/crypto').then(r => r.json()).then(j => setCrypto(Array.isArray(j?.items) ? j.items : [])).catch(() => setCrypto(c => c ?? []));
+    if (embedded) fetch('/api/news/yahoo').then(r => (r.ok ? r.json() : null)).catch(() => null).then(j => { setYahooAt(Date.now()); setYahoo(y => (Array.isArray(j?.items) ? j.items : Array.isArray(y) ? y : 'failed')); });
     try {
       const [p, w, st] = await Promise.all([
         fetch('/api/news/pool').then(r => r.json()).catch(() => null),
@@ -561,6 +566,26 @@ export default function NewsPage({ embedded = false, compact = false }: { embedd
                     <Grid>{shown.map(it => <PoolCard key={`${it.ticker}-${it.scan}`} it={it} hideStars={causalOnly} />)}</Grid>
                   )}
                 </Section>
+
+                {embedded && (
+                  <Section
+                    title="Yahoo Finance"
+                    count={Array.isArray(yahoo) ? `${yahoo.length}` : ''}
+                    info={"Yahoo Finance stories from the last two days on the market and the TopD names, newest first. Opinion pieces and stock lists are left out, and no name gets more than three. The Type buttons above don't apply here."}
+                    controls={null}
+                  >
+                    {yahoo == null ? <Note>Loading…</Note>
+                      : yahoo === 'failed' ? <Note>Yahoo did not answer. Try Refresh in a minute.</Note>
+                      : yahoo.length === 0 ? <Note>Nothing worth showing from Yahoo in the last two days.</Note>
+                      : <Grid>{yahoo.map(it => (
+                          <NewsCard key={it.id} tag="general" headline={it.title} summary={it.summary || null} url={it.url}
+                            move={it.tickers.length === 1 ? stats[it.tickers[0]]?.changePct ?? null : null}
+                            tickers={it.tickers.map(t => ({ t }))}
+                            meta={['Yahoo Finance', relTime(minutesSince(it.publishedUtc, yahooAt))].filter(Boolean).join(' · ')}
+                            stale={(minutesSince(it.publishedUtc, yahooAt) ?? 0) > STALE_MIN} />
+                        ))}</Grid>}
+                  </Section>
+                )}
 
                 {embedded && (
                   <Section
