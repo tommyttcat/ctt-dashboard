@@ -65,8 +65,7 @@ export default function TopD({ fixture, onPick }: { fixture: boolean; onPick: (s
   const ipos = by(true);
   return (
     <section className="mt-6" data-topd>
-      <h3 className="text-[15px] font-semibold text-[var(--text)]">TopD</h3>
-      <p className="mb-3 text-[12px] text-[var(--muted)]">Fast growth names most people know, and what you pay for each. A list to know well, not a buy list.<span className="md:hidden"> Tap a row for the rest.</span></p>
+      <h3 className="mb-2 flex items-baseline gap-2 text-[15px] font-semibold text-[var(--text)]">TopD<span className="text-[12px] font-normal text-[var(--muted)] md:hidden">Tap a row for more</span></h3>
       {!rows ? <p className="text-[13px] text-[var(--muted)]">{failed ? 'The list could not load. Open the tab again to retry.' : 'Loading…'}</p> : (
         <div className="rounded-xl border border-[var(--line)] bg-[var(--panel)] px-3 sm:px-4">
           <table className="w-full text-[12px] tabular-nums sm:text-[13px]">
