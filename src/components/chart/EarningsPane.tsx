@@ -17,7 +17,7 @@ const COLS = 'grid grid-cols-[40px_minmax(0,1fr)_32px_47px_47px_47px] items-base
 const eps = (v?: number | null) => (v == null ? '–' : v.toFixed(2));
 const rev = (v?: number | null) => (v == null ? '–' : Math.abs(v) >= 1e9 ? `$${(v / 1e9).toFixed(v >= 1e11 ? 0 : v >= 1e10 ? 1 : 2)}B` : `$${(v / 1e6).toFixed(0)}M`);
 const tone = (r: Result) => (r === 'beat' ? 'var(--up)' : r === 'miss' ? 'var(--down)' : r === 'inline' ? 'var(--warn)' : 'var(--faint)');
-const WORD: Record<string, string> = { beat: 'Beat', miss: 'Missed', inline: 'In line' };
+const WORD: Record<string, string> = { beat: 'Beat', miss: 'Miss', inline: 'In line' };
 /** Revenue against the forecast; within 0.1% is in line. */
 function revResult(e: Row): Result {
   if (e.revenueActual == null || !e.revenueEstimated) return null;

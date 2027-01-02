@@ -1786,6 +1786,8 @@ export default function CttChart() {
                   </div>
                 );
               })()}
+              {/* Directly under the CTT read, always open (owner, 2 Jan 2027). Full column width; flush with the section's end when nothing follows. */}
+              <TopTabs current={rSym} onPick={go} fixture={fixture} last={!!ctx && !ctx.catalyst} />
               {ctx?.catalyst && (
                 /* The catalyst itself, not just a ✓ (owner, 1 Dec 2026). */
                 <div className="mb-2.5 rounded-lg bg-[var(--raise)] px-3 py-2.5">
@@ -1901,9 +1903,6 @@ export default function CttChart() {
                 </FoldSection>
               );
             })()}
-
-            {/* The top row's tabs, folded (owner, 2 Jan 2027: the window beside ATHI was distracting); Sum Alerts is in Alerts. */}
-            <TopTabs current={rSym} onPick={go} fixture={fixture} />
 
             <AlertList hits={allHits} dismiss={dismissHit} onPick={go} />
 
