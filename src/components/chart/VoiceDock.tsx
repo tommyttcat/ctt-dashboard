@@ -1,7 +1,7 @@
 'use client';
 
-/* components/chart/VoiceDock.tsx — talk to TapeDeck (owner, 2 Jan 2027: "a Jarvis / ultron setup … so I can interact via voice"). Hold Space or the
- * Talk button, speak, let go, or turn on Say “Jarvis” and use no keys (lib/voice/wake: the name is listened for on this computer only); it answers aloud and in a small box. What it can look up and do: lib/voice/skills (market data only; never the account,
+/* components/chart/VoiceDock.tsx — talk to TapeDeck (owner, 2 Jan 2027: "a Baxtor / ultron setup … so I can interact via voice"). Hold Space or the
+ * Talk button, speak, let go, or turn on Say “Baxtor” and use no keys (lib/voice/wake: the name is listened for on this computer only); it answers aloud and in a small box. What it can look up and do: lib/voice/skills (market data only; never the account,
  * never an order). Alerts aloud uses the computer's own voice and sends nothing anywhere. Desktop only. */
 
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -21,7 +21,7 @@ import { installPack, packState, wakeListener } from '@/lib/voice/wake';
 import type { AlertHit } from './AlertToasts';
 import { FIXTURE, type KeyEvents } from './TodayEvents';
 
-const ALOUD = 'ctt_voice_alerts', WAKE = 'ctt_voice_wake', BEFORE = 15;   // BEFORE: 1.5 s kept in the page, so "Jarvis, how's the market" in one breath is heard whole
+const ALOUD = 'ctt_voice_alerts', WAKE = 'ctt_voice_wake', BEFORE = 15;   // BEFORE: 1.5 s kept in the page, so "Baxtor, how's the market" in one breath is heard whole
 const LABEL = { off: '', connecting: 'Connecting…', listening: 'Listening…', thinking: 'Looking…', speaking: 'Speaking', ready: '', open: 'Go ahead…' } as const;
 
 function wordOf(s: string): string | null {
@@ -35,7 +35,7 @@ async function getPass(): Promise<Pass> {
   return j as Pass;
 }
 
-/** What Jarvis keeps, in plain sight and removable. */
+/** What Baxtor keeps, in plain sight and removable. */
 function MemoryList() {
   const m = useSyncExternalStore(browserMemory.subscribe, browserMemory.get, browserMemory.get), x = 'ml-2 h-6 w-6 shrink-0 text-[16px] leading-none text-[var(--faint)] hover:text-[var(--text)]', h = 'mt-2 text-[12px] text-[var(--muted)]';
   return (
@@ -43,7 +43,7 @@ function MemoryList() {
       <h4 className={h}>Routines, by name</h4>
       {browserMemory.all().map(r => <div key={r.name} className="flex items-start" title={r.steps}><span className="min-w-0 flex-1 truncate"><b className="font-semibold">{r.name}</b> <span className="text-[var(--muted)]">{r.steps}</span></span>{r.own && <button type="button" onClick={() => browserMemory.dropRoutine(r.name)} aria-label={`Delete ${r.name}`} className={x}>×</button>}</div>)}
       <h4 className={h}>Remembered</h4>
-      {m.notes.length ? m.notes.map(n => <div key={n.id} className="flex items-start"><span className="min-w-0 flex-1">{n.text}</span><button type="button" onClick={() => browserMemory.dropNote(n.id)} aria-label="Forget this" className={x}>×</button></div>) : <p className="text-[var(--muted)]">Nothing yet. Say “Jarvis, remember that…”</p>}
+      {m.notes.length ? m.notes.map(n => <div key={n.id} className="flex items-start"><span className="min-w-0 flex-1">{n.text}</span><button type="button" onClick={() => browserMemory.dropNote(n.id)} aria-label="Forget this" className={x}>×</button></div>) : <p className="text-[var(--muted)]">Nothing yet. Say “Baxtor, remember that…”</p>}
       <div className="mt-2 flex items-center text-[12px] text-[var(--muted)]"><span>{m.talk.length} recent question{m.talk.length === 1 ? '' : 's'} kept for 14 days, on this computer</span>{m.talk.length > 0 && <button type="button" onClick={browserMemory.clearTalk} className="ml-auto hover:text-[var(--text)]">Clear</button>}</div>
     </div>
   );
@@ -103,7 +103,7 @@ export default function VoiceDock(props: VoiceDockProps) {
     return () => { window.removeEventListener('keydown', down, true); window.removeEventListener('keyup', up, true); window.removeEventListener('blur', release); document.removeEventListener('visibilitychange', release); };
   }, [press, release]);
 
-  // ---- "Jarvis" ----
+  // ---- "Baxtor" ----
   const ear = useRef<ReturnType<typeof wakeListener> | null>(null), waiting = st.phase === 'off' || st.phase === 'ready', waitingRef = useRef(waiting);
   useEffect(() => { waitingRef.current = waiting; if (waiting) ear.current?.listen(); else ear.current?.pause(); }, [waiting]);
   const wakeOff = useCallback((why?: string) => { setWake('off'); localStorage.setItem(WAKE, '0'); if (why) { setNote(why); setOpen(true); } }, []);
@@ -116,7 +116,7 @@ export default function VoiceDock(props: VoiceDockProps) {
       try { mic = await openEar(p => { ring.push(p.data); if (ring.length > BEFORE) ring.shift(); session.current?.feed(p); }, () => alive); }
       catch { if (alive) wakeOff('The microphone is blocked. Allow it from the icon beside the web address.'); return; }
       if (!mic || !alive) return;
-      mic.track.onended = () => { if (alive) wakeOff('The microphone was unplugged. Turn “Jarvis” on again.'); };
+      mic.track.onended = () => { if (alive) wakeOff('The microphone was unplugged. Turn “Baxtor” on again.'); };
       ear.current = wakeListener({ track: mic.track, onName: () => { hush(); setNote(''); talk().converse(ring); }, onDead: why => wakeOff(`Chrome stopped listening for the name (${why}). Turn it on again, or hold Space.`) });
       if (waitingRef.current) ear.current.listen();
     };
@@ -133,7 +133,7 @@ export default function VoiceDock(props: VoiceDockProps) {
     setWake('getting');
     /* Asked every time: Chrome answers at once when the pack is here, and needs it once per site before it says so. */
     if (!(await installPack()) || (await packState()) !== 'ready') { wakeOff('Chrome could not get its speech pack. Try again in a minute.'); return; }
-    localStorage.setItem(WAKE, '1'); setWake('on'); setNote('Listening for “Jarvis”.'); setOpen(true);
+    localStorage.setItem(WAKE, '1'); setWake('on'); setNote('Listening for “Baxtor”.'); setOpen(true);
   };
   /* The squawk drops low during a conversation, so it is not taken for the owner, and comes back after. */
   useEffect(() => {
@@ -183,17 +183,17 @@ export default function VoiceDock(props: VoiceDockProps) {
           {LABEL[st.phase] || 'Hold to talk'}
         </button>
         <button type="button" aria-pressed={wake === 'on'} disabled={wake === 'getting'} onClick={() => void toggleWake()} className={cls(wake === 'on')}
-          title="Say “Jarvis” and ask, no keys. The name is listened for on your computer only. Once it hears it, that moment of sound and what you say next go to Google until the conversation ends, 8 quiet seconds after an answer. The first time, Chrome downloads its English speech pack. The microphone stays on while this is on.">
-          {wake === 'getting' ? 'Getting speech pack…' : 'Say “Jarvis”'}
+          title="Say “Baxtor” and ask, no keys. The name is listened for on your computer only. Once it hears it, that moment of sound and what you say next go to Google until the conversation ends, 8 quiet seconds after an answer. The first time, Chrome downloads its English speech pack. The microphone stays on while this is on.">
+          {wake === 'getting' ? 'Getting speech pack…' : 'Say “Baxtor”'}
         </button>
         <button type="button" aria-pressed={aloud} onClick={toggle} className={cls(aloud)} title="Reads new price and Trading Desk alerts aloud, and warns 5 minutes before big economic events. Uses your computer’s own voice; nothing is sent anywhere">Alerts aloud</button>
-        <button type="button" aria-pressed={open && mem} onClick={() => { const on = !(open && mem); setMem(on); setOpen(on); }} className={cls(open && mem)} title="Jarvis’s routines and what it remembers. Kept on this computer">Memory</button>
+        <button type="button" aria-pressed={open && mem} onClick={() => { const on = !(open && mem); setMem(on); setOpen(on); }} className={cls(open && mem)} title="Baxtor’s routines and what it remembers. Kept on this computer">Memory</button>
       </span>
       {open && (
         <section data-voice-box aria-live="polite" className="fixed bottom-9 left-1/2 z-50 w-[420px] max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-xl border border-[var(--line2)] bg-[var(--panel)] p-3 text-[13px] leading-[1.5] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.6)]">
           <div className="flex items-center gap-2 text-[12px] text-[var(--muted)]">
             <span aria-hidden className={`h-2 w-2 rounded-full ${live ? 'animate-pulse bg-[var(--down)]' : quiet ? 'bg-[var(--faint)]' : 'bg-[var(--accent)]'}`} />
-            <span>{LABEL[st.phase] || (wake === 'on' ? 'Say “Jarvis” or hold Space' : 'Hold Space to talk')}</span>
+            <span>{LABEL[st.phase] || (wake === 'on' ? 'Say “Baxtor” or hold Space' : 'Hold Space to talk')}</span>
             <button type="button" onClick={() => { session.current?.end(); setNote(''); setMem(false); setOpen(false); }} aria-label="Close the voice assistant" className="ml-auto h-6 w-6 text-[16px] leading-none text-[var(--faint)] hover:text-[var(--text)]">×</button>
           </div>
           {st.heard && <p className="mt-1 text-[var(--muted)]">{st.heard}</p>}

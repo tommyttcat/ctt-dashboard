@@ -1,10 +1,10 @@
-/* lib/voice/memory.ts — what Jarvis remembers, and the owner's routines (owner, 2 Jan 2027: "can it remember what we talked about? I want to create routines").
+/* lib/voice/memory.ts — what Baxtor remembers, and the owner's routines (owner, 2 Jan 2027: "can it remember what we talked about? I want to create routines").
  *
- * Kept in this browser only: no server, no database. It reaches Google only when a question makes Jarvis look it up (skills `recall` / `run_routine`), so
+ * Kept in this browser only: no server, no database. It reaches Google only when a question makes Baxtor look it up (skills `recall` / `run_routine`), so
  * anything about the account or a password is refused here, and talk that mentions one is not written down. */
 
 export interface Note { id: string; text: string; at: number }
-export interface Turn { at: number; you: string; jarvis: string }
+export interface Turn { at: number; you: string; said: string }
 export interface Routine { name: string; lookups: string[]; steps: string; own?: boolean }   // own: made by the owner
 export interface Memory { notes: Note[]; talk: Turn[]; routines: Routine[] }
 export interface Store { getItem: (k: string) => string | null; setItem: (k: string, v: string) => void }
@@ -52,10 +52,10 @@ export function voiceMemory(store: () => Store | null, now = () => Date.now()) {
     },
     dropNote: (id: string) => { const m = get(); put({ ...m, notes: m.notes.filter(n => n.id !== id) }); },
     clearTalk: () => put({ ...get(), talk: [] }),
-    heard: (you: string, jarvis: string) => {
-      const y = clip(you, 300), j = clip(jarvis, 400);
+    heard: (you: string, answer: string) => {
+      const y = clip(you, 300), j = clip(answer, 400);
       if (!y || !j || isPrivate(y) || isPrivate(j)) return;
-      const m = get(); put({ ...m, talk: [...m.talk, { at: now(), you: y, jarvis: j }].slice(-KEEP.talk) });
+      const m = get(); put({ ...m, talk: [...m.talk, { at: now(), you: y, said: j }].slice(-KEEP.talk) });
     },
     find: (name: string) => { const k = key(name), l = all(); return l.find(r => key(r.name) === k) ?? (k ? l.find(r => key(r.name).includes(k) || k.includes(key(r.name))) : undefined) ?? null; },
     saveRoutine: (name: string, lookups: string[], steps: string) => {

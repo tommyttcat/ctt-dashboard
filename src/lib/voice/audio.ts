@@ -59,7 +59,7 @@ export function browserMic(): Mic {
     start: async on => { const me = ++turn, c = await capture(p => on(p.data), () => me === turn); if (c) { open = c; rate = c.rate; } },
   };
 }
-/** The microphone for "Jarvis": stays open while that is on. Its sound stays in the page unless a conversation is running (session.feed). */
+/** The microphone for "Baxtor": stays open while that is on. Its sound stays in the page unless a conversation is running (session.feed). */
 export async function openEar(on: (p: Piece) => void, alive: () => boolean) { return capture(on, alive); }
 
 export function browserSpeaker(): Speaker {

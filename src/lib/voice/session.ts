@@ -4,7 +4,7 @@
  * The microphone is heard only while the button is held (plus 0.2 s, so the last word isn't cut). 90 quiet seconds close the line and the mic;
  * the next press picks the conversation up again.
  *
- * Hands-free (after "Jarvis", lib/voice/wake): `converse` starts a turn, `feed` brings the sound, a second of quiet ends the turn, and after each
+ * Hands-free (after "Baxtor", lib/voice/wake): `converse` starts a turn, `feed` brings the sound, a second of quiet ends the turn, and after each
  * answer there are 8 seconds to say more without the name. Outside a turn, what `feed` brings is dropped here and never sent. */
 import type { VoiceSetup } from './setup';
 
@@ -82,7 +82,7 @@ export class VoiceSession {
     if (!this.started) { this.capturing = false; this.chunks = []; if (this.ws) this.rest(); else this.hangUp(); return; }   // a stray tap leaves no mic on
     this.after('tail', WAIT.tail, () => this.finish());
   }
-  /** "Jarvis" was heard; `before` is the last moment of sound, so a question said in the same breath is not lost. */
+  /** "Baxtor" was heard; `before` is the last moment of sound, so a question said in the same breath is not lost. */
   converse(before: string[]) {
     if (this.held || this.started || this.turnOpen) return;
     this.hands = true; this.d.speaker.stop(); this.turn(before);

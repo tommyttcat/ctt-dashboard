@@ -198,8 +198,8 @@ const many = (r: ReturnType<typeof rig>, p: { data: string; level: number }, n: 
 { const g = speechGate(); for (let i = 0; i < 100; i++) g(0.01); ok('a humming room is not speech', !g(0.011)); ok('talking over it is', g(0.08)); }
 
 // ---- the name ----
-for (const t of ['Jarvis', 'hey jarvis how is the market', "Jarvis's"]) ok(`hears "${t}"`, saidName(t));
-for (const t of ['jar of pickles', 'travis', 'the nervous market', 'service', '']) ok(`ignores "${t}"`, !saidName(t));
+for (const t of ['Baxtor', 'hey Baxter how is the market', "Baxter's", 'okay backster']) ok(`hears "${t}"`, saidName(t));
+for (const t of ['back to the store', 'dexter', 'factor', 'the tax story', 'backs the trade', 'jarvis', '']) ok(`ignores "${t}"`, !saidName(t));
 {
   type Fake = { processLocally: boolean; onresult: ((e: object) => void) | null; onend: (() => void) | null; onerror: ((e: object) => void) | null; track: unknown };
   const made: Fake[] = [];
@@ -209,7 +209,7 @@ for (const t of ['jar of pickles', 'travis', 'the nervous market', 'service', ''
   const w = wakeListener({ track: 'mac' as never, R: K, gap: 5, onName: () => names++, onDead: x => { dead = x; } });
   const hear = (t: string) => made.at(-1)!.onresult?.({ resultIndex: 0, results: [[{ transcript: t }]] });
   w.listen(); ok('always on this computer', made[0].processLocally); eq('from the chosen mic', made[0].track, 'mac');
-  hear('buy the dip'); eq('other talk does nothing', names, 0); hear('okay jarvis'); eq('the name wakes it once', names, 1);
+  hear('buy the dip'); eq('other talk does nothing', names, 0); hear('okay baxter'); eq('the name wakes it once', names, 1);
   w.listen(); eq('it listens again after', made.length, 2); made[1].onend?.(); await wait(20); eq('and starts over when Chrome stops', made.length, 3);
   w.pause(); made[2].onend?.(); await wait(20); eq('not while paused', made.length, 3);
   w.listen(); for (let i = 0; i < 12; i++) { made.at(-1)!.onend?.(); await wait(8); } eq('gives up if it keeps stopping', dead, 'keeps stopping'); w.stop();

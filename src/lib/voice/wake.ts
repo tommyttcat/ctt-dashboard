@@ -1,4 +1,4 @@
-/* lib/voice/wake.ts — waits for the word "Jarvis" (owner, 2 Jan 2027: no keys). Chrome's own speech reader, ON THIS COMPUTER ONLY: `processLocally` is always
+/* lib/voice/wake.ts — waits for the word "Baxtor" (owner, 2 Jan 2027: no keys). Chrome's own speech reader, ON THIS COMPUTER ONLY: `processLocally` is always
  * set, and when Chrome has no speech pack here this stays off rather than use its online service. Nothing heard while waiting is kept or sent. */
 
 interface Rec { lang: string; continuous: boolean; interimResults: boolean; processLocally: boolean; phrases?: unknown[]; start: (t?: MediaStreamTrack) => void; abort: () => void;
@@ -7,7 +7,7 @@ export interface RecClass { new (): Rec; available?: (o: object) => Promise<stri
 const PACK = { langs: ['en-US'], processLocally: true };
 
 /** The name, and the ways a speech reader commonly mishears it. */
-export const saidName = (t: string) => /\b(jarvis|jarvis's|jervis|javis|jarvus|garvis|jar vis)\b/i.test(t);
+export const saidName = (t: string) => /\b(baxtor|baxter|baxster|bakster|backster|back ster|bax ter|bax tor)('?s)?\b/i.test(t);
 export const recClass = (): RecClass | null => (typeof window === 'undefined' ? null : (window as unknown as { SpeechRecognition?: RecClass }).SpeechRecognition ?? null);
 
 export type PackState = 'ready' | 'needed' | 'none';
@@ -30,7 +30,7 @@ export function wakeListener(o: { track: MediaStreamTrack; onName: () => void; o
     const r = rec = new R(), began = Date.now();
     r.lang = 'en-US'; r.continuous = true; r.interimResults = true; r.processLocally = true;
     const P = (globalThis as unknown as { SpeechRecognitionPhrase?: new (p: string, b: number) => unknown }).SpeechRecognitionPhrase;
-    if (biased && P && 'phrases' in r) try { r.phrases = [new P('Jarvis', 8)]; } catch { biased = false; }
+    if (biased && P && 'phrases' in r) try { r.phrases = [new P('Baxter', 8), new P('Baxtor', 8)]   /* "Baxter" is the spelling a speech reader knows */; } catch { biased = false; }
     r.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (saidName(e.results[i][0]?.transcript ?? '')) { on = false; halt(); o.onName(); return; } };
     r.onerror = e => { if (e.error === 'phrases-not-supported') biased = false; else if (/not-allowed|language-not-supported/.test(e.error)) dead(e.error); };
     r.onend = () => { if (rec !== r) return; rec = null; quick = Date.now() - began < 1000 ? quick + 1 : 0; if (quick > 8) { dead('keeps stopping'); return; } timer = setTimeout(run, o.gap ?? 250); };   // Chrome ends a long listen by itself

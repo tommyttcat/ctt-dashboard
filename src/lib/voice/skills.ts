@@ -204,7 +204,7 @@ export const SKILLS: Skill[] = [
   { name: 'set_flow', about: 'Turn Flow mode on the chart on or off.', acts: true, params: { on: { type: 'BOOLEAN', description: 'true for on' } }, need: ['on'], run: (a, d) => { d.setFlow(a.on === true); return { done: true, flow: a.on === true }; } },
   { name: 'recall', about: 'What the user asked you to remember, and your recent talks with them. Use it when they mention an earlier talk or their own preferences, or ask what you remember.', run: (_, d) => {
     const m = d.memory.get();
-    return { notes: m.notes.map(n => n.text), recentTalk: m.talk.slice(-12).map(t => ({ when: et(t.at), user: t.you, you: t.jarvis })) };
+    return { notes: m.notes.map(n => n.text), recentTalk: m.talk.slice(-12).map(t => ({ when: et(t.at), user: t.you, you: t.said })) };
   } },
   { name: 'remember', about: 'Keep a note for later talks, only when the user asks you to. Never anything about their account, positions, trades or passwords.', params: { note: { type: 'STRING', description: 'The note, as one short sentence' } }, need: ['note'], run: (a, d) => ({ remembered: d.memory.remember(String(a.note ?? '')) }) },
   { name: 'forget', about: 'Remove a remembered note when the user asks.', params: { about: { type: 'STRING', description: 'Words from the note' } }, need: ['about'], run: (a, d) => { const f = d.memory.forget(String(a.about ?? '')); return f.length ? { forgot: f } : { problem: 'No note matches that' }; } },
