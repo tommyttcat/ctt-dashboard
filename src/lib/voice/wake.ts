@@ -1,0 +1,40 @@
+/* lib/voice/wake.ts — waits for the word "Jarvis" (owner, 2 Jan 2027: no keys). Chrome's own speech reader, ON THIS COMPUTER ONLY: `processLocally` is always
+ * set, and when Chrome has no speech pack here this stays off rather than use its online service. Nothing heard while waiting is kept or sent. */
+
+interface Rec { lang: string; continuous: boolean; interimResults: boolean; processLocally: boolean; phrases?: unknown[]; start: (t?: MediaStreamTrack) => void; abort: () => void;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null }
+export interface RecClass { new (): Rec; available?: (o: object) => Promise<string>; install?: (o: object) => Promise<boolean> }
+const PACK = { langs: ['en-US'], processLocally: true };
+
+/** The name, and the ways a speech reader commonly mishears it. */
+export const saidName = (t: string) => /\b(jarvis|jarvis's|jervis|javis|jarvus|garvis|jar vis)\b/i.test(t);
+export const recClass = (): RecClass | null => (typeof window === 'undefined' ? null : (window as unknown as { SpeechRecognition?: RecClass }).SpeechRecognition ?? null);
+
+export type PackState = 'ready' | 'needed' | 'none';
+export async function packState(R = recClass()): Promise<PackState> {
+  if (!R?.available || !('processLocally' in R.prototype)) return 'none';
+  const s = await R.available(PACK).catch(() => 'unavailable');
+  return s === 'available' ? 'ready' : s === 'downloadable' || s === 'downloading' ? 'needed' : 'none';
+}
+/** Chrome's own download of its English speech pack. Only from a click. */
+export const installPack = async (R = recClass()): Promise<boolean> => (await R?.install?.(PACK).catch(() => false)) === true;
+
+/** Listens until `stop`; `pause` while a conversation is on. */
+export function wakeListener(o: { track: MediaStreamTrack; onName: () => void; onDead: (why: string) => void; R?: RecClass | null; gap?: number }) {
+  const R = o.R ?? recClass();
+  let rec: Rec | null = null, on = false, biased = true, quick = 0, timer: ReturnType<typeof setTimeout> | undefined;
+  const halt = () => { clearTimeout(timer); const r = rec; rec = null; if (r) { r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch { /* not running */ } } };
+  const dead = (why: string) => { on = false; halt(); o.onDead(why); };
+  const run = () => {
+    if (!on || rec || !R) return;
+    const r = rec = new R(), began = Date.now();
+    r.lang = 'en-US'; r.continuous = true; r.interimResults = true; r.processLocally = true;
+    const P = (globalThis as unknown as { SpeechRecognitionPhrase?: new (p: string, b: number) => unknown }).SpeechRecognitionPhrase;
+    if (biased && P && 'phrases' in r) try { r.phrases = [new P('Jarvis', 8)]; } catch { biased = false; }
+    r.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (saidName(e.results[i][0]?.transcript ?? '')) { on = false; halt(); o.onName(); return; } };
+    r.onerror = e => { if (e.error === 'phrases-not-supported') biased = false; else if (/not-allowed|language-not-supported/.test(e.error)) dead(e.error); };
+    r.onend = () => { if (rec !== r) return; rec = null; quick = Date.now() - began < 1000 ? quick + 1 : 0; if (quick > 8) { dead('keeps stopping'); return; } timer = setTimeout(run, o.gap ?? 250); };   // Chrome ends a long listen by itself
+    try { r.start(o.track); } catch { dead('would not start'); }
+  };
+  return { listen: () => { if (on) return; on = true; quick = 0; run(); }, pause: () => { on = false; halt(); }, stop: () => { on = false; halt(); } };
+}

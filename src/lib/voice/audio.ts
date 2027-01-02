@@ -1,5 +1,5 @@
 /* lib/voice/audio.ts — the browser's microphone and speaker for the voice assistant. Mic: 16-bit mono in 0.1 s pieces. Speaker: Google's 24 kHz pieces back to back. */
-import type { Mic, Speaker } from './session';
+import type { Mic, Piece, Speaker } from './session';
 
 const WORKLET = `registerProcessor('ctt-mic', class extends AudioWorkletProcessor {
   constructor() { super(); this.b = new Int16Array(Math.round(sampleRate / 10)); this.n = 0; }
@@ -35,24 +35,32 @@ const openMic = async (): Promise<MediaStream> => {
   return ask(late);
 };
 
+/** One open microphone: 0.1 s pieces with their loudness (0 to 1). */
+async function capture(on: (p: Piece) => void, alive: () => boolean): Promise<{ track: MediaStreamTrack; rate: number; stop: () => void } | null> {
+  const st = await openMic(), off = () => st.getTracks().forEach(t => t.stop());
+  if (!alive()) { off(); return null; }
+  const c = new AudioContext({ sampleRate: 16000 }), url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
+  const wake = () => void c.resume().catch(() => undefined);   // Chrome may hold sound back until the page has had a click or a key
+  window.addEventListener('pointerdown', wake, true); window.addEventListener('keydown', wake, true);
+  const stop = () => { window.removeEventListener('pointerdown', wake, true); window.removeEventListener('keydown', wake, true); off(); if (c.state !== 'closed') void c.close().catch(() => undefined); };
+  try { await c.audioWorklet.addModule(url); } catch (e) { stop(); throw e; } finally { URL.revokeObjectURL(url); }
+  if (!alive()) { stop(); return null; }
+  const node = new AudioWorkletNode(c, 'ctt-mic', { numberOfOutputs: 0 });
+  node.port.onmessage = e => on({ data: toB64(e.data as ArrayBuffer), level: loudness(new Int16Array(e.data as ArrayBuffer)) });
+  c.createMediaStreamSource(st).connect(node);
+  return { track: st.getAudioTracks()[0], rate: c.sampleRate, stop };
+}
+export function loudness(a: Int16Array): number { let s = 0; for (const x of a) s += x * x; return a.length ? Math.sqrt(s / a.length) / 32768 : 0; }
+
 export function browserMic(): Mic {
-  let ctx: AudioContext | null = null, stream: MediaStream | null = null, rate = 16000, turn = 0;
-  const stop = () => { turn++; stream?.getTracks().forEach(t => t.stop()); void ctx?.close().catch(() => undefined); ctx = null; stream = null; };
+  let open: { stop: () => void } | null = null, rate = 16000, turn = 0;
   return {
-    rate: () => rate, stop,
-    start: async on => {
-      const me = ++turn, st = await openMic();
-      if (me !== turn) { st.getTracks().forEach(t => t.stop()); return; }
-      stream = st; const c = ctx = new AudioContext({ sampleRate: 16000 }); rate = c.sampleRate;
-      const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
-      try { await c.audioWorklet.addModule(url); } catch (e) { if (me === turn) throw e; } /* let go while it was starting: not a blocked mic */ finally { URL.revokeObjectURL(url); }
-      if (me !== turn) return;
-      const node = new AudioWorkletNode(c, 'ctt-mic', { numberOfOutputs: 0 });
-      node.port.onmessage = e => on(toB64(e.data as ArrayBuffer));
-      c.createMediaStreamSource(st).connect(node);
-    },
+    rate: () => rate, stop: () => { turn++; open?.stop(); open = null; },
+    start: async on => { const me = ++turn, c = await capture(p => on(p.data), () => me === turn); if (c) { open = c; rate = c.rate; } },
   };
 }
+/** The microphone for "Jarvis": stays open while that is on. Its sound stays in the page unless a conversation is running (session.feed). */
+export async function openEar(on: (p: Piece) => void, alive: () => boolean) { return capture(on, alive); }
 
 export function browserSpeaker(): Speaker {
   let ctx: AudioContext | null = null, at = 0, idle = () => undefined as void;

@@ -2,10 +2,14 @@
  * (lib/voice/audio), so scripts/voice.test.mts can run it against a pretend Google.
  *
  * The microphone is heard only while the button is held (plus 0.2 s, so the last word isn't cut). 90 quiet seconds close the line and the mic;
- * the next press picks the conversation up again. */
+ * the next press picks the conversation up again.
+ *
+ * Hands-free (after "Jarvis", lib/voice/wake): `converse` starts a turn, `feed` brings the sound, a second of quiet ends the turn, and after each
+ * answer there are 8 seconds to say more without the name. Outside a turn, what `feed` brings is dropped here and never sent. */
 import type { VoiceSetup } from './setup';
 
-export type Phase = 'off' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'ready';
+export type Phase = 'off' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'ready' | 'open';   // open: hands-free, waiting for a follow-up
+export interface Piece { data: string; level: number }   // 0.1 s of sound
 export interface VoiceState { phase: Phase; heard: string; said: string; error: string | null }
 export interface Pass { token: string; setup: VoiceSetup; expires: number }
 export interface Mic { start: (on: (b64: string) => void) => Promise<void>; stop: () => void; rate: () => number }
@@ -15,8 +19,15 @@ export interface SessionDeps {
   pass: () => Promise<Pass>; open: (url: string) => Socket; mic: Mic; speaker: Speaker;
   skill: (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   on: (s: VoiceState) => void;
+  done?: (heard: string, said: string) => void;   // one question and its answer, finished
 }
-export const WAIT = { tap: 400, tail: 200, idle: 90_000, answer: 25_000, hold: 60_000 };
+export const WAIT = { tap: 400, tail: 200, idle: 90_000, answer: 25_000, hold: 60_000, quiet: 1000, more: 8000, longest: 30_000, deaf: 3000 };
+const PIECE = 100;
+/** Speech against the room: louder than three times the room's own level, which it learns as it goes. */
+export function speechGate() {
+  let room = 0.004;
+  return (level: number) => { const talk = level > Math.max(0.012, room * 3); room += (level - room) * (talk ? 0.005 : 0.1); return talk; };
+}
 const URL_ = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=';
 export const WORDS: Record<string, string> = {
   'no-key': 'Voice needs your free Google key. Add it in Vercel as GEMINI_API_KEY, then redeploy.',
@@ -25,6 +36,7 @@ export const WORDS: Record<string, string> = {
   google: 'Google did not answer. Try again.',
   mic: 'The microphone is blocked. Allow it from the icon beside the web address.',
   silent: 'No answer came back. Try again.',
+  deaf: 'Chrome is holding the microphone back. Click anywhere on the page, then say it again.',
 };
 const wordsFor = (code: number) => (code === 1011 ? 'Google is busy or the free limit was reached. Wait a minute and try again.' : code === 1007 ? 'Google did not accept the voice setup.' : code === 1008 ? 'Google closed the line. Try again.' : WORDS.google);
 
@@ -40,6 +52,7 @@ export class VoiceSession {
   private held = false; private started = false; private ended = false; private sent = false;
   private chunks: string[] = []; private turnOpen = false; private drop = false; private leaving = false;
   private pass: Pass | null = null; private handle: string | null = null; private cancelled = new Set<string>();
+  private hands = false; private mode: 'talk' | 'wait' | null = null; private quiet = 0; private long = 0; private loud = 0; private ring: string[] = []; private talking = speechGate();
   private timers: Record<string, ReturnType<typeof setTimeout> | undefined> = {};
 
   constructor(private d: SessionDeps) { d.speaker.onIdle(() => { if (this.s.phase === 'speaking' && !this.turnOpen) this.rest(); }); }
@@ -52,6 +65,7 @@ export class VoiceSession {
   /** The button goes down. A quick tap only stops the voice. */
   press() {
     if (this.held) return;
+    this.hands = false; this.mode = null; this.stopTimer('deaf');
     if (this.capturing && this.started) this.finish();   // pressed again within the last word's 0.2 s
     this.held = true; this.started = this.ended = this.sent = false; this.chunks = []; this.capturing = true;
     this.stopTimer('idle');
@@ -68,10 +82,40 @@ export class VoiceSession {
     if (!this.started) { this.capturing = false; this.chunks = []; if (this.ws) this.rest(); else this.hangUp(); return; }   // a stray tap leaves no mic on
     this.after('tail', WAIT.tail, () => this.finish());
   }
+  /** "Jarvis" was heard; `before` is the last moment of sound, so a question said in the same breath is not lost. */
+  converse(before: string[]) {
+    if (this.held || this.started || this.turnOpen) return;
+    this.hands = true; this.d.speaker.stop(); this.turn(before);
+    this.after('deaf', WAIT.deaf, () => this.fail(WORDS.deaf));
+  }
+  private turn(before: string[]) {
+    this.stopTimer('idle');
+    this.started = true; this.ended = this.sent = this.capturing = false; this.chunks = [...before]; this.ring = [];
+    this.mode = 'talk'; this.quiet = this.long = this.loud = 0;
+    this.set({ phase: this.ready ? 'listening' : 'connecting', heard: '', said: '', error: null });
+    if (!this.ws) void this.connect(true);
+    this.flush();
+  }
+  /** Sound from the open microphone. Used only inside a hands-free conversation. */
+  feed(p: Piece) {
+    const talk = this.talking(p.level);
+    if (!this.hands || !this.mode) return;
+    this.stopTimer('deaf');
+    this.quiet = talk ? 0 : this.quiet + PIECE; this.long += PIECE;
+    if (this.mode === 'talk') {
+      this.chunks.push(p.data); this.flush();
+      if (this.quiet >= WAIT.quiet || this.long >= WAIT.longest) { this.mode = null; this.finish(); }
+      return;
+    }
+    this.ring.push(p.data); if (this.ring.length > 5) this.ring.shift();
+    this.loud = talk ? this.loud + 1 : 0;
+    if (this.loud >= 2) this.turn(this.ring);
+    else if (this.long >= WAIT.more) { this.hands = false; this.mode = null; this.ring = []; this.rest(); }
+  }
   /** Close everything: the page is going away or the user pressed ×. */
   end() {
     for (const k of Object.keys(this.timers)) clearTimeout(this.timers[k]);
-    this.held = this.capturing = this.started = this.turnOpen = this.drop = false; this.chunks = [];
+    this.held = this.capturing = this.started = this.turnOpen = this.drop = this.ended = false; this.chunks = [];
     this.hangUp(); this.d.speaker.stop();
     this.set({ phase: 'off', heard: '', said: '', error: null });
   }
@@ -92,7 +136,7 @@ export class VoiceSession {
   /** Send what has been said so far, in order, once the line is up. */
   private flush() {
     if (!this.ready || !this.started || (!this.sent && !this.chunks.length)) return;
-    if (!this.sent) { this.sent = true; this.send({ realtimeInput: { activityStart: {} } }); if (this.held) this.set({ phase: 'listening' }); }
+    if (!this.sent) { this.sent = true; this.send({ realtimeInput: { activityStart: {} } }); if (this.held || this.mode === 'talk') this.set({ phase: 'listening' }); }
     for (const data of this.chunks.splice(0)) this.send({ realtimeInput: { audio: { data, mimeType: `audio/pcm;rate=${this.d.mic.rate()}` } } });
     if (this.ended) { this.ended = false; this.started = false; this.turnOpen = true; this.drop = false; this.send({ realtimeInput: { activityEnd: {} } }); this.set({ phase: 'thinking' }); this.waitAnswer(); }
   }
@@ -137,7 +181,7 @@ export class VoiceSession {
         for (const p of c.modelTurn?.parts ?? []) if (p.inlineData?.data) { this.d.speaker.play(p.inlineData.data); if (this.s.phase !== 'speaking') this.set({ phase: 'speaking' }); }
         if (c.outputTranscription?.text) this.set({ said: this.s.said + c.outputTranscription.text });
       }
-      if (c.turnComplete) { this.stopTimer('answer'); this.turnOpen = false; this.drop = false; if (!this.held && !this.started && !this.d.speaker.busy()) this.rest(); }
+      if (c.turnComplete) { if (this.turnOpen && !this.held) this.d.done?.(this.s.heard, this.s.said); this.stopTimer('answer'); this.turnOpen = false; this.drop = false; if (!this.held && !this.started && !this.d.speaker.busy()) this.rest(); }
     }
     if (m.goAway) { this.leaving = true; if (!this.turnOpen && !this.started) this.hangUp(); }
   }
@@ -152,11 +196,12 @@ export class VoiceSession {
   private rest() {
     if (this.leaving) { this.hangUp(); return; }
     if (this.ws && !this.ready) { this.set({ phase: 'connecting' }); return; }
+    if (this.hands && this.ws) { if (this.mode !== 'wait') { this.mode = 'wait'; this.long = this.loud = 0; this.ring = []; this.set({ phase: 'open' }); } return; }
     this.set({ phase: this.ws ? 'ready' : 'off' });
     this.after('idle', WAIT.idle, () => this.hangUp());
   }
   private hangUp() {
-    this.stopTimer('idle', 'answer');
+    this.stopTimer('idle', 'answer', 'deaf'); this.hands = false; this.mode = null; this.ring = [];
     const ws = this.ws; this.ws = null; this.ready = false; this.leaving = false; this.turnOpen = false;
     try { ws?.close?.(1000, 'done'); } catch { /* already closed */ }
     if (this.micOn) { this.micOn = false; this.d.mic.stop(); }

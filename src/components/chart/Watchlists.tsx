@@ -84,7 +84,7 @@ function overlay(base: Record<string, Quote>, fast: Fast | null): Record<string,
   return out;
 }
 
-const FIXTURE_LISTS: CardList[] = [
+export const FIXTURE_LISTS: CardList[] = [
   { label: 'Setups Summary', tickers: ['NVDA', 'AVGO', 'MU', 'TSM', 'DELL', 'ANF'], tiers: { NVDA: 'green', AVGO: 'green', MU: 'yellow', TSM: 'yellow', DELL: 'red' }, rvol: { NVDA: 1.4, AVGO: 0.8, MU: 2.1 }, cnf: { NVDA: 82, AVGO: 71, MU: 64, TSM: 55, DELL: 38 } },
   { label: 'Top Movers', tickers: ['MRVL', 'CRDO', 'RBRK', 'CRWV'], tiers: { MRVL: 'green', RBRK: 'red' }, rvol: { MRVL: 3.2 }, cnf: { MRVL: 75, CRDO: 58, RBRK: 41 } },
   { label: 'Top Movers · Losers', tickers: ['PCVX', 'BEZ'], tiers: { PCVX: 'red' }, rvol: {}, cnf: { PCVX: 22 } },
