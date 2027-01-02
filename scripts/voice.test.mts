@@ -11,18 +11,24 @@ import { getPack, packState, saidName, wakeListener, type RecClass } from '../sr
 import { MAX_PANELS, axis, lineOf, put, type Board } from '../src/lib/voice/board.ts';
 import { agenda, dayStart, mailRow, mailText } from '../src/lib/google/read.ts';
 import { lookEvery, readAsk } from '../src/components/chart/padMic.ts';
+import { taskStore, columnOf } from '../src/lib/voice/tasks.ts';
+import { layout, readLinks, BOX } from '../src/lib/voice/diagram.ts';
+import { readPics } from '../src/lib/voice/pictures.ts';
+import { linkToApp, readTapeAsk, readTapeSays } from '../src/lib/voice/tapeLink.ts';
+import { earGate } from '../src/lib/voice/native.ts';
+import { appEmail, appToken, fingerprint, goodPrint } from '../src/lib/appSignIn.ts';
 import { done, eq, near, ok } from './testkit.mts';
 
 // ---- what may be read ----
 for (const p of ['/api/live-quotes?s=NVDA,BRK.B', '/api/admin/chart/context?s=NVDA', '/api/catalysts', '/api/admin/chart/topd', '/api/admin/chart/bars?s=NVDA&tf=5m']) ok(`may read ${p}`, allowed(p));
 for (const p of ['/api/admin/broker', '/api/admin/broker?id=1', '/api/admin/broker/hotkey', '/api/admin/trades', '/api/admin/chart/layouts', '/api/admin/chart/plat-log', '/api/settings', '/api/catalysts/run', '/api/catalysts?x=1', '/api/admin/chart/bars?s=NVDA&tf=5m&before=1', '/api/admin/chart/bars?s=NVDA&tf=1m',
   '/api/admin/chart/context?s=NVDA&x=1', '/api/admin/chart/context?s=../broker', 'https://evil.example/api/catalysts', '//evil.example/api/catalysts', '/api/live-quotes?s=A/../../admin/broker']) ok(`may not read ${p}`, !allowed(p));
-for (const f of ['../../components/chart/BaxtorRemote', '../../components/chart/BaxtorBoard']) ok(`${f.split('/').pop()} never touches the broker`, !/broker|hotkey'|placeStop|TradePanel/i.test(readFileSync(new URL(`../src/lib/voice/${f}.tsx`, import.meta.url), 'utf8')));
-for (const f of ['board', 'eye', 'skills', 'setup', 'session', 'audio', 'aloud', 'wake', 'memory']) ok(`${f} never touches the broker`, !/from '[^']*(broker|trade-?log|tradestation|webull)/i.test(readFileSync(new URL(`../src/lib/voice/${f}.ts`, import.meta.url), 'utf8')));
+for (const f of ['../../components/chart/BaxtorRemote', '../../components/chart/BaxtorBoard', '../../components/chart/BaxtorPanels', '../../components/chart/BaxtorApp']) ok(`${f.split('/').pop()} never touches the broker`, !/broker|hotkey'|placeStop|TradePanel/i.test(readFileSync(new URL(`../src/lib/voice/${f}.tsx`, import.meta.url), 'utf8')));
+for (const f of ['tasks', 'diagram', 'pictures', 'tapeLink', 'native', 'board', 'eye', 'skills', 'setup', 'session', 'audio', 'aloud', 'wake', 'memory']) ok(`${f} never touches the broker`, !/from '[^']*(broker|trade-?log|tradestation|webull)/i.test(readFileSync(new URL(`../src/lib/voice/${f}.ts`, import.meta.url), 'utf8')));
 const dock = readFileSync(new URL('../src/components/chart/VoiceDock.tsx', import.meta.url), 'utf8');
 ok('the dock never touches the broker', !/broker|hotkey'|smart-stop|postHot|placeStop/i.test(dock));
 ok('no skill trades', !SKILLS.some(s => /buy|sell|order(?!s$)|stop|position|account|flatten/i.test(s.name)));
-eq('only these skills change the screen', SKILLS.filter(s => s.acts).map(s => s.name).join(), 'plan_trade,show_chart,open_page,show_board,clear_board,set_flow');
+eq('only these skills change the screen', SKILLS.filter(s => s.acts).map(s => s.name).join(), 'plan_trade,show_chart,open_page,show_board,draw_diagram,show_pictures,show_note,show_tasks,add_tasks,move_task,remove_task,clear_board,set_flow');
 ok('every skill is offered once', new Set(declarations().map(d => d.name)).size === SKILLS.length);
 const setup = voiceSetup();
 ok('hold to talk', setup.realtimeInputConfig.automaticActivityDetection.disabled);
@@ -42,8 +48,9 @@ const SECT = { at: 1, pre: false, ...secret, sectors: [{ sector: 'Energy', avg: 
 let drawn: Board | null = null;
 const at = (d: number, h: number, m = 0) => Date.UTC(2027, 0, d, h + 5, m);   // New York time in January
 const BARS = [[at(4, 15, 55), 0, 0, 0, 90, 1], [at(5, 8), 0, 0, 0, 95, 1], [at(5, 9, 30), 0, 0, 0, 100, 1], [at(5, 12), 0, 0, 0, 104, 1], [at(5, 15, 55), 0, 0, 0, 110, 1], [at(5, 17), 0, 0, 0, 50, 1]];
-const googled: object[] = [];
-const deps: VoiceDeps = { google: async a => { googled.push(a); return { ok: 1 }; }, board: () => drawn, setBoard: b => { drawn = b; }, memory, lists: () => LISTS, tiles: () => JSON.stringify({ tiles: [{ label: 'TONE', value: 'BULLISH', sub: null }, { label: 'BIG MOVERS', value: '', sub: '3.39x', split: [545, 107] }], adv: 3000, dec: 1500, nh: 200, nl: 20, ...secret }),
+const googled: object[] = [], PICS = [{ src: 'https://upload.wikimedia.org/a.jpg', title: 'A cat', credit: 'Pat, CC BY', page: 'https://commons.wikimedia.org/wiki/A' }];
+let shownPics = PICS; const tasks = taskStore(() => shelf, () => clock), readied: string[] = [];
+const deps: VoiceDeps = { tasks, pictures: async () => shownPics, google: async a => { googled.push(a); return { ok: 1 }; }, board: () => drawn, setBoard: b => { drawn = b; }, memory, lists: () => LISTS, tiles: () => JSON.stringify({ tiles: [{ label: 'TONE', value: 'BULLISH', sub: null }, { label: 'BIG MOVERS', value: '', sub: '3.39x', split: [545, 107] }], adv: 3000, dec: 1500, nh: 200, nl: 20, ...secret }),
   get: async p => { asked.push(p);
     if (p.includes('/bars')) return { bars: p.includes('NOPE') ? [] : BARS, ...secret };
     if (p.includes('sectors')) return structuredClone(SECT);
@@ -63,7 +70,7 @@ const deps: VoiceDeps = { google: async a => { googled.push(a); return { ok: 1 }
   plan: async s => ({ s, name: 'N', price: 10, chg: 1, day: { call: 'Mixed', pros: [], cons: [], plan: { long: true, entry: 10, stop: 9, target: 12 }, ...secret }, dayWhy: '', swing: null, swingWhy: 'no base', ...secret }) as never,
   showChart: (s, t) => did.push(`chart ${s} ${t}`), openPage: p => did.push(`page ${p}`), openPlan: s => did.push(`plan ${s}`), setFlow: on => did.push(`flow ${on}`),
 };
-const ARGS: Record<string, Record<string, unknown>> = { show_board: { kind: 'line', symbols: 'nvda, amd' }, desk_ideas: { side: 'day' }, get_prices: { symbols: 'nvda, $amd' }, stock_info: { symbol: 'nvda' }, stock_news: { symbol: 'NVDA' }, plan_trade: { symbol: 'FCX' }, show_chart: { symbol: 'nvda', timeframe: '5m' }, open_page: { page: 'news' }, set_flow: { on: true },
+const ARGS: Record<string, Record<string, unknown>> = { show_board: { kind: 'line', symbols: 'nvda, amd' }, draw_diagram: { title: 'T', links: 'A > B' }, show_pictures: { query: 'cats' }, show_note: { title: 'T', lines: 'a | b' }, add_tasks: { tasks: 'Call Pat' }, move_task: { about: 'pat', column: 'doing' }, remove_task: { about: 'pat' }, desk_ideas: { side: 'day' }, get_prices: { symbols: 'nvda, $amd' }, stock_info: { symbol: 'nvda' }, stock_news: { symbol: 'NVDA' }, plan_trade: { symbol: 'FCX' }, show_chart: { symbol: 'nvda', timeframe: '5m' }, open_page: { page: 'news' }, set_flow: { on: true },
   remember: { note: 'I like five minute charts' }, forget: { about: 'five minute' }, run_routine: { name: 'my morning briefing' }, save_routine: { name: 'Chip check', steps: 'Cover NVDA and SOXL', lookups: 'index_prices, place_order, large_orders' }, delete_routine: { name: 'chip check' } };
 for (const s of [...SKILLS].sort((a, b) => Number(a.name === 'delete_routine' || a.name === 'forget') - Number(b.name === 'delete_routine' || b.name === 'forget'))) {
   const r = await runSkill(s.name, ARGS[s.name] ?? {}, deps), t = JSON.stringify(r);
@@ -135,6 +142,39 @@ eq('nothing else moved the screen', did.length, 4);
   eq('today starts at midnight here', new Date(dayStart(Date.parse('2027-01-05T03:30:10Z'), 'America/Denver')).toISOString(), '2027-01-04T07:00:00.000Z');
   const own = readFileSync(new URL('../src/lib/google/owner.ts', import.meta.url), 'utf8'); ok('read only', (own.match(/googleapis\.com\/auth\/[\w.]+/g) ?? []).every(s => s.endsWith('.readonly'))); ok('the sign-in is kept encrypted', own.includes('box: seal(t.refresh)'));
 }
+// ---- the Mac app ----
+{
+  const run = async (n: string, a: Record<string, unknown> = {}, d = deps) => (await runSkill(n, a, d)) as { error?: string; result: Record<string, unknown> }, kinds = () => drawn?.panels.map(p => p.kind).join();
+  drawn = null; await run('add_tasks', { tasks: 'Call the dentist | Order new mic' }); eq('tasks go on the board', kinds(), 'tasks'); eq('two added', tasks.get().length, 2);
+  await run('move_task', { about: 'the dentist', column: 'done' }); eq('moved by its words', tasks.get()[0].in, 'done'); ok('unsure: asks', !!(await run('move_task', { about: 'my to the', column: 'done' })).result.problem); eq('said loosely', columnOf("I've started it"), 'doing');
+  await run('show_note', { title: 'Plan', lines: 'One | Two' }); eq('a note leaves the to-do board up', kinds(), 'tasks,note'); await run('show_note', { title: 'B', lines: 'x' }); eq('and replaces the last one', kinds(), 'tasks,note'); await run('show_tasks'); eq('never two to-do boards', kinds(), 'tasks,note');
+  await run('remove_task', { about: 'mic' }); eq('removed', tasks.get().length, 1); eq('kept on this computer', taskStore(() => shelf).get().length, 1);
+  await run('draw_diagram', { title: 'Flow', links: 'Idea > Draft; Draft > Review: by Friday; Review > Draft; Review > Publish', add: true }); eq('a diagram beside them', kinds(), 'tasks,note,diagram');
+  const L = readLinks('Idea > Draft; Draft > Review: by Friday; Review > Draft; Review > Publish'), lay = layout(L); eq('labels', L[1].label, 'by Friday'); eq('a loop still ends', lay.boxes.length, 4); eq('in steps', lay.boxes.map(b => b.x / (BOX.w + BOX.gx)).join(), '0,1,2,3'); eq('chains', readLinks('A -> B → C').length, 2);
+  ok('no two boxes overlap', layout(readLinks('A > B; A > C; A > D; B > E; C > E; D > E; E > A; X > C')).boxes.every((b, i, all) => all.every((c, k) => i === k || b.x !== c.x || Math.abs(b.y - c.y) >= BOX.h)));
+  ok('nothing to draw says so', !!(await run('draw_diagram', { title: 'x', links: 'nothing' })).error); ok('too many boxes says so', /18/.test((await run('draw_diagram', { title: 'x', links: Array.from({ length: 30 }, (_, i) => `a${i} > b${i}`).join(';') })).error ?? ''));
+  await run('show_pictures', { query: 'cats' }); eq('pictures', kinds(), 'tasks,pictures'); shownPics = []; ok('none found', !!(await run('show_pictures', { query: 'zz' })).result.problem); shownPics = PICS;
+  const wiki = (u: string) => ({ query: { pages: { 1: { index: 2, title: 'File:B_c.jpg', imageinfo: [{ thumburl: u, descriptionurl: 'https://commons.wikimedia.org/wiki/B', extmetadata: { Artist: { value: '<a href="x">Pat</a>' }, LicenseShortName: { value: 'CC0' } } }] } } } });
+  eq('with credit', JSON.stringify(readPics(wiki('https://upload.wikimedia.org/b.jpg'))), '[{"src":"https://upload.wikimedia.org/b.jpg","page":"https://commons.wikimedia.org/wiki/B","title":"B c","credit":"Pat, CC0"}]'); eq('only from Wikimedia', readPics(wiki('https://evil.example/b.jpg')).length, 0);
+  const live: VoiceDeps = { ...deps, ready: async w => { readied.push(w); } };
+  for (const [n, a, want] of [['get_prices', { symbols: 'NVDA' }, ''], ['stock_list', { name: 'EP' }, 'cards'], ['market_overview', {}, 'desk'], ['show_board', { kind: 'line', symbols: 'NVDA' }, ''], ['show_board', { kind: 'bars', list: 'sectors' }, ''], ['show_board', { kind: 'bars', list: 'EP' }, 'cards'], ['run_routine', { name: 'morning briefing' }, 'desk,cards'], ['show_tasks', {}, '']] as const) { readied.length = 0; await run(n, a, live); eq(`${n} loads only what it needs`, readied.join(), want); }
+  ok('no chart open says so', /not open/.test((await run('current_chart', {}, { ...deps, chart: () => ({ symbol: '', timeframe: '', page: 'chart', flow: false }) })).error ?? ''));
+  const src = readFileSync(new URL('../src/components/chart/BaxtorApp.tsx', import.meta.url), 'utf8');
+  ok('the lists are let go', /setTimeout\(\(\) => \{ on\.current = false; setLists\(false\); \}, KEEP_LISTS\)/.test(src) && /\{lists && <CardsHarvester \/>\}/.test(src)); ok('the Desk is never polled there', !/useDeskFeed/.test(src)); eq('one timer, and it fetches nothing', (src.match(/poll\(|setInterval/g) ?? []).join(), 'poll(');
+  // the link
+  eq('a chart ask', JSON.stringify(readTapeAsk('{"do":"chart","s":"NVDA","tf":"5m","x":1}')), '{"do":"chart","s":"NVDA","tf":"5m"}'); for (const bad of ['', 'x', 'null', '{"do":"buy","s":"NVDA"}', '{"do":"chart"}', '{"do":"chart","s":"<b>"}', '{"do":"page","page":"admin"}', '{"do":"plan"}']) eq(`refused: ${bad}`, readTapeAsk(bad), null);
+  eq('the chart on screen', readTapeSays('{"t":"state","symbol":"MU","timeframe":"5m","page":"desk","flow":true,"positions":[1]}') && JSON.stringify(readTapeSays('{"t":"state","symbol":"MU","timeframe":"5m","page":"desk","flow":true,"positions":[1]}')), '{"t":"state","symbol":"MU","timeframe":"5m","page":"desk","flow":true}'); eq('odd news is dropped', readTapeSays('{"t":"state","symbol":"MU","page":"x"}'), null);
+  const socks: { url: string; onopen?: () => void; onclose?: () => void; onmessage?: (e: { data: string }) => void; readyState: number; out: string[]; send: (s: string) => void; close: () => void }[] = [], states: boolean[] = [], asks: unknown[] = [];
+  const link = linkToApp({ again: 5, onState: s => states.push(s), onAsk: a => asks.push(a), open: url => { const w = { url, readyState: 1, out: [] as string[], send: (s: string) => { w.out.push(s); }, close: () => undefined }; socks.push(w); return w as never; } });
+  ok('this Mac only', socks[0].url.startsWith('ws://127.0.0.1:')); socks[0].onopen!(); socks[0].onmessage!({ data: '{"do":"flow","on":true}' }); socks[0].onclose!(); await new Promise(r => setTimeout(r, 20)); eq('tries again', socks.length, 2); eq('and says so', states.join(), 'true,false'); eq('asks arrive', asks.length, 1); link.stop();
+  // the ear
+  const fed: string[] = []; let ends = 0; const gate = earGate(p => fed.push(p), () => { ends++; }), feed = (n: number, level: number) => { for (let i = 0; i < n; i++) gate.push({ data: String(i), level }); };
+  feed(50, 0.001); eq('a quiet room feeds nothing', fed.length, 0); feed(3, 0.05); eq('speech, with the half second before', fed.length, 7); feed(12, 0.001); eq('ends after quiet', ends, 1); feed(20, 0.001); eq('and rests', fed.length, 19); feed(401, 0.05); eq('a long stretch is cut', ends, 2);
+  // signing the app in
+  const secret = 'a'.repeat(64), c = await fingerprint(secret); ok('a fingerprint', goodPrint(c) && !goodPrint('x')); const t = await appToken('o@example.com', c);
+  eq('the right secret', await appEmail(t, secret), 'o@example.com'); eq('the wrong one', await appEmail(t, 'b'.repeat(64)), null); eq('too late', await appEmail(await appToken('o@example.com', c, Date.now() - 130_000), secret), null); eq('not a magic link', await appEmail('x.y', secret), null);
+  drawn = null;
+}
 // ---- the iPad's taps ----
 for (const bad of ['', '{', 'null', '{"do":"order"}', '{"do":"routine"}', '{"do":"routine","name":" "}', '{"do":"page","page":"admin"}']) eq(`refused: ${bad}`, readAsk(bad), null);
 eq('talk', readAsk('{"do":"talk","x":1}')!.do, 'talk'); eq('a page', JSON.stringify(readAsk('{"do":"page","page":"news","url":"x"}')), '{"do":"page","page":"news"}');
@@ -188,7 +228,7 @@ const audio = { modelTurn: { parts: [{ inlineData: { data: 'AAAA' } }] } };
   r.v.press(); r.talk('one'); await wait(60); r.talk('two'); r.v.release(); r.talk('tail'); await wait(40);
   eq('speech goes out in order, the first words kept while connecting', r.kinds(), 'setup,activityStart,audio,audio,audio,activityEnd');
   r.talk('after'); await wait(5);
-  ok('nothing is heard after letting go', !JSON.stringify(r.sent).includes('after'));
+  ok('nothing is heard after letting go', !JSON.stringify(r.sent.slice(1)).includes('after'));
   eq('waiting', r.last().phase, 'thinking');
   r.say({ toolCall: { functionCalls: [{ id: 'a', name: 'get_prices', args: { symbols: 'NVDA' } }, { id: 'b', name: 'place_order', args: {} }] } }); await wait(20);
   const resp = (r.sent.at(-1) as { toolResponse: { functionResponses: { id: string; response: { error?: string } }[] } }).toolResponse.functionResponses;

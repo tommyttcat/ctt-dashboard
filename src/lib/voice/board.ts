@@ -5,6 +5,8 @@
  * Cost: a line or area chart is one bars request a stock (0 KV; browser-cached 10 s), the rest one live-quotes request. Only when asked; nothing refreshes by itself. */
 import { barDate } from '../barDate';
 import { etClock } from '../chart/indicators';
+import type { Link } from './diagram';
+import type { Pic } from './pictures';
 
 export const KINDS = ['line', 'area', 'bars', 'numbers', 'table'] as const;
 export const RANGES = ['1D', '5D', '1M', '3M', '6M', '1Y'] as const;
@@ -12,9 +14,11 @@ export type BoardKind = (typeof KINDS)[number];
 export type BoardRange = (typeof RANGES)[number];
 export interface Line { t: string; pts: [number, number][]; chg: number }          // [time, close]; chg: % from the first to the last
 export interface Row { t: string; price: number | null; chg: number | null; vol: number | null; hi: number | null; lo: number | null }
-export interface Panel { id: number; kind: BoardKind; title: string; at: number; range?: BoardRange; lines?: Line[]; rows?: Row[] }
+/** Besides prices: the to-do board, a diagram, pictures, or written lines. */
+export type PanelKind = BoardKind | 'tasks' | 'diagram' | 'pictures' | 'note';
+export interface Panel { id: number; kind: PanelKind; links?: Link[]; pics?: Pic[]; text?: string[]; title: string; at: number; range?: BoardRange; lines?: Line[]; rows?: Row[] }
 export interface Board { panels: Panel[]; slots: Record<string, number> }           // slots: each stock keeps its colour while it is on the board
-export const MAX_PANELS = 4, MAX_LINES = 6;
+export const MAX_PANELS = 6, MAX_LINES = 6;
 
 export const RANGE_TF: Record<BoardRange, '5m' | '15m' | 'D'> = { '1D': '5m', '5D': '15m', '1M': 'D', '3M': 'D', '6M': 'D', '1Y': 'D' };
 const MONTHS: Partial<Record<BoardRange, number>> = { '1M': 1, '3M': 3, '6M': 6, '1Y': 12 };
@@ -38,9 +42,9 @@ export function lineOf(t: string, raw: unknown, range: BoardRange): Line | null 
   const pts = keep.map(b => [b[0], b[4]] as [number, number]);
   return { t, pts, chg: (pts[pts.length - 1][1] / pts[0][1] - 1) * 100 };
 }
-/** Adds a panel, or starts a fresh board with it. A stock that stays keeps its colour; a new one takes the first free. */
+/** Adds a panel, or starts a fresh board with it. The to-do board stays through that, and there is only ever one. A stock that stays keeps its colour; a new one takes the first free. */
 export function put(was: Board | null, p: Omit<Panel, 'id'>, add: boolean): Board {
-  const old = add && was ? was.panels.slice(-(MAX_PANELS - 1)) : [];
+  const old = (was?.panels ?? []).filter(x => (x.kind === 'tasks' ? p.kind !== 'tasks' : add)).slice(-(MAX_PANELS - 1));
   const panels = [...old, { ...p, id: Math.max(0, ...(was?.panels ?? []).map(x => x.id)) + 1 }];
   const on = [...new Set(panels.flatMap(x => x.lines?.map(l => l.t) ?? []))], slots: Record<string, number> = {};
   for (const t of on) if (was && t in was.slots) slots[t] = was.slots[t];

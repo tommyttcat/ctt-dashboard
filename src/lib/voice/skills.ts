@@ -13,6 +13,9 @@ import { control } from '../chart/control';
 import type { CardList } from '../cardsBus';
 import { RUNNERS_LABEL } from '../scans/runnersLabel';
 import type { VoiceMemory } from './memory';
+import { COLUMNS, columnOf, type Task, type TaskStore } from './tasks';
+import { MAX_BOXES, readLinks } from './diagram';
+import type { Pic } from './pictures';
 import { KINDS, MAX_LINES, RANGES, RANGE_TF, lineOf, put, type Board, type Row } from './board';
 
 export const VOICE_TFS = ['1m', '3m', '5m', '15m', '45m', '65m', 'D', 'W'] as const;
@@ -21,6 +24,7 @@ export type VoicePage = 'chart' | 'news' | 'desk';
 interface Econ { event: string; date: string; impact?: string | null; actual?: unknown; estimate?: unknown; previous?: unknown }
 interface Earn { symbol: string; date: string; name?: string | null; importance?: number | null; epsActual?: number | null; epsEstimated?: number | null }
 
+export type Want = 'cards' | 'desk';
 export interface VoiceDeps {
   get: (path: string) => Promise<unknown>;
   desk: () => DeskLive | null;
@@ -38,6 +42,9 @@ export interface VoiceDeps {
   setBoard: (b: Board | null) => void;
   lists: () => CardList[];          // the lists on the right, as they are on screen
   tiles: () => string | null;       // the market scorecard (cardsBus 'scoreTiles')
+  tasks: TaskStore;
+  pictures: (q: string) => Promise<Pic[]>;
+  ready?: (what: Want) => Promise<void>;   // the Mac app loads the lists or the Desk only when a question needs them
 }
 
 const SYM = '[A-Z][A-Z0-9.\\-]{0,9}';
@@ -94,6 +101,8 @@ export function findLists(name: string, all: CardList[]): CardList[] {
   const words = q.split(' ');
   return all.filter(l => { const p = plain(l.label).split(' '); return words.every(w => p.some(x => x === w || (w.length > 3 && x.startsWith(w.replace(/s$/, ''))))); });
 }
+const openTasks = (d: VoiceDeps) => { if (!d.board()?.panels.some(p => p.kind === 'tasks')) d.setBoard(put(d.board(), { kind: 'tasks', title: 'To do', at: Date.now() }, true)); };
+const oneTask = (about: unknown, d: VoiceDeps): Task | { problem: string; tasks: string[] } => { const f = d.tasks.find(String(about ?? '')), open = f.filter(t => t.in !== 'done'), t = f.length === 1 ? f[0] : open.length === 1 ? open[0] : null; return t ?? { problem: f.length ? 'More than one task matches. Ask which' : 'No task matches that', tasks: (f.length ? f : d.tasks.get()).map(x => x.text).slice(0, 12) }; };
 const LISTED = 10;
 const T: Param = { type: 'STRING', description: 'Ticker symbol, like NVDA' };
 
@@ -192,7 +201,7 @@ export const SKILLS: Skill[] = [
       dayTrade: p.day ? { verdict: p.day.call, direction: p.day.plan.long ? 'long' : 'short', entry: num(p.day.plan.entry), stop: num(p.day.plan.stop), target: num(p.day.plan.target), for: p.day.pros, against: p.day.cons } : { none: say(p.dayWhy) },
       swingTrade: p.swing ? { verdict: p.swing.call, entry: num(p.swing.plan.entry), stop: num(p.swing.plan.stop), target: num(p.swing.plan.target), for: p.swing.pros, against: p.swing.cons } : { none: say(p.swingWhy) } };
   } },
-  { name: 'current_chart', about: 'Which ticker, timeframe and page are on screen. Use it when the user says "this stock" or "this chart".', run: (_, d) => d.chart() },
+  { name: 'current_chart', about: 'Which ticker, timeframe and page are on screen. Use it when the user says "this stock" or "this chart".', run: (_, d) => { const c = d.chart(); if (!c.symbol) throw new Error('TapeDeck is not open on the Mac right now'); return c; } },
   { name: 'show_chart', about: 'Put a ticker on the chart, change the timeframe, or both.', acts: true,
     params: { symbol: { type: 'STRING', description: 'Ticker; leave out to keep the one on screen' }, timeframe: { type: 'STRING', description: 'Candle size; leave out to keep it. m = minutes, D = day, W = week', enum: [...VOICE_TFS] } }, run: (a, d) => {
       const s = a.symbol ? symOf(a.symbol) : null, tf = VOICE_TFS.find(t => t === a.timeframe) ?? null;
@@ -244,7 +253,44 @@ export const SKILLS: Skill[] = [
       d.setBoard(put(d.board(), { kind, title: t, at: Date.now(), rows }, add));
       return { drawn: t, stocks: rows.map(r => ({ ticker: r.t, price: r.price, changePct: r.chg })), missing: syms.filter(s => !rows.some(r => r.t === s)) };
     } },
-  { name: 'clear_board', about: 'Clear the board.', acts: true, run: (_, d) => { d.setBoard(null); return { done: true }; } },
+  { name: 'draw_diagram', about: 'Draw a diagram of boxes and arrows on the board: a process, a plan, how things connect.', acts: true, params: { title: { type: 'STRING', description: 'Short title' },
+    links: { type: 'STRING', description: `Arrows separated by semicolons, each From > To, with an optional label after a colon, like: Idea > Draft; Draft > Review: by Friday; Review > Publish. Short names, up to ${MAX_BOXES} boxes` }, add: { type: 'BOOLEAN', description: 'true to keep what is already on the board' } }, need: ['title', 'links'], run: (a, d) => {
+      const links = readLinks(String(a.links ?? '')), boxes = new Set(links.flatMap(l => [l.from, l.to])).size, title = say(a.title, 80) ?? 'Diagram';
+      if (!links.length) throw new Error('Give at least one arrow, like Idea > Draft');
+      if (boxes > MAX_BOXES) throw new Error(`A diagram holds ${MAX_BOXES} boxes. Use fewer`);
+      d.setBoard(put(d.board(), { kind: 'diagram', title, at: Date.now(), links }, a.add === true));
+      return { drawn: title, boxes };
+    } },
+  { name: 'show_pictures', about: 'Find photos or illustrations of something and put them on the board. They come from a free library, so say if they do not fit. It cannot make new pictures.', acts: true, params: { query: { type: 'STRING', description: 'What to look for, in a few words' }, add: { type: 'BOOLEAN', description: 'true to keep what is already on the board' } }, need: ['query'], run: async (a, d) => {
+    const q = say(a.query, 80);
+    if (!q) throw new Error('What should the pictures show?');
+    const pics = await d.pictures(q);
+    if (!pics.length) return { problem: 'No pictures of that were found. Try other words' };
+    d.setBoard(put(d.board(), { kind: 'pictures', title: q[0].toUpperCase() + q.slice(1), at: Date.now(), pics }, a.add === true));
+    return { shown: pics.map(p => p.title) };
+  } },
+  { name: 'show_note', about: 'Write short lines on the board: a list, a summary, steps, a draft. Any market number in it must come from a lookup.', acts: true, params: { title: { type: 'STRING', description: 'Short title' }, lines: { type: 'STRING', description: 'The lines, separated by |' }, add: { type: 'BOOLEAN', description: 'true to keep what is already on the board' } }, need: ['title', 'lines'], run: (a, d) => {
+    const text = String(a.lines ?? '').split(/\s*[|\n]\s*/).map(s => s.trim().slice(0, 300)).filter(Boolean).slice(0, 20), title = say(a.title, 80) ?? 'Note';
+    if (!text.length) throw new Error('There was nothing to write');
+    d.setBoard(put(d.board(), { kind: 'note', title, at: Date.now(), text }, a.add === true));
+    return { written: title, lines: text.length };
+  } },
+  { name: 'show_tasks', about: 'Put the user\'s to-do board on screen and read what is on it.', acts: true, run: (_, d) => { openTasks(d); return { tasks: d.tasks.get().map(t => ({ task: t.text, column: t.in })) }; } },
+  { name: 'add_tasks', about: 'Add one or more tasks to the user\'s to-do board.', acts: true, params: { tasks: { type: 'STRING', description: 'The tasks, separated by |' }, column: { type: 'STRING', description: 'Where to put them; to do unless said', enum: [...COLUMNS] } }, need: ['tasks'], run: (a, d) => {
+    const t = String(a.tasks ?? '').split('|').map(s => s.trim()).filter(Boolean).slice(0, 12);
+    if (!t.length) throw new Error('There was no task to add');
+    openTasks(d);
+    return { added: t.map(x => d.tasks.add(x, columnOf(a.column) ?? 'to do').text) };
+  } },
+  { name: 'move_task', about: 'Move a task to another column, for example when the user says it is done or started.', acts: true, params: { about: { type: 'STRING', description: 'Words from the task' }, column: { type: 'STRING', description: 'Where to', enum: [...COLUMNS] } }, need: ['about', 'column'], run: (a, d) => {
+    const to = columnOf(a.column), t = oneTask(a.about, d);
+    if (!to) throw new Error(`The columns are ${COLUMNS.join(', ')}`);
+    if (!('id' in t)) return t;
+    openTasks(d); d.tasks.move(t.id, to);
+    return { moved: t.text, to };
+  } },
+  { name: 'remove_task', about: 'Delete a task from the to-do board, when the user asks.', acts: true, params: { about: { type: 'STRING', description: 'Words from the task' } }, need: ['about'], run: (a, d) => { const t = oneTask(a.about, d); if (!('id' in t)) return t; openTasks(d); d.tasks.drop(t.id); return { removed: t.text }; } },
+  { name: 'clear_board', about: 'Clear the board. Tasks are kept and come back with show_tasks.', acts: true, run: (_, d) => { d.setBoard(null); return { done: true }; } },
   { name: 'set_flow', about: 'Turn Flow mode on the chart on or off.', acts: true, params: { on: { type: 'BOOLEAN', description: 'true for on' } }, need: ['on'], run: (a, d) => { d.setFlow(a.on === true); return { done: true, flow: a.on === true }; } },
   { name: 'search_email', about: 'The user\'s own Gmail: who wrote, the subject and how it starts, newest first, up to 8. Leave the query out for unread mail of the last day. Read only.', params: { query: { type: 'STRING', description: 'Gmail search, like from:amazon newer_than:7d, or subject:invoice, or is:unread' } }, run: (a, d) => d.google({ what: 'mail', q: say(a.query, 200) ?? 'in:inbox is:unread newer_than:1d' }) },
   { name: 'read_email', about: 'The text of one email found with search_email, to sum up or answer a question about it.', params: { id: { type: 'STRING', description: 'The id from search_email' } }, need: ['id'], run: (a, d) => d.google({ what: 'message', id: String(a.id ?? '') }) },
@@ -273,6 +319,14 @@ export const SKILLS: Skill[] = [
 /** Look-ups a routine may bundle: reading only. */
 export const ROUTINE_LOOKUPS = ['index_prices', 'market_overview', 'market_health', 'sectors', 'desk_ideas', 'top_catalysts', 'calendar', 'large_orders', 'social_sentiment', 'topd_list', 'search_email', 'my_calendar'];
 
+/** What a skill needs loaded first (see VoiceDeps.ready). */
+const WANTS: Record<string, Want> = { stock_list: 'cards', calendar: 'cards', market_health: 'cards', market_overview: 'desk', desk_ideas: 'desk' };
+export function wantsOf(name: string, a: Args, d: Pick<VoiceDeps, 'memory'>): Want[] {
+  if (name === 'run_routine') return [...new Set((d.memory.find(String(a.name ?? ''))?.lookups ?? []).flatMap(l => WANTS[l] ?? []))];
+  if (name === 'show_board') return a.list && !a.symbols && !/^sectors?$/.test(plain(String(a.list))) ? ['cards'] : [];
+  return WANTS[name] ? [WANTS[name]] : [];
+}
+
 /** The skills in Google's format, for the session setup. */
 export const declarations = () => SKILLS.map(s => ({ name: s.name, description: s.about, ...(s.params ? { parameters: { type: 'OBJECT', properties: s.params, ...(s.need ? { required: s.need } : {}) } } : {}) }));
 
@@ -283,6 +337,7 @@ export async function runSkill(name: string, args: Args, d: VoiceDeps, now = Dat
   if (!k) return { error: 'There is no such skill' };
   const safe: VoiceDeps = { ...d, get: async p => { if (!allowed(p)) throw new Error('Not available to the assistant'); return d.get(p); } };
   try {
+    if (d.ready) await Promise.all(wantsOf(name, args ?? {}, d).map(w => d.ready!(w)));
     const result = await k.run(args ?? {}, safe);
     return JSON.stringify(result).length > (name === 'run_routine' ? MAX_ROUTINE : MAX_RESULT) ? { error: 'Too much to read out. Ask about one stock.' } : { nowET: et(now), result };
   } catch (e) { return { nowET: et(now), error: String((e as Error)?.message ?? e).slice(0, 160) }; }

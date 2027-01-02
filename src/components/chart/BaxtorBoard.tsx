@@ -3,6 +3,8 @@
 /* components/chart/BaxtorBoard.tsx — draws what Baxtor was asked to show (lib/voice/board), over the chart until closed. Colours: the dataviz palette's
  * first six slots, in order, for stocks; TapeDeck's green and red only for up and down, always with the signed number. */
 import React, { useState } from 'react';
+import { Diagram, NoteLines, Pictures, Tasks } from './BaxtorPanels';
+import { layout } from '@/lib/voice/diagram';
 import { axis, timeWords, type Board, type Line, type Panel, type Row } from '@/lib/voice/board';
 
 const DARK = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23'], LIGHT = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'];
@@ -72,21 +74,22 @@ function Table({ rows }: { rows: Row[] }) {
   );
 }
 
-export default function BaxtorBoard({ board, light, onClose, onDrop }: { board: Board; light: boolean; onClose: () => void; onDrop: (id: number) => void }) {
+/** `full`: it is the whole window (the Mac app), not a card over the chart. */
+export default function BaxtorBoard({ board, light, onClose, onDrop, full = false }: { board: Board; light: boolean; full?: boolean; onClose: () => void; onDrop: (id: number) => void }) {
   const hues = light ? LIGHT : DARK, color = (t: string) => hues[board.slots[t]] ?? 'var(--muted)', many = board.panels.length > 1;
   const x = 'ml-auto h-7 w-7 shrink-0 text-[18px] leading-none text-[var(--muted)] hover:text-[var(--text)]';
   return (
-    <section data-baxtor-board aria-label="Baxtor’s board" className={`fixed left-1/2 top-14 z-40 max-h-[calc(100vh-280px)] max-w-[calc(100vw-24px)] -translate-x-1/2 overflow-y-auto rounded-xl border border-[var(--line2)] bg-[var(--panel)] text-[var(--text)] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.6)] ${many ? 'w-[1280px]' : 'w-[860px]'}`}>
-      {many && <div className="flex items-center px-5 pt-3 text-[13px] text-[var(--muted)]">{board.panels.length} panels<button type="button" onClick={onClose} className="ml-auto hover:text-[var(--text)]">Close all</button></div>}
-      <div className={many ? 'grid lg:grid-cols-2' : ''}>
+    <section data-baxtor-board aria-label="Baxtor’s board" className={full ? 'pb-4 text-[var(--text)]' : `fixed left-1/2 top-14 z-40 max-h-[calc(100vh-280px)] max-w-[calc(100vw-24px)] -translate-x-1/2 overflow-y-auto rounded-xl border border-[var(--line2)] bg-[var(--panel)] text-[var(--text)] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.6)] ${many ? 'w-[1280px]' : 'w-[860px]'}`}>
+      {many && !full && <div className="flex items-center px-5 pt-3 text-[13px] text-[var(--muted)]">{board.panels.length} panels<button type="button" onClick={onClose} className="ml-auto hover:text-[var(--text)]">Close all</button></div>}
+      <div className={full ? (many ? 'grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr))]' : 'mx-auto max-w-[1120px]') : many ? 'grid lg:grid-cols-2' : ''}>
         {board.panels.map(p => (
-          <div key={p.id} className="min-w-0 p-5">
+          <div key={p.id} className={`min-w-0 p-5 ${p.links && layout(p.links).w > 600 ? 'col-span-full' : ''} ${full ? 'rounded-xl border border-[var(--line)] bg-[var(--panel)]' : ''}`}>
             <div className="mb-3 flex items-center gap-3">
               <h3 className="min-w-0 truncate text-[16px] font-semibold">{p.title}</h3>
-              <span className="shrink-0 text-[12px] text-[var(--muted)]">as of {new Date(p.at).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} ET</span>
+              {(p.lines || p.rows) && <span className="shrink-0 text-[12px] text-[var(--muted)]">as of {new Date(p.at).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} ET</span>}
               <button type="button" onClick={() => (many ? onDrop(p.id) : onClose())} aria-label={`Close ${p.title}`} className={x}>×</button>
             </div>
-            {p.lines ? <LineChart p={p} color={color} /> : p.kind === 'bars' ? <Bars rows={p.rows!} /> : p.kind === 'numbers' ? <Numbers rows={p.rows!} /> : <Table rows={p.rows!} />}
+            {p.kind === 'tasks' ? <Tasks /> : p.links ? <Diagram links={p.links} title={p.title} /> : p.pics ? <Pictures pics={p.pics} /> : p.text ? <NoteLines text={p.text} /> : p.lines ? <LineChart p={p} color={color} /> : p.kind === 'bars' ? <Bars rows={p.rows!} /> : p.kind === 'numbers' ? <Numbers rows={p.rows!} /> : <Table rows={p.rows!} />}
           </div>
         ))}
       </div>

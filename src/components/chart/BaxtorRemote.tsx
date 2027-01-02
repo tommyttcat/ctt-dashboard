@@ -8,7 +8,7 @@ import { sendPadMic, type MacSays, type PadAsk, type PadMicState } from './padMi
 
 const VARS = { '--bg': '#070b14', '--panel': '#0a101c', '--raise': '#111a2b', '--line2': 'rgba(255,255,255,0.10)', '--text': '#e7eaf3', '--muted': '#8a94a8', '--accent': '#8b7cf6', '--down': '#f0566a', '--warn': '#f5b94a', '--up': '#3ddc97' } as React.CSSProperties;
 const PHASE = { off: 'Say “Baxtor” or tap Talk', ready: 'Say “Baxtor” or tap Talk', connecting: 'Connecting…', listening: 'Listening…', thinking: 'Looking…', speaking: 'Speaking on your Mac', open: 'Go ahead…' } as const;
-const NEED = 'On your Mac, open TapeDeck and turn on “Baxtor” at the bottom. Both must be on the same Wi-Fi, with any VPN off.';
+const NEED = 'Open the Baxtor app on your Mac. Both must be on the same Wi-Fi, with any VPN off.';
 
 export default function BaxtorRemote() {
   const [link, setLink] = useState<PadMicState>('off'), [mac, setMac] = useState<MacSays | null>(null), on = useRef<ReturnType<typeof sendPadMic> | null>(null);
