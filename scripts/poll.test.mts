@@ -16,6 +16,8 @@ import { eq, done } from './testkit.mts';
 const ALLOWED = [
   'setSession(getMarketSession())',   // AnalystBrief's session clock — no fetch
   'setInterval(look, 30_000);   // in the browser only: no requests',   // useHerald: reads the clock to say a big event is near; no fetch; must speak from a hidden tab too
+  'setInterval(follow, 3000);   // in the browser only',   // SquawkControls: keeps the silent squawk's sound coming for Baxtor; no fetch; must run in a hidden tab
+  'setInterval(() => { if (++deaf.current === 45)',   // SquawkControls: counts seconds of talk Baxtor missed; no fetch; must run in a hidden tab
   'setInterval(look, live ? 3000 : 10_000)',   // SquawkControls: messages to the owner's add-on, no fetch; must run in a hidden tab to put the sound back
 ];
 const walk = (d: string): string[] => readdirSync(d).flatMap(f => {

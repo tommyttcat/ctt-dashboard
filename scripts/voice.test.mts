@@ -24,7 +24,7 @@ import type { PlanResult } from '../src/lib/planResult.ts';
 import { VOICES, pickOf } from '../src/lib/voice/voices.ts';
 import { appEmail, appToken, fingerprint, goodPrint } from '../src/lib/appSignIn.ts';
 import { cutIn } from '../src/lib/voice/cutIn.ts';
-import { isMajor, recallSquawk, squawkStore, writeDown } from '../src/lib/voice/squawkLog.ts';
+import { isMajor, sayLine, recallSquawk, squawkStore, writeDown } from '../src/lib/voice/squawkLog.ts';
 import { HERALD, flip, hear, nextWords, quietHerald, type FlipState, type HeraldState, type Said } from '../src/lib/voice/herald.ts';
 import { findCalls, namesToCheck } from '../src/lib/voice/findCalls.ts';
 import { callList, callRec, readCall, scoreWords } from '../src/lib/voice/calls.ts';
@@ -457,6 +457,11 @@ const back = pcmToFloat(toB64(new Int16Array([0, 16384, -32768]).buffer)); near(
 { // the weather
   const w = (await runSkill('weather', { place: 'Portland, ME' }, deps)).result as { place: string; nextHours: { time: string }[]; days: { sky: string }[] }; eq('the state counts', w.place, 'Portland, Maine, United States'); eq('only hours still to come', w.nextHours.map(h => h.time).join(), '16:00'); eq('each day', w.days.map(d => d.sky).join(), 'overcast,heavy snow');
   ok('no such place', /No place/.test(String((await runSkill('weather', { place: 'Portland, ZZ' }, deps)).error))); ok('nowhere else off the site', !allowed('https://example.com/?a=1') && !allowed('https://api.open-meteo.com.evil.com/v1/forecast?latitude=1&longitude=1&a=b'));
+}
+{ // Baxtor reads the squawk
+  eq('a major line, whole words', sayLine('fed chair says rate cut is on the table'), 'Fed chair says rate cut is on the table'); eq('chatter is not said', sayLine('good morning everyone and welcome back'), null); eq('a scrap is not said', sayLine('fed rate cut'), null); ok('never long', sayLine(`fed ${'word '.repeat(90)}`)!.length <= 220);
+  const t = 1e9, q = (id: string, at: number): Said => ({ id, kind: 'squawk', s: '', text: id, at }), r = nextWords([q('a', t), q('b', t)].reduce(hear, quietHerald()), t, false); eq('squawk one at a time', r.say.map(x => x.id).join(), 'a'); eq('asks again in 15 s', r.again, HERALD.squawkGap); eq('then the next', nextWords(r.state, t + 15_000, false).say.map(x => x.id).join(), 'b');
+  let h: HeraldState = quietHerald(); for (let i = 0; i < 20; i++) h = nextWords(hear(h, q(`s${i}`, t + i * 20_000)), t + i * 20_000, false).state; eq('a busy squawk leaves room for the Desk', nextWords(hear(h, { id: 'd', kind: 'desk', s: 'AMD', text: 'd', at: t + 400_000 }), t + 400_000, false).say.map(x => x.id).join(), 'd');
 }
 eq('the quiet messages', ['{"do":"alerts","x":1}', '{"do":"aloud","on":true}', '{"do":"busy"}'].map(m => JSON.stringify(readTapeAsk(m))).join(), '{"do":"alerts"},{"do":"aloud","on":true},{"do":"busy","on":false}'); eq('what was said aloud', JSON.stringify(readTapeSays('{"t":"told","text":"hi","x":1}')), '{"t":"told","text":"hi"}');
 // ---- the analyst ----

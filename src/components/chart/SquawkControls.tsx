@@ -4,8 +4,8 @@
  * Talks to the owner's own Chrome add-on (squawk-addon/), which presses the buttons on a Benzinga Pro tab they are
  * signed in to and plays the sound in THIS tab, so the Benzinga tab never needs a visit. Shows nothing unless the add-on answers. Messages stay inside the browser: no server calls, no login. */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { squawkLines, writeDown } from '@/lib/voice/squawkLog';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { baxtorReads, onBaxtorReads, setBaxtorReads, squawkLines, writeDown } from '@/lib/voice/squawkLog';
 import { hearSquawk, serveSquawk, type PadState } from './squawkRelay';
 
 type Reply = { id?: number; hello?: boolean; version?: string; state?: string; muted?: boolean; volume?: number; detail?: string; talking?: boolean; heardAt?: number | null; panel?: string; link?: string; a?: { total?: number } | null; b?: { total?: number } | null };
@@ -99,10 +99,36 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
     return serveSquawk(() => ((document.getElementById('ctt-squawk-audio') as HTMLAudioElement | null)?.srcObject as MediaStream | null) ?? null, setPads);
   }, [live]);
 
+  /* Silent by default: Baxtor says the headlines (owner, 2 Jan 2027). If he can't follow it, the original comes back rather than leaving nothing. */
+  const reads = useSyncExternalStore(onBaxtorReads, baxtorReads, () => true), [canRead, setCanRead] = useState<boolean | null>(null), hide = live && reads && canRead !== false, hid = useRef(false);
+  useEffect(() => {
+    if (!live) { hid.current = false; return; }
+    if (hide === hid.current && hide === !!st.muted) return;
+    if (!hide && !hid.current) return;   // muted by something else: leave it
+    hid.current = hide;
+    ask(hide ? 'mute' : 'unmute').then(r => setSt(s => ({ ...s, ...r })));
+  }, [live, hide, st.muted, ask]);
+  /* Chrome can stop pulling in a live sound when its only player is muted (2 Dec 2026, the add-on's own page): a hidden muted video keeps it coming. */
+  useEffect(() => {
+    if (!hide) return;
+    const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none';
+    const follow = () => { const src = (document.getElementById('ctt-squawk-audio') as HTMLAudioElement | null)?.srcObject ?? null; if (v.srcObject !== src) { v.srcObject = src; if (src) void v.play().catch(() => undefined); } };
+    document.body.append(v); follow();
+    const t = setInterval(follow, 3000);   // in the browser only: a restarted squawk brings a new sound
+    return () => { clearInterval(t); v.srcObject = null; v.remove(); };
+  }, [hide]);
+  /* Talking for 45 seconds with not a word caught: he can't hear it, so the original comes back until he does. */
+  const deaf = useRef(0), talking = live && !!st.talking;
+  useEffect(() => {
+    if (!talking) return;
+    const t = setInterval(() => { if (++deaf.current === 45) setCanRead(false); }, 1000);
+    return () => clearInterval(t);
+  }, [talking]);
   /* And it is written down here, so Baxtor can be asked what was said (lib/voice/squawkLog). On this computer only. */
   useEffect(() => {
     if (!live) return;
-    return writeDown(() => ((document.getElementById('ctt-squawk-audio') as HTMLAudioElement | null)?.srcObject as MediaStream | null)?.getAudioTracks().find(t => t.readyState === 'live') ?? null, squawkLines.add);
+    const late = setTimeout(() => setCanRead(x => x ?? false), 15_000), stop = writeDown(() => ((document.getElementById('ctt-squawk-audio') as HTMLAudioElement | null)?.srcObject as MediaStream | null)?.getAudioTracks().find(t => t.readyState === 'live') ?? null, l => { deaf.current = 0; setCanRead(true); squawkLines.add(l); }, undefined, undefined, setCanRead);
+    return () => { clearTimeout(late); stop(); setCanRead(null); };
   }, [live]);
 
   const [checking, setChecking] = useState(false), [found, setFound] = useState('');
@@ -126,7 +152,7 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
   const check = async () => {
     setChecking(true); setFound('');
     const tell = (t: string) => { setFound(t); setChecking(false); };
-    if (st.muted || st.volume === 0) {
+    if ((st.muted && !hide) || st.volume === 0) {
       let r: Reply = st;
       if (st.muted) r = await ask('unmute');
       if (st.volume === 0) r = await ask('volume', 50);
@@ -141,7 +167,7 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
     setSt(r); setBusy(false);
     tell(r.state === 'playing' ? `Restarted${words && words !== 'no row' ? ` · Benzinga said “${words.slice(0, 40)}”` : ''}` : r.detail || NOTE[r.state ?? ''] || 'Restart failed · press Squawk again');
   };
-  const mute = () => ask(st.muted ? 'unmute' : 'mute').then(r => setSt(s => ({ ...s, ...r })));
+  const mute = () => setBaxtorReads(!reads);
   const volume = (v: number) => { setSt(s => ({ ...s, volume: v })); ask('volume', v); };
   const label = waiting4click ? 'Squawk starts at your first click or key press' : busy ? 'Squawk: connecting…' : live ? 'Stop Equity Squawk' : 'Play Equity Squawk (Benzinga Pro)';
 
@@ -157,7 +183,7 @@ export default function SquawkControls({ onNote }: { onNote: (s: string) => void
       {!busy && FIX[st.state ?? ''] && <button onClick={() => ask('show')} title={NOTE[st.state ?? '']} className="whitespace-nowrap text-[11px] text-[var(--warn)] hover:underline">{FIX[st.state ?? '']}</button>}
       {found && !st.talking && <span className="max-w-[26rem] truncate text-[11px] text-[var(--text)]" title={found}>{found}</span>}
       {live && <>
-        <button onClick={mute} title={st.muted ? 'Unmute squawk' : 'Mute squawk'} aria-label={st.muted ? 'Unmute squawk' : 'Mute squawk'} aria-pressed={!!st.muted}
+        <button onClick={mute} title={reads ? (st.muted ? 'Baxtor reads you the headlines. Press to hear the original' : 'Baxtor can’t follow the squawk right now, so the original plays') : 'Playing the original. Press to have Baxtor read you the headlines instead'} aria-label={reads ? 'Hear the original squawk' : 'Have Baxtor read the squawk'} aria-pressed={!!st.muted}
           className={`w-6 h-5 grid place-items-center rounded ${st.muted ? 'text-[var(--down)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
           <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" />{st.muted ? <path d="M16 9.5l5 5M21 9.5l-5 5" /> : <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" />}</svg>
         </button>

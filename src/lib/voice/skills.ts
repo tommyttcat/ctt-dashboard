@@ -198,7 +198,7 @@ export const SKILLS: Skill[] = [
     return { ticker: s, quartersNewestFirst: f.quarters.slice(0, 4).map(x => ({ reported: x.reported, revenue: big(x.revenue), revenueGrowthPct: x.revenueGrowthPct, eps: num(x.eps), epsExpected: num(x.epsExpected), epsGrowthPct: x.epsGrowthPct, beatEps: x.beatEps })), nextEarnings: f.next ? { date: f.next.date, epsExpected: num(f.next.epsExpected), revenueExpected: big(f.next.revenueExpected) } : null,
       priceToEarnings: f.pe ?? null, losingMoney: f.lossMaking === true, priceToSales: f.priceToSales ?? null, grossMarginPct: f.grossMarginPct ?? null, netMarginPct: f.netMarginPct ?? null, debtToEquity: f.debtToEquity ?? null, analystTarget: t ? { average: num(t.average), high: num(t.high), low: num(t.low) } : null, note: 'Growth is against the same quarter a year before' };
   } },
-  { name: 'gappers', about: 'The Trading Desk\'s Gappers: stocks that opened (or trade premarket) 4% or more above or below the prior close, with the reason when known and whether the gap has filled. Use it for "what\'s gapping". Names to look at, not signals.', run: (_, d) => {
+  { name: 'gappers', about: 'The Trading Desk\'s Gappers: stocks that opened (or trade premarket) 4% or more above or below the prior close, with the reason when known and whether the gap has filled. Use it whenever the user asks what is gapping or about gappers; never answer by explaining the word. Names to look at, not signals.', run: (_, d) => {
     const g = need(d).gappers, row = (r: NonNullable<typeof g>['up'][number]) => ({ ticker: r.t, gapPct: num(r.gap, 1), changeNowPct: num(r.pct, 1), price: num(r.price), volume: big(r.vol), timesUsualVolume: num(r.rvol, 1), gapFilled: r.filled, why: say(r.why, 180) });
     if (!g) throw new Error('There is no gappers list yet. The first one comes before the next market open');
     return { dataFrom: et(g.at), premarket: g.pre, up: g.up.map(row), down: g.down.map(row) };
@@ -520,7 +520,7 @@ export const SKILLS: Skill[] = [
   { name: 'delete_routine', about: 'Delete a routine the user made, when they ask.', params: { name: { type: 'STRING', description: 'The routine\'s name' } }, need: ['name'], run: (a, d) => (d.memory.dropRoutine(String(a.name ?? '')) ? { deleted: true } : { problem: 'No routine of yours has that name. The built-in ones stay' }) },
 ];
 /** Look-ups a routine may bundle: reading only. */
-export const ROUTINE_LOOKUPS = ['index_prices', 'market_overview', 'market_health', 'sectors', 'desk_ideas', 'gappers', 'top_catalysts', 'calendar', 'large_orders', 'social_sentiment', 'topd_list', 'google_news', 'news_tab', 'search_email', 'my_calendar', 'my_reminders'];
+export const ROUTINE_LOOKUPS = ['index_prices', 'market_overview', 'market_health', 'sectors', 'desk_ideas', 'gappers', 'top_catalysts', 'calendar', 'large_orders', 'social_sentiment', 'topd_list', 'google_news', 'news_tab', 'squawk_recall', 'search_email', 'my_calendar', 'my_reminders'];
 
 /** What a skill needs loaded first (see VoiceDeps.ready). */
 const WANTS: Record<string, Want> = { stock_list: 'cards', calendar: 'cards', market_health: 'cards', market_overview: 'desk', desk_ideas: 'desk', gappers: 'desk' };

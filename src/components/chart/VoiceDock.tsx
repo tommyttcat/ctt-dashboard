@@ -19,7 +19,7 @@ import { openEye, type Eye } from '@/lib/voice/eye';
 import { hush, speak } from '@/lib/voice/aloud';
 import BaxtorSettings, { Gear, Part, Switch } from './BaxtorSettings';
 import { useHerald } from './useHerald';
-import { squawkLines } from '@/lib/voice/squawkLog';
+import { baxtorReads, onBaxtorReads, setBaxtorReads, squawkLines } from '@/lib/voice/squawkLog';
 import { browserMemory } from '@/lib/voice/memory';
 import { VoiceSession, WORDS, type Mic, type Pass, type VoiceState } from '@/lib/voice/session';
 import { ACCENTS, VOICES, pickOf, savedVoice, saveVoice, type VoicePick } from '@/lib/voice/voices';
@@ -313,7 +313,7 @@ export default function VoiceDock(props: VoiceDockProps) {
 
   // ---- speaking first ----
   const herald = useHerald({ run: !own && !isPad, fixture, hits, symbol: props.symbol, busy: !quiet || appBusy, events: () => now.current.events, onTold: text => { keepTold(text); toApp.current?.send({ t: 'told', text }); } });
-  const aloud = herald.on, setAloud = herald.set, toggle = () => { setAloud(!aloud); if (!aloud) speak('I’ll speak up', savedVoice().accent); };
+  const reads = useSyncExternalStore(onBaxtorReads, baxtorReads, () => true), aloud = herald.on, setAloud = herald.set, toggle = () => { setAloud(!aloud); if (!aloud) speak('I’ll speak up', savedVoice().accent); };
   useEffect(() => { aloudRef.current = setAloud; }, [setAloud]);
 
 
@@ -332,6 +332,7 @@ export default function VoiceDock(props: VoiceDockProps) {
       <Part title="Listening">
         {!app && !appOn && canListen() && <Switch label="Wake to “Baxtor”" on={wake === 'on'} disabled={wake === 'getting'} set={() => void toggleWake()} note="Say the name and ask, no keys. The name is listened for on this computer only; what you say next goes to Google. The first time, Chrome downloads its English speech pack." />}
         {!own && !isPad && <Switch label="Speak up first" on={aloud} set={toggle} note="Says price and Trading Desk alerts, control changing hands on your chart, news on your Favorites, and big events 5 minutes ahead. Uses this computer’s own voice." />}
+        {!own && !isPad && <Switch label="Read me the squawk" on={reads} set={() => setBaxtorReads(!reads)} note="Baxtor says the major headlines and the original stays silent. Needs Speak up first. Off: you hear the original broadcast." />}
         {!isPad && !appOn && (app || 'getDisplayMedia' in navigator.mediaDevices) && <Switch label="See my screen" on={sees} set={() => void toggleEye()} note="Sends a picture of your screen to Google with each question. It can include your positions and account." />}
         {wake === 'on' && !appOn && mics.now && (
           <div data-voice-mic className="py-2.5">

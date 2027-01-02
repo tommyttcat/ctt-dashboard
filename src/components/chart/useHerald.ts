@@ -10,6 +10,7 @@ import { poll } from '@/lib/poll';
 import { etDayKey, getEstDateInfo, parseEtDateTime } from '@/lib/summary/insights';
 import { alertWords, dueSoon, flipWords, hush, newsWords, speak } from '@/lib/voice/aloud';
 import { flip, hear, nextWords, quietHerald, type FlipState, type Said } from '@/lib/voice/herald';
+import { baxtorReads, sayLine, squawkLines } from '@/lib/voice/squawkLog';
 import { savedVoice } from '@/lib/voice/voices';
 import type { AlertHit } from './AlertToasts';
 import type { KeyEvents } from './TodayEvents';
@@ -51,6 +52,12 @@ export function useHerald(o: { run: boolean; fixture: boolean; hits: AlertHit[];
     seen.current = new Set([...(seen.current ?? []), ...hits.map(x => x.id)]);
     if (on) for (const x of fresh.slice(0, 6).reverse()) tell({ id: x.id, kind: !x.note ? 'price' : x.note.startsWith('News:') ? 'news' : 'desk', s: x.s, text: alertWords(x) });
   }, [hits, on, tell]);
+
+  /* The squawk's major headlines, from the words written down here. Not while the original is being listened to. */
+  useEffect(() => {
+    if (!on || fixture) return;
+    return squawkLines.subscribe(l => { const t = baxtorReads() && Date.now() - l.at < 60_000 ? sayLine(l.text) : null; if (t) tell({ id: `squawk|${l.at}`, kind: 'squawk', s: '', text: t }); });
+  }, [on, fixture, tell]);
 
   const crypto = /USD$/.test(symbol);
   useEffect(() => {

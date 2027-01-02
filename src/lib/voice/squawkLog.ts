@@ -26,6 +26,18 @@ export function squawkStore(box: () => Pick<Storage, 'getItem' | 'setItem'> | nu
 }
 export const squawkLines = squawkStore(() => (typeof window === 'undefined' ? null : window.localStorage));
 
+/** Who the squawk is heard from (owner, 2 Jan 2027: "I don't want to hear the original. Just Baxtor's voice"): Baxtor, unless the original is asked for. */
+const HEARD = 'ctt_squawk_original', heardSubs = new Set<() => void>();
+export const baxtorReads = () => { try { return localStorage.getItem(HEARD) !== '1'; } catch { return true; } };
+export const setBaxtorReads = (on: boolean) => { try { localStorage.setItem(HEARD, on ? '0' : '1'); } catch { /* storage off */ } heardSubs.forEach(f => f()); };
+export const onBaxtorReads = (f: () => void) => { heardSubs.add(f); return () => { heardSubs.delete(f); }; };
+/** A line as Baxtor says it: whole words, about 15 seconds at most. null: not one of the major ones, or a scrap. */
+export function sayLine(text: string): string | null {
+  if (!isMajor(text) || text.split(' ').length < 5) return null;
+  const t = text.length <= 220 ? text : text.slice(0, 220).replace(/\s+\S*$/, '');
+  return t[0].toUpperCase() + t.slice(1);
+}
+
 /** What tends to move the market or a stock. */
 const MAJOR = /\b(fed|fomc|powell|rate (cut|hike)|cpi|ppi|pce|payrolls?|jobless|gdp|inflation|tariffs?|sanctions?|opec|white house|president|treasury|shutdown|ceasefire|missile|strikes?|war|acquir\w+|acquisition|merger|takeover|buyout|to buy|stake in|halt(s|ed)?|guidance|raises|lowers|cuts|beats|misses|earnings|eps|revenue|upgrades?|downgrades?|fda|approv\w+|bankruptcy|chapter 11|recall|antitrust|investigat\w+|lawsuit|offering|buyback|resign\w*|steps down|steps? down|breaking)\b/i;
 export const isMajor = (t: string) => MAJOR.test(t);
@@ -40,24 +52,24 @@ export function recallSquawk(lines: SquawkLine[], o: { about?: string | null; ho
 }
 
 interface Reader { lang: string; continuous: boolean; interimResults: boolean; processLocally: boolean; start: (t?: MediaStreamTrack) => void; abort: () => void;
-  onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null; onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null }
+  onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null; onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null; onstart: (() => void) | null }
 /** Writes down what plays until the stop function is called. `source` is asked again each time Chrome ends a listen, so a restarted squawk is picked up. */
-export function writeDown(source: () => MediaStreamTrack | null, onLine: (l: SquawkLine) => void, R: RecClass | null = recClass(), gap = 1000): () => void {
+export function writeDown(source: () => MediaStreamTrack | null, onLine: (l: SquawkLine) => void, R: RecClass | null = recClass(), gap = 1000, onReading: (yes: boolean) => void = () => undefined): () => void {
   let on = true, r: Reader | null = null, timer: ReturnType<typeof setTimeout> | undefined, slow = gap;
   const again = (ms: number) => { clearTimeout(timer); if (on) timer = setTimeout(run, ms); };
   const run = () => {
     const track = source();
     if (!on || !R) return;
     /* Chrome reads one thing at a time here: waiting for the name in this same tab comes first. */
-    if (!track || track.readyState !== 'live' || wakeIsOn()) { again(gap * 10); return; }
+    if (!track || track.readyState !== 'live' || wakeIsOn()) { onReading(false); again(gap * 10); return; }
     const x = r = new R() as unknown as Reader, began = Date.now();
     x.lang = 'en-US'; x.continuous = true; x.interimResults = false; x.processLocally = true;
     x.onresult = e => { slow = gap; for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal !== false) onLine({ at: Date.now() + i - e.resultIndex, text: e.results[i][0]?.transcript ?? '' }); };
-    x.onerror = () => undefined;
-    x.onend = () => { if (r !== x) return; r = null; slow = Date.now() - began < 1000 ? Math.min(slow * 2, 60_000) : gap; again(slow); };
-    try { x.start(track); } catch { r = null; again(60_000); }
+    x.onerror = () => undefined; x.onstart = () => { if (r === x && slow < gap * 8) onReading(true); };
+    x.onend = () => { if (r !== x) return; r = null; slow = Date.now() - began < 1000 ? Math.min(slow * 2, 60_000) : gap; if (slow >= gap * 8) onReading(false); again(slow); };
+    try { x.start(track); } catch { r = null; onReading(false); again(60_000); }
   };
   const ask = () => { window.removeEventListener('pointerdown', ask, true); void getPack(R).then(s => { if (s === 'ready') run(); }); };   // Chrome wants a click once for each site, even with the pack already here
   void packState(R).then(s => { if (!on) return; if (s === 'ready') run(); else if (s === 'needed') window.addEventListener('pointerdown', ask, true); });
-  return () => { on = false; clearTimeout(timer); if (typeof window !== 'undefined') window.removeEventListener('pointerdown', ask, true); const x = r; r = null; if (x) { x.onresult = x.onerror = x.onend = null; try { x.abort(); } catch { /* not running */ } } };
+  return () => { on = false; clearTimeout(timer); if (typeof window !== 'undefined') window.removeEventListener('pointerdown', ask, true); const x = r; r = null; if (x) { x.onresult = x.onerror = x.onend = x.onstart = null; try { x.abort(); } catch { /* not running */ } } };
 }
