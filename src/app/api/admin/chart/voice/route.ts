@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   const key = (process.env.GEMINI_API_KEY || '').trim();
   if (!key) return no('no-key', 503);
   const b = (await req.json().catch(() => null)) as { skills?: unknown; read?: unknown; web?: unknown } | null, known = Array.isArray(b?.skills) ? b.skills.slice(0, 200).map(String) : undefined;
-  const setup = b?.read === true ? readSetup(pickOf(b)) : voiceSetup(pickOf(b), known, b?.web !== false), expires = Date.now() + LIFE_MS;
+  const setup = b?.read === true ? readSetup(pickOf(b)) : voiceSetup(pickOf(b), known, b?.web === true), expires = Date.now() + LIFE_MS;
   try {
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
       method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(10_000), headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },

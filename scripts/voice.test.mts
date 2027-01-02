@@ -426,7 +426,7 @@ const audio = { modelTurn: { parts: [{ inlineData: { data: 'AAAA' } }] } };
   const b = mk({ check: 'not installed' }); ok('no Claude: says so at once', await b.s.start('x').then(() => false, e => e.message === 'not installed') && b.s.doing() === null && b.asked.join() === 'claude');
   const c = mk({ fail: 'limit' }); await c.s.start('x'); c.go(); await wait(5); ok('a failure is said, and the next can start', /did not finish. limit\.$/.test(c.said[0]) && c.s.doing() === null && !c.done.length);
   let n = 0; const d = mk({ free: () => ++n > 3 }); await d.s.start('x'); d.go(); await wait(5); ok('not over a conversation', d.said.length === 1 && n === 4); eq('nothing kept yet', lastStudy({ getItem: () => 'junk', setItem: () => undefined }), null);
-  const V = (w?: boolean) => JSON.stringify(voiceSetup(undefined, undefined, w).tools); ok('search is on, and can be turned off', V().includes('googleSearch') && !V(false).includes('googleSearch')); ok('the reading voice cannot search', !JSON.stringify(readSetup(pickOf(null))).includes('googleSearch'));
+  const V = (w?: boolean) => JSON.stringify(voiceSetup(undefined, undefined, w).tools); ok('search only when asked for: the free key is refused with it', !V().includes('googleSearch') && V(true).includes('googleSearch')); ok('and the rules agree', !/use Google Search/.test(JSON.stringify(voiceSetup())) && /use Google Search/.test(JSON.stringify(voiceSetup(undefined, undefined, true)))); ok('the reading voice cannot search', !JSON.stringify(readSetup(pickOf(null))).includes('googleSearch'));
 }
 
 // ---- nothing said twice ----
