@@ -29,6 +29,7 @@ export function pickMic(all: Input[], chosen: string | null = null): string | nu
   return ((chosen ? byName(chosen) : undefined) ?? (usual && !PHONE.test(usual.label) ? usual : undefined) ?? own ?? mics.find(d => !PHONE.test(d.label)) ?? mics[0])?.deviceId ?? null;
 }
 export const listMics = async () => realMics(await navigator.mediaDevices.enumerateDevices().catch(() => [])).map(d => d.label);
+export const savedMic = () => localStorage.getItem(MIC);
 export const saveMic = (label: string) => localStorage.setItem(MIC, label);
 /** Chrome can leave a request for the mic hanging with no answer (seen 2 Jan 2027), so it gets 8 seconds. */
 export function inTime<T>(p: Promise<T>, late: (x: T) => void, ms = 8000): Promise<T> {
@@ -51,8 +52,9 @@ const openMic = async (): Promise<MediaStream> => {
 };
 
 /** One open microphone: 0.1 s pieces with their loudness (0 to 1). */
-async function capture(on: (p: Piece) => void, alive: () => boolean): Promise<{ track: MediaStreamTrack; rate: number; stop: () => void } | null> {
-  const st = await openMic(), off = () => st.getTracks().forEach(t => t.stop());
+async function capture(on: (p: Piece) => void, alive: () => boolean, far?: MediaStream): Promise<{ track: MediaStreamTrack; rate: number; stop: () => void } | null> {
+  const st = far ?? await openMic(), sink = far ? new Audio() : null, off = () => { st.getTracks().forEach(t => t.stop()); if (sink) sink.srcObject = null; };
+  if (sink) { sink.muted = true; sink.srcObject = st; void sink.play().catch(() => undefined); }   // Chrome only runs sound from another device while an element holds it
   if (!alive()) { off(); return null; }
   const c = new AudioContext({ sampleRate: 16000 }), url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
   const wake = () => void c.resume().catch(() => undefined);   // Chrome may hold sound back until the page has had a click or a key
@@ -62,8 +64,9 @@ async function capture(on: (p: Piece) => void, alive: () => boolean): Promise<{ 
   if (!alive()) { stop(); return null; }
   const node = new AudioWorkletNode(c, 'ctt-mic', { numberOfOutputs: 0 });
   node.port.onmessage = e => on({ data: toB64(e.data as ArrayBuffer), level: loudness(new Int16Array(e.data as ArrayBuffer)) });
-  c.createMediaStreamSource(st).connect(node);
-  return { track: st.getAudioTracks()[0], rate: c.sampleRate, stop };
+  const src = c.createMediaStreamSource(st), out = far ? c.createMediaStreamDestination() : null;
+  src.connect(node); if (out) src.connect(out);
+  return { track: (out?.stream ?? st).getAudioTracks()[0], rate: c.sampleRate, stop };
 }
 export function loudness(a: Int16Array): number { let s = 0; for (const x of a) s += x * x; return a.length ? Math.sqrt(s / a.length) / 32768 : 0; }
 
@@ -75,7 +78,7 @@ export function browserMic(): Mic {
   };
 }
 /** The microphone for "Baxtor": stays open while that is on. Its sound stays in the page unless a conversation is running (session.feed). */
-export async function openEar(on: (p: Piece) => void, alive: () => boolean) { return capture(on, alive); }
+export async function openEar(on: (p: Piece) => void, alive: () => boolean, far?: MediaStream) { return capture(on, alive, far); }
 
 export function browserSpeaker(): Speaker {
   let ctx: AudioContext | null = null, at = 0, idle = () => undefined as void;

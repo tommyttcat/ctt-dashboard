@@ -6,7 +6,7 @@
 const URL_ = '/api/admin/squawk/relay';
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 /** All of this side's addresses, or what there is after 2 s. */
-function gathered(pc: RTCPeerConnection): Promise<void> {
+export function gathered(pc: RTCPeerConnection): Promise<void> {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise(res => { const t = setTimeout(res, 2000); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } }); });
 }

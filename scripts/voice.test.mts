@@ -8,6 +8,7 @@ import { BUILT_IN, KEEP, isPrivate, voiceMemory } from '../src/lib/voice/memory.
 import { alertWords, dueSoon } from '../src/lib/voice/aloud.ts';
 import { inTime, pcmToFloat, pickMic, realMics, toB64 } from '../src/lib/voice/audio.ts';
 import { getPack, packState, saidName, wakeListener, type RecClass } from '../src/lib/voice/wake.ts';
+import { lookEvery } from '../src/components/chart/padMic.ts';
 import { done, eq, near, ok } from './testkit.mts';
 
 // ---- what may be read ----
@@ -218,6 +219,9 @@ for (const t of ['back to the store', 'dexter', 'factor', 'the tax story', 'back
   eq('a click is needed', await getPack(pack(async () => { throw new Error('NotAllowed'); }, 99), 500, 5), 'refused'); eq('never arrives: says so', await getPack(pack(() => new Promise(() => undefined), 999), 60, 5), 'slow');
   eq('pack here', await packState(K), 'ready'); eq('no pack possible: off, never online', await packState(Object.assign(class extends R {}, { available: async () => 'unavailable' }) as unknown as RecClass), 'none');
 }
+const pad = readFileSync(new URL('../src/components/chart/padMic.ts', import.meta.url), 'utf8');
+ok('the iPad link uses no outside server', !/iceServers|stun:|turn:|https?:\/\//.test(pad)); eq('looks less often as it waits', [0, 200_000, 2_000_000].map(lookEvery).join(), '3000,15000,60000');
+ok('the iPad waits longer than the Mac\'s slowest look', 15 * 1500 + 13 * 3300 > lookEvery(1e9));
 ok('the online service is never asked for', !/processLocally\s*[:=]\s*false/.test(readFileSync(new URL('../src/lib/voice/wake.ts', import.meta.url), 'utf8')));
 
 // ---- alerts aloud, sound ----
