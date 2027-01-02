@@ -7,7 +7,7 @@ import { VoiceSession, WAIT, speechGate, type Socket, type VoiceState } from '..
 import { BUILT_IN, KEEP, isPrivate, voiceMemory } from '../src/lib/voice/memory.ts';
 import { alertWords, dueSoon } from '../src/lib/voice/aloud.ts';
 import { pcmToFloat, pickMic, toB64 } from '../src/lib/voice/audio.ts';
-import { packState, saidName, wakeListener, type RecClass } from '../src/lib/voice/wake.ts';
+import { getPack, packState, saidName, wakeListener, type RecClass } from '../src/lib/voice/wake.ts';
 import { done, eq, near, ok } from './testkit.mts';
 
 // ---- what may be read ----
@@ -205,14 +205,17 @@ for (const t of ['back to the store', 'dexter', 'factor', 'the tax story', 'back
   const made: Fake[] = [];
   class R { processLocally = false; onresult = null; onend = null; onerror = null; track: unknown = null; constructor() { made.push(this as never); } start(t: unknown) { this.track = t; if (!this.processLocally) throw new Error('online!'); } abort() { /* */ } static available = async () => 'available'; }
   (R.prototype as unknown as { processLocally: boolean }).processLocally = false;
-  const K = R as unknown as RecClass; let names = 0, dead = '';
-  const w = wakeListener({ track: 'mac' as never, R: K, gap: 5, onName: () => names++, onDead: x => { dead = x; } });
+  const K = R as unknown as RecClass; let names = 0, dead = '', heardLast = '';
+  const w = wakeListener({ track: 'mac' as never, R: K, gap: 5, onName: () => names++, onHeard: t => { heardLast = t; }, onDead: x => { dead = x; } });
   const hear = (t: string) => made.at(-1)!.onresult?.({ resultIndex: 0, results: [[{ transcript: t }]] });
   w.listen(); ok('always on this computer', made[0].processLocally); eq('from the chosen mic', made[0].track, 'mac');
-  hear('buy the dip'); eq('other talk does nothing', names, 0); hear('okay baxter'); eq('the name wakes it once', names, 1);
+  hear('buy the dip'); eq('other talk does nothing', names, 0); eq('but shows what it heard', heardLast, 'buy the dip'); hear('okay baxter'); eq('the name wakes it once', names, 1);
   w.listen(); eq('it listens again after', made.length, 2); made[1].onend?.(); await wait(20); eq('and starts over when Chrome stops', made.length, 3);
   w.pause(); made[2].onend?.(); await wait(20); eq('not while paused', made.length, 3);
-  w.listen(); for (let i = 0; i < 12; i++) { made.at(-1)!.onend?.(); await wait(8); } eq('gives up if it keeps stopping', dead, 'keeps stopping'); w.stop();
+  w.listen(); for (let i = 0; i < 12; i++) { made.at(-1)!.onend?.(); await wait(8); } eq('gives up if it keeps stopping', dead, 'it keeps stopping'); w.stop();
+  const pack = (install: () => Promise<boolean>, after: number) => { let n = 0; return Object.assign(class extends R {}, { install, available: async () => (++n > after ? 'available' : 'downloading') }) as unknown as RecClass; };
+  eq('pack arrives though Chrome never answers', await getPack(pack(() => new Promise(() => undefined), 2), 500, 5), 'ready'); eq('refused', await getPack(pack(async () => false, 99), 500, 5), 'refused');
+  eq('a click is needed', await getPack(pack(async () => { throw new Error('NotAllowed'); }, 99), 500, 5), 'refused'); eq('never arrives: says so', await getPack(pack(() => new Promise(() => undefined), 999), 60, 5), 'slow');
   eq('pack here', await packState(K), 'ready'); eq('no pack possible: off, never online', await packState(Object.assign(class extends R {}, { available: async () => 'unavailable' }) as unknown as RecClass), 'none');
 }
 ok('the online service is never asked for', !/processLocally\s*[:=]\s*false/.test(readFileSync(new URL('../src/lib/voice/wake.ts', import.meta.url), 'utf8')));

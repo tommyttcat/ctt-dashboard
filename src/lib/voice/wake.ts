@@ -16,13 +16,24 @@ export async function packState(R = recClass()): Promise<PackState> {
   const s = await R.available(PACK).catch(() => 'unavailable');
   return s === 'available' ? 'ready' : s === 'downloadable' || s === 'downloading' ? 'needed' : 'none';
 }
-/** Chrome's own download of its English speech pack. Only from a click. */
-export const installPack = async (R = recClass()): Promise<boolean> => (await R?.install?.(PACK).catch(() => false)) === true;
+/** Chrome's own download of its English speech pack. Only from a click. Chrome's answer can hang, so the pack itself is looked for too. */
+export async function getPack(R = recClass(), limit = 240_000, step = 1500): Promise<'ready' | 'refused' | 'slow'> {
+  let said: boolean | null = null;
+  const until = Date.now() + limit;
+  void Promise.resolve(R?.install?.(PACK)).then(x => { said = x === true; }, () => { said = false; });
+  for (;;) {
+    await new Promise(r => setTimeout(r, Math.min(step, 300)));
+    if ((await packState(R)) === 'ready') return 'ready';
+    if (said === false) return 'refused';
+    if (Date.now() > until) return 'slow';
+    await new Promise(r => setTimeout(r, step));
+  }
+}
 
 /** Listens until `stop`; `pause` while a conversation is on. */
-export function wakeListener(o: { track: MediaStreamTrack; onName: () => void; onDead: (why: string) => void; R?: RecClass | null; gap?: number }) {
+export function wakeListener(o: { track: MediaStreamTrack; onName: () => void; onHeard?: (t: string) => void; onDead: (why: string) => void; R?: RecClass | null; gap?: number }) {
   const R = o.R ?? recClass();
-  let rec: Rec | null = null, on = false, biased = true, quick = 0, timer: ReturnType<typeof setTimeout> | undefined;
+  let rec: Rec | null = null, on = false, biased = true, quick = 0, last = '', timer: ReturnType<typeof setTimeout> | undefined;
   const halt = () => { clearTimeout(timer); const r = rec; rec = null; if (r) { r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch { /* not running */ } } };
   const dead = (why: string) => { on = false; halt(); o.onDead(why); };
   const run = () => {
@@ -30,10 +41,10 @@ export function wakeListener(o: { track: MediaStreamTrack; onName: () => void; o
     const r = rec = new R(), began = Date.now();
     r.lang = 'en-US'; r.continuous = true; r.interimResults = true; r.processLocally = true;
     const P = (globalThis as unknown as { SpeechRecognitionPhrase?: new (p: string, b: number) => unknown }).SpeechRecognitionPhrase;
-    if (biased && P && 'phrases' in r) try { r.phrases = [new P('Baxter', 8), new P('Baxtor', 8)]   /* "Baxter" is the spelling a speech reader knows */; } catch { biased = false; }
-    r.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (saidName(e.results[i][0]?.transcript ?? '')) { on = false; halt(); o.onName(); return; } };
-    r.onerror = e => { if (e.error === 'phrases-not-supported') biased = false; else if (/not-allowed|language-not-supported/.test(e.error)) dead(e.error); };
-    r.onend = () => { if (rec !== r) return; rec = null; quick = Date.now() - began < 1000 ? quick + 1 : 0; if (quick > 8) { dead('keeps stopping'); return; } timer = setTimeout(run, o.gap ?? 250); };   // Chrome ends a long listen by itself
+    if (biased && P && 'phrases' in r) try { r.phrases = [new P('Baxter', 8), new P('Baxtor', 8)]; } catch { biased = false; }
+    r.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0]?.transcript ?? ''; if (t.trim()) o.onHeard?.(t.trim()); if (saidName(t)) { on = false; halt(); o.onName(); return; } } };
+    r.onerror = e => { last = e.error; if (e.error === 'phrases-not-supported') biased = false; else if (/not-allowed|language-not-supported/.test(e.error)) dead(e.error); };
+    r.onend = () => { if (rec !== r) return; rec = null; quick = Date.now() - began < 1000 ? quick + 1 : 0; if (quick > 8) { dead(last ? `it keeps stopping: ${last}` : 'it keeps stopping'); return; } timer = setTimeout(run, o.gap ?? 250); };   // Chrome ends a long listen by itself
     try { r.start(o.track); } catch { dead('would not start'); }
   };
   return { listen: () => { if (on) return; on = true; quick = 0; run(); }, pause: () => { on = false; halt(); }, stop: () => { on = false; halt(); } };
