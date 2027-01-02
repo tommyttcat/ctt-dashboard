@@ -5,6 +5,7 @@
  * field by field, and every read goes through `allowed` below. The one exception is the owner's own email and calendar, only once they sign in to
  * Google (owner, 2 Jan 2027, told the above: "I dont care. I have nothing to hide"). No positions, orders, account size or trade log, and no skill can place an order.
  * scripts/voice.test.mts holds both rules. */
+import { homeList, homeSet } from './home';
 import { DJ, KINDS as MUSIC, type DjAsk, type DjSaid, type Found, type MusicKind } from './music';
 import { readWiki, wikiUrl, type Src, type studies } from './study';
 import { TOPICS } from '@/lib/news/google';
@@ -485,6 +486,16 @@ export const SKILLS: Skill[] = [
   { name: 'music_speakers', about: 'The speakers and speaker groups Spotify can play on right now, and which one is playing.', run: async (_, d) => {
     const r = await d.speaker('speakers'); if (r.error) return { problem: DJ_SAYS[r.error] ?? DJ_SAYS.down };
     return { speakers: r.speakers ?? [], note: 'A speaker that is asleep, or a group Spotify does not know, is missing. Groups are made in the speaker\'s own app' };
+  } },
+  { name: 'home_devices', about: 'The lights, switches and plugs at the user\'s home (Kasa): their names, which are on, and how bright.', run: async (_, d) => {
+    if (!d.mac) throw new Error(ONLY_APP);
+    return { devices: (await homeList(d.mac, Date.now())).map(u => ({ name: u.name, on: u.on, ...(u.dims && u.on ? { brightness: u.level } : {}), ...(u.dims ? {} : { onOffOnly: true }) })) };
+  } },
+  { name: 'home_control', about: 'Turn the user\'s home lights, switches and plugs (Kasa) on or off, or set how bright a light is.', acts: true, params: { devices: { type: 'STRING', description: 'Which, in the user\'s own words, like "bedroom lamp", "bedroom and hall", "all the lights"' }, action: { type: 'STRING', description: 'dim sets a brightness, up or down', enum: ['on', 'off', 'dim'] }, brightness: { type: 'STRING', description: 'For dim: 1 to 100' } }, need: ['devices', 'action'], run: async (a, d) => {
+    if (!d.mac) throw new Error(ONLY_APP);
+    const said = say(a.devices, 160), want = a.action === 'on' || a.action === 'off' || a.action === 'dim' ? a.action : null, v = Number(String(a.brightness ?? '').replace('%', '')); if (!said || !want) throw new Error('Ask which device, and on, off or how bright');
+    if (want === 'dim' && !(String(a.brightness ?? '').trim() && v >= 1 && v <= 100)) throw new Error('Ask how bright, from 1 to 100');
+    return homeSet(d.mac, said, want, want === 'dim' ? Math.round(v) : null, Date.now());
   } },
   { name: 'clear_alerts', about: 'Clear the alert messages showing on TapeDeck: the list and the pop-ups. Price alerts that are still waiting stay set.', acts: true, run: (_, d) => { d.clearAlerts(); return { done: true, note: 'Only the messages went. Price alerts still waiting were kept' }; } },
   { name: 'remove_all_alerts', about: 'Delete every price alert the user has set, on all stocks. Call it once to see them, read back how many and ask; call it again only after the user says yes in their next turn.', acts: true, run: async (_, d) => {

@@ -392,7 +392,7 @@ export default function VoiceDock(props: VoiceDockProps) {
         {!own && !isPad && <Switch label="Speak up first" on={aloud} set={toggle} note="Says price and Trading Desk alerts, control changing hands on your chart, news on your Favorites, and big events 5 minutes ahead. The words he says aloud go to Google, for his voice." />}
         {!own && !isPad && <Switch label="Read me the squawk" on={reads} set={() => setBaxtorReads(!reads)} note="Baxtor says the major headlines and the original stays silent. Needs Speak up first. Off: you hear the original broadcast." />}
         {app && <Switch label="Say reminders when due" on={remindOn} set={() => setDue(!remindOn)} note="Any reminder with a time, from your Mac's Reminders. The Mac's own pop-up still shows." />}
-        {app && <Switch label="Announce new email" on={mailOn} set={() => setInbox(!mailOn)} note="Says who it is from and the subject, for your Primary inbox only, 7 AM to 10 PM. Looks every 3 minutes." />}
+        {app && <Switch label="Announce new email" on={mailOn} set={() => setInbox(!mailOn)} note="Says who it is from and the subject, 7 AM to 10 PM. Leaves out Promotions, Social and Forums. Looks every 3 minutes." />}
         {!isPad && !appOn && (app || 'getDisplayMedia' in navigator.mediaDevices) && <Switch label="See my screen" on={sees} set={() => void toggleEye()} note="Sends a picture of your screen to Google with each question. It can include your positions and account." />}
         {wake === 'on' && !appOn && mics.now && (
           <div data-voice-mic className="py-2.5">
