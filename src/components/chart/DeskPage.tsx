@@ -8,6 +8,7 @@ import { sampleDesk, sortVolume, type VolKey, type Desk, type DeskIdea } from '@
 import { loadDesk, useDesk, useDeskFeed, type DeskData as Data } from '@/lib/chart/deskFeed';
 import PlanTrade, { type PlanSeed } from './PlanTrade';
 import PlatRecord from './PlatRecord';
+import TopD from './TopD';
 import SoxBox from './SoxBox';
 import { setDeskAlerts, useDeskAlertsOn } from './useDeskAlerts';
 import { KIND_NAME, verdictOf, type Recap } from '@/lib/deskLog';
@@ -20,7 +21,7 @@ const tone = (n: number | null) => (n == null ? 'text-[var(--muted)]' : n >= 0 ?
 const STANCE: Record<Desk['market']['stance'], string> = { 'Risk on': 'text-[var(--up)]', Selective: 'text-[var(--warn)]', Defensive: 'text-[var(--down)]', Unknown: 'text-[var(--muted)]' };
 
 /* Sample mode (?fixture=1). */
-const sampleLive = (): Data => ({ ...sampleDesk(Date.now()), phase: 'open', preAt: null, earningsChecked: true, events: [{ at: '14:00', name: 'Sample Fed minutes' }],
+const sampleLive = (): Data => ({ ...sampleDesk(Date.now()), phase: 'open', preAt: null, earningsChecked: true, catalyst: { t: 'FFFF', text: 'Sample story: a new import tariff lifts every miner of the metal.', url: 'https://example.com', runAt: '2026-12-31T20:31:00Z', big: [{ t: 'FFFF', chg: 13.3 }, { t: 'GGGG', chg: 12.7 }], small: [{ t: 'HHHH', chg: 166.3 }] }, events: [{ at: '14:00', name: 'Sample Fed minutes' }],
   recap: { on: '2026-12-28', rows: [{ t: 'AAAA', k: 'day', from: '2026-12-28', r: 2.1 }, { t: 'BBBB', k: 'pre', from: '2026-12-28', r: -1.4 }], totals: [{ k: 'pre', n: 1, up: 0, avg: -1.4, open: 0 }, { k: 'day', n: 1, up: 1, avg: 2.1, open: 0 }, { k: 'swing', n: 0, up: 0, avg: 0, open: 3 }] } });
 
 function Points({ title, items, mark, color }: { title: string; items: string[]; mark: string; color: string }) {
@@ -55,15 +56,21 @@ function Stats({ s }: { s: DeskIdea['stats'] | undefined }) {
 
 type Actions = { onPick: (s: string) => void; onPlan: (i: DeskIdea) => void };
 
+/** One line a name; a tap opens the case for and against. */
 function Idea({ i, onPick, onPlan }: { i: DeskIdea } & Actions) {
+  const [open, setOpen] = useState(false);
   return (
-    <article className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4">
-      <div className="flex flex-wrap items-baseline gap-x-2">
-        <button onClick={() => onPick(i.t)} title={`Open the ${i.t} chart`} className="text-[17px] font-semibold text-[var(--text)] hover:text-[var(--accent)]">{i.t}</button>
-        <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--muted)]">{i.name}</span>
-        <span className="text-[14px] tabular-nums text-[var(--text)]">{i.price != null ? money(i.price) : ''}</span>
-        <span className={`text-[14px] tabular-nums ${tone(i.chg)}`}>{i.chg != null ? pct(i.chg) : ''}</span>
+    <li data-idea={i.t}>
+      <div className="flex items-center gap-3 px-4 text-[13px]">
+        <button onClick={() => onPick(i.t)} title={`Open the ${i.t} chart`} className="w-14 shrink-0 py-2.5 text-left font-semibold text-[var(--text)] hover:text-[var(--accent)]">{i.t}</button>
+        <button onClick={() => setOpen(o => !o)} aria-expanded={open} title={open ? 'Close' : 'The case for and against'} className="flex min-w-0 flex-1 items-center gap-3 py-2.5 text-left">
+          <span className={`w-14 shrink-0 text-right tabular-nums ${tone(i.chg)}`}>{i.chg != null ? pct(i.chg) : ''}</span>
+          <span className="min-w-0 flex-1 truncate text-[var(--text)]">{i.why}</span>
+          <span aria-hidden className="shrink-0 text-[var(--muted)]">{open ? '−' : '+'}</span>
+        </button>
       </div>
+      {open && <div className="px-4 pb-4">
+      <p className="text-[12px] text-[var(--muted)]">{i.name}{i.price != null && <span className="tabular-nums text-[var(--text)]"> {money(i.price)}</span>}</p>
       <Stats s={i.stats} />
       <p className="mt-2 text-[14px] leading-[1.5] text-[var(--text)]">{i.why}{i.whyUrl && <> <a href={i.whyUrl} target="_blank" rel="noreferrer" className="text-[var(--accent)] hover:underline">Read it</a></>}</p>
       <div className="mt-3 grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))]">
@@ -77,7 +84,8 @@ function Idea({ i, onPick, onPlan }: { i: DeskIdea } & Actions) {
         </p>
       )}
       <button onClick={() => onPlan(i)} className="mt-3 h-9 rounded-lg border border-[var(--line)] px-3 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--raise)]">Plan this trade</button>
-    </article>
+      </div>}
+    </li>
   );
 }
 
@@ -86,7 +94,7 @@ function Group({ title, note, ideas, onPick, onPlan }: { title: string; note: st
     <section className="mt-6">
       <h3 className="text-[15px] font-semibold text-[var(--text)]">{title}</h3>
       <p className="mb-3 text-[12px] text-[var(--muted)]">{note}</p>
-      {ideas.length ? <div className="grid items-start gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,400px),1fr))]">{ideas.map(i => <Idea key={i.t} i={i} onPick={onPick} onPlan={onPlan} />)}</div>
+      {ideas.length ? <ul className="divide-y divide-[var(--line)] rounded-xl border border-[var(--line)] bg-[var(--panel)]">{ideas.map(i => <Idea key={i.t} i={i} onPick={onPick} onPlan={onPlan} />)}</ul>
         : <p className="text-[13px] text-[var(--muted)]">Nothing passes the rules right now.</p>}
     </section>
   );
@@ -146,6 +154,21 @@ function Score({ r }: { r: Recap | null }) {
     </section>
   );
 }
+/** The day's one big story and who is trading on it (lib/topCatalyst). Dated, so an old one is plain to see. */
+function Catalyst({ c, onPick }: { c: NonNullable<Data['catalyst']>; onPick: (s: string) => void }) {
+  const day = (ms: number) => new Date(ms).toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'short', day: 'numeric' });
+  const ran = Date.parse(c.runAt), [today] = useState(() => day(Date.now())), at = new Date(ran).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+  const names = (title: string, xs: typeof c.big) => xs.length > 0 && <p className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px] tabular-nums"><span className="text-[var(--muted)]">{title}</span>
+    {xs.map(n => <button key={n.t} onClick={() => onPick(n.t)} title={`Open the ${n.t} chart`} className="py-0.5 font-semibold text-[var(--text)] hover:text-[var(--accent)]">{n.t} <span className={`font-normal ${tone(n.chg)}`}>{n.chg != null ? pct(n.chg) : ''}</span></button>)}</p>;
+  return (
+    <section className="mt-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4" data-catalyst>
+      <h3 className="text-[15px] font-semibold text-[var(--text)]">Top catalyst <span className={`text-[12px] font-normal ${day(ran) === today ? 'text-[var(--muted)]' : 'text-[var(--warn)]'}`}>{day(ran) === today ? `As of ${at} ET` : `From ${day(ran)}, not today`}</span></h3>
+      <p className="mt-1 text-[14px] leading-[1.5] text-[var(--text)]">{c.text}{c.url && <> <a href={c.url} target="_blank" rel="noreferrer" className="text-[var(--accent)] hover:underline">Read it</a></>}</p>
+      {names('On this story', c.big)}{names('Very small companies', c.small)}
+      <p className="mt-2 text-[12px] text-[var(--muted)]">Moves as of that read. It explains what is moving and is not a reason to buy.</p>
+    </section>
+  );
+}
 const clock12 = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 
 /** `planFor`: PLAT on a chart opened this page on its ticker. */
@@ -168,14 +191,18 @@ export default function DeskPage({ onPick, fixture = false, planFor = null }: { 
         {failed && <span className="text-[12px] text-[var(--warn)]">Last refresh failed</span>}
         <button onClick={() => setDeskAlerts(!alertsOn)} aria-pressed={alertsOn} title="Pop-ups when a pick breaks out, fails, or gets news, and when a reversal mark prints on an open chart" className="ml-auto h-9 rounded-lg border border-[var(--line)] px-3 text-[13px] text-[var(--text)] hover:bg-[var(--raise)]">Alerts {alertsOn ? 'on' : 'off'}</button>
       </header>
-      <SoxBox fixture={fixture} onPick={onPick} />
-      <PlanTrade seed={seed} fixture={fixture} onPick={onPick} />
       {!d ? <p className="p-8 text-center text-[13px] text-[var(--muted)]">{failed ? 'The desk could not load. Open the tab again to retry.' : 'Loading the desk…'}</p> : <>
       <section className="mt-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4">
         <p className="text-[14px] leading-[1.5] text-[var(--text)]"><b className={`font-semibold ${STANCE[d.market.stance]}`}>{d.market.stance}.</b> {d.market.line}</p>
         {d.market.facts.length > 0 && <p className="mt-1 text-[13px] text-[var(--muted)]">{d.market.facts.join('. ')}.</p>}
         {d.events?.length > 0 && <p className="mt-1 text-[13px] text-[var(--text)]">Still to come today: {d.events.map(e => `${e.name} at ${clock12(e.at)} ET`).join('; ')}.</p>}
       </section>
+      {d.catalyst && <Catalyst c={d.catalyst} onPick={onPick} />}
+      </>}
+      <SoxBox fixture={fixture} onPick={onPick} />
+      <PlanTrade seed={seed} fixture={fixture} onPick={onPick} />
+      <TopD fixture={fixture} onPick={onPick} />
+      {d && <>
       {d.phase === 'shut' && <Score r={d.recap} />}
       {d.preError && <p role="alert" className="mt-6 text-[13px] text-[var(--warn)]">The premarket list could not load. It tries again every 5 minutes.</p>}
       <Group title={d.phase === 'pre' ? 'Premarket movers' : 'Moving today, and why'} note={d.phase === 'pre' ? 'Up 4% or more before the open on news that explains it, with real volume. The regular-hours list takes over at 9:40 ET.' : 'In play today: news that explains the move, at least 2x usual volume, up 3% or more. Buying these at 11:00 lost money on past data, so use it to see what is moving, not as a buy list.'} ideas={d.day} onPick={onPick} onPlan={plan} />

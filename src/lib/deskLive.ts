@@ -13,6 +13,7 @@ import { CATALYSTS_KEY, type CatalystsPayload } from '@/lib/catalysts';
 import { buildDesk, leaderRows, type Desk } from '@/lib/desk';
 import { buildPre, preShort, PRE_FROM, PRE_TO, type PreRow } from '@/lib/deskPre';
 import { DESK_RECAP_KEY, type Recap } from '@/lib/deskLog';
+import { topCatalyst, type TopCatalyst } from '@/lib/topCatalyst';
 import { LEADERS_LIVE_KEY } from '@/lib/leaders';
 import { infoOf } from '@/lib/runnerInfo';
 import { RUNNERS_KEY, finishActive, type Runner, type RunnersStored } from '@/lib/scans/runners';
@@ -33,7 +34,7 @@ const SOURCES: [string, string, string][] = [
 
 export interface DeskLive extends Desk {
   phase: 'pre' | 'open' | 'shut'; preAt: number | null; preError?: boolean;
-  events: { at: string; name: string }[]; recap: Recap | null; earningsChecked: boolean;
+  events: { at: string; name: string }[]; recap: Recap | null; earningsChecked: boolean; catalyst: TopCatalyst | null;
 }
 
 let held: { key: string; at: number; news: Map<string, PolygonNewsRaw[]> } | null = null;
@@ -98,5 +99,5 @@ export async function readDesk(origin: string, now = Date.now()): Promise<DeskLi
     .filter(e => e.impact === 'High' && e.country === 'US' && String(e.date).startsWith(clock.date))
     .map(e => ({ at: String(e.date).slice(11, 16), name: String(e.event ?? '').slice(0, 60) })).filter(e => +e.at.slice(0, 2) * 60 + +e.at.slice(3) >= clock.mins - 5).slice(0, 5);
   const { close } = closeMinutes(clock.date);
-  return { ...desk, volume, events, recap: vals[n + 5] as Recap | null, phase: pre ? 'pre' : trading && clock.mins >= PRE_TO && clock.mins < close ? 'open' : 'shut', preAt: pre ? now : null, preError, earningsChecked: !!dates };
+  return { ...desk, volume, events, catalyst: topCatalyst(catalysts), recap: vals[n + 5] as Recap | null, phase: pre ? 'pre' : trading && clock.mins >= PRE_TO && clock.mins < close ? 'open' : 'shut', preAt: pre ? now : null, preError, earningsChecked: !!dates };
 }

@@ -6,7 +6,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import type { Wall } from '@/lib/planLevels';
-import { CALL, dayLines, fetchPlan, swingLines, type PlanResult } from '@/lib/planResult';
+import { CALL, chopText, dayLines, fetchPlan, swingLines, type PlanResult } from '@/lib/planResult';
 import { setDeskPlan, type DeskPlan } from '@/lib/chart/deskPlan';
 
 const KEEP = 10 * 60_000, kept = new Map<string, { at: number; res: PlanResult }>();
@@ -48,6 +48,7 @@ export default function ReadPlan({ sym, fixture, onFull, onShow }: { sym: string
       {err && <p role="alert" className="mt-1.5 text-[var(--down)]">{err}</p>}
       {res && <>
         {line('Day', res.day?.call ?? null, res.day && dayLines(res.day), res.dayWhy, res.day?.wall)}
+        {res.live && res.day && res.chop && chopText(res.chop).warn && <p data-chop title={chopText(res.chop).text} className="pl-12 tabular-nums text-[var(--warn)]">VWAP chop: crossed {res.chop.crosses} times today</p>}
         {line('Swing', res.swing?.call ?? null, res.swing && swingLines(res.swing), res.swingWhy, res.swing?.wall)}
       </>}
     </div>
