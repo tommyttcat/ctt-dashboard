@@ -7,6 +7,7 @@ import { barDate } from '../barDate';
 import { etClock } from '../chart/indicators';
 import type { Link } from './diagram';
 import type { Pic } from './pictures';
+import type { Drawn } from './chartRead';
 
 export const KINDS = ['line', 'area', 'bars', 'numbers', 'table'] as const;
 export const RANGES = ['1D', '5D', '1M', '3M', '6M', '1Y'] as const;
@@ -15,8 +16,8 @@ export type BoardRange = (typeof RANGES)[number];
 export interface Line { t: string; pts: [number, number][]; chg: number }          // [time, close]; chg: % from the first to the last
 export interface Row { t: string; price: number | null; chg: number | null; vol: number | null; hi: number | null; lo: number | null }
 /** Besides prices: the to-do board, a diagram, pictures, or written lines. */
-export type PanelKind = BoardKind | 'tasks' | 'diagram' | 'pictures' | 'note';
-export interface Panel { id: number; kind: PanelKind; links?: Link[]; pics?: Pic[]; text?: string[]; title: string; at: number; range?: BoardRange; lines?: Line[]; rows?: Row[] }
+export type PanelKind = BoardKind | 'tasks' | 'diagram' | 'pictures' | 'note' | 'candles';
+export interface Panel { id: number; kind: PanelKind; links?: Link[]; pics?: Pic[]; text?: string[]; title: string; at: number; range?: BoardRange; lines?: Line[]; rows?: Row[]; drawn?: Drawn; daily?: boolean }
 export interface Board { panels: Panel[]; slots: Record<string, number> }           // slots: each stock keeps its colour while it is on the board
 export const MAX_PANELS = 6, MAX_LINES = 6;
 

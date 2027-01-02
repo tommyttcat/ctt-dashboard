@@ -8,6 +8,7 @@
 import { TOPICS } from '@/lib/news/google';
 import type { MacAsk } from './native';
 import { hideSecrets } from './redact';
+import { PROOF, barsOf, leanOf, readChart } from './chartRead';
 import type { DeskLive } from '../deskLive';
 import type { DeskIdea } from '../desk';
 import type { CatalystsPayload } from '../catalysts';
@@ -62,7 +63,7 @@ const SYM = '[A-Z][A-Z0-9.\\-]{0,9}';
 const READS = [
   new RegExp(`^/api/live-quotes\\?s=${SYM}(,${SYM}){0,9}$`),
   new RegExp(`^/api/admin/chart/(context|name|news|control)\\?s=${SYM}$`),
-  new RegExp(`^/api/admin/chart/bars\\?s=${SYM}&tf=(5m|15m|D)$`),
+  new RegExp(`^/api/admin/chart/bars\\?s=${SYM}&tf=(1m|3m|5m|15m|45m|65m|D|W)$`),
   /^\/api\/(catalysts|sentiment\/latest|large-orders\/latest|admin\/chart\/(topd|sectors))$/,
 ];
 /** The only addresses a skill may read. Nothing about the account is on the list. */
@@ -114,6 +115,9 @@ export function findLists(name: string, all: CardList[]): CardList[] {
 }
 const openTasks = (d: VoiceDeps) => { if (!d.board()?.panels.some(p => p.kind === 'tasks')) d.setBoard(put(d.board(), { kind: 'tasks', title: 'To do', at: Date.now() }, true)); };
 const oneTask = (about: unknown, d: VoiceDeps): Task | { problem: string; tasks: string[] } => { const f = d.tasks.find(String(about ?? '')), open = f.filter(t => t.in !== 'done'), t = f.length === 1 ? f[0] : open.length === 1 ? open[0] : null; return t ?? { problem: f.length ? 'More than one task matches. Ask which' : 'No task matches that', tasks: (f.length ? f : d.tasks.get()).map(x => x.text).slice(0, 12) }; };
+/** The ticker asked about, else the one on the user's chart. */
+const symOn = (a: Args, d: VoiceDeps) => { if (say(a.symbol)) return symOf(a.symbol); const c = d.chart(); if (!c.symbol) throw new Error('No chart is open in TapeDeck. Ask which stock'); return symOf(c.symbol); };
+const barsFor = async (s: string, tf: string, d: VoiceDeps) => barsOf(obj(await d.get(`/api/admin/chart/bars?s=${s}&tf=${tf}`).catch(() => null)).bars);
 const LISTED = 10;
 const T: Param = { type: 'STRING', description: 'Ticker symbol, like NVDA' };
 
@@ -211,6 +215,20 @@ export const SKILLS: Skill[] = [
     return { ticker: s, name: p.name, price: num(p.price), changePct: num(p.chg),
       dayTrade: p.day ? { verdict: p.day.call, direction: p.day.plan.long ? 'long' : 'short', entry: num(p.day.plan.entry), stop: num(p.day.plan.stop), target: num(p.day.plan.target), for: p.day.pros, against: p.day.cons } : { none: say(p.dayWhy) },
       swingTrade: p.swing ? { verdict: p.swing.call, entry: num(p.swing.plan.entry), stop: num(p.swing.plan.stop), target: num(p.swing.plan.target), for: p.swing.pros, against: p.swing.cons } : { none: say(p.swingWhy) } };
+  } },
+  { name: 'read_chart', about: 'Read the candles of one stock\'s chart: trend, chart patterns (flags, triangles, wedges, channels, double tops and bottoms, head and shoulders), the last candle, levels above and below, averages, VWAP, volume and VPCI. Use it for "what do you see", "what is this pattern" or "where is support". Leave the symbol and timeframe out for the chart the user is on.', acts: true, params: { symbol: { type: 'STRING', description: 'Ticker. Leave out for the chart on screen' }, timeframe: { type: 'STRING', description: 'Leave out for the one on screen', enum: [...VOICE_TFS] }, draw: { type: 'BOOLEAN', description: 'true when the user asks to see or draw it' } }, run: async (a, d) => {
+    const s = symOn(a, d), on = d.chart(), tf = VOICE_TFS.find(t => t === a.timeframe) ?? VOICE_TFS.find(t => t === on.timeframe && on.symbol === s) ?? 'D', [b, day] = await Promise.all([barsFor(s, tf, d), barsFor(s, 'D', d)]), r = readChart(tf, b, day, Date.now());
+    if (!r) throw new Error('There is not enough price history to read that chart');
+    const show = a.draw === true || (a.draw !== false && !!d.mac);
+    if (show) d.setBoard(put(d.board(), { kind: 'candles', title: `${s}, ${tf === 'D' ? 'daily' : tf === 'W' ? 'weekly' : tf}`, at: Date.now(), drawn: r.draw, daily: tf === 'D' || tf === 'W' }, false));
+    return { ticker: s, timeframe: tf, ...r.facts, drawnOnBoard: show, caution: PROOF };
+  } },
+  { name: 'trade_take', about: 'Your recommendation on one stock: long, short or pass, for a day trade and for a swing, with entry, stop, target and the main reason against. Use it for "what do you think", "would you buy this", "long or short". Leave the symbol out for the chart the user is on. It never places an order.', params: { symbol: { type: 'STRING', description: 'Ticker. Leave out for the chart on screen' } }, run: async (a, d) => {
+    const s = symOn(a, d), [p, five, day, info] = await Promise.all([d.plan(s), barsFor(s, '5m', d), barsFor(s, 'D', d), d.get(`/api/admin/chart/context?s=${s}`).then(obj).catch(() => ({} as Args))]);
+    if (typeof p === 'string') return { ticker: s, lean: 'pass', problem: p };
+    const now = Date.now(), c5 = readChart('5m', five, day, now), cD = readChart('D', day, day, now), k = d.desk();
+    return { ticker: s, price: num(p.price), changePct: num(p.chg), marketOpen: p.live, dayTrade: leanOf(p, 'day', c5), swingTrade: leanOf(p, 'swing', cD), dailyChart: cD && { trend: cD.trend, patterns: cD.facts.patterns, above: cD.facts.levelsAbove, below: cD.facts.levelsBelow }, fiveMinuteChart: c5 && { trend: c5.trend, vwap: c5.facts.vwap, patterns: c5.facts.patterns },
+      inControlNow: d.word(s), rsRating: num(info.rs, 0), whyItMoves: say(obj(info.catalyst).text), market: k ? { stance: k.market.stance, summary: k.market.line } : null, caution: PROOF };
   } },
   { name: 'current_chart', about: 'Which ticker, timeframe and page are on screen. Use it when the user says "this stock" or "this chart".', run: (_, d) => { const c = d.chart(); if (!c.symbol) throw new Error('TapeDeck is not open on the Mac right now'); return c; } },
   { name: 'show_chart', about: 'Put a ticker on the chart, change the timeframe, or both.', acts: true,

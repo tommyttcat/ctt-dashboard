@@ -5,6 +5,7 @@
 import React, { useState } from 'react';
 import { Diagram, NoteLines, Pictures, Tasks } from './BaxtorPanels';
 import { layout } from '@/lib/voice/diagram';
+import { barDate } from '@/lib/barDate';
 import { axis, timeWords, type Board, type Line, type Panel, type Row } from '@/lib/voice/board';
 
 const DARK = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23'], LIGHT = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'];
@@ -43,6 +44,25 @@ function LineChart({ p, color }: { p: Panel; color: (t: string) => string }) {
         </div>
       )}
       {lines.length > 1 && <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">{lines.map(l => <span key={l.t} className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: color(l.t) }} /><b className="font-semibold">{l.t}</b><span className="tabular-nums text-[var(--muted)]">{usd(l.pts[l.pts.length - 1][1])} · {pct(l.chg, 1)}</span></span>)}</div>}
+    </div>
+  );
+}
+/** Candles with the shapes and nearest levels Baxtor is talking about. */
+function Candles({ p }: { p: Panel }) {
+  const { bars, lines, levels } = p.drawn!, n = bars.length, all = [...bars.flatMap(b => [b[2], b[3]])], span = Math.max(...all) - Math.min(...all), near = levels.filter(l => l.p < Math.max(...all) + span * 0.25 && l.p > Math.min(...all) - span * 0.25);
+  const hi = Math.max(...all, ...near.map(l => l.p)) + span * 0.04, lo = Math.min(...all, ...near.map(l => l.p)) - span * 0.04, right = 190, x = (i: number) => L + ((i + 0.5) / n) * (W - L - right), y = (v: number) => T + ((hi - v) / (hi - lo)) * (H - T - B), w = Math.max(1.5, ((W - L - right) / n) * 0.65);
+  const tags = near.map(l => ({ ...l, y: y(l.p) })).sort((a, b) => a.y - b.y); tags.forEach((e, i) => { if (i && e.y - tags[i - 1].y < 15) e.y = tags[i - 1].y + 15; });
+  const when = (t: number) => (p.daily ? new Date(`${barDate(t)}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }) : new Date(t).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' })), names = [...new Set(lines.map(l => l.name))];
+  return (
+    <div>
+      <svg data-baxtor-candles viewBox={`0 0 ${W} ${H}`} className="block w-full" role="img" aria-label={`${p.title}. ${names.join(', ') || 'No clear pattern'}`}>
+        {near.map(l => <line key={l.name} x1={L} x2={W - right + 4} y1={y(l.p)} y2={y(l.p)} stroke="var(--faint)" strokeDasharray="4 4" />)}
+        {tags.map(l => <text key={l.name} x={W - right + 10} y={l.y + 4} fontSize="11" fill="var(--muted)"><tspan fill="var(--text)" fontWeight="600">{usd(l.p)}</tspan> {l.name.length > 24 ? `${l.name.slice(0, 23)}…` : l.name}</text>)}
+        {bars.map((b, i) => { const up = b[4] >= b[1], f = up ? '#338ced' : '#8b93a1'; return <g key={b[0]}><title>{`${when(b[0])}: open ${usd(b[1])}, high ${usd(b[2])}, low ${usd(b[3])}, close ${usd(b[4])}`}</title><line x1={x(i)} x2={x(i)} y1={y(b[2])} y2={y(b[3])} stroke={f} /><rect x={x(i) - w / 2} width={w} y={y(Math.max(b[1], b[4]))} height={Math.max(1, Math.abs(y(b[1]) - y(b[4])))} fill={f} /></g>; })}
+        {lines.map((l, i) => <line key={i} x1={x(l.at[0])} y1={y(l.at[1])} x2={x(l.at[2])} y2={y(l.at[3])} stroke="#d28e05" strokeWidth="2" strokeLinecap="round" />)}
+        {[0, 1, 2, 3].map(k => { const i = Math.round((k / 3) * (n - 1)); return <text key={k} x={x(i)} y={H - 6} fontSize="11" fill="var(--muted)" textAnchor={k === 0 ? 'start' : k === 3 ? 'end' : 'middle'}>{when(bars[i][0])}</text>; })}
+      </svg>
+      <div className="mt-1 text-[12px] text-[var(--muted)]">{names.length ? `Marked: ${names.join(', ')}` : 'No clear pattern right now'}</div>
     </div>
   );
 }
@@ -86,10 +106,10 @@ export default function BaxtorBoard({ board, light, onClose, onDrop, full = fals
           <div key={p.id} className={`min-w-0 p-5 ${p.links && layout(p.links).w > 600 ? 'col-span-full' : ''} ${full ? 'rounded-xl border border-[var(--line)] bg-[var(--panel)]' : ''}`}>
             <div className="mb-3 flex items-center gap-3">
               <h3 className="min-w-0 truncate text-[16px] font-semibold">{p.title}</h3>
-              {(p.lines || p.rows) && <span className="shrink-0 text-[12px] text-[var(--muted)]">as of {new Date(p.at).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} ET</span>}
+              {(p.lines || p.rows || p.drawn) && <span className="shrink-0 text-[12px] text-[var(--muted)]">as of {new Date(p.at).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} ET</span>}
               <button type="button" onClick={() => (many ? onDrop(p.id) : onClose())} aria-label={`Close ${p.title}`} className={x}>×</button>
             </div>
-            {p.kind === 'tasks' ? <Tasks /> : p.links ? <Diagram links={p.links} title={p.title} /> : p.pics ? <Pictures pics={p.pics} /> : p.text ? <NoteLines text={p.text} /> : p.lines ? <LineChart p={p} color={color} /> : p.kind === 'bars' ? <Bars rows={p.rows!} /> : p.kind === 'numbers' ? <Numbers rows={p.rows!} /> : <Table rows={p.rows!} />}
+            {p.kind === 'tasks' ? <Tasks /> : p.drawn ? <Candles p={p} /> : p.links ? <Diagram links={p.links} title={p.title} /> : p.pics ? <Pictures pics={p.pics} /> : p.text ? <NoteLines text={p.text} /> : p.lines ? <LineChart p={p} color={color} /> : p.kind === 'bars' ? <Bars rows={p.rows!} /> : p.kind === 'numbers' ? <Numbers rows={p.rows!} /> : <Table rows={p.rows!} />}
           </div>
         ))}
       </div>
