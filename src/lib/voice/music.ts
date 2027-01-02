@@ -19,3 +19,8 @@ export function refusal(status: number, body: unknown, retryAfter: string | null
   if (status === 429) return /QUOTA_EXCEEDED/.test(JSON.stringify(body ?? '')) ? { why: 'quota', wait: 3_600_000 } : { why: 'limit', wait: Math.min(3600, Math.max(1, Number(retryAfter) || 30)) * 1000 };
   return { why: status === 401 || status === 400 ? 'refused' : 'down', wait: 0 };
 }
+/** Spotify turned the key away: which value looks mis-pasted. Both are 32 letters and digits. Says which, never what. */
+export function keyFault(id: string, secret: string): 'bad-id' | 'bad-secret' | 'same' | 'bad-key' {
+  const ok = (v: string) => /^[0-9a-f]{32}$/i.test(v);
+  return !ok(id) ? 'bad-id' : !ok(secret) ? 'bad-secret' : id === secret ? 'same' : 'bad-key';
+}

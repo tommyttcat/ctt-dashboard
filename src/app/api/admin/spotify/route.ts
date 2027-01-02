@@ -3,7 +3,7 @@
 // playlists are not found. Spec: developer.spotify.com open-api-schema-personal.yaml (the free Personal tier; the owner needs Premium). The Mac app plays what is found. Cost: one or two small calls when the owner asks; no timer, no KV, flat in subscribers.
 import { NextResponse, type NextRequest } from 'next/server';
 import { NO_STORE, brokerGuard } from '@/lib/broker/guard';
-import { KINDS, readMusic, refusal } from '@/lib/voice/music';
+import { KINDS, keyFault, readMusic, refusal } from '@/lib/voice/music';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 15;
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
   if (!id || !secret) return no('no-key', 503);
   if (held && held.until > Date.now()) return no(held.why, 502);
   try {
-    const t = await token(id, secret); if (!t) return no('refused', 502);
+    const t = await token(id, secret); if (!t) return no(keyFault(id, secret), 502);
     const r = await fetch(`https://api.spotify.com/v1/search?${new URLSearchParams({ q, type: kind, limit: '5' })}`, { cache: 'no-store', signal: AbortSignal.timeout(6000), headers: { Authorization: `Bearer ${t}` } });
     if (r.status === 401) pass = null;
     if (!r.ok) { const x = refusal(r.status, await r.json().catch(() => null), r.headers.get('retry-after')); if (x.wait) held = { why: x.why, until: Date.now() + x.wait }; console.warn('[admin/spotify]', r.status, x.why); return no(x.why, 502); }
