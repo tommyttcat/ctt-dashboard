@@ -1,6 +1,6 @@
 /* scripts/sentiment.test.mts — Social Sentiment logic (lib/sentiment). */
 
-import { pickUniverse, postLean, bullShare, buildRows } from '../src/lib/sentiment.ts';
+import { pickUniverse, postLean, bullShare, buildRows, talkedAbout, crowdMood } from '../src/lib/sentiment.ts';
 import { eq, ok, done } from './testkit.mts';
 
 const st = [{ t: 'NKE', rank: 1 }, { t: 'MU', rank: 6 }, { t: 'SPY', rank: 2 }, { t: 'XRP-USD', rank: 3 }];
@@ -28,5 +28,10 @@ eq('StockTwits tags carried', rows[0].st?.bull, 16);
 eq('summary carried', rows[0].st?.summary, 'why');
 eq('Reddit-only name has no StockTwits block', rows[1].st, null);
 eq('missing price is null', rows[1].price, null);
+
+const row = (t: string, rank: number | null, bull = 0, bear = 0, posts = 0) => ({ t, st: { rank, bull, bear, msgs: 30 }, bsky: { posts, bull: 0, bear: 0 } });
+eq('word-like tickers need talk about the stock itself', talkedAbout([row('NVDA', null), row('DTE', null, 6, 1, 2), row('ICE', 4), row('BE', null, 0, 0, 3)]).map(r => r.t).join(), 'NVDA,ICE,BE');
+eq('mood words', [row('A', 1, 7, 3), row('A', 1, 4, 6), row('A', 1, 5, 5)].map(r => crowdMood(r)?.word).join(), 'Bullish,Bearish,Split');
+eq('no mood on four tags', crowdMood(row('A', 1, 3, 1)), null);
 
 done('social sentiment');

@@ -99,7 +99,7 @@ const FIXTURE_LISTS: CardList[] = [
 
 /* Each card's dot takes its colour on the dashboard (MarketSummary BRIEFING_SECTIONS). */
 const CARD_COLORS: [string, string][] = [
-  ['Setups Summary', '#a78bfa'], ['Top Movers', '#34d399'], [RUNNERS_LABEL, '#fb923c'], ['Social Sentiment', '#a78bfa'], ['Liquid Leaders', '#22d3ee'],
+  ['Setups Summary', '#a78bfa'], ['Top Movers', '#34d399'], [RUNNERS_LABEL, '#fb923c'], ['Liquid Leaders', '#22d3ee'],
   ['Oversold Bounce', '#34d399'], ['$Vol', '#2dd4bf'], ['ETF Flow', '#818cf8'], ['Money Flow', '#fb7185'],
 ];
 export const cardColor = (label: string) => CARD_COLORS.find(([k]) => label.startsWith(k))?.[1] ?? 'var(--accent)';
@@ -112,13 +112,13 @@ const TIER_RANK: Record<Tier, number> = { green: 0, yellow: 1, red: 2 };
 type SortKey = 'ticker' | 'cnf' | 'price' | 'chg' | 'ext' | 'tier' | 'vol' | 'dvol' | 'rvol';
 type Sort = { key: SortKey; dir: 1 | -1 } | null;
 
-const CARD_ORDER = ['Setups Summary', 'Top Movers', RUNNERS_LABEL, '$Vol Summary', 'Oversold Bounce', 'Social Sentiment', 'ETF Flow', 'Money Flow'];
+const CARD_ORDER = ['Setups Summary', 'Top Movers', RUNNERS_LABEL, '$Vol Summary', 'Oversold Bounce', 'ETF Flow', 'Money Flow'];
 const SCAN_ORDER = ['Stocks in Play', 'Daily Setups', 'EP9M', 'VCP', 'Swing', '10/21', '$Vol Scanner'];
 /* Liquid Leaders' lists at the very bottom, under their own heading (owner, 1 Dec 2026: "this can go to the bottom"). */
 const ORDER = [...CARD_ORDER, ...SCAN_ORDER, 'Liquid Leaders'];
 /* The phone's Movers screen: every card but Liquid Leaders, under Top Catalysts, the movers first (owner, 3 Dec 2026),
    then the scan lists (owner, 28 Dec 2026). */
-const PHONE_ORDER = ['Top Movers', RUNNERS_LABEL, '$Vol Summary', 'Setups Summary', 'Oversold Bounce', 'Social Sentiment', 'ETF Flow', 'Money Flow', ...SCAN_ORDER.filter(k => k !== '$Vol Scanner')];   // $Vol is its own list there, never one of the scanners (owner, 28 Dec 2026)
+const PHONE_ORDER = ['Top Movers', RUNNERS_LABEL, '$Vol Summary', 'Setups Summary', 'Oversold Bounce', 'ETF Flow', 'Money Flow', ...SCAN_ORDER.filter(k => k !== '$Vol Scanner')];   // $Vol is its own list there, never one of the scanners (owner, 28 Dec 2026)
 const isLeaders = (label: string) => label.startsWith('Liquid Leaders');
 const isScan = (label: string) => SCAN_ORDER.some(k => label === k);
 const FAV = 'Favorites';
@@ -721,10 +721,8 @@ export default function Watchlists({ onPick: pickChart, fixture, favorites, onRe
     /* Favorites first, always shown (owner, 30 Nov 2026). A ticker's colour is the one a card gives it. */
     const tiers: Record<string, Tier> = {};
     for (const t of mine) for (const l of cards) { const tr = l.tiers[t]; if (tr) { tiers[t] = tr; break; } }
-    // Favorites renders above Top Catalysts; under Catalysts come Social Sentiment, then the rest (owner, 1 Dec 2026).
-    if (phone) return [{ label: FAV, tickers: mine, tiers, rvol: {}, cnf: {} }, ...cards];
-    const SS = 'Social Sentiment';
-    return [...cards.filter(l => l.label === SS), { label: FAV, tickers: mine, tiers, rvol: {}, cnf: {} }, ...cards.filter(l => l.label !== SS)];
+    // Favorites renders above Top Catalysts, then the cards. Social Sentiment moved to News (owner, 2 Jan 2027).
+    return [{ label: FAV, tickers: mine, tiers, rvol: {}, cnf: {} }, ...cards];
   }, [lists, mine, moverTab, phone]);
   const reversing = useReversing(quotes, [...mine, ...shown.flatMap(l => l.tickers)], fixture);
   const [catTickers, setCatTickers] = useState<string[]>([]);

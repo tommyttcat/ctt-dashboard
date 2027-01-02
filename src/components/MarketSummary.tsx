@@ -2287,7 +2287,6 @@ const SocialSentiment = ({ edgeMap, cnfMap }: { edgeMap?: Record<string, EdgeTie
       </InfoDot>
     );
   };
-  publishCard('Social Sentiment', live.rows.slice(0, 10).map(r => r.t), edgeMap, Object.fromEntries(live.rows.slice(0, 10).map(r => [r.t.toUpperCase(), busRvolOf(r as unknown as Record<string, unknown>)])), Object.fromEntries(live.rows.slice(0, 10).map(r => [r.t.toUpperCase(), busCnfOf(r as unknown as Record<string, unknown>)])));   // the chart's watchlists (lib/cardsBus)
   // The top 10, sorted as a set, then five a side (stacked on a phone). Blanks sort last.
   const top = !sort ? live.rows.slice(0, 10) : [...live.rows.slice(0, 10)].sort((a, b) => {
     const av = sentSortVal(a, sort.key, cnfMap), bv = sentSortVal(b, sort.key, cnfMap);
@@ -3647,7 +3646,7 @@ export default function MarketSummary() {
                                 <InstitutionalBuys pool={setupPoolOsb} rsMap={macroInsights?.rsMap} stageMap={macroInsights?.stageMap} cnfMap={sentCnfMap} />
                               ) : isOpen && label === 'Best Setups Today' ? (
                                 <BestSetups watch={orbWatch} />
-                              ) : isOpen && label === 'Social Sentiment' ? (
+                              ) : isOpen && !harvest && label === 'Social Sentiment' ? (   /* not on TapeDeck's lists: it is on News there (owner, 2 Jan 2027) */
                                 <SocialSentiment edgeMap={modelEdgeMap} cnfMap={sentCnfMap} />
                               ) : isOpen && label === 'Liquid Leaders' ? (
                                 <LiquidLeaders edgeMap={modelEdgeMap} cnfMap={sentCnfMap} stageMap={macroInsights?.stageMap} newsMap={scanNewsMap} />

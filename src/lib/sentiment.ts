@@ -100,3 +100,17 @@ export function buildRows(
     };
   });
 }
+
+/* Tickers that are also everyday words or trading slang: on Reddit "DTE" is days to expiry and "ICE" the agency, so its count says
+   nothing about the stock. */
+const WORDS = new Set('A AI ALL AM ANY APP ARE ATH BE BEST BIG CAN CEO CFO CPI DD DTE EDIT EOD ER EU EV EVER FOR FUN GDP GO GOOD HAS HE HOLD HOPE ICE IMO IPO IQ IRS IT IV JUST LOL LOVE LOW MAN MOVE NEW NEXT NICE NOW ON ONE OPEN OR OUT PM PT REAL RSI SAFE SEC SEE SO TP TV TWO UK UP USA VERY WELL YOU'.split(' '));
+/** The News page's list (owner, 2 Jan 2027), most talked about first. A word-like ticker counts only when people write about the stock
+    itself: trending on StockTwits, or three $TICKER posts on Bluesky. */
+export const talkedAbout = (rows: SentimentRow[]): SentimentRow[] =>
+  rows.filter(r => !WORDS.has(r.t) || r.st?.rank != null || (r.bsky?.posts ?? 0) >= 3);
+
+/** The StockTwits crowd in a word, on the card's own cut-offs; null with fewer than five tagged messages. */
+export function crowdMood(r: SentimentRow): { word: 'Bullish' | 'Bearish' | 'Split'; pct: number; n: number } | null {
+  const pct = r.st ? bullShare(r.st.bull, r.st.bear) : null;
+  return pct == null ? null : { word: pct >= 70 ? 'Bullish' : pct <= 40 ? 'Bearish' : 'Split', pct, n: r.st!.bull + r.st!.bear };
+}

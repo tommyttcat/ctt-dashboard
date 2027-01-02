@@ -39,6 +39,7 @@ import DashNav from './DashNav';
 import HelpModal from './HelpModal';
 import InfoDot from './InfoDot';
 import CatalystList from './CatalystList';
+import SocialTalk from './SocialTalk';
 import type { StreetItem } from '@/lib/news/street';
 import { YAHOO_NAMES, type YahooItem } from '@/lib/news/yahoo';
 import { allView, buildFeed, sameNews, streetOrder, type FeedItem, type FeedScope, type FeedStory } from '@/lib/newsFeed';
@@ -447,6 +448,8 @@ export default function NewsPage({ embedded = false, compact = false }: { embedd
 
                 {/* ---- Catalysts: written by the cloud routine (25 Nov 2026) ---- */}
                 <CatalystList reloadKey={loadedAt} onTop={setOnTop} />
+
+                <SocialTalk reloadKey={loadedAt} compact={compact} moveOf={t => stats[t]?.changePct ?? null} />
 
                 {/* ---- One feed: every source, newest first, each story once ---- */}
                 <Section
