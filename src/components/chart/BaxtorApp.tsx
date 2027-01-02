@@ -9,6 +9,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import { subscribeCards, subscribeData } from '@/lib/cardsBus';
+import BaxtorLogo from './BaxtorLogo';
 import { poll } from '@/lib/poll';
 import { loadDesk } from '@/lib/chart/deskFeed';
 import { nativeApp, nativePort, type NativeApp } from '@/lib/voice/native';
@@ -49,7 +50,7 @@ function Window({ s }: { s: Stage }) {
   return (
     <main style={VARS} className="fixed inset-0 flex flex-col bg-[var(--bg)] font-sans text-[var(--text)] antialiased" data-baxtor={s.st.phase}>
       <header className="flex h-12 shrink-0 items-center gap-1 px-4">
-        <span className="mr-auto flex items-center gap-2 text-[13px] text-[var(--muted)]"><span aria-hidden className="h-2 w-2 rounded-full" style={{ background: linked ? 'var(--up)' : 'var(--faint)' }} />{linked ? 'Linked to TapeDeck' : 'TapeDeck is not open'}</span>
+        <span className="mr-auto flex items-center gap-2 text-[13px] text-[var(--muted)]">{s.board && <span className="mr-1.5 flex items-center gap-1.5 font-semibold text-[var(--text)]"><BaxtorLogo size={24} />Baxtor</span>}<span aria-hidden className="h-2 w-2 rounded-full" style={{ background: linked ? 'var(--up)' : 'var(--faint)' }} />{linked ? 'Linked to TapeDeck' : 'TapeDeck is not open'}</span>
         {s.board && <button type="button" onClick={() => s.draw(null)} className={btn()}>Clear board</button>}
         <button type="button" onClick={s.tasks} className={btn()}>To do</button>
         {app && <button type="button" aria-pressed={s.sees} onClick={s.toggleEye} title="Sends a picture of the screen your mouse is on to Google with each question, so Baxtor can talk about what you are looking at. It can include your positions and account" className={btn(s.sees)}>{s.sees ? 'Sees your screen' : 'Share screen'}</button>}
@@ -58,7 +59,8 @@ function Window({ s }: { s: Stage }) {
       <div className="min-h-0 flex-1 overflow-y-auto px-4">
         {s.board ? <BaxtorBoard full board={s.board} light={false} onClose={() => s.draw(null)} onDrop={s.drop} /> : (
           <div className="mx-auto flex h-full max-w-[640px] flex-col items-center justify-center pb-8 text-center">
-            <h1 className="text-[34px] font-semibold tracking-[-0.02em]">Baxtor</h1>
+            <BaxtorLogo size={112} />
+            <h1 className="mt-4 text-[34px] font-semibold tracking-[-0.02em]">Baxtor</h1>
             <p className="mt-2 text-[16px] leading-[1.5] text-[var(--muted)]">{s.listening ? 'Say “Baxtor”, then ask.' : 'Type below, or hold Space and speak.'}</p>
             <div className="mt-7 flex flex-wrap justify-center gap-2">{TRY.map(t => <button type="button" key={t} onClick={() => send(t)} className="h-10 rounded-lg border border-[var(--line2)] px-4 text-[14px] hover:bg-[var(--raise)]">{t}</button>)}</div>
           </div>)}

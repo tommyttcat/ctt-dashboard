@@ -2,7 +2,7 @@
 import type { Metadata, Viewport } from 'next';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Baxtor', appleWebApp: { capable: true, title: 'Baxtor', statusBarStyle: 'black' } };
+export const metadata: Metadata = { title: 'Baxtor', icons: { icon: '/baxtor.svg', apple: '/baxtor-touch.png' }, appleWebApp: { capable: true, title: 'Baxtor', statusBarStyle: 'black' } };
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, maximumScale: 1, themeColor: '#070b14' };
 
 export { default } from '@/components/chart/BaxtorRemote';

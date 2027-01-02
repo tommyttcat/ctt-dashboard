@@ -3,6 +3,7 @@
 /* components/chart/BaxtorRemote.tsx — the iPad as Baxtor's remote (owner, 2 Jan 2027: "the ipad controls the interaction but we work off the mac desktop").
  * No charts and no market data: a microphone, a Talk button and a few shortcuts. Everything appears and is spoken on the Mac. It sends the Mac only the
  * commands in padMic's PadAsk; none can trade. Needs Baxtor on in TapeDeck on the Mac, same Wi-Fi, and this page on screen (iPadOS stops a hidden page's mic). */
+import BaxtorLogo from './BaxtorLogo';
 import React, { useEffect, useRef, useState } from 'react';
 import { sendPadMic, type MacSays, type PadAsk, type PadMicState } from './padMic';
 
@@ -19,7 +20,7 @@ export default function BaxtorRemote() {
   const big = 'h-44 w-44 rounded-full text-[24px] font-semibold text-white transition-colors', small = 'min-h-12 rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-5 text-[16px] active:bg-[var(--raise)]';
   return (
     <main style={VARS} className="fixed inset-0 flex select-none flex-col items-center overflow-y-auto bg-[var(--bg)] px-6 py-8 font-sans text-[var(--text)] antialiased">
-      <h1 className="text-[22px] font-semibold">Baxtor</h1>
+      <h1 className="flex items-center gap-2 text-[22px] font-semibold"><BaxtorLogo size={36} />Baxtor</h1>
       <p role="status" className="mt-1 text-[16px] text-[var(--muted)]">{live ? PHASE[phase] : link === 'asking' ? 'Finding your Mac…' : 'Not connected'}</p>
       <div className="my-auto flex w-full max-w-[640px] flex-col items-center py-6">
         {live
