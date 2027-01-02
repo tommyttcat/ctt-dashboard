@@ -499,7 +499,7 @@ export const SKILLS: Skill[] = [
     return { events: [...mac.map(({ at: _a, ...e }) => { void _a; return e; }), ...web].slice(0, 40), ...(d.mac && m.status === 'rejected' ? { missing: `Mac calendar: ${(m.reason as Error).message}` } : {}) };
   } },
   { name: 'my_reminders', about: 'Open reminders from the Reminders app on the user\'s Mac. Not the to-do board.', run: async (_, d) => { if (!d.mac) throw new Error(ONLY_APP); return { reminders: list(await d.mac({ what: 'reminders' })).map(r => ({ what: say(r.what, 160), list: say(r.list, 60), due: typeof r.due === 'number' ? here(r.due) : null, late: typeof r.due === 'number' && r.due < Date.now() })) }; } },
-  { name: 'add_reminder', about: 'Add a reminder to the Reminders app on the user\'s Mac, which also rings on their iPhone. Only when the user asks for it themself. Not the to-do board.', acts: true, params: { text: { type: 'STRING', description: 'What to be reminded of, short' }, ...WHEN }, need: ['text'], run: async (a, d) => {
+  { name: 'add_reminder', about: 'Add a reminder to the Reminders app on the user\'s Mac, which also rings on their iPhone. While the Baxtor app is open you also say it aloud when it comes due, if it has a time. Only when the user asks for it themself. Not the to-do board.', acts: true, params: { text: { type: 'STRING', description: 'What to be reminded of, short' }, ...WHEN }, need: ['text'], run: async (a, d) => {
     if (!d.mac) throw new Error(ONLY_APP);
     const what = say(a.text, 200), w = whenOf({ day: a.day, time: a.time, inMinutes: a.in_minutes });
     if (!what) throw new Error('Ask what to be reminded of');

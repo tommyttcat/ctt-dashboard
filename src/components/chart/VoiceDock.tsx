@@ -18,6 +18,7 @@ import type { Board } from '@/lib/voice/board';
 import { openEye, type Eye } from '@/lib/voice/eye';
 import { hush, sayAloud } from '@/lib/voice/reader';
 import { INBOX, inboxOn, onInbox, setInbox, watchInbox, type Mail } from '@/lib/voice/inbox';
+import { dueOn, onDue, readRows, setDue, watchDue } from '@/lib/voice/due';
 import { sawBuild } from '@/lib/voice/fresh';
 import BaxtorSettings, { Gear, Part, Switch } from './BaxtorSettings';
 import { useHerald } from './useHerald';
@@ -328,6 +329,12 @@ export default function VoiceDock(props: VoiceDockProps) {
     if (!app || !mailOn) return;
     return watchInbox({ ask: async q => ((await askGoogle({ what: 'mail', q })).emails ?? []) as Mail[], box: localStorage, free: () => waitingRef.current && Date.now() - (told.current[0]?.at ?? 0) > INBOX.gap, say: t => { keepTold(t); setNote(t); sayAloud(t); } });
   }, [app, mailOn, keepTold]);
+  /* A reminder that comes due, said by the app. It waits for a conversation to end, but not for the gap after an alert. */
+  const remindOn = useSyncExternalStore(onDue, dueOn, () => true);
+  useEffect(() => {
+    if (!app || !remindOn) return;
+    return watchDue({ ask: async () => readRows(await app.mac({ what: 'reminders' })), box: localStorage, free: () => waitingRef.current, warn: setNote, say: t => { keepTold(t); setNote(t); sayAloud(t); } });
+  }, [app, remindOn, keepTold]);
 
   const says = (
     <>
@@ -345,6 +352,7 @@ export default function VoiceDock(props: VoiceDockProps) {
         {!app && !appOn && canListen() && <Switch label="Wake to “Baxtor”" on={wake === 'on'} disabled={wake === 'getting'} set={() => void toggleWake()} note="Say the name and ask, no keys. The name is listened for on this computer only; what you say next goes to Google. The first time, Chrome downloads its English speech pack." />}
         {!own && !isPad && <Switch label="Speak up first" on={aloud} set={toggle} note="Says price and Trading Desk alerts, control changing hands on your chart, news on your Favorites, and big events 5 minutes ahead. The words he says aloud go to Google, for his voice." />}
         {!own && !isPad && <Switch label="Read me the squawk" on={reads} set={() => setBaxtorReads(!reads)} note="Baxtor says the major headlines and the original stays silent. Needs Speak up first. Off: you hear the original broadcast." />}
+        {app && <Switch label="Say reminders when due" on={remindOn} set={() => setDue(!remindOn)} note="Any reminder with a time, from your Mac's Reminders. The Mac's own pop-up still shows." />}
         {app && <Switch label="Announce new email" on={mailOn} set={() => setInbox(!mailOn)} note="Says who it is from and the subject, for your Primary inbox only, 7 AM to 10 PM. Looks every 3 minutes." />}
         {!isPad && !appOn && (app || 'getDisplayMedia' in navigator.mediaDevices) && <Switch label="See my screen" on={sees} set={() => void toggleEye()} note="Sends a picture of your screen to Google with each question. It can include your positions and account." />}
         {wake === 'on' && !appOn && mics.now && (

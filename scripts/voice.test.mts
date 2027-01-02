@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { MAX_ROUTINE, ROUTINE_LOOKUPS, SKILLS, allowed, findLists, declarations, runSkill, type VoiceDeps } from '../src/lib/voice/skills.ts';
 import { readSetup, voiceSetup } from '../src/lib/voice/setup.ts';
 import { READ, reader } from '../src/lib/voice/reader.ts';
+import { DUE, crowded, dueNow, dueWords, readRows, watchDue, type Row } from '../src/lib/voice/due.ts';
 import { INBOX, mailWords, query, watchInbox, type Mail } from '../src/lib/voice/inbox.ts';
 import { whenOf } from '../src/lib/voice/when.ts';
 import { isOld, sawBuild, setBuild } from '../src/lib/voice/fresh.ts';
@@ -43,7 +44,7 @@ for (const p of ['/api/live-quotes?s=NVDA,BRK.B', '/api/admin/chart/context?s=NV
 for (const p of ['/api/admin/broker', '/api/admin/broker?id=1', '/api/admin/broker/hotkey', '/api/admin/trades', '/api/admin/chart/layouts', '/api/admin/chart/plat-log', '/api/settings', '/api/catalysts/run', '/api/catalysts?x=1', '/api/admin/chart/bars?s=NVDA&tf=5m&before=1', '/api/admin/chart/bars?s=NVDA&tf=2m',
   '/api/admin/chart/context?s=NVDA&x=1', '/api/admin/chart/context?s=../broker', 'https://evil.example/api/catalysts', '//evil.example/api/catalysts', '/api/live-quotes?s=A/../../admin/broker']) ok(`may not read ${p}`, !allowed(p));
 for (const f of ['../../components/chart/BaxtorRemote', '../../components/chart/BaxtorBoard', '../../components/chart/BaxtorPanels', '../../components/chart/BaxtorApp']) ok(`${f.split('/').pop()} never touches the broker`, !/broker|hotkey'|placeStop|TradePanel/i.test(readFileSync(new URL(`../src/lib/voice/${f}.tsx`, import.meta.url), 'utf8')));
-for (const f of ['tasks', 'diagram', 'pictures', 'tapeLink', 'herald', 'calls', 'squawkLog', 'cutIn', 'native', 'board', 'eye', 'skills', 'setup', 'session', 'audio', 'aloud', 'wake', 'memory', 'reader', 'when', 'fresh', 'inbox']) ok(`${f} never touches the broker`, !/from '[^']*(broker|trade-?log|tradestation|webull)/i.test(readFileSync(new URL(`../src/lib/voice/${f}.ts`, import.meta.url), 'utf8')));
+for (const f of ['tasks', 'diagram', 'pictures', 'tapeLink', 'herald', 'calls', 'squawkLog', 'cutIn', 'native', 'board', 'eye', 'skills', 'setup', 'session', 'audio', 'aloud', 'wake', 'memory', 'reader', 'when', 'fresh', 'inbox', 'due']) ok(`${f} never touches the broker`, !/from '[^']*(broker|trade-?log|tradestation|webull)/i.test(readFileSync(new URL(`../src/lib/voice/${f}.ts`, import.meta.url), 'utf8')));
 const dock = readFileSync(new URL('../src/components/chart/VoiceDock.tsx', import.meta.url), 'utf8');
 ok('the dock never touches the broker', !/broker|hotkey'|smart-stop|postHot|placeStop/i.test(dock));
 ok('no skill trades', !SKILLS.some(s => /buy|sell|order(?!s$)|stop|position|account|flatten/i.test(s.name)));
@@ -387,6 +388,27 @@ const audio = { modelTurn: { parts: [{ inlineData: { data: 'AAAA' } }] } };
   a.set({ mail: [m('1'), m('2', 'Sam')], free: false }); await a.run(INBOX.every); eq('never over a conversation', a.said.length, 1); a.set({ free: true }); await a.run(3000); ok('but after it', a.said.length === 2 && a.said[1].includes('Sam') && !a.said[1].includes('Pat'));
   const n = a.asked.length; a.set({ bad: true }); await a.run(INBOX.every); await a.run(INBOX.every * 5); eq('rests after an error', a.asked.length, n + 1); a.stop(); await a.run(INBOX.rest * 2); eq('stops', a.asked.length, n + 1);
   const b = mk(23); await b.run(3600_000); eq('nothing at night', b.asked.length, 0); b.stop();
+}
+
+// ---- reminders said when due ----
+{
+  const T = new Date(2027, 0, 4, 15).getTime(), r = (what: string, due: number | null): Row => ({ what, due });
+  eq('one', dueWords([r('Call the bank.', T)]), 'Reminder: Call the bank.'); eq('two', dueWords([r('A', T), r('B', T)]), 'Reminders: A. And B.');
+  eq('only what just came due', dueNow([r('old', T - 60_000), r('now', T), r('later', T + 1), r('none', null)], T - 30_000, T).map(x => x.what).join(), 'now');
+  const M = new Date(2027, 0, 4).getTime(); eq('a date with no time stays silent', dueNow([r('x', M)], M - 1, M + 1000).length, 0); eq('bad rows are dropped', readRows([null, { what: 3 }, { what: ' a  b ', due: 'x' }]).map(x => `${x.what}${x.due}`).join(), 'a bnull'); eq('not a list', readRows(null).length, 0);
+  ok('forty overdue is crowded', crowded(Array.from({ length: 40 }, () => r('x', T - 1)), T) && !crowded([r('x', T - 1)], T));
+  const mk = (kept?: number, start = T - 60_000) => {
+    let t = start, free = true, bad = false, rows: Row[] = [r('Call', T)], jobs: { f: () => void; at: number }[] = [], asks = 0; const said: string[] = [], box = new Map(kept ? [['baxtor_due_at_v1', `${kept}`]] : []);
+    const stop = watchDue({ ask: async () => { asks++; if (bad) throw new Error('x'); return rows; }, say: x => { said.push(x); }, warn: () => undefined, free: () => free, clock: () => t, box: { getItem: k => box.get(k) ?? null, setItem: (k, v) => { box.set(k, v); } }, wait: (f, ms) => { const j = { f, at: t + ms }; jobs.push(j); return () => { jobs = jobs.filter(x => x !== j); }; } });
+    return { said, stop, asks: () => asks, set: (o: { rows?: Row[]; free?: boolean; bad?: boolean; t?: number }) => { rows = o.rows ?? rows; free = o.free ?? free; bad = o.bad ?? bad; t = o.t ?? t; }, run: async (ms: number) => { const end = t + ms; for (;;) { const j = jobs.sort((a, b) => a.at - b.at)[0]; if (!j || j.at > end) break; jobs = jobs.filter(x => x !== j); t = Math.max(t, j.at); j.f(); await wait(0); } t = end; } };
+  };
+  const a = mk(); await a.run(50_000); eq('not early', a.said.length, 0); await a.run(DUE.every + 10_000); eq('said within half a minute', a.said.join(), 'Reminder: Call.'); await a.run(300_000); eq('once', a.said.length, 1); a.stop(); const n = a.asks(); await a.run(300_000); eq('stops', a.asks(), n);
+  const b = mk(); b.set({ free: false }); await b.run(120_000); eq('not over a conversation', b.said.length, 0); b.set({ free: true }); await b.run(DUE.hold); eq('but after it', b.said.length, 1); b.stop();
+  const c = mk(); c.set({ rows: [] }); await c.run(120_000); eq('ticked off first: silent', c.said.length, 0); c.stop();
+  const d = mk(T - 120_000); d.set({ t: T + 3600_000 }); await d.run(10_000); eq('an hour late after sleep: silent', d.said.length, 0); d.stop();
+  const e = mk(T - 120_000); e.set({ t: T + 120_000 }); await e.run(10_000); eq('two minutes late after sleep: said', e.said.length, 1); e.stop();
+  const f = mk(T + 1, T + 60_000); await f.run(60_000); eq('a page reload does not say it again', f.said.length, 0); f.stop();
+  const g = mk(); g.set({ bad: true }); await g.run(250_000); eq('no access: rests', g.asks(), 1); g.set({ bad: false }); await g.run(100_000); eq('then says what it missed', g.said.length, 1); g.stop();
 }
 
 // ---- nothing said twice ----
