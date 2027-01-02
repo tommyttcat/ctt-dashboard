@@ -302,12 +302,15 @@ export function sharesFor(risk: number, dist: number, last: number, buyingPower:
   return { qty: Math.max(0, Math.min(want, can)), capped: can < want };
 }
 
-/** Today's volume-weighted average price from intraday bars (hlc3), from the first bar of the last date. */
+/** Today's VWAP as the chart draws it (hlc3; owner, 2 Jan 2027: "White, 9:30"): from 9:30 ET on, the white line, which starts fresh
+ *  at the open; before 9:30 the orange one, from the day's first bar. Crypto (bars before 4:00 ET) has no open: the whole day. */
 export function todayVwap(bars: Bar[]): number | null {
   if (!bars.length) return null;
-  const day = etClock(bars[bars.length - 1].t).date;
+  const end = etClock(bars[bars.length - 1].t), day: Bar[] = [];
+  for (let i = bars.length - 1; i >= 0 && etClock(bars[i].t).date === end.date; i--) day.push(bars[i]);
+  const open = end.mins >= 570 && etClock(day[day.length - 1].t).mins >= 240;
   let pv = 0, v = 0;
-  for (let i = bars.length - 1; i >= 0 && etClock(bars[i].t).date === day; i--) { pv += ((bars[i].h + bars[i].l + bars[i].c) / 3) * bars[i].v; v += bars[i].v; }
+  for (const b of day) if (!open || etClock(b.t).mins >= 570) { pv += ((b.h + b.l + b.c) / 3) * b.v; v += b.v; }
   return v > 0 ? pv / v : null;
 }
 

@@ -1,5 +1,6 @@
 // scripts/smartStop.test.mts — where a smart stop goes, and how many shares (lib/chart/smartStop).
 import assert from 'node:assert/strict';
+import { STUDIES } from '../src/lib/chart/studies';
 import { dodgeRound, offRound, recentEdge, sharesFor, smartStop, tightRange, todayVwap, type StopLevel } from '../src/lib/chart/smartStop';
 
 const L = (p: number, name: string, w = 1): StopLevel => ({ p, name, w });
@@ -62,6 +63,17 @@ assert.deepEqual(sharesFor(0, 1, 100, null), { qty: 0, capped: false }); assert.
 
 const t = Date.parse('2026-12-02T15:00:00Z'), bar = (i: number, p: number, v: number, day = 0) => ({ t: t + i * 300_000 - day * 86_400_000, o: p, h: p, l: p, c: p, v });
 assert.equal(todayVwap([bar(0, 50, 1e6, 1), bar(0, 100, 100), bar(1, 110, 300)]), 107.5, 'today only');
+// The chart's two VWAPs (2 Jan 2027): the pre-market one before 9:30, the one that starts fresh at 9:30 after it.
+{
+  const at = (hm: string, p: number, v: number) => ({ t: Date.parse(`2026-12-01T${hm}:00-05:00`), o: p, h: p, l: p, c: p, v });
+  const pm = [at('04:00', 10, 100), at('09:25', 20, 100)], rth = [at('09:30', 30, 100), at('09:35', 40, 300)];
+  assert.equal(todayVwap(pm), 15, 'before the open: from 4:00');
+  assert.equal(todayVwap([...pm, ...rth]), 37.5, 'after the open: from 9:30 only');
+  assert.equal(todayVwap([at('01:00', 10, 100), ...rth]), (1000 + 3000 + 12000) / 500, 'crypto: the whole day');
+  const study = STUDIES.find(x => x.id === 'vwap')!.compute([...pm, ...rth], {}).series;
+  assert.equal(todayVwap([...pm, ...rth]), study.vwap[3], 'same number as the white line');
+  assert.equal(todayVwap(pm), study.pm[1], 'same number as the orange line');
+}
 // The owner's two SOXL 3-minute charts, 3 Dec 2026 (Webull, [open, high, low, close]): where they put the stop themselves.
 const t0 = Date.parse('2026-12-03T14:30:00Z');
 const C = (rows: number[][]) => rows.map(([o, h, l, c], i) => ({ t: t0 + i * 180_000, o, h, l, c, v: 1 }));
