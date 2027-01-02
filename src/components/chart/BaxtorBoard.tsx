@@ -3,7 +3,7 @@
 /* components/chart/BaxtorBoard.tsx — draws what Baxtor was asked to show (lib/voice/board), over the chart until closed. Colours: the dataviz palette's
  * first six slots, in order, for stocks; TapeDeck's green and red only for up and down, always with the signed number. */
 import React, { useState } from 'react';
-import { Diagram, NoteLines, Pictures, Tasks } from './BaxtorPanels';
+import { Diagram, NoteLines, Pictures, Tasks, WebLinks } from './BaxtorPanels';
 import { layout } from '@/lib/voice/diagram';
 import { barDate } from '@/lib/barDate';
 import { axis, timeWords, type Board, type Line, type Panel, type Row } from '@/lib/voice/board';
@@ -109,7 +109,7 @@ export default function BaxtorBoard({ board, light, onClose, onDrop, full = fals
               {(p.lines || p.rows || p.drawn) && <span className="shrink-0 text-[12px] text-[var(--muted)]">as of {new Date(p.at).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} ET</span>}
               <button type="button" onClick={() => (many ? onDrop(p.id) : onClose())} aria-label={`Close ${p.title}`} className={x}>×</button>
             </div>
-            {p.kind === 'tasks' ? <Tasks /> : p.drawn ? <Candles p={p} /> : p.links ? <Diagram links={p.links} title={p.title} /> : p.pics ? <Pictures pics={p.pics} /> : p.text ? <NoteLines text={p.text} /> : p.lines ? <LineChart p={p} color={color} /> : p.kind === 'bars' ? <Bars rows={p.rows!} /> : p.kind === 'numbers' ? <Numbers rows={p.rows!} /> : <Table rows={p.rows!} />}
+            {p.kind === 'tasks' ? <Tasks /> : p.drawn ? <Candles p={p} /> : p.links ? <Diagram links={p.links} title={p.title} /> : p.pics ? <Pictures pics={p.pics} /> : p.text ? <><NoteLines text={p.text} />{p.web?.length ? <div className="mt-4"><WebLinks web={p.web} /></div> : null}</> : p.lines ? <LineChart p={p} color={color} /> : p.kind === 'bars' ? <Bars rows={p.rows!} /> : p.kind === 'numbers' ? <Numbers rows={p.rows!} /> : <Table rows={p.rows!} />}
           </div>
         ))}
       </div>

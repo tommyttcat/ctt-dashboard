@@ -6,8 +6,9 @@ import { saidName } from './wake';
 
 /** What the app can do on the Mac itself: read, add a reminder or event, and take back the one it added last. Nothing of the user's own is changed. */
 export type MacAsk = { what: 'calendar'; days: number } | { what: 'reminders' } | { what: 'notes'; q: string } | { what: 'note'; note: string }
-  | { what: 'addReminder'; title: string; due: number | null; allDay: boolean } | { what: 'addEvent'; title: string; at: number; end: number; allDay: boolean; place: string } | { what: 'undoAdd' } | { what: 'pdf'; data: string };
-const MAC_SAYS: Record<string, string> = { denied: 'The Mac has not allowed it. The user can turn Baxtor on in System Settings, Privacy and Security, under Calendars, Reminders, or Automation for Notes', gone: 'That could not be found', which: 'The Baxtor app on the Mac is an older version. The user needs to quit it and open it again', locked: 'That PDF needs a password', nowhere: 'The Mac has no default calendar or reminders list to put it in' };
+  | { what: 'addReminder'; title: string; due: number | null; allDay: boolean } | { what: 'addEvent'; title: string; at: number; end: number; allDay: boolean; place: string } | { what: 'undoAdd' } | { what: 'pdf'; data: string }
+  | { what: 'claude' } | { what: 'research'; q: string };   // the owner's own Claude Code: is it there and signed in; then a question, minutes
+const MAC_SAYS: Record<string, string> = { denied: 'The Mac has not allowed it. The user can turn Baxtor on in System Settings, Privacy and Security, under Calendars, Reminders, or Automation for Notes', gone: 'That could not be found', which: 'The Baxtor app on the Mac is an older version. The user needs to quit it and open it again', locked: 'That PDF needs a password', noclaude: 'Claude Code is not installed on this Mac yet, so deep research is not ready. Offer a quick look with Google Search instead', signin: 'Claude Code is not signed in with the user\'s Claude plan. They need to open Terminal and run: claude auth login', limit: 'The user\'s Claude plan has reached its usage limit for now', slow: 'Claude took more than 10 minutes, so it was stopped. A narrower question may work', busy: 'Claude is still on the last question', nowhere: 'The Mac has no default calendar or reminders list to put it in' };
 type Out = ({ do: 'mac'; id: number } & MacAsk) | { do: 'hello' } | { do: 'hear'; pcm: string } | { do: 'hush'; drop?: boolean } | { do: 'shot'; id: number } | { do: 'tape'; msg: string; url?: string } | { do: 'open'; url: string } | { do: 'busy'; on: boolean };
 interface Port { postMessage: (m: Out) => void }
 export const nativePort = (): Port | null => (typeof window === 'undefined' ? null : (window as unknown as { webkit?: { messageHandlers?: { baxtor?: Port } } }).webkit?.messageHandlers?.baxtor ?? null);
@@ -48,7 +49,7 @@ export function nativeApp(port: Port) {
     shot: () => new Promise<string | null>(r => { const id = ++ids; shots.set(id, r); port.postMessage({ do: 'shot', id }); setTimeout(() => { if (shots.delete(id)) r(null); }, 8000); }),
     /** The Mac's own Calendar, Reminders and Notes. The first time, macOS asks the user and this can run out of time. */
     mac: async (a: MacAsk): Promise<unknown> => {
-      const m = await new Promise<Record<string, unknown> | null>(r => { const id = ++ids; macs.set(id, r); port.postMessage({ do: 'mac', id, ...a }); setTimeout(() => { if (macs.delete(id)) r(null); }, 20_000); });
+      const m = await new Promise<Record<string, unknown> | null>(r => { const id = ++ids; macs.set(id, r); port.postMessage({ do: 'mac', id, ...a }); setTimeout(() => { if (macs.delete(id)) r(null); }, a.what === 'research' ? 11 * 60_000 : 20_000); });
       if (!m) throw new Error('The Mac did not answer in time. If it is asking the user to allow something, they should allow it and ask again');
       if (m.error) throw new Error(MAC_SAYS[String(m.error)] ?? 'The Mac could not do that');
       return m.data;

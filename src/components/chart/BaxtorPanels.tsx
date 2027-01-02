@@ -4,6 +4,7 @@
 import React, { useState, useSyncExternalStore } from 'react';
 import { BOX, layout, type Link } from '@/lib/voice/diagram';
 import type { Pic } from '@/lib/voice/pictures';
+import type { Src } from '@/lib/voice/study';
 import { COLUMNS, browserTasks, type Column } from '@/lib/voice/tasks';
 
 const NAME: Record<Column, string> = { 'to do': 'To do', doing: 'Doing', done: 'Done' };
@@ -49,3 +50,7 @@ export const Pictures = ({ pics }: { pics: Pic[] }) => (
   </div>
 );
 export const NoteLines = ({ text }: { text: string[] }) => (text.length > 1 ? <ul className="list-disc space-y-2 pl-5 text-[16px] leading-[1.5] marker:text-[var(--faint)]">{text.map((t, i) => <li key={i}>{t}</li>)}</ul> : <p className="text-[18px] leading-[1.5]">{text[0]}</p>);
+/** The pages an answer came from. They open in the browser. */
+export const WebLinks = ({ web }: { web: Src[] }) => (
+  <div data-web-links className="text-[13px] text-[var(--muted)]">Sources: {web.map((s, i) => <React.Fragment key={s.url}>{i > 0 && ', '}<a href={s.url} target="_blank" rel="noreferrer" className="text-[var(--accent)] hover:underline">{s.title}</a></React.Fragment>)}</div>
+);

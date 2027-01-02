@@ -19,6 +19,8 @@ import { openEye, type Eye } from '@/lib/voice/eye';
 import { hush, sayAloud } from '@/lib/voice/reader';
 import { INBOX, inboxOn, onInbox, setInbox, watchInbox, type Mail } from '@/lib/voice/inbox';
 import { dueOn, onDue, readRows, setDue, watchDue } from '@/lib/voice/due';
+import { studies, type Src } from '@/lib/voice/study';
+import { WebLinks } from './BaxtorPanels';
 import { sawBuild } from '@/lib/voice/fresh';
 import BaxtorSettings, { Gear, Part, Switch } from './BaxtorSettings';
 import { useHerald } from './useHerald';
@@ -149,6 +151,7 @@ export default function VoiceDock(props: VoiceDockProps) {
   const [open, setOpen] = useState(false), [wake, setWake] = useState<'off' | 'getting' | 'on'>('off'), [note, setNote] = useState(''), [mem, setMem] = useState(false), [check, setCheck] = useState(false), [hears, setHears] = useState(''), [mics, setMics] = useState<{ all: string[]; now: string }>({ all: [], now: '' }), [silent, setSilent] = useState(false), [again, setAgain] = useState(0), [padWait, setPadWait] = useState<false | 'wait' | 'auto' | 'failed'>(false);
   const isPad = useSyncExternalStore(NEVER, onIpad, () => false), [board, setBoard] = useState<Board | null>(null), boardRef = useRef<Board | null>(null), [sees, setSees] = useState(false), eye = useRef<Eye | null>(null), padLink = useRef<PadLink | null>(null);
   const own = !!props.stage, app = props.app ?? null, appRef = useRef(app), [appOn, setAppOn] = useState(false), toApp = useRef<ReturnType<typeof linkToApp> | null>(null), picture = useRef<string | null>(null);
+  const [web, setWeb] = useState<Src[]>([]), [studying, setStudying] = useState<string | null>(null), study = useRef<ReturnType<typeof studies> | null>(null);   // the pages behind the last answer; what Claude is working on
   /* What was said without being asked, newest first: "what was that?" */
   const told = useRef<{ text: string; at: number }[]>([]), keepTold = useCallback((text: string) => { told.current = [{ text, at: Date.now() }, ...told.current].slice(0, 10); }, []), aloudRef = useRef<(on: boolean) => void>(() => undefined), [appBusy, setAppBusy] = useState(false);
   const draw = useCallback((b: Board | null) => { boardRef.current = b && b.panels.length ? b : null; setBoard(boardRef.current); if (own) try { localStorage.setItem(BOARD, JSON.stringify(boardRef.current)); } catch { /* storage off */ } }, [own]);   // check: just turned on, so the box stays and shows what it hears until the name works once
@@ -200,7 +203,7 @@ export default function VoiceDock(props: VoiceDockProps) {
         desk: () => now.current.desk, events: () => now.current.events, lists: () => now.current.lists, tiles: () => now.current.tiles,
         chart: () => ({ symbol: p().symbol, timeframe: p().timeframe, page: p().page, flow: p().flow }),
         word: wordOf, plan: s => fetchPlan(s, p().fixture),
-        showChart: (s, tf) => p().onChart(s, tf), openPage: x => p().onPage(x), openPlan: s => p().onPlan(s), setFlow: on => p().onFlow(on), memory: browserMemory, board: () => boardRef.current, setBoard: draw, google: askGoogle, announce: appRef.current ? setInbox : undefined, mac: appRef.current ? a => appRef.current!.mac(a) : undefined, headlines: getHeadlines, turn: () => session.current?.turns ?? 0, heard: () => session.current?.heard ?? '', tasks: browserTasks, pictures: findPics, ready: now.current.props.ready,
+        showChart: (s, tf) => p().onChart(s, tf), openPage: x => p().onPage(x), openPlan: s => p().onPlan(s), setFlow: on => p().onFlow(on), memory: browserMemory, board: () => boardRef.current, setBoard: draw, google: askGoogle, announce: appRef.current ? setInbox : undefined, mac: appRef.current ? a => appRef.current!.mac(a) : undefined, headlines: getHeadlines, get study() { return study.current ?? undefined; }, turn: () => session.current?.turns ?? 0, heard: () => session.current?.heard ?? '', tasks: browserTasks, pictures: findPics, ready: now.current.props.ready,
         alerts: async a => { const j = await askAlerts(a); if (a.what !== 'list') { if (appRef.current) appRef.current.whisper({ do: 'alerts' }); else p().onAlerts?.(); } return j; },
         favorites: async a => { const f = await askFavorites(a); if (a.what !== 'list') { if (appRef.current) appRef.current.whisper({ do: 'favorites' }); else p().onFavorites?.(); } return f; }, dots: () => now.current.dots,
         speakUp: on => { const n = appRef.current; if (!n && p().stage) throw new Error('Speaking up first works from TapeDeck on the Mac, not from this web app'); if (!n) aloudRef.current(on); else if (n.linked()) n.whisper({ do: 'aloud', on }); else throw new Error('TapeDeck is not open on the Mac, so nothing is being said aloud'); }, told: () => told.current, calls: CALLS, squawk: squawkLines.all,
@@ -208,8 +211,8 @@ export default function VoiceDock(props: VoiceDockProps) {
       const solo = browserMic();
       const mic: Mic = { rate: () => earMic.current?.rate ?? solo.rate(), stop: () => { tap.current = null; solo.stop(); }, start: async on => { if (earMic.current) tap.current = on; else await solo.start(on); } };
       session.current = new VoiceSession({
-        pass: getPass, open: url => new WebSocket(url) as never, mic, speaker: browserSpeaker(), skill: (n, a) => runSkill(n, a, deps), done: browserMemory.heard, eye: () => (appRef.current ? picture.current : eye.current?.shot() ?? null),
-        on: s => { setSt(s); if (s.error || s.phase === 'listening' || s.phase === 'connecting') setOpen(true); },
+        pass: getPass, open: url => new WebSocket(url) as never, mic, speaker: browserSpeaker(), skill: (n, a) => runSkill(n, a, deps), done: (h, s, w) => { browserMemory.heard(h, s); setWeb(w); const b = boardRef.current, p = w.length ? b?.panels.findLast(x => x.kind === 'note' && !x.web && Date.now() - x.at < 120_000) : null; if (b && p) draw({ ...b, panels: b.panels.map(x => (x === p ? { ...x, web: w } : x)) }); }, eye: () => (appRef.current ? picture.current : eye.current?.shot() ?? null),
+        on: s => { setSt(s); if (s.phase === 'listening') setWeb(x => (x.length ? [] : x)); if (s.error || s.phase === 'listening' || s.phase === 'connecting') setOpen(true); },
       });
     }
     return session.current;
@@ -336,10 +339,18 @@ export default function VoiceDock(props: VoiceDockProps) {
     return watchDue({ ask: async () => readRows(await app.mac({ what: 'reminders' })), box: localStorage, free: () => waitingRef.current, warn: setNote, say: t => { keepTold(t); setNote(t); sayAloud(t); } });
   }, [app, remindOn, keepTold]);
 
+  /* Research by the owner's own Claude Code. Made once the app is known, before the first talk. */
+  useEffect(() => {
+    if (!app) return;
+    study.current = studies({ mac: a => app.mac(a), box: localStorage, free: () => waitingRef.current, on: setStudying, done: s => draw(put(boardRef.current, { kind: 'note', title: s.question.slice(0, 120), at: s.at, text: s.points, web: s.web }, true)), say: t => { keepTold(t); setNote(t); sayAloud(t); } });
+  }, [app, draw, keepTold]);
+
   const says = (
     <>
       {st.heard && <p className="mt-1 text-[var(--muted)]">{st.heard}</p>}
       {st.said && <p className="mt-1 max-h-[180px] overflow-y-auto text-[var(--text)]">{st.said}</p>}
+      {web.length > 0 && <div className="mt-1"><WebLinks web={web} /></div>}
+      {studying && <p data-studying className="mt-1 text-[var(--muted)]">Claude is researching: {studying}</p>}
       {(note || (padWait && !own)) && <p className="mt-1 text-[var(--text)]">{own ? note : padWait === 'failed' ? 'The iPad answered but the two could not connect. Put both on the same Wi-Fi and turn off any VPN. Still trying.' : padWait ? `${padWait === 'auto' ? 'No sound from this computer’s microphone (a MacBook’s is off while its lid is shut), so Baxtor will use your iPad. ' : ''}On the iPad, open ${location.host}/tapedeck/remote and tap Connect.` : note}</p>}
       {check && !padWait && <p data-voice-hears className="mt-1 text-[var(--muted)]">{hears ? `I’m hearing: “${hears}”` : 'I haven’t heard anything yet.'}</p>}
       {wake === 'on' && silent && !(own && mics.now === PAD_MIC) && <p className="mt-1 text-[var(--warn)]">{mics.now === PAD_MIC ? 'No sound is coming from your iPad. Keep the Baxtor page open on it, or tap Connect there again.' : 'No sound is coming from this microphone. A MacBook’s own mic is off while its lid is shut. Open the lid or choose another one.'} <button type="button" onClick={() => setMem(true)} className="text-[var(--accent)] hover:underline">Choose a microphone</button></p>}
