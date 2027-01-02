@@ -121,7 +121,6 @@ import { earlyMovers, EARLY_MIN_PCT, EARLY_MIN_PACE } from '@/lib/summary/earlyM
 import { swingCheck, checkTip, earningsDateOf } from '@/lib/scans/checklist';
 import { type LeadersLive, type LeaderRow, type OversoldRow, osbScoreOf, trackingPct, monisChecksOf, monisTierOf, osbOrder, OSB_BELLWETHERS, OSB_STRETCH_ADRS } from '@/lib/leaders';
 import { chartLevelsGlobal } from '@/lib/chartLevels';
-import { bullShare, type SentimentLive } from '@/lib/sentiment';
 import { EARLY_PASS_N, type EarlySummary } from '@/lib/earlyTrack';
 
 type EarlyNight = { pickedOn: string; names: { t: string; scan: string; avgVol: number | null; rs: number | null }[]; record: EarlySummary | null };
@@ -1680,7 +1679,7 @@ const EarlyMovers = ({ pool: today, night, onVisibleChange }: { pool: any[]; nig
    VOL, $VOL, RS, STG, N (renderStdRow / SortableHeader). RVOL is against the
    name's own usual volume by this time of day, as a multiple. CNF, STG and N
    come from the scans, so a name no scan carries shows a dash there. On a
-   phone PRC, VOL and $VOL are hidden to fit, as on Social Sentiment. */
+   phone PRC, VOL and $VOL are hidden to fit. */
 const fmtShares = (v: number | undefined) => (v == null || !(v > 0) ? '' : v >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${Math.round(v / 1e3)}K` : String(v));
 const fmtDollars = (v: number | null) => (v == null || !(v > 0) ? '' : v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(0)}M` : `$${(v / 1e3).toFixed(0)}K`);
 const leaderDollars = (r: LeaderRow) => (r.vol != null && r.vol > 0 ? r.vol * r.price : null);
@@ -2209,105 +2208,6 @@ const OversoldBounce = ({ stageMap, newsMap }: {
   );
 };
 
-/* ---- Social Sentiment (1 Oct 2026) -----------------------------------------
-   lib/sentiment: the ~25 names StockTwits and Reddit talk about most, with the
-   StockTwits bull / bear tags, Reddit mentions against 24 hours ago, and
-   Bluesky cashtag posts. Refreshed every 15 minutes by /api/sentiment/refresh;
-   read through the CDN-cached /api/sentiment/latest. Columns follow the scan
-   tables (TICKER, CHG%, PRC) and then the three sources; the ⓘ at the end of a
-   row is StockTwits' own one-line reason the name is trending. */
-const leanCls = (pct: number | null) => (pct == null ? 'text-slate-600' : pct >= 70 ? 'text-emerald-400' : pct <= 40 ? 'text-rose-400' : 'text-slate-300');
-type SentSortKey = 'cnf' | 'chg' | 'price' | 'rvol' | 'vol' | 'rs' | 'st' | 'red' | 'bsky';
-const sentSortVal = (r: SentimentLive['rows'][number], k: SentSortKey, cnfMap?: Record<string, number>): number | null =>
-  k === 'cnf' ? (cnfMap?.[r.t] ?? null) : k === 'chg' ? (r.chg ?? null) : k === 'price' ? (r.price ?? null)
-  : k === 'rvol' ? (r.rvol ?? null) : k === 'vol' ? (r.vol ?? null) : k === 'rs' ? (r.rs ?? null)
-  : k === 'st' ? (r.st ? bullShare(r.st.bull, r.st.bear) : null)
-  : k === 'red' ? (r.reddit?.mentions ?? null) : (r.bsky?.posts ?? null);
-const SocialSentiment = ({ edgeMap, cnfMap }: { edgeMap?: Record<string, EdgeTier>; cnfMap?: Record<string, number> }) => {
-  const [live, setLive] = React.useState<SentimentLive | null>(null);
-  // null = most talked about first. Click: high to low, again: low to high, a third time: back.
-  const [sort, setSort] = React.useState<{ key: SentSortKey; dir: SortDir } | null>(null);
-  const onSort = (k: SentSortKey) => setSort(cur => (!cur || cur.key !== k ? { key: k, dir: 'desc' } : cur.dir === 'desc' ? { key: k, dir: 'asc' } : null));
-  React.useEffect(() => {
-    let on = true;
-    const load = () => fetch('/api/sentiment/latest').then(r => (r.ok ? r.json() : null))
-      .then(j => { if (on && j?.live) setLive(j.live); }).catch(() => {});
-    load();
-    const stop = poll(load, pollMs.marketHours(300_000, 900_000));
-    return () => { on = false; stop(); };
-  }, []);
-  if (!live) return <p className="text-[10px] text-slate-500">Builds on the first refresh (every 15 minutes, 7 AM to 8 PM ET on weekdays).</p>;
-  const H = 'inline-block text-[7px] font-bold tracking-widest uppercase text-slate-600';
-  const asOf = new Date(live.asOf).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
-  const down = Object.entries(live.sources).filter(([, v]) => v === 'unavailable').map(([k]) => k === 'stocktwits' ? 'StockTwits' : k === 'reddit' ? 'Reddit' : 'Bluesky');
-  const SS = 'cursor-pointer hover:text-slate-400 transition-colors select-none';
-  const badge = 'inline-block w-[20px] md:w-[22px] leading-[14px] rounded border text-[7px] font-bold tabular-nums text-center';
-  const arrow = (k: SentSortKey) => (sort?.key === k ? (sort.dir === 'desc' ? ' ↓' : ' ↑') : '');
-  const header = (
-    <div className="flex items-center whitespace-nowrap py-[2px] border-b border-white/5 mb-0.5">
-      <span className={`${H} shrink-0 w-[38px] md:w-[44px] text-center mx-0.5`}>Ticker</span>
-      <span className={`${H} ${SS} w-[20px] md:w-[22px] text-center ml-2 md:ml-1`} onClick={() => onSort('cnf')}>CNF{arrow('cnf')}</span>
-      <span className={`${H} ${SS} w-[46px] md:w-[52px] text-right ml-1`} onClick={() => onSort('chg')}>Chg%{arrow('chg')}</span>
-      <span className={`${H} ${SS} hidden md:inline-block w-[42px] text-right ml-1`} onClick={() => onSort('price')}>Prc{arrow('price')}</span>
-      <span className={`${H} ${SS} w-[36px] md:w-[40px] text-right ml-2 md:ml-1`} onClick={() => onSort('rvol')}>Rvol{arrow('rvol')}</span>
-      <span className={`${H} ${SS} hidden md:inline-block w-[36px] text-right ml-1`} onClick={() => onSort('vol')}>Vol{arrow('vol')}</span>
-      <span className={`${H} ${SS} w-[22px] md:w-[24px] text-center ml-2 md:ml-1`} onClick={() => onSort('rs')}>RS{arrow('rs')}</span>
-      <span className={`${H} ${SS} w-[30px] md:w-[36px] text-right ml-2 md:ml-1`} onClick={() => onSort('st')}>ST{arrow('st')}</span>
-      <span className={`${H} ${SS} w-[42px] md:w-[52px] text-right ml-2 md:ml-1`} onClick={() => onSort('red')}>Red{arrow('red')}</span>
-      <span className={`${H} ${SS} w-[28px] md:w-[36px] text-right ml-2 md:ml-1`} onClick={() => onSort('bsky')}>Bsky{arrow('bsky')}</span>
-    </div>
-  );
-  const row = (r: SentimentLive['rows'][number]) => {
-    const stPct = r.st ? bullShare(r.st.bull, r.st.bear) : null;
-    const bsPct = r.bsky ? bullShare(r.bsky.bull, r.bsky.bear) : null;
-    const rx = r.reddit && r.reddit.prev > 0 ? r.reddit.mentions / r.reddit.prev : null;
-    const edge = edgeMap?.[r.t] ?? null;
-    const cnf = cnfMap?.[r.t] ?? null;
-    const rv = r.rvol ?? null;
-    return (
-      <InfoDot key={r.t} block className={`flex items-center whitespace-nowrap py-[1px] ${edge ? `${EDGE_TINT[edge]} rounded-sm` : ''}`}
-        text={edge ? `${r.n ?? r.t} · ${edge.toUpperCase()} — ${COLOUR_TIP[edge]}` : (r.n ?? r.t)}>
-        <TickerChartHover symbol={r.t}><span className={`${gradeChipCls(null, false)} w-[38px] md:w-[44px]`}>{r.t}</span></TickerChartHover>
-        <span className="inline-block w-[20px] md:w-[22px] text-center ml-2 md:ml-1">{cnf != null
-          ? <span className={`${badge} ${cnfBadgeCls(cnf)}`}>{Math.round(cnf)}</span>
-          : <span className={`${badge} text-slate-600 border-slate-700/40 bg-slate-800/30`}>-</span>}</span>
-        <span className={`text-[9px] tabular-nums font-semibold inline-block w-[46px] md:w-[52px] text-right ml-1 ${r.chg == null ? 'text-slate-600' : r.chg >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{r.chg == null ? '—' : `${r.chg >= 0 ? '+' : ''}${r.chg.toFixed(2)}%`}</span>
-        <span className="text-[9px] tabular-nums hidden md:inline-block w-[42px] text-right text-slate-300 ml-1">{r.price == null ? '—' : r.price.toFixed(2)}</span>
-        <span className={`text-[9px] tabular-nums font-semibold inline-block w-[36px] md:w-[40px] text-right ml-2 md:ml-1 ${rv == null ? 'text-slate-600' : rv >= 2 ? 'text-emerald-400' : rv >= 1.5 ? 'text-white' : 'text-slate-400'}`}>{rv == null ? '—' : `${rv < 10 ? rv.toFixed(1) : Math.round(rv)}x`}</span>
-        <span className="text-[9px] tabular-nums hidden md:inline-block w-[36px] text-right text-slate-400 ml-1">{fmtShares(r.vol ?? undefined)}</span>
-        <span className="inline-block w-[22px] md:w-[24px] text-center ml-2 md:ml-1">{r.rs != null
-          ? <span className={`${badge} ${rsBadge(r.rs)}`}>{r.rs}</span>
-          : <span className={`${badge} text-slate-600 border-slate-700/40 bg-slate-800/30`}>-</span>}</span>
-        <span className={`text-[9px] tabular-nums font-semibold inline-block w-[30px] md:w-[36px] text-right ml-2 md:ml-1 ${leanCls(stPct)}`}>{stPct == null ? '—' : `${stPct}%`}</span>
-        <span className="text-[9px] tabular-nums inline-block w-[42px] md:w-[52px] text-right ml-2 md:ml-1 text-slate-300">
-          {r.reddit ? <>{r.reddit.mentions}{rx != null && rx >= 1.5 ? <span className="text-emerald-400"> {rx >= 10 ? Math.round(rx) : rx.toFixed(1)}x</span> : null}</> : <span className="text-slate-600">—</span>}
-        </span>
-        <span className={`text-[9px] tabular-nums inline-block w-[28px] md:w-[36px] text-right ml-2 md:ml-1 ${r.bsky && r.bsky.posts > 0 ? (bsPct == null ? 'text-slate-300' : leanCls(bsPct)) : 'text-slate-600'}`}>{r.bsky ? r.bsky.posts : '—'}</span>
-        <span className="inline-block w-[14px] ml-1 text-center">{r.st?.summary ? <InfoDot text={r.st.summary} /> : null}</span>
-      </InfoDot>
-    );
-  };
-  // The top 10, sorted as a set, then five a side (stacked on a phone). Blanks sort last.
-  const top = !sort ? live.rows.slice(0, 10) : [...live.rows.slice(0, 10)].sort((a, b) => {
-    const av = sentSortVal(a, sort.key, cnfMap), bv = sentSortVal(b, sort.key, cnfMap);
-    if (av == null || bv == null) return av == null ? (bv == null ? 0 : 1) : -1;
-    return sort.dir === 'desc' ? bv - av : av - bv;
-  });
-  return (
-    <div>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-6 gap-y-3">
-        {[top.slice(0, 5), top.slice(5, 10)].filter(c => c.length).map((col, i) => (
-          <div key={i} className="min-w-0">{header}{col.map(row)}</div>
-        ))}
-      </div>
-      <div className="text-[10px] text-slate-500 font-medium mt-2 flex items-center gap-1">
-        <span>ST StockTwits · RED Reddit · BSKY Bluesky · as of {asOf} ET{down.length ? ` · ${down.join(', ')} unavailable this round` : ''} · X not included</span>
-        <InfoDot text={"ST — StockTwits: of the latest 30 messages tagged bullish or bearish, the share tagged bullish. Green 70%+, red 40% or less. A dash means fewer than 5 tagged.\n\nRED — Reddit mentions across the stock subreddits in the last 24 hours (ApeWisdom); 3x means three times the 24 hours before.\n\nBSKY — Bluesky posts with the cashtag in the last 24 hours. The colour is a crude word count (buy, calls, breakout against sell, puts, crash), shown only with 5+ posts that lean.\n\nCNF — the site's confluence score, for names one of the scans carries today; a dash means no scan has it.\n\nRVOL — today's volume against the stock's own usual by this time of day (Liquid Leaders' 20-session profile); blank for names outside that list (under $10 or $100M a day). VOL — shares today. RS — the RS Rating, 1-99, as of yesterday's close. On a phone PRC and VOL are hidden to fit.\n\nⓘ on a row — StockTwits' own one-line summary of why the name is trending.\n\nX is not included: reading it needs X's paid search plan.\n\nThe 10 names are the most talked about across StockTwits trending and Reddit. Crowd sentiment is not a tested signal here — at extremes it marks tops as often as starts. Prices 15 minutes delayed."} />
-      </div>
-    </div>
-  );
-};
-
 const SetupSummaryHelp = () => {
   const [open, setOpen] = React.useState(false);
   const [pinned, setPinned] = React.useState(false);
@@ -2632,7 +2532,6 @@ const BRIEFING_SECTIONS: { label: string; color: string; blurb: string }[] = [
   { label: 'Setups Summary', color: 'violet', blurb: 'All scans pooled — filter by source or setup pattern. One stop shop.' },
   { label: 'Institutional Buys', color: 'indigo', blurb: 'Where large stock orders are net buying (left) and net selling (right) today. Top 10 each by net dollars. Order size, not who traded.' },
   { label: 'Top Movers', color: 'emerald', blurb: 'Biggest moves now. Volume-confirmed is tradeable; a thin gap is a fade.' },
-  { label: 'Social Sentiment', color: 'violet', blurb: 'What StockTwits, Reddit and Bluesky are talking about most, and which way they lean. The crowd, not a signal.' },
   { label: 'Liquid Leaders', color: 'cyan', blurb: 'The ~1,000 most traded stocks: which are outrunning the market most, and which trade the heaviest volume.' },
   { label: 'Oversold Bounce', color: 'emerald', blurb: 'Monis-style: liquid, fast-moving names that dropped 1.5 ADRs under their 5-day high. GO only in a market washout — the only time it tested well.' },
   { label: 'SIPs Thesis', color: 'cyan', blurb: 'Stocks in play — who has real volume behind the move, and who is on air.' },
@@ -2980,7 +2879,7 @@ export default function MarketSummary() {
   const onSetupVisible = React.useCallback((t: string[]) => setSetupVisible(t), []);
   const [moverVisible, setMoverVisible] = useState<string[]>([]);
   const onMoverVisible = React.useCallback((t: string[]) => setMoverVisible(t), []);
-  // Social Sentiment's CNF column: the best scan score each name has today (scoreOf, the
+  // The CNF column of cards listing names from outside the scans: the best scan score each name has today (scoreOf, the
   // Setups Summary's number), from the pool already on the page.
   const sentCnfMap = React.useMemo(() => {
     const m: Record<string, number> = {};
@@ -3412,7 +3311,7 @@ export default function MarketSummary() {
                           const edgeOk = (t: string) => !activeEdge || secEdge?.[t] === activeEdge;
                           const rowEdgeMap = secEdge ?? modelEdgeMap;
                           if (label === 'Top Movers') publishMovers(rawBody, macroInsights?.etfMoversPara, moverView === 'early' ? bodyTickers : null, rowEdgeMap ?? undefined);
-                          else if (label && !['Liquid Leaders', 'Oversold Bounce', 'Institutional Buys', 'Social Sentiment', 'Sector Performance', 'Sector Concentration', 'Key Events', 'Sector Flow'].includes(label)) publishCard(label, bodyTickers, rowEdgeMap ?? undefined, Object.fromEntries(body.replace(/\|\|\|/g, '\n').split('\n').map(l => parseStdLine(l)).filter(Boolean).map(p => [p!.ticker, p!.rvol])), Object.fromEntries(body.replace(/\|\|\|/g, '\n').split('\n').map(l => parseStdLine(l)).filter(Boolean).map(p => [p!.ticker, p!.cnf])));   // the chart's watchlists (lib/cardsBus), with each row's RVOL and CNF
+                          else if (label && !['Liquid Leaders', 'Oversold Bounce', 'Institutional Buys', 'Sector Performance', 'Sector Concentration', 'Key Events', 'Sector Flow'].includes(label)) publishCard(label, bodyTickers, rowEdgeMap ?? undefined, Object.fromEntries(body.replace(/\|\|\|/g, '\n').split('\n').map(l => parseStdLine(l)).filter(Boolean).map(p => [p!.ticker, p!.rvol])), Object.fromEntries(body.replace(/\|\|\|/g, '\n').split('\n').map(l => parseStdLine(l)).filter(Boolean).map(p => [p!.ticker, p!.cnf])));   // the chart's watchlists (lib/cardsBus), with each row's RVOL and CNF
                           const neutralScore = label === 'EP9M Thesis' || label === 'Reversal Swing Thesis';
                           const copyTickers = activeEdge ? bodyTickers.filter(edgeOk) : bodyTickers;
                           const sectionAligns = !!label && ALIGNED_SECTIONS.has(label);
@@ -3646,8 +3545,6 @@ export default function MarketSummary() {
                                 <InstitutionalBuys pool={setupPoolOsb} rsMap={macroInsights?.rsMap} stageMap={macroInsights?.stageMap} cnfMap={sentCnfMap} />
                               ) : isOpen && label === 'Best Setups Today' ? (
                                 <BestSetups watch={orbWatch} />
-                              ) : isOpen && !harvest && label === 'Social Sentiment' ? (   /* not on TapeDeck's lists: it is on News there (owner, 2 Jan 2027) */
-                                <SocialSentiment edgeMap={modelEdgeMap} cnfMap={sentCnfMap} />
                               ) : isOpen && label === 'Liquid Leaders' ? (
                                 <LiquidLeaders edgeMap={modelEdgeMap} cnfMap={sentCnfMap} stageMap={macroInsights?.stageMap} newsMap={scanNewsMap} />
                               ) : isOpen && label === 'Oversold Bounce' ? (

@@ -1069,7 +1069,7 @@ export const buildLocalInsights = (
   void [sipsFinal, dailyPara, swingThesisPara, ema1021Para, vcpPara, ep9mFinal, mbFinal];
   const orderedParas = [
     /* Order 30 Nov 2026 (owner): Top Movers, $Vol Summary, Oversold Bounce, Liquid Leaders. */
-    setupsPara, moversPara, dvolPara, 'Oversold Bounce: interactive', 'Liquid Leaders: interactive', 'Social Sentiment: interactive',   /* Momentum Leaders removed 12 Oct 2026 */
+    setupsPara, moversPara, dvolPara, 'Oversold Bounce: interactive', 'Liquid Leaders: interactive',   /* Momentum Leaders removed 12 Oct 2026; Social Sentiment moved to News 2 Jan 2027 */
     sectorBarsPara, heatPara, etfPara, moneyPara, keyEventsPara,
   ];
 

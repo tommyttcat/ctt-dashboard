@@ -1,8 +1,8 @@
 /* lib/cardsBus.ts — the dashboard's summary cards, published as watchlists.
  *
  * 1 Dec 2026: the owner wants each summary card to be a watchlist on the CTT chart. The cards'
- * ticker lists are built inside MarketSummary (and inside the self-contained Liquid Leaders,
- * Oversold Bounce and Social Sentiment cards), so rather than rebuilding that logic the cards
+ * ticker lists are built inside MarketSummary (and inside the self-contained Liquid Leaders
+ * and Oversold Bounce cards), so rather than rebuilding that logic the cards
  * publish what they show here and the chart subscribes. Nothing is published unless something
  * subscribes, so the dashboard itself pays nothing for this.
  *
