@@ -8,6 +8,7 @@
 import { TOPICS } from '@/lib/news/google';
 import type { MacAsk } from './native';
 import { hideSecrets } from './redact';
+import { whenOf } from './when';
 import { adrPct } from '../chart/adr';
 import { etClock, rmeSeries, rmvSeries, rmveRegime } from '../chart/indicators';
 import { cttRead, type Hit } from '../chart/rating';
@@ -57,7 +58,7 @@ export interface VoiceDeps {
   openPlan: (s: string) => void;
   setFlow: (on: boolean) => void;
   memory: VoiceMemory;
-  google: (ask: { what: 'mail'; q: string } | { what: 'message'; id: string } | { what: 'calendar'; days: number } | { what: 'files'; q: string } | { what: 'file'; id: string } | { what: 'peek' | 'trash' | 'untrash'; ids: string[] }) => Promise<unknown>;   // the owner's Gmail, Calendar and Drive
+  google: (ask: { what: 'mail'; q: string } | { what: 'message'; id: string } | { what: 'calendar'; days: number } | { what: 'files'; q: string } | { what: 'file'; id: string } | { what: 'pdf'; id: string; part: number } | { what: 'peek' | 'trash' | 'untrash'; ids: string[] }) => Promise<unknown>;   // the owner's Gmail, Calendar and Drive
   mac?: (ask: MacAsk) => Promise<unknown>;   // the Mac's own Calendar, Reminders and Notes: only in the Baxtor app
   turn: () => number;               // goes up each time the user speaks
   heard: () => string;              // the user's last words, as far as they have been written down
@@ -70,6 +71,7 @@ export interface VoiceDeps {
   pictures: (q: string) => Promise<Pic[]>;
   alerts: (ask: { what: 'list' } | { what: 'add'; s: string; price: number; now: number } | { what: 'remove'; ids: string[] }) => Promise<{ alerts: { id: string; s: string; price: number; dir: string }[] }>;   // price alerts, set or removed on TapeDeck
   speakUp: (on: boolean) => void;   // whether TapeDeck says alerts aloud without being asked
+  announce?: (on: boolean) => void;   // new email said aloud: only in the Baxtor app
   told: () => { text: string; at: number }[];   // what it said that way, newest first
   calls: { add: (r: PlatRec) => Promise<unknown>; score: () => Promise<CallScore> };   // this assistant's own recommendations
   squawk: () => SquawkLine[];       // the Benzinga squawk as it was written down on the Mac
@@ -79,7 +81,9 @@ export interface VoiceDeps {
 }
 
 /* Deleting email takes two turns: what was read back to the user, waiting for their yes, and what went last, for undo. Only these ids can go. */
-const ONLY_APP = 'Only the Baxtor app on the Mac can read that', here = (ms: number) => new Date(ms).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const WHEN: Record<string, Param> = { day: { type: 'STRING', description: 'today, tomorrow, a weekday, or YYYY-MM-DD' }, time: { type: 'STRING', description: 'HH:MM on a 24-hour clock, the user\'s own local time, never changed to New York time' }, in_minutes: { type: 'STRING', description: 'Instead of day and time, for "in 20 minutes"' } };
+const told = (w: { at: number; allDay: boolean }) => (w.allDay ? new Date(w.at).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : here(w.at));
+const ONLY_APP = 'Only the Baxtor app on the Mac can do that', here = (ms: number) => new Date(ms).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 let going: { ids: string[]; turn: number; at: number } | null = null, gone: string[] = [];
 
 const SYM = '[A-Z][A-Z0-9.\\-]{0,9}';
@@ -203,9 +207,9 @@ export const SKILLS: Skill[] = [
     if (!g) throw new Error('There is no gappers list yet. The first one comes before the next market open');
     return { dataFrom: et(g.at), premarket: g.pre, up: g.up.map(row), down: g.down.map(row) };
   } },
-  { name: 'weather', about: 'The weather now, the next hours and the next 7 days for a city. Use the user\'s home city from what you remember when they name none. If you don\'t know it, ask which city and offer to remember it.', params: { place: { type: 'STRING', description: 'City, with the state or country when known, like "Denver, CO"' } }, need: ['place'], run: async (a, d) => {
+  { name: 'weather', about: 'The weather now, the next hours and the next 7 days for a city. Leave the place out when they name none: their saved home city is used.', params: { place: { type: 'STRING', description: 'City, with the state or country when known, like "Denver, CO". Leave out for home' } }, run: async (a, d) => {
     const place = say(a.place, 80);
-    if (!place) throw new Error('Ask which city, and offer to remember it');
+    if (!place) { const notes = d.memory.get().notes.map(n => n.text).filter(t => /\b(city|town|live|home|based|located|weather)\b/i.test(t)).slice(-5); return notes.length ? { savedNotes: notes, next: 'If these say where the user lives, call weather again with that place, saying nothing first. If not, ask which city' } : { next: 'Ask which city, and offer to remember it' }; }
     return weather(place, d.get);
   } },
   { name: 'my_favorites', about: 'The stocks on the user\'s Favorites list in TapeDeck, with live prices for the first ten.', run: async (_, d) => {
@@ -363,6 +367,7 @@ export const SKILLS: Skill[] = [
     await d.alerts({ what: 'remove', ids: hit.map(x => x.id) });
     return { done: true, ticker: s, removed: hit.map(x => num(x.price)) };
   } },
+  { name: 'announce_email', about: 'Turn saying new email aloud as it comes in on or off. "Stop reading my emails" is off.', acts: true, need: ['on'], params: { on: { type: 'BOOLEAN', description: 'false to stop' } }, run: (a, d) => { if (!d.announce) throw new Error(ONLY_APP); d.announce(a.on === true); return { done: true, announcesEmail: a.on === true }; } },
   { name: 'speak_up', about: 'Turn speaking up first on or off: price alerts, control changing hands, news on watched stocks. Use it for "be quiet", "mute alerts" (off) or "start telling me again" (on).', acts: true, need: ['on'], params: { on: { type: 'BOOLEAN', description: 'false to mute' } }, run: (a, d) => { d.speakUp(a.on === true); return { done: true, speaksUpFirst: a.on === true }; } },
   { name: 'current_chart', about: 'Which ticker, timeframe and page are on screen. Use it when the user says "this stock" or "this chart".', run: (_, d) => { const c = d.chart(); if (!c.symbol) throw new Error('TapeDeck is not open on the Mac right now'); return c; } },
   { name: 'show_chart', about: 'Put a ticker on the chart, change the timeframe, or both.', acts: true,
@@ -494,10 +499,33 @@ export const SKILLS: Skill[] = [
     return { events: [...mac.map(({ at: _a, ...e }) => { void _a; return e; }), ...web].slice(0, 40), ...(d.mac && m.status === 'rejected' ? { missing: `Mac calendar: ${(m.reason as Error).message}` } : {}) };
   } },
   { name: 'my_reminders', about: 'Open reminders from the Reminders app on the user\'s Mac. Not the to-do board.', run: async (_, d) => { if (!d.mac) throw new Error(ONLY_APP); return { reminders: list(await d.mac({ what: 'reminders' })).map(r => ({ what: say(r.what, 160), list: say(r.list, 60), due: typeof r.due === 'number' ? here(r.due) : null, late: typeof r.due === 'number' && r.due < Date.now() })) }; } },
+  { name: 'add_reminder', about: 'Add a reminder to the Reminders app on the user\'s Mac, which also rings on their iPhone. Only when the user asks for it themself. Not the to-do board.', acts: true, params: { text: { type: 'STRING', description: 'What to be reminded of, short' }, ...WHEN }, need: ['text'], run: async (a, d) => {
+    if (!d.mac) throw new Error(ONLY_APP);
+    const what = say(a.text, 200), w = whenOf({ day: a.day, time: a.time, inMinutes: a.in_minutes });
+    if (!what) throw new Error('Ask what to be reminded of');
+    await d.mac({ what: 'addReminder', title: what, due: w?.at ?? null, allDay: w?.allDay ?? false });
+    return { added: what, due: w ? told(w) : 'no date', next: 'Say it back with the day and time. undo_add takes it off again' };
+  } },
+  { name: 'add_event', about: 'Add an event to the Calendar app on the user\'s Mac. Only when the user asks for it themself. Without a time it is an all-day event.', acts: true, params: { title: { type: 'STRING', description: 'What it is, short' }, ...WHEN, minutes: { type: 'STRING', description: 'How long it lasts in minutes. 60 when not said' }, place: { type: 'STRING', description: 'Where, if said' } }, need: ['title'], run: async (a, d) => {
+    if (!d.mac) throw new Error(ONLY_APP);
+    const what = say(a.title, 200), w = whenOf({ day: a.day, time: a.time, inMinutes: a.in_minutes }), long = Math.max(5, Math.min(1440, Math.round(Number(a.minutes)) || 60));
+    if (!what || !w) throw new Error('Ask what it is and which day');
+    await d.mac({ what: 'addEvent', title: what, at: w.at, end: w.allDay ? w.at : w.at + long * 60_000, allDay: w.allDay, place: say(a.place, 120) ?? '' });
+    return { added: what, when: told(w), ...(w.allDay ? {} : { minutes: long }), next: 'Say it back with the day and time. undo_add takes it off again' };
+  } },
+  { name: 'undo_add', about: 'Take off the reminder or calendar event you added last, when the user says it is wrong.', acts: true, run: async (_, d) => { if (!d.mac) throw new Error(ONLY_APP); return { removed: say(obj(await d.mac({ what: 'undoAdd' })).title, 200) }; } },
   { name: 'search_notes', about: 'Find notes in the Notes app on the user\'s Mac by words in them, or the latest ones.', params: { query: { type: 'STRING', description: 'Words to look for. Leave out for the latest notes' } }, run: async (a, d) => { if (!d.mac) throw new Error(ONLY_APP); return { notes: list(await d.mac({ what: 'notes', q: say(a.query, 80) ?? '' })).map(n => ({ id: n.id, title: say(n.title, 120), changed: here(Number(n.at)), start: hideSecrets(say(n.start, 160) ?? ''), locked: n.locked === true })) }; } },
   { name: 'read_note', about: 'The text of one note found with search_notes.', params: { id: { type: 'STRING', description: 'The id from search_notes' } }, need: ['id'], run: async (a, d) => { if (!d.mac) throw new Error(ONLY_APP); const n = obj(await d.mac({ what: 'note', note: String(a.id ?? '') })); return n.locked ? { problem: 'That note is locked' } : { title: n.title, text: hideSecrets(String(n.text ?? '')).slice(0, 6000), cutShort: String(n.text ?? '').length > 6000 }; } },
   { name: 'search_drive', about: 'Find files in the user\'s Google Drive by words in the name or text, or the ones they opened last.', params: { query: { type: 'STRING', description: 'Words to look for. Leave out for the latest files' } }, run: (a, d) => d.google({ what: 'files', q: say(a.query, 120) ?? '' }) },
-  { name: 'read_drive_file', about: 'The words in one Google Doc, Sheet, Slides or text file found with search_drive. Not PDFs or Word files.', params: { id: { type: 'STRING', description: 'The id from search_drive' } }, need: ['id'], run: (a, d) => d.google({ what: 'file', id: String(a.id ?? '') }) },
+  { name: 'read_drive_file', about: 'The words in one file found with search_drive: Google Docs, Sheets and Slides, Word, Excel, PowerPoint, PDF and text.', params: { id: { type: 'STRING', description: 'The id from search_drive' } }, need: ['id'], run: async (a, d) => {
+    const id = String(a.id ?? ''), f = obj(await d.google({ what: 'file', id }));
+    if (f.pdf !== true) return f;
+    const { pdf: _p, parts, ...row } = f; void _p;
+    if (!d.mac) return { ...row, problem: 'PDFs can only be read in the Baxtor app on the Mac' };
+    let data = ''; for (let part = 0; part < Number(parts); part++) data += String(obj(await d.google({ what: 'pdf', id, part })).data ?? '');
+    const r = obj(await d.mac({ what: 'pdf', data })), t = String(r.text ?? '').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();   // the Mac reads it, so what looks like a secret is taken out before Google hears any of it
+    return t ? { ...row, pages: r.pages, text: hideSecrets(t).slice(0, 6000), cutShort: t.length > 6000 || r.cut === true } : { ...row, problem: 'That PDF is a scan: pictures of pages, with no words in it to read' };
+  } },
   { name: 'recall', about: 'What the user asked you to remember, and your recent talks with them. Use it when they mention an earlier talk or their own preferences, or ask what you remember.', run: (_, d) => {
     const m = d.memory.get();
     return { notes: m.notes.map(n => n.text), recentTalk: m.talk.slice(-12).map(t => ({ when: et(t.at), user: t.you, you: t.said })) };
@@ -533,7 +561,8 @@ export function wantsOf(name: string, a: Args, d: Pick<VoiceDeps, 'memory'>): Wa
 
 /** The skills in Google's format, for the session setup. BLOCKING: left to itself Google's voice starts talking while a look-up runs, then stops and
  *  starts over when the answer lands (owner, 2 Jan 2027: "it responds then stops and then starts over"). Only allowed while no thinkingLevel above MINIMAL is set. */
-export const declarations = () => SKILLS.map(s => ({ name: s.name, description: s.about, behavior: 'BLOCKING', ...(s.params ? { parameters: { type: 'OBJECT', properties: s.params, ...(s.need ? { required: s.need } : {}) } } : {}) }));
+export const SKILL_NAMES = SKILLS.map(s => s.name);
+export const declarations = (known?: readonly string[]) => SKILLS.filter(s => !known || known.includes(s.name)).map(s => ({ name: s.name, description: s.about, behavior: 'BLOCKING', ...(s.params ? { parameters: { type: 'OBJECT', properties: s.params, ...(s.need ? { required: s.need } : {}) } } : {}) }));
 
 const LONG = ['run_routine', 'analyze_stock', 'analyze_market', 'news_tab'];
 export const MAX_RESULT = 9000, MAX_ROUTINE = 22_000;   // a routine carries several look-ups (about 6,000 tokens)

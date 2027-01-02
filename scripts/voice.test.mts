@@ -2,14 +2,20 @@
  * interrupting, looking things up, reconnecting and failing all end where they should. */
 import { readFileSync } from 'node:fs';
 import { MAX_ROUTINE, ROUTINE_LOOKUPS, SKILLS, allowed, findLists, declarations, runSkill, type VoiceDeps } from '../src/lib/voice/skills.ts';
-import { voiceSetup } from '../src/lib/voice/setup.ts';
+import { readSetup, voiceSetup } from '../src/lib/voice/setup.ts';
+import { READ, reader } from '../src/lib/voice/reader.ts';
+import { INBOX, mailWords, query, watchInbox, type Mail } from '../src/lib/voice/inbox.ts';
+import { whenOf } from '../src/lib/voice/when.ts';
+import { isOld, sawBuild, setBuild } from '../src/lib/voice/fresh.ts';
+import { officeText } from '../src/lib/google/office.ts';
+import { deflateRawSync } from 'node:zlib';
 import { VoiceSession, WAIT, speechGate, type Socket, type VoiceState } from '../src/lib/voice/session.ts';
 import { BUILT_IN, KEEP, isPrivate, voiceMemory } from '../src/lib/voice/memory.ts';
 import { alertWords, dueSoon, nearestVoice } from '../src/lib/voice/aloud.ts';
 import { inTime, pcmToFloat, pickMic, realMics, toB64 } from '../src/lib/voice/audio.ts';
 import { getPack, packState, saidName, wakeListener, type RecClass } from '../src/lib/voice/wake.ts';
 import { MAX_PANELS, axis, lineOf, put, type Board } from '../src/lib/voice/board.ts';
-import { agenda, dayStart, mailRow, mailText } from '../src/lib/google/read.ts';
+import { agenda, dayStart, fileRow, mailRow, mailText } from '../src/lib/google/read.ts';
 import { lookEvery, readAsk } from '../src/components/chart/padMic.ts';
 import { taskStore, columnOf } from '../src/lib/voice/tasks.ts';
 import { layout, readLinks, BOX } from '../src/lib/voice/diagram.ts';
@@ -37,13 +43,13 @@ for (const p of ['/api/live-quotes?s=NVDA,BRK.B', '/api/admin/chart/context?s=NV
 for (const p of ['/api/admin/broker', '/api/admin/broker?id=1', '/api/admin/broker/hotkey', '/api/admin/trades', '/api/admin/chart/layouts', '/api/admin/chart/plat-log', '/api/settings', '/api/catalysts/run', '/api/catalysts?x=1', '/api/admin/chart/bars?s=NVDA&tf=5m&before=1', '/api/admin/chart/bars?s=NVDA&tf=2m',
   '/api/admin/chart/context?s=NVDA&x=1', '/api/admin/chart/context?s=../broker', 'https://evil.example/api/catalysts', '//evil.example/api/catalysts', '/api/live-quotes?s=A/../../admin/broker']) ok(`may not read ${p}`, !allowed(p));
 for (const f of ['../../components/chart/BaxtorRemote', '../../components/chart/BaxtorBoard', '../../components/chart/BaxtorPanels', '../../components/chart/BaxtorApp']) ok(`${f.split('/').pop()} never touches the broker`, !/broker|hotkey'|placeStop|TradePanel/i.test(readFileSync(new URL(`../src/lib/voice/${f}.tsx`, import.meta.url), 'utf8')));
-for (const f of ['tasks', 'diagram', 'pictures', 'tapeLink', 'herald', 'calls', 'squawkLog', 'cutIn', 'native', 'board', 'eye', 'skills', 'setup', 'session', 'audio', 'aloud', 'wake', 'memory']) ok(`${f} never touches the broker`, !/from '[^']*(broker|trade-?log|tradestation|webull)/i.test(readFileSync(new URL(`../src/lib/voice/${f}.ts`, import.meta.url), 'utf8')));
+for (const f of ['tasks', 'diagram', 'pictures', 'tapeLink', 'herald', 'calls', 'squawkLog', 'cutIn', 'native', 'board', 'eye', 'skills', 'setup', 'session', 'audio', 'aloud', 'wake', 'memory', 'reader', 'when', 'fresh', 'inbox']) ok(`${f} never touches the broker`, !/from '[^']*(broker|trade-?log|tradestation|webull)/i.test(readFileSync(new URL(`../src/lib/voice/${f}.ts`, import.meta.url), 'utf8')));
 const dock = readFileSync(new URL('../src/components/chart/VoiceDock.tsx', import.meta.url), 'utf8');
 ok('the dock never touches the broker', !/broker|hotkey'|smart-stop|postHot|placeStop/i.test(dock));
 ok('no skill trades', !SKILLS.some(s => /buy|sell|order(?!s$)|stop|position|account|flatten/i.test(s.name)));
-eq('only these skills change the screen', SKILLS.filter(s => s.acts).map(s => s.name).join(), 'add_favorite,remove_favorite,plan_trade,read_chart,set_alert,remove_alert,speak_up,show_chart,open_page,show_board,draw_diagram,show_pictures,show_note,show_tasks,add_tasks,move_task,remove_task,clear_board,set_flow,delete_email,confirm_delete_email,undo_delete_email');
+eq('only these skills change the screen', SKILLS.filter(s => s.acts).map(s => s.name).join(), 'add_favorite,remove_favorite,plan_trade,read_chart,set_alert,remove_alert,announce_email,speak_up,show_chart,open_page,show_board,draw_diagram,show_pictures,show_note,show_tasks,add_tasks,move_task,remove_task,clear_board,set_flow,delete_email,confirm_delete_email,undo_delete_email,add_reminder,add_event,undo_add');
 ok('every skill is offered once', new Set(declarations().map(d => d.name)).size === SKILLS.length);
-const setup = voiceSetup();
+const setup = voiceSetup(), wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 ok('hold to talk', setup.realtimeInputConfig.automaticActivityDetection.disabled);
 ok('the key is not in the setup', !JSON.stringify(setup).includes('GEMINI'));
 
@@ -68,7 +74,7 @@ const EARN = [{ date: '2027-02-24', epsActual: null, epsEstimated: 2.87, revenue
 const LINES = [{ at: Date.now() - 7200_000, text: 'Tesla shares halted news pending' }, { at: Date.now() - 60_000, text: 'good morning everybody welcome back' }];
 let alertList = [{ id: 'a1', s: 'NVDA', price: 120, dir: 'below', email: 'pat@example.com' }, { id: 'a2', s: 'AMD', price: 200, dir: 'above' }, { id: 'a3', s: 'AMD', price: 210, dir: 'above' }]; const spoke: boolean[] = [], logged: PlatRec[] = [];
 let favList = ['NVDA', 'AMD']; const DOTS = { averages: [{ symbol: 'QQQ', day: [{ label: '10', value: 1, above: false }], week: [{ label: '200', value: 1, above: true }], ...secret }], market: { chop: 40.2, chopZone: 'MIXED', chopTrend: 'down', trendMax: 23, chopMin: 45, ...secret } };
-const deps: VoiceDeps = { favorites: async a => { if (a.what === 'add') favList.push(a.s); if (a.what === 'remove') favList = favList.filter(t => t !== a.s); return favList; }, dots: () => DOTS, alerts: async a => { if (a.what === 'add') alertList.push({ id: 'n', s: a.s, price: a.price, dir: a.price >= a.now ? 'above' : 'below' }); if (a.what === 'remove') alertList = alertList.filter(x => !a.ids.includes(x.id)); return { alerts: alertList }; }, speakUp: on => { spoke.push(on); }, told: () => [{ text: 'N V D A is up to 140', at: 1 }], squawk: () => LINES, calls: { add: async r => { logged.push(r); }, score: async () => ({ day: tally([], 'day'), swing: tally([], 'swing'), recent: [], left: 0 }) },
+const deps: VoiceDeps = { announce: () => undefined, favorites: async a => { if (a.what === 'add') favList.push(a.s); if (a.what === 'remove') favList = favList.filter(t => t !== a.s); return favList; }, dots: () => DOTS, alerts: async a => { if (a.what === 'add') alertList.push({ id: 'n', s: a.s, price: a.price, dir: a.price >= a.now ? 'above' : 'below' }); if (a.what === 'remove') alertList = alertList.filter(x => !a.ids.includes(x.id)); return { alerts: alertList }; }, speakUp: on => { spoke.push(on); }, told: () => [{ text: 'N V D A is up to 140', at: 1 }], squawk: () => LINES, calls: { add: async r => { logged.push(r); }, score: async () => ({ day: tally([], 'day'), swing: tally([], 'swing'), recent: [], left: 0 }) },
   turn: () => turnNo, heard: () => lastHeard, headlines: async a => { newsAsked.push(a); return { items: [{ title: 'Rates held', source: 'Reuters', at: Date.parse('2027-01-04T15:00:00Z'), ...secret }] }; }, tasks, pictures: async () => shownPics, google: async a => { googled.push(a); return { ok: 1 }; }, board: () => drawn, setBoard: b => { drawn = b; }, memory, lists: () => LISTS, tiles: () => JSON.stringify({ tiles: [{ label: 'TONE', value: 'BULLISH', sub: null }, { label: 'BIG MOVERS', value: '', sub: '3.39x', split: [545, 107] }], adv: 3000, dec: 1500, nh: 200, nl: 20, ...secret }),
   get: async p => { asked.push(p);
     if (p.includes('geocoding')) return { results: [{ name: 'Portland', admin1: 'Oregon', country: 'United States', latitude: 45.5, longitude: -122.6 }, { name: 'Portland', admin1: 'Maine', country: 'United States', latitude: 43.6, longitude: -70.2 }] };
@@ -98,10 +104,10 @@ const deps: VoiceDeps = { favorites: async a => { if (a.what === 'add') favList.
   showChart: (s, t) => did.push(`chart ${s} ${t}`), openPage: p => did.push(`page ${p}`), openPlan: s => did.push(`plan ${s}`), setFlow: on => did.push(`flow ${on}`),
 };
 const LONG = Array.from({ length: 80 }, (_, i) => [at(1, 9) - (80 - i) * 86400_000, 100, 101 + (i % 9), 99 - (i % 7), 100 + (i % 5), 1e6]);
-const ARGS: Record<string, Record<string, unknown>> = { weather: { place: 'Portland, ME' }, remove_favorite: { symbol: 'QQQ' }, read_chart: { symbol: 'NVDA', timeframe: 'D' }, show_board: { kind: 'line', symbols: 'nvda, amd' }, draw_diagram: { title: 'T', links: 'A > B' }, show_pictures: { query: 'cats' }, show_note: { title: 'T', lines: 'a | b' }, add_tasks: { tasks: 'Call Pat' }, move_task: { about: 'pat', column: 'doing' }, remove_task: { about: 'pat' }, set_alert: { price: '$140' , symbol: 'nvda' }, remove_alert: { symbol: 'NVDA', price: '140' }, speak_up: { on: false }, delete_email: { ids: 'abcdef123456' }, desk_ideas: { side: 'day' }, get_prices: { symbols: 'nvda, $amd' }, stock_info: { symbol: 'nvda' }, stock_news: { symbol: 'NVDA' }, plan_trade: { symbol: 'FCX' }, show_chart: { symbol: 'nvda', timeframe: '5m' }, open_page: { page: 'news' }, set_flow: { on: true },
+const ARGS: Record<string, Record<string, unknown>> = { add_reminder: { text: 'Milk' }, add_event: { title: 'Dentist', day: 'tomorrow' }, weather: { place: 'Portland, ME' }, remove_favorite: { symbol: 'QQQ' }, read_chart: { symbol: 'NVDA', timeframe: 'D' }, show_board: { kind: 'line', symbols: 'nvda, amd' }, draw_diagram: { title: 'T', links: 'A > B' }, show_pictures: { query: 'cats' }, show_note: { title: 'T', lines: 'a | b' }, add_tasks: { tasks: 'Call Pat' }, move_task: { about: 'pat', column: 'doing' }, remove_task: { about: 'pat' }, set_alert: { price: '$140' , symbol: 'nvda' }, remove_alert: { symbol: 'NVDA', price: '140' }, announce_email: { on: false }, speak_up: { on: false }, delete_email: { ids: 'abcdef123456' }, desk_ideas: { side: 'day' }, get_prices: { symbols: 'nvda, $amd' }, stock_info: { symbol: 'nvda' }, stock_news: { symbol: 'NVDA' }, plan_trade: { symbol: 'FCX' }, show_chart: { symbol: 'nvda', timeframe: '5m' }, open_page: { page: 'news' }, set_flow: { on: true },
   remember: { note: 'I like five minute charts' }, forget: { about: 'five minute' }, run_routine: { name: 'my morning briefing' }, save_routine: { name: 'Chip check', steps: 'Cover NVDA and SOXL', lookups: 'index_prices, place_order, large_orders' }, delete_routine: { name: 'chip check' } };
 for (const s of [...SKILLS].sort((a, b) => Number(a.name === 'delete_routine' || a.name === 'forget') - Number(b.name === 'delete_routine' || b.name === 'forget'))) {
-  const r = await runSkill(s.name, ARGS[s.name] ?? {}, { ...deps, ...(s.name === 'read_chart' ? { get: async () => ({ bars: LONG }) } : {}), ...(/reminder|note$|notes$/.test(s.name) ? { mac: async () => [] } : {}) }), t = JSON.stringify(r);
+  const r = await runSkill(s.name, ARGS[s.name] ?? {}, { ...deps, ...(s.name === 'read_chart' ? { get: async () => ({ bars: LONG }) } : {}), ...(/reminder|event$|undo_add|note$|notes$/.test(s.name) ? { mac: async () => [] } : {}) }), t = JSON.stringify(r);
   ok(`${s.name} answers`, r.result != null && !r.error);
   ok(`${s.name} passes nothing about an account on`, !/4321|98765|ACCT-777|positions|buyingPower/.test(t));   // even when the data carries it
 }
@@ -229,7 +235,7 @@ eq('nothing else moved the screen', did.length, 4);
   for (const [n, a, want] of [['get_prices', { symbols: 'NVDA' }, ''], ['stock_list', { name: 'EP' }, 'cards'], ['market_overview', {}, 'desk'], ['show_board', { kind: 'line', symbols: 'NVDA' }, ''], ['show_board', { kind: 'bars', list: 'sectors' }, ''], ['show_board', { kind: 'bars', list: 'EP' }, 'cards'], ['run_routine', { name: 'morning briefing' }, 'desk,cards'], ['show_tasks', {}, '']] as const) { readied.length = 0; await run(n, a, live); eq(`${n} loads only what it needs`, readied.join(), want); }
   ok('no chart open says so', /not open/.test((await run('current_chart', {}, { ...deps, chart: () => ({ symbol: '', timeframe: '', page: 'chart', flow: false }) })).error ?? ''));
   const src = readFileSync(new URL('../src/components/chart/BaxtorApp.tsx', import.meta.url), 'utf8');
-  ok('the lists are let go', /setTimeout\(\(\) => \{ on\.current = false; setLists\(false\); \}, KEEP_LISTS\)/.test(src) && /\{lists && <CardsHarvester \/>\}/.test(src)); ok('the Desk is never polled there', !/useDeskFeed/.test(src)); eq('one timer, and it fetches nothing', (src.match(/poll\(|setInterval/g) ?? []).join(), 'poll(');
+  ok('the lists are let go', /setTimeout\(\(\) => \{ on\.current = false; setLists\(false\); \}, KEEP_LISTS\)/.test(src) && /\{lists && <CardsHarvester \/>\}/.test(src)); ok('the Desk is never polled there', !/useDeskFeed/.test(src)); eq('three timers', (src.match(/poll\(|setInterval/g) ?? []).join(), 'poll(,poll(,poll('); eq('the only thing they fetch is the version, every 15 minutes', (src.match(/fetch\('[^']+'/g) ?? []).join(), "fetch('/api/admin/chart/voice'"); ok('15 minutes', /15 \* 60_000\), quick/.test(src));
   // the link
   eq('a chart ask', JSON.stringify(readTapeAsk('{"do":"chart","s":"NVDA","tf":"5m","x":1}')), '{"do":"chart","s":"NVDA","tf":"5m"}'); for (const bad of ['', 'x', 'null', '{"do":"buy","s":"NVDA"}', '{"do":"chart"}', '{"do":"chart","s":"<b>"}', '{"do":"page","page":"admin"}', '{"do":"plan"}']) eq(`refused: ${bad}`, readTapeAsk(bad), null);
   eq('the chart on screen', readTapeSays('{"t":"state","symbol":"MU","timeframe":"5m","page":"desk","flow":true,"positions":[1]}') && JSON.stringify(readTapeSays('{"t":"state","symbol":"MU","timeframe":"5m","page":"desk","flow":true,"positions":[1]}')), '{"t":"state","symbol":"MU","timeframe":"5m","page":"desk","flow":true}'); eq('odd news is dropped', readTapeSays('{"t":"state","symbol":"MU","page":"x"}'), null);
@@ -269,8 +275,46 @@ eq('talk', readAsk('{"do":"talk","x":1}')!.do, 'talk'); eq('a page', JSON.string
   ok('broken storage is survived', voiceMemory(() => ({ getItem: () => '{bad', setItem: () => { throw new Error('full'); } })).get().notes.length === 0);
 }
 
+// ---- adding to the Mac, and files ----
+{
+  const now = new Date(2027, 0, 2, 13, 20).getTime(), w = (a: object) => { const r = whenOf(a, now); return r && `${new Date(r.at).toString().slice(0, 21)}${r.allDay ? ' all day' : ''}`; }, no = (a: object) => { try { whenOf(a, now); return ''; } catch (e) { return (e as Error).message; } };
+  eq('tomorrow at 3', w({ day: 'Tomorrow', time: '15:00' }), 'Sun Jan 03 2027 15:00'); eq('a time already gone today is tomorrow', w({ time: '09:30' }), 'Sun Jan 03 2027 09:30'); eq('later today', w({ time: '16:00' }), 'Sat Jan 02 2027 16:00'); eq('the next Friday', w({ day: 'friday', time: '08:00' }), 'Fri Jan 08 2027 08:00');
+  eq('the same weekday, later', w({ day: 'saturday', time: '18:00' }), 'Sat Jan 02 2027 18:00'); eq('the same weekday, gone', w({ day: 'saturday', time: '08:00' }), 'Sat Jan 09 2027 08:00'); eq('a date', w({ day: '2027-02-28' }), 'Sun Feb 28 2027 00:00 all day'); eq('in 20 minutes', w({ inMinutes: '20' }), 'Sat Jan 02 2027 13:40'); eq('nothing given', w({}), null);
+  for (const bad of [{ day: '2027-02-30' }, { day: '2026-12-31' }, { day: 'today', time: '09:00' }, { time: '3pm' }, { day: 'someday' }, { inMinutes: '-5' }]) ok(`refused: ${JSON.stringify(bad)}`, !!no(bad));
+  const asked: MacAsk[] = [], mac: VoiceDeps = { ...deps, mac: async a => { asked.push(a); return a.what === 'pdf' ? { text: 'Lease\nSSN: 123-45-6789\nRent 1,200', pages: 2, cut: false } : { title: 'Milk' }; } }, go = async (n: string, a = {}, d = mac) => (await runSkill(n, a, d)) as { error?: string; result: Record<string, unknown> };
+  const r = await go('add_reminder', { text: 'Buy milk', day: 'tomorrow', time: '15:00' }); eq('a reminder', `${r.result.added} ${/3:00/.test(String(r.result.due))} ${JSON.stringify(asked[0]).includes('"allDay":false')}`, 'Buy milk true true');
+  const e = await go('add_event', { title: 'Dentist', day: 'friday', time: '10:00', minutes: '30' }), x = asked.at(-1) as { at: number; end: number }; ok('an event lasts as long as said', x.end - x.at === 30 * 60_000 && e.result.minutes === 30); ok('no day, no event', /which day/.test(String((await go('add_event', { title: 'Dentist' })).error))); ok('not from TapeDeck', /Baxtor app/.test(String((await go('add_reminder', { text: 'x' }, deps)).error))); ok('undo', (await go('undo_add')).result.removed === 'Milk');
+  const got: unknown[] = [], drive = { ...mac, google: async (a: unknown) => { got.push(a); return (a as { what: string }).what === 'file' ? { id: 'f', name: 'Lease.pdf', pdf: true, parts: 2 } : { data: 'AAAA' }; } } as VoiceDeps, p = await go('read_drive_file', { id: 'f' }, drive);
+  eq('a PDF comes in parts', got.length, 3); eq('joined for the Mac', (asked.at(-1) as { data: string }).data, 'AAAAAAAA'); ok('secrets taken out of it', String(p.result.text).includes('Rent') && !String(p.result.text).includes('6789')); ok('a phone says why not', /Mac/.test(String((await go('read_drive_file', { id: 'f' }, { ...drive, mac: undefined })).result.problem))); ok('a scan says so', /scan/.test(String((await go('read_drive_file', { id: 'f' }, { ...drive, mac: async () => ({ text: ' \n ', pages: 3 }) })).result.problem)));
+  /* A zip written by hand: one part packed, one not. */
+  const zip = (f: Record<string, string>) => { const a: Buffer[] = [], c: Buffer[] = []; let off = 0; Object.entries(f).forEach(([n, t], i) => { const raw = Buffer.from(t), d = i % 2 ? raw : deflateRawSync(raw), h = Buffer.alloc(30), k = Buffer.alloc(46), nb = Buffer.from(n); h.writeUInt32LE(0x04034b50); h.writeUInt16LE(nb.length, 26); k.writeUInt32LE(0x02014b50); k.writeUInt16LE(i % 2 ? 0 : 8, 10); k.writeUInt32LE(d.length, 20); k.writeUInt16LE(nb.length, 28); k.writeUInt32LE(off, 42); a.push(h, nb, d); c.push(k, nb); off += 30 + nb.length + d.length; }); const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50); end.writeUInt16LE(c.length / 2, 10); end.writeUInt32LE(off, 16); return Buffer.concat([...a, ...c, end]); };
+  eq('Word', officeText(zip({ 'word/document.xml': '<w:p><w:r><w:t xml:space="preserve">Rent &amp; food</w:t></w:r></w:p><w:p><w:t>Done &#8364;5</w:t></w:p>' }), 'word'), 'Rent & food\nDone €5\n');
+  eq('Excel', officeText(zip({ 'xl/workbook.xml': '<sheets><sheet name="A &amp; B" sheetId="1" r:id="rId7"/></sheets>', 'xl/_rels/workbook.xml.rels': '<Relationship Id="rId7" Target="worksheets/sheet1.xml"/>', 'xl/sharedStrings.xml': '<sst><si><t>Rent</t></si><si><r><t>Fo</t></r><r><t>od</t></r></si></sst>', 'xl/worksheets/sheet1.xml': '<cols><col min="1"/></cols><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><f>1+1</f><v>2</v></c></row><row r="2"/><row r="3"><c r="A3" t="s"><v>1</v></c><c r="B3" s="4"/><c r="C3" t="inlineStr"><is><t>hi</t></is></c></row>' }), 'excel'), 'Sheet A & B\nRent | 2\nFood |  | hi\n');
+  eq('PowerPoint, in order', officeText(zip({ 'ppt/slides/slide10.xml': '<a:p><a:t>Ten</a:t></a:p>', 'ppt/slides/slide2.xml': '<a:p><a:t>Two</a:t></a:p>' }), 'slides').replace(/\n+/g, '|'), 'Slide 1|Two|Slide 2|Ten|'); ok('a locked file is an error, not a crash', (() => { try { officeText(Buffer.from('not a zip at all, sorry, nothing here'), 'word'); return false; } catch { return true; } })());
+  eq('a kind in words', fileRow({ id: 'x', mimeType: 'application/pdf' }).kind, 'PDF');
+}
+
+// ---- reading aloud in his own voice ----
+{
+  const known = JSON.stringify(voiceSetup(pickOf(null), ['weather', 'nope'])); ok('only skills the page has', known.includes('"weather"') && !known.includes('"stock_info"') && !known.includes('"nope"')); const rs = JSON.stringify(readSetup(pickOf({ voice: 'Sulafat', accent: 'en-US' }))); ok('the reader has his voice and no skills', rs.includes('Sulafat') && rs.includes('en-US') && !rs.includes('functionDeclarations'));
+  eq('the voice reaches TapeDeck', JSON.stringify(readTapeAsk('{"do":"voice","voice":"Kore","accent":"en-AU","x":1}')), '{"do":"voice","voice":"Kore","accent":"en-AU"}'); eq('an odd one becomes the usual', (readTapeAsk('{"do":"voice","voice":"<b>"}') as { voice: string }).voice, 'Charon');
+  setBuild('a'); sawBuild('a'); ok('same version', !isOld()); sawBuild(undefined); ok('no answer is not an update', !isOld()); sawBuild('b'); ok('an update is seen', isOld()); setBuild(''); sawBuild('b'); ok('never on a local copy', !isOld());
+  Object.assign(READ, { late: 60, stall: 200, idle: 80, rest: 1000 });
+  const mk = (o: { noPass?: boolean; mute?: boolean } = {}) => {
+    let idle = () => undefined as void, loud = false, passes = 0, t = 0, stops = 0; const sent: string[] = [], spare: string[] = [], socks: (Socket & { closed?: number })[] = []; let voice = 'v1';
+    const say = (m: object) => (socks.at(-1)!.onmessage as never as (e: object) => void)({ data: JSON.stringify(m) });
+    const r = reader({ pass: async () => { passes++; if (o.noPass) throw new Error('x'); return { token: 't', setup, expires: 0 }; }, clock: () => t, voice: () => voice, spare: x => spare.push(x),
+      open: () => { const s = { onopen: null, onmessage: null, onclose: null, close: () => { s.closed = 1; }, send: (x: string) => { const m = JSON.parse(x); if (m.setup) setTimeout(() => say({ setupComplete: {} }), 2); else { sent.push(m.clientContent.turns[0].parts[0].text); if (!o.mute) setTimeout(() => { say({ serverContent: { modelTurn: { parts: [{ inlineData: { data: 'AAAA' } }] } } }); say({ serverContent: { turnComplete: true } }); }, 2); } } } as Socket & { closed?: number }; socks.push(s); setTimeout(() => (s.onopen as never as () => void)?.(), 2); return s; },
+      speaker: () => ({ play: () => { loud = true; }, stop: () => { stops++; loud = false; }, onIdle: f => { idle = f; }, busy: () => loud, level: () => 0, duck: () => undefined }) });
+    return { r, sent, spare, socks, done: () => { loud = false; idle(); }, set: (v: string) => { voice = v; }, later: (n: number) => { t += n; }, get passes() { return passes; }, get stops() { return stops; } };
+  };
+  const a = mk(); a.r.say('one'); a.r.say('two'); await wait(25); eq('one at a time', a.sent.join(), 'one'); a.done(); await wait(15); eq('the next when the first is done', a.sent.join(), 'one,two'); a.done(); eq('one pass for both', a.passes, 1); await wait(110); ok('the line closes when quiet', a.socks[0].closed === 1); a.r.say('three'); await wait(25); eq('and opens again', `${a.sent.at(-1)} ${a.passes}`, 'three 2'); a.r.stop(); eq('stopped at once', a.stops, 1); eq('never the spare voice', a.spare.length, 0);
+  a.set('v2'); a.r.say('four'); await wait(25); eq('a new voice, a new line', a.passes, 3); a.r.stop();
+  const b = mk({ noPass: true }); b.r.say('x'); await wait(10); eq('no Google, the Mac says it', b.spare.join(), 'x'); b.r.say('y'); eq('and keeps to that a while', `${b.spare.join()} ${b.passes}`, 'x,y 1'); b.later(1001); b.r.say('z'); await wait(10); eq('then tries again', b.passes, 2);
+  const c = mk({ mute: true }); c.r.say('x'); await wait(90); eq('silence, the Mac says it', c.spare.join(), 'x'); ok('and the line is let go', c.socks[0].closed === 1);
+}
+
 // ---- the conversation ----
-const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 Object.assign(WAIT, { echo: 0, tap: 20, tail: 15, idle: 120, answer: 150, hold: 5000 });
 let picture: string | null = null;
 function rig(opts: { micFails?: boolean; noKey?: boolean; silent?: boolean; refuseResume?: boolean } = {}) {
@@ -328,6 +372,31 @@ const audio = { modelTurn: { parts: [{ inlineData: { data: 'AAAA' } }] } };
 { const r = rig({ silent: true }); r.v.press(); r.talk('a'); await wait(30); r.v.release(); await wait(200); ok('a line that never opens gives up', /No answer/.test(r.last().error ?? '')); }
 { const r = rig(); r.v.press(); await wait(40); r.v.release(); await wait(30); eq('no sound, no question', r.kinds(), 'setup'); r.v.end(); }
 { const r = rig(); r.v.press(); r.talk('a'); await wait(40); r.v.release(); await wait(25); (r.socks[0].onclose as never as (e: object) => void)({ code: 1011 }); ok('the limit is named', /limit/.test(r.last().error ?? '')); r.v.end(); }
+
+// ---- new email ----
+{
+  const m = (id: string, from = 'Pat', subject = 'Lunch?'): Mail => ({ id, from, subject });
+  eq('one', mailWords([m('1')]), 'New email from Pat. Lunch?'); eq('two', mailWords([m('1'), m('2', 'Sam', 'Re: Fwd: Invoice')]), 'New email from Pat. Lunch? And from Sam. Invoice.'); eq('many', mailWords(['A', 'B', 'C', 'D', 'E', 'A'].map((f, i) => m(`${i}`, f))), '6 new emails, from A, B, C, D and others.'); eq('none', mailWords([]), null);
+  ok('a code is not read out', !/482913|G-48/.test(mailWords([m('1', 'Bank', 'Your verification code is 482913'), m('2', 'G', 'G-482913 is your code')])!)); ok('an ordinary number is', mailWords([m('1', 'Shop', 'Order 48291 shipped')])!.includes('48291')); eq('Primary only', query(5000), 'in:inbox category:primary is:unread after:5');
+  const mk = (hour: number, kept: string | null = null) => {
+    let t = new Date(2027, 0, 4, hour).getTime(), free = true, bad = false, mail: Mail[] = [], jobs: { f: () => void; at: number }[] = []; const asked: string[] = [], said: string[] = [], box = new Map(kept ? [['baxtor_inbox_at_v1', kept]] : []);
+    const stop = watchInbox({ ask: async q => { asked.push(q); if (bad) throw new Error('x'); return mail; }, say: x => { said.push(x); }, free: () => free, clock: () => t, box: { getItem: k => box.get(k) ?? null, setItem: (k, v) => { box.set(k, v); } }, wait: (f, ms) => { const j = { f, at: t + ms }; jobs.push(j); return () => { jobs = jobs.filter(x => x !== j); }; } });
+    return { asked, said, stop, set: (o: { mail?: Mail[]; free?: boolean; bad?: boolean }) => { mail = o.mail ?? mail; free = o.free ?? free; bad = o.bad ?? bad; }, run: async (ms: number) => { const end = t + ms; for (;;) { const j = jobs.sort((a, b) => a.at - b.at)[0]; if (!j || j.at > end) break; jobs = jobs.filter(x => x !== j); t = j.at; j.f(); await wait(0); } t = end; } };
+  };
+  const a = mk(10); await a.run(6000); eq('looks soon after opening', a.asked.length, 1); a.set({ mail: [m('1')] }); await a.run(INBOX.every); eq('says a new one', a.said.join(), 'New email from Pat. Lunch?'); await a.run(INBOX.every * 3); eq('once', a.said.length, 1);
+  a.set({ mail: [m('1'), m('2', 'Sam')], free: false }); await a.run(INBOX.every); eq('never over a conversation', a.said.length, 1); a.set({ free: true }); await a.run(3000); ok('but after it', a.said.length === 2 && a.said[1].includes('Sam') && !a.said[1].includes('Pat'));
+  const n = a.asked.length; a.set({ bad: true }); await a.run(INBOX.every); await a.run(INBOX.every * 5); eq('rests after an error', a.asked.length, n + 1); a.stop(); await a.run(INBOX.rest * 2); eq('stops', a.asked.length, n + 1);
+  const b = mk(23); await b.run(3600_000); eq('nothing at night', b.asked.length, 0); b.stop();
+}
+
+// ---- nothing said twice ----
+{
+  const r = rig(), last = () => JSON.stringify(r.sent.filter(m => 'toolResponse' in m).at(-1)); r.v.ask('delete them'); await wait(40);
+  r.say({ toolCall: { functionCalls: [{ id: '1', name: 'get_prices', args: { symbols: 'NVDA' } }] } }); await wait(20); ok('nothing said yet, nothing to add', !last().includes('alreadySaidAloud'));
+  r.say({ serverContent: { ...audio, outputTranscription: { text: 'Shall I?' } } }); r.say({ toolCall: { functionCalls: [{ id: '2', name: 'get_prices', args: { symbols: 'NVDA' } }] } }); await wait(20); ok('a later look-up knows what was said', last().includes('"alreadySaidAloud":"Shall I?"')); r.v.end();
+  const home = (t: string): VoiceDeps => ({ ...deps, memory: { ...memory, get: () => ({ notes: t ? [{ id: '1', text: t, at: 1 }] : [], talk: [], routines: [] }) } as never }), ask = async (t: string) => JSON.stringify(await runSkill('weather', {}, home(t)));
+  ok('the saved city is found', (await ask('My home city is Springfield.')).includes('Springfield')); ok('other notes stay out', !(await ask('I like five minute charts')).includes('minute charts')); ok('none saved, he asks', /which city/.test(await ask('')));
+}
 
 // ---- hands-free ----
 const LOUD = { data: 'L', level: 0.1 }, SOFT = { data: 'S', level: 0.001 };

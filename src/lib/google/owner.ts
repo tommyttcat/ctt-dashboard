@@ -8,6 +8,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { kv } from '@vercel/kv';
 import { hideSecrets } from '@/lib/voice/redact';
+import { officeKind, officeText } from './office';
 import { agenda, dayStart, fileRow, mailRow, mailText, readAs, type DriveFile, type GmailMessage } from './read';
 
 const KEY = 'google_owner_v1';
@@ -89,13 +90,26 @@ export async function files(q: string) {
   const t = q.replace(/[\\']/g, '\\$&'), j = await call<{ files?: DriveFile[] }>(`${DRIVE}?${new URLSearchParams({ q: `trashed = false and mimeType != 'application/vnd.google-apps.folder'${q ? ` and (name contains '${t}' or fullText contains '${t}')` : ''}`, pageSize: '12', fields: 'files(id,name,mimeType,modifiedTime,size,owners(displayName))', ...(q ? {} : { orderBy: 'viewedByMeTime desc' }) })}`).catch(off);
   return { files: (j.files ?? []).map(fileRow) };
 }
-/** The words in one Google Doc, Sheet, Slides or text file. */
+const PART = 3_000_000, MAX_PDF = 15_000_000, MAX_OFFICE = 10_000_000, auth = async () => ({ Authorization: `Bearer ${await access()}` });
+/** The words in one file. A PDF comes back as { pdf: true, parts }: the Mac reads those itself, from the pieces `pdf` gives. */
 export async function file(fid: string, max = 6000) {
   await needFull();
-  const f = await call<DriveFile>(`${DRIVE}/${fid}?fields=id,name,mimeType,modifiedTime,size`).catch(off), as = readAs(f.mimeType);
-  if (!as || Number(f.size ?? 0) > MAX_FILE) return { ...fileRow(f), problem: as ? 'That file is too big to read' : 'Only Google Docs, Sheets, Slides and plain text files can be read so far, not this kind' };
-  const r = await fetch(as === 'media' ? `${DRIVE}/${fid}?alt=media` : `${DRIVE}/${fid}/export?mimeType=${encodeURIComponent(as)}`, { cache: 'no-store', signal: AbortSignal.timeout(12_000), headers: { Authorization: `Bearer ${await access()}` } });
+  const f = await call<DriveFile>(`${DRIVE}/${fid}?fields=id,name,mimeType,modifiedTime,size`).catch(off), as = readAs(f.mimeType), office = officeKind(f.mimeType), size = Number(f.size ?? 0), big = { ...fileRow(f), problem: 'That file is too big to read' };
+  if (f.mimeType === 'application/pdf') return size > MAX_PDF ? big : { ...fileRow(f), pdf: true, parts: Math.max(1, Math.ceil(size / PART)) };
+  if (!as && !office) return { ...fileRow(f), problem: 'Only documents, spreadsheets, slides, PDFs and plain text can be read, not this kind' };
+  if (size > (office ? MAX_OFFICE : MAX_FILE)) return big;
+  const r = await fetch(office || as === 'media' ? `${DRIVE}/${fid}?alt=media` : `${DRIVE}/${fid}/export?mimeType=${encodeURIComponent(as!)}`, { cache: 'no-store', signal: AbortSignal.timeout(12_000), headers: await auth() });
   if (!r.ok) throw new Error(`google ${r.status}`);
-  const t = hideSecrets((await r.text()).replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim());
+  let raw: string;
+  if (office) { try { raw = officeText(Buffer.from(await r.arrayBuffer()), office); } catch { return { ...fileRow(f), problem: 'That file could not be opened. It may be locked with a password' }; } } else raw = await r.text();
+  const t = hideSecrets(raw.replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim());
   return { ...fileRow(f), text: t.slice(0, max), cutShort: t.length > max };
+}
+/** One piece of a PDF, small enough for an answer from Vercel. */
+export async function pdf(fid: string, part: number) {
+  await needFull();
+  const r = await fetch(`${DRIVE}/${fid}?alt=media`, { cache: 'no-store', signal: AbortSignal.timeout(15_000), headers: { ...(await auth()), Range: `bytes=${part * PART}-${(part + 1) * PART - 1}` } });
+  if (!r.ok) throw new Error(`google ${r.status}`);
+  const b = Buffer.from(await r.arrayBuffer());
+  return { data: (r.status === 206 ? b : b.subarray(part * PART, (part + 1) * PART)).toString('base64') };   // 3,000,000 divides by 3, so the pieces join cleanly
 }

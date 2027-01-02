@@ -16,8 +16,9 @@ export function mailText(m: GmailMessage, max = 5000) {
   return { ...row, text: t.slice(0, max), cutShort: t.length > max };
 }
 export interface DriveFile { id: string; name?: string; mimeType?: string; modifiedTime?: string; size?: string; owners?: { displayName?: string }[] }
+const OFFICE: [RegExp, string][] = [[/wordprocessingml/, 'Word'], [/spreadsheetml/, 'Excel'], [/presentationml/, 'PowerPoint'], [/\/pdf$/, 'PDF']];
 const KIND: Record<string, string> = { document: 'Google Doc', spreadsheet: 'Google Sheet', presentation: 'Google Slides' };
-export const fileRow = (f: DriveFile) => ({ id: f.id, name: (f.name ?? '').slice(0, 140), kind: KIND[f.mimeType?.split('google-apps.')[1] ?? ''] ?? f.mimeType?.split('/').pop()?.slice(0, 30) ?? 'file', changed: f.modifiedTime ? when(Date.parse(f.modifiedTime)) : null, owner: f.owners?.[0]?.displayName?.slice(0, 60) ?? null });
+export const fileRow = (f: DriveFile) => ({ id: f.id, name: (f.name ?? '').slice(0, 140), kind: KIND[f.mimeType?.split('google-apps.')[1] ?? ''] ?? OFFICE.find(([r]) => r.test(f.mimeType ?? ''))?.[1] ?? f.mimeType?.split('/').pop()?.slice(0, 30) ?? 'file', changed: f.modifiedTime ? when(Date.parse(f.modifiedTime)) : null, owner: f.owners?.[0]?.displayName?.slice(0, 60) ?? null });
 /** How to get a file's words: what to export it as, 'media' as it is, or null when it has none we can read. */
 export const readAs = (type = ''): string | null => (/google-apps\.(document|presentation)$/.test(type) ? 'text/plain' : /google-apps\.spreadsheet$/.test(type) ? 'text/csv' : /^text\/|\/(json|csv)$/.test(type) ? 'media' : null);
 interface Ev { summary?: string; location?: string; status?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string } }

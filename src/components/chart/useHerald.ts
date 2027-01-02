@@ -1,6 +1,6 @@
 'use client';
 /* components/chart/useHerald.ts — Baxtor speaks first (lib/voice/herald has the rules): price and Trading Desk alerts, control changing hands on the charted
- * stock, news on Favorites and the charted stock, and big economic events five minutes ahead. In the computer's own voice, from TapeDeck, which already holds all
+ * stock, news on Favorites and the charted stock, and big economic events five minutes ahead. In Baxtor's own voice (lib/voice/reader), from TapeDeck, which already holds all
  * of it but the news: one call every 5 minutes while in sight, 4:00-20:00 ET (api/admin/chart/news-watch has the cost). */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { subscribeControl } from '@/lib/chart/controlFeed';
@@ -8,10 +8,10 @@ import { tickSession } from '@/lib/chart/liveTicks';
 import { turnFavs } from '@/lib/chart/turnWatch';
 import { poll } from '@/lib/poll';
 import { etDayKey, getEstDateInfo, parseEtDateTime } from '@/lib/summary/insights';
-import { alertWords, dueSoon, flipWords, hush, newsWords, speak } from '@/lib/voice/aloud';
+import { alertWords, dueSoon, flipWords, newsWords } from '@/lib/voice/aloud';
 import { flip, hear, nextWords, quietHerald, type FlipState, type Said } from '@/lib/voice/herald';
 import { baxtorReads, sayLine, squawkLines } from '@/lib/voice/squawkLog';
-import { savedVoice } from '@/lib/voice/voices';
+import { hush, sayAloud } from '@/lib/voice/reader';
 import type { AlertHit } from './AlertToasts';
 import type { KeyEvents } from './TodayEvents';
 
@@ -37,7 +37,7 @@ export function useHerald(o: { run: boolean; fixture: boolean; hits: AlertHit[];
       clearTimeout(timer.current);
       const r = nextWords(h.current, Date.now(), now.current.busy);
       h.current = r.state;
-      for (const x of r.say) if (mine(x.id)) { speak(x.text, savedVoice().accent); now.current.onTold(x.text); }
+      for (const x of r.say) if (mine(x.id)) { sayAloud(x.text); now.current.onTold(x.text); }
       if (r.again != null) timer.current = setTimeout(() => pump.current(), r.again);
     };
     window.speechSynthesis?.getVoices();   // Chrome loads the list the first time it is asked for

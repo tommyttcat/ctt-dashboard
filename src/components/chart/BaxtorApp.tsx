@@ -6,6 +6,7 @@
  * Cost: this stays open day and night, so nothing here may run on a timer. TapeDeck's lists (CardsHarvester, which polls) are loaded only when a
  * question needs them and unloaded after 10 minutes without one; the Trading Desk is one read, at most every 5 minutes, only when asked. Waiting for the
  * iPad is one KV read each 15 s (padMic). Owner only, so flat in subscribers. */
+import { isOld, sawBuild, setBuild } from '@/lib/voice/fresh';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import { subscribeCards, subscribeData } from '@/lib/cardsBus';
@@ -94,7 +95,7 @@ function Window({ s }: { s: Stage }) {
   );
 }
 
-export default function BaxtorApp() {
+export default function BaxtorApp({ build = '' }: { build?: string }) {
   const port = useSyncExternalStore(NONE, nativePort, () => null), [app, setApp] = useState<NativeApp | null>(null), [tape, setTape] = useState<TapeSays & { t: 'state' } | null>(null), [denied, setDenied] = useState(false), [linked, setLinked] = useState(false), { lists, ready } = useReady();
   const began = useRef(0), idle = useRef(true);
   useEffect(() => { if (port) setApp(nativeApp(port)); }, [port]);   // eslint-disable-line react-hooks/set-state-in-effect -- the Mac app is only there in the browser
@@ -102,6 +103,14 @@ export default function BaxtorApp() {
   useEffect(() => app?.onTape(m => { if (m.t === 'state') setTape(m); }), [app]);
   /* A page that never closes would never get an update: it reloads itself once a day, when nothing is going on. The board, tasks and memory are kept. */
   useEffect(() => { began.current = Date.now(); return poll(() => { if (idle.current && Date.now() - began.current > 20 * 3600_000) location.reload(); }, 10 * 60_000); }, []);
+  /* After an update he had skills this page did not know ("he can't access live weather data", 2 Jan 2027). So it looks every 15 minutes, and each talk
+     says too; it then loads the new version once nothing is going on. */
+  useEffect(() => {
+    setBuild(build);
+    const turn = () => { const typing = [...document.querySelectorAll('input')].some(i => i.type === 'text' && i.value); if (isOld() && idle.current && !typing && !document.querySelector('[role="dialog"]')) location.reload(); };
+    const stop = poll(() => { if (idle.current) void fetch('/api/admin/chart/voice', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => { sawBuild(j?.build); turn(); }, () => undefined); }, 15 * 60_000), quick = poll(turn, 20_000);
+    return () => { stop(); quick(); };
+  }, [build]);
   const go = app?.tape;
   return (
     <AppCtx.Provider value={{ app, linked, denied }}>

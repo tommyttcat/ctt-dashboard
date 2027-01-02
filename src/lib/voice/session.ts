@@ -229,7 +229,9 @@ export class VoiceSession {
     const ws = this.ws;
     this.waitAnswer();
     const functionResponses = await Promise.all(calls.map(async f => ({ id: f.id, name: f.name, response: await this.d.skill(f.name, f.args ?? {}) })));
-    const left = functionResponses.filter(r => !this.cancelled.delete(r.id));
+    /* He sometimes asks, looks up, then asks the same again in one answer (owner, 2 Jan 2027: "its repeating twice sometimes"). So the look-up says what he already said. */
+    const before = this.s.said.trim().slice(-400);
+    const left = functionResponses.filter(r => !this.cancelled.delete(r.id)).map(r => (before ? { ...r, response: { ...r.response, alreadySaidAloud: before, rule: 'The user has heard that. Do not say or ask any of it again. Say only what is new, or nothing' } } : r));
     if (left.length && this.ws === ws) this.send({ toolResponse: { functionResponses: left } });
   }
 
