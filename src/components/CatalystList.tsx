@@ -11,6 +11,7 @@ import type { CatalystItem, CatalystsPayload, Grade } from '@/lib/catalysts';
 import type { LiveQuotesPayload } from '@/app/api/live-quotes/route';
 import { poll, pollMs } from '@/lib/poll';
 import { etMinuteNow, paceOf } from '@/lib/scans/checklist';
+import { isTradingDay } from '@/lib/marketCalendar';
 
 const LABEL = 'text-[11px] font-bold tracking-[0.14em] uppercase';
 const PILL = 'inline-flex items-center gap-1 rounded-full border px-2.5 py-[3px] text-[11px] font-bold tracking-[0.06em] uppercase leading-[1.3] whitespace-nowrap';
@@ -39,7 +40,8 @@ const fmtBig = (v: number | null, money = false) => {
   return v >= 1e12 ? `${p}${(v / 1e12).toFixed(1)}T` : v >= 1e9 ? `${p}${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `${p}${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${p}${Math.round(v / 1e3)}K` : `${p}${Math.round(v)}`;
 };
 /* RVOL as in TapeDeck: live volume over the usual day's, scaled to the time of day (lib/scans/checklist paceOf). */
-const rvolOf = (vol: number | null, avg: number | null | undefined) => (vol != null && avg ? paceOf(vol / avg, etMinuteNow()) : null);
+/* On a weekend or holiday the volume is the last session's, a full day already, so it is not scaled up (2 Jan 2027: FCX read 8.8x on a 3x day). */
+export const rvolOf = (vol: number | null, avg: number | null | undefined) => (vol != null && avg ? (isTradingDay(etDay(new Date().toISOString())) ? paceOf(vol / avg, etMinuteNow()) : vol / avg) : null);
 const fmtX = (v: number | null) => (v == null ? '—' : `${v >= 100 ? Math.round(v).toLocaleString('en-US') : v.toFixed(1)}x`);
 const rvolCls = (v: number | null) => (v == null ? 'text-slate-500' : v >= 2 ? 'text-emerald-400' : v >= 1.2 ? 'text-slate-200' : 'text-slate-400');
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }) + ' ET';
@@ -47,7 +49,7 @@ const etDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZ
 
 type Filter = 'all' | 'earnings' | 'gappers' | 'new';
 
-type LQ = { pct: number; vol: number | null } | undefined;
+export type LQ = { pct: number; vol: number | null } | undefined;
 
 /* Type sizes. `sm` (25 Nov 2026) is the Briefing page's: 12px text and 8px chips like its other
    cards; the default is the News page's larger list. */
@@ -56,8 +58,41 @@ const SIZES = {
   sm: { idx: 'text-[10px]', chip: 'text-[8px] px-1 py-[1px] min-w-[28px] text-center', name: 'text-[10px]', grade: 'text-[8px] px-1 py-[1px]', sum: 'text-[12px]', pill: 'inline-flex items-center rounded-full border px-1.5 py-[1px] text-[8px] font-bold tracking-[0.06em] uppercase leading-[1.3] whitespace-nowrap', time: 'text-[10px]', chg: 'text-[12px]', meta: 'text-[10px]', pad: 'px-3 md:px-4 py-2', col: 'w-[76px] md:w-[110px]' },
 } as const;
 
-export function Row({ r, i, runAt, lq, size = 'md', showNew = true }: { r: CatalystItem; i: number; runAt: string; lq: LQ; size?: keyof typeof SIZES; showNew?: boolean }) {
+/* The two outer columns of a row, shared with Social Sentiment (components/SocialTalk; owner, 2 Jan 2027: "format like this"). */
+export function NameCol({ ticker, name, sector, size = 'md' }: { ticker: string; name?: string | null; sector?: string | null; size?: keyof typeof SIZES }) {
   const z = SIZES[size], plat = React.useContext(PlanPickCtx) != null;   // TapeDeck: room for PLAT beside the ticker
+  return (
+    <div className={`${plat ? 'w-[118px] md:w-[130px]' : z.col} shrink-0 min-w-0`}>
+      <div className="flex items-center gap-1.5">
+        <WatchlistBtn symbol={ticker} />
+        <TickerChartHover symbol={ticker}>
+          <span className={`inline-block ${z.chip} font-bold tracking-wider rounded border leading-none text-slate-200 bg-slate-500/10 border-white/10`}>{ticker}</span>
+        </TickerChartHover>
+        <PlatBtn symbol={ticker} />
+      </div>
+      {/* Sector, not the company name (owner, 22 Dec 2026); the name is its hover. */}
+      <div className={`${z.name} leading-snug text-slate-500 mt-1`} title={name || undefined}>{sector || '—'}</div>
+    </div>
+  );
+}
+export function StatCol({ chg, rvol, vol, cap, size = 'md' }: { chg: number | null; rvol: number | null; vol: number | null; cap: number | null; size?: keyof typeof SIZES }) {
+  const z = SIZES[size], sm = size === 'sm';
+  return (
+    <div className="shrink-0 text-right tabular-nums">
+      <div className={`${z.chg} font-bold whitespace-nowrap ${chgCls(chg)}`}>{sm && <span className={`${z.meta} font-semibold mr-1.5 ${rvolCls(rvol)}`} title="RVOL: volume so far against what is usual by this time of day">{fmtX(rvol)}</span>}{fmtChg(chg)}</div>
+      {sm
+        ? <div className={`${z.meta} text-slate-500 whitespace-nowrap mt-1`}>{fmtBig(vol)} vol · {fmtBig(cap, true)} cap</div>
+        : <>
+            <div className={`${z.meta} font-semibold ${rvolCls(rvol)}`} title="RVOL: volume so far against what is usual by this time of day">{fmtX(rvol)} RVOL</div>
+            <div className={`${z.meta} text-slate-500`}>{fmtBig(vol)} vol</div>
+            <div className={`${z.meta} text-slate-500`}>{fmtBig(cap, true)}</div>
+          </>}
+    </div>
+  );
+}
+
+export function Row({ r, i, runAt, lq, size = 'md', showNew = true }: { r: CatalystItem; i: number; runAt: string; lq: LQ; size?: keyof typeof SIZES; showNew?: boolean }) {
+  const z = SIZES[size];
   /* sm (Briefing): two lines a row — no per-row time (the header has it), volume and cap on one line. */
   const sm = size === 'sm';
   const chg = lq ? lq.pct : r.chg;
@@ -66,17 +101,7 @@ export function Row({ r, i, runAt, lq, size = 'md', showNew = true }: { r: Catal
   return (
     <div className={`flex gap-3 ${z.pad} border-t border-[#1e293b] first:border-t-0`}>
       <span className={`w-5 shrink-0 ${z.idx} text-slate-500 tabular-nums pt-[2px]`}>{i}</span>
-      <div className={`${plat ? 'w-[118px] md:w-[130px]' : z.col} shrink-0 min-w-0`}>
-        <div className="flex items-center gap-1.5">
-          <WatchlistBtn symbol={r.ticker} />
-          <TickerChartHover symbol={r.ticker}>
-            <span className={`inline-block ${z.chip} font-bold tracking-wider rounded border leading-none text-slate-200 bg-slate-500/10 border-white/10`}>{r.ticker}</span>
-          </TickerChartHover>
-          <PlatBtn symbol={r.ticker} />
-        </div>
-        {/* Sector, not the company name (owner, 22 Dec 2026); the name is its hover. */}
-        <div className={`${z.name} leading-snug text-slate-500 mt-1`} title={r.name || undefined}>{r.sector || '—'}</div>
-      </div>
+      <NameCol ticker={r.ticker} name={r.name} sector={r.sector} size={size} />
       <div className="flex-1 min-w-0">
         <div className="flex items-start gap-2">
           <InfoDot text={GRADE_TIP[r.grade]}>
@@ -92,23 +117,14 @@ export function Row({ r, i, runAt, lq, size = 'md', showNew = true }: { r: Catal
           {!sm && <span className={`${z.time} text-slate-500`}>{fmtTime(runAt)}</span>}
         </div>
       </div>
-      <div className="shrink-0 text-right tabular-nums">
-        <div className={`${z.chg} font-bold whitespace-nowrap ${chgCls(chg)}`}>{sm && <span className={`${z.meta} font-semibold mr-1.5 ${rvolCls(rvol)}`} title="RVOL: volume so far against what is usual by this time of day">{fmtX(rvol)}</span>}{fmtChg(chg)}</div>
-        {sm
-          ? <div className={`${z.meta} text-slate-500 whitespace-nowrap mt-1`}>{fmtBig(vol)} vol · {fmtBig(r.mktCap, true)} cap</div>
-          : <>
-              <div className={`${z.meta} font-semibold ${rvolCls(rvol)}`} title="RVOL: volume so far against what is usual by this time of day">{fmtX(rvol)} RVOL</div>
-              <div className={`${z.meta} text-slate-500`}>{fmtBig(vol)} vol</div>
-              <div className={`${z.meta} text-slate-500`}>{fmtBig(r.mktCap, true)}</div>
-            </>}
-      </div>
+      <StatCol chg={chg} rvol={rvol} vol={vol} cap={r.mktCap} size={size} />
     </div>
   );
 }
 
 /* Live % change and volume for a sorted symbol list: /api/live-quotes, 30s
    in market hours, 5 min outside (lib/poll pauses hidden tabs). 0 KV. */
-function useLiveQuotes(syms: string): LiveQuotesPayload | null {
+export function useLiveQuotes(syms: string): LiveQuotesPayload | null {
   const [live, setLive] = React.useState<LiveQuotesPayload | null>(null);
   React.useEffect(() => {
     if (!syms) return;

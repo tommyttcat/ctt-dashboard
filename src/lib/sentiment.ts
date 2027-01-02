@@ -31,6 +31,7 @@ export interface SentimentRow {
   vol?: number | null;     // shares today
   rvol?: number | null;    // today's volume / usual by this time of day (Liquid Leaders profile), a multiple
   rs?: number | null;      // the site's RS Rating
+  sector?: string | null; cap?: number | null; avgVol?: number | null;   // the company facts, added by /api/sentiment/latest (not stored)
   st?: { rank: number | null; bull: number; bear: number; msgs: number; watchers?: number; summary?: string } | null;
   reddit?: { rank: number; mentions: number; prev: number } | null;
   bsky?: { posts: number; bull: number; bear: number } | null;
