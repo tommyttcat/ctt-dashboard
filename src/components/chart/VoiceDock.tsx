@@ -62,6 +62,12 @@ async function askGoogle(body: object): Promise<Record<string, unknown>> {
   if (!r.ok || !j) throw new Error(GOOGLE_ERR[j?.error] ?? 'Google could not be read right now');
   return j;
 }
+const SEARCH_ERR: Record<string, string> = { limit: 'The free web searches are used up for now. Try later', refused: 'Google is not allowing web search on this key right now', nothing: 'The search found nothing useful. Try other words', slow: 'The search took too long' };
+async function askSearch(q: string): Promise<{ text: string; web: Src[] }> {
+  const r = await fetch('/api/admin/websearch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q }), signal: AbortSignal.timeout(28_000) }), j = await r.json().catch(() => null);
+  if (!r.ok || !j) throw new Error(SEARCH_ERR[j?.error] ?? 'The web could not be searched right now');
+  return j;
+}
 type Alerts = { alerts: { id: string; s: string; price: number; dir: string }[] };
 const askJson = async (url: string, method = 'GET', body?: object): Promise<Record<string, unknown>> => {
   const r = await fetch(url, { method, cache: 'no-store', ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(20_000) }), j = await r.json().catch(() => null);
@@ -142,7 +148,7 @@ export interface VoiceDockProps {
   symbol: string; timeframe: string; page: VoicePage; flow: boolean; hits: AlertHit[]; fixture: boolean; light: boolean;
   /** The Baxtor Mac app: its ears and eyes, what to load before a skill runs, and its own window in place of the bar. undefined: this is TapeDeck. */
   app?: NativeApp | null; ready?: (w: Want) => Promise<void>; stage?: React.ComponentType<{ s: Stage }>; onIdle?: (idle: boolean) => void;
-  onChart: (s: string | null, tf: VoiceTf | null) => void; onPage: (p: VoicePage) => void; onPlan: (s: string) => void; onFlow: (on: boolean) => void; onAlerts?: () => void; onFavorites?: () => void;   // an alert was set or removed by voice: read them again
+  onChart: (s: string | null, tf: VoiceTf | null) => void; onPage: (p: VoicePage) => void; onPlan: (s: string) => void; onFlow: (on: boolean) => void; onAlerts?: () => void; onFavorites?: () => void; onClearAlerts?: () => void;   // an alert was set or removed by voice: read them again
 }
 
 export default function VoiceDock(props: VoiceDockProps) {
@@ -151,7 +157,7 @@ export default function VoiceDock(props: VoiceDockProps) {
   const [open, setOpen] = useState(false), [wake, setWake] = useState<'off' | 'getting' | 'on'>('off'), [note, setNote] = useState(''), [mem, setMem] = useState(false), [check, setCheck] = useState(false), [hears, setHears] = useState(''), [mics, setMics] = useState<{ all: string[]; now: string }>({ all: [], now: '' }), [silent, setSilent] = useState(false), [again, setAgain] = useState(0), [padWait, setPadWait] = useState<false | 'wait' | 'auto' | 'failed'>(false);
   const isPad = useSyncExternalStore(NEVER, onIpad, () => false), [board, setBoard] = useState<Board | null>(null), boardRef = useRef<Board | null>(null), [sees, setSees] = useState(false), eye = useRef<Eye | null>(null), padLink = useRef<PadLink | null>(null);
   const own = !!props.stage, app = props.app ?? null, appRef = useRef(app), [appOn, setAppOn] = useState(false), toApp = useRef<ReturnType<typeof linkToApp> | null>(null), picture = useRef<string | null>(null);
-  const [web, setWeb] = useState<Src[]>([]), [studying, setStudying] = useState<string | null>(null), study = useRef<ReturnType<typeof studies> | null>(null);   // the pages behind the last answer; what Claude is working on
+  const [web, setWeb] = useState<Src[]>([]), [studying, setStudying] = useState<string | null>(null), found = useRef<Src[]>([]), study = useRef<ReturnType<typeof studies> | null>(null);   // the pages behind the last answer; what Claude is working on
   /* What was said without being asked, newest first: "what was that?" */
   const told = useRef<{ text: string; at: number }[]>([]), keepTold = useCallback((text: string) => { told.current = [{ text, at: Date.now() }, ...told.current].slice(0, 10); }, []), aloudRef = useRef<(on: boolean) => void>(() => undefined), [appBusy, setAppBusy] = useState(false);
   const draw = useCallback((b: Board | null) => { boardRef.current = b && b.panels.length ? b : null; setBoard(boardRef.current); if (own) try { localStorage.setItem(BOARD, JSON.stringify(boardRef.current)); } catch { /* storage off */ } }, [own]);   // check: just turned on, so the box stays and shows what it hears until the name works once
@@ -162,7 +168,7 @@ export default function VoiceDock(props: VoiceDockProps) {
   /* TapeDeck beside the app: Baxtor talks from the app only, and works this page's charts. Holding Space here still works; the app hears it. */
   useEffect(() => {
     if (own || onIpad() || window.innerWidth < 768) return;
-    const l = toApp.current = linkToApp({ onState: x => { setAppOn(x); setAppBusy(false); }, onAsk: a => { const p = now.current.props; if (a.do === 'chart') p.onChart(a.s, a.tf); else if (a.do === 'page') p.onPage(a.page); else if (a.do === 'plan') p.onPlan(a.s); else if (a.do === 'alerts') p.onAlerts?.(); else if (a.do === 'favorites') p.onFavorites?.(); else if (a.do === 'aloud') aloudRef.current(a.on); else if (a.do === 'busy') setAppBusy(a.on); else if (a.do === 'voice') saveVoice(pickOf(a)); else p.onFlow(a.on); } });
+    const l = toApp.current = linkToApp({ onState: x => { setAppOn(x); setAppBusy(false); }, onAsk: a => { const p = now.current.props; if (a.do === 'chart') p.onChart(a.s, a.tf); else if (a.do === 'page') p.onPage(a.page); else if (a.do === 'plan') p.onPlan(a.s); else if (a.do === 'alerts') p.onAlerts?.(); else if (a.do === 'clearAlerts') p.onClearAlerts?.(); else if (a.do === 'favorites') p.onFavorites?.(); else if (a.do === 'aloud') aloudRef.current(a.on); else if (a.do === 'busy') setAppBusy(a.on); else if (a.do === 'voice') saveVoice(pickOf(a)); else p.onFlow(a.on); } });
     return () => { l.stop(); toApp.current = null; };
   }, [own]);
   useEffect(() => { if (appOn) toApp.current?.send({ t: 'state', symbol: props.symbol, timeframe: props.timeframe, page: props.page, flow: props.flow }); }, [appOn, props.symbol, props.timeframe, props.page, props.flow]);
@@ -203,7 +209,7 @@ export default function VoiceDock(props: VoiceDockProps) {
         desk: () => now.current.desk, events: () => now.current.events, lists: () => now.current.lists, tiles: () => now.current.tiles,
         chart: () => ({ symbol: p().symbol, timeframe: p().timeframe, page: p().page, flow: p().flow }),
         word: wordOf, plan: s => fetchPlan(s, p().fixture),
-        showChart: (s, tf) => p().onChart(s, tf), openPage: x => p().onPage(x), openPlan: s => p().onPlan(s), setFlow: on => p().onFlow(on), memory: browserMemory, board: () => boardRef.current, setBoard: draw, google: askGoogle, announce: appRef.current ? setInbox : undefined, mac: appRef.current ? a => appRef.current!.mac(a) : undefined, headlines: getHeadlines, get study() { return study.current ?? undefined; }, turn: () => session.current?.turns ?? 0, heard: () => session.current?.heard ?? '', tasks: browserTasks, pictures: findPics, ready: now.current.props.ready,
+        showChart: (s, tf) => p().onChart(s, tf), openPage: x => p().onPage(x), openPlan: s => p().onPlan(s), setFlow: on => p().onFlow(on), memory: browserMemory, board: () => boardRef.current, setBoard: draw, google: askGoogle, announce: appRef.current ? setInbox : undefined, mac: appRef.current ? a => appRef.current!.mac(a) : undefined, headlines: getHeadlines, search: async q => { const r = await askSearch(q); found.current = [...found.current, ...r.web.filter(s => !found.current.some(x => x.url === s.url))].slice(0, 8); return r; }, clearAlerts: () => { const n = appRef.current; if (!n && p().onClearAlerts) p().onClearAlerts!(); else if (n?.linked()) n.whisper({ do: 'clearAlerts' }); else throw new Error('TapeDeck is not open on the Mac right now'); }, get study() { return study.current ?? undefined; }, turn: () => session.current?.turns ?? 0, heard: () => session.current?.heard ?? '', tasks: browserTasks, pictures: findPics, ready: now.current.props.ready,
         alerts: async a => { const j = await askAlerts(a); if (a.what !== 'list') { if (appRef.current) appRef.current.whisper({ do: 'alerts' }); else p().onAlerts?.(); } return j; },
         favorites: async a => { const f = await askFavorites(a); if (a.what !== 'list') { if (appRef.current) appRef.current.whisper({ do: 'favorites' }); else p().onFavorites?.(); } return f; }, dots: () => now.current.dots,
         speakUp: on => { const n = appRef.current; if (!n && p().stage) throw new Error('Speaking up first works from TapeDeck on the Mac, not from this web app'); if (!n) aloudRef.current(on); else if (n.linked()) n.whisper({ do: 'aloud', on }); else throw new Error('TapeDeck is not open on the Mac, so nothing is being said aloud'); }, told: () => told.current, calls: CALLS, squawk: squawkLines.all,
@@ -211,7 +217,7 @@ export default function VoiceDock(props: VoiceDockProps) {
       const solo = browserMic();
       const mic: Mic = { rate: () => earMic.current?.rate ?? solo.rate(), stop: () => { tap.current = null; solo.stop(); }, start: async on => { if (earMic.current) tap.current = on; else await solo.start(on); } };
       session.current = new VoiceSession({
-        pass: getPass, open: url => new WebSocket(url) as never, mic, speaker: browserSpeaker(), skill: (n, a) => runSkill(n, a, deps), done: (h, s, w) => { browserMemory.heard(h, s); setWeb(w); const b = boardRef.current, p = w.length ? b?.panels.findLast(x => x.kind === 'note' && !x.web && Date.now() - x.at < 120_000) : null; if (b && p) draw({ ...b, panels: b.panels.map(x => (x === p ? { ...x, web: w } : x)) }); }, eye: () => (appRef.current ? picture.current : eye.current?.shot() ?? null),
+        pass: getPass, open: url => new WebSocket(url) as never, mic, speaker: browserSpeaker(), skill: (n, a) => runSkill(n, a, deps), done: (h, s) => { browserMemory.heard(h, s); const w = found.current; found.current = []; setWeb(w); const b = boardRef.current, p = w.length ? b?.panels.findLast(x => x.kind === 'note' && !x.web && Date.now() - x.at < 120_000) : null; if (b && p) draw({ ...b, panels: b.panels.map(x => (x === p ? { ...x, web: w } : x)) }); }, eye: () => (appRef.current ? picture.current : eye.current?.shot() ?? null),
         on: s => { setSt(s); if (s.phase === 'listening') setWeb(x => (x.length ? [] : x)); if (s.error || s.phase === 'listening' || s.phase === 'connecting') setOpen(true); },
       });
     }

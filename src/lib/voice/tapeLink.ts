@@ -6,8 +6,8 @@ import { VOICE_TFS, type VoicePage, type VoiceTf } from './skills';
 
 export const TAPE_PORT = 47811, AGAIN_MS = 15_000;
 export type TapeAsk = { do: 'chart'; s: string | null; tf: VoiceTf | null } | { do: 'page'; page: VoicePage } | { do: 'plan'; s: string } | { do: 'flow'; on: boolean }
-  /* The ones below are said only to a TapeDeck that is already open. alerts, favorites: read them again, one was added or removed. aloud: speak up first, or not. busy: a conversation is on. */
-  | { do: 'alerts' } | { do: 'favorites' } | { do: 'aloud'; on: boolean } | { do: 'busy'; on: boolean } | { do: 'voice'; voice: string; accent: string };   // voice: speak with this one too
+  /* The ones below are said only to a TapeDeck that is already open. alerts, favorites: read them again, one was added or removed. clearAlerts: take the messages off the screen. aloud: speak up first, or not. busy: a conversation is on. */
+  | { do: 'alerts' } | { do: 'clearAlerts' } | { do: 'favorites' } | { do: 'aloud'; on: boolean } | { do: 'busy'; on: boolean } | { do: 'voice'; voice: string; accent: string };   // voice: speak with this one too
 export type TapeSays = { t: 'state'; symbol: string; timeframe: string; page: VoicePage; flow: boolean } | { t: 'press' } | { t: 'release' } | { t: 'told'; text: string } | { t: 'squawk'; at: number; text: string };   // told: what TapeDeck just said aloud; squawk: one line of it, written down
 const SYM = /^[A-Z][A-Z0-9.\-]{0,9}$/, page = (v: unknown): VoicePage | null => (v === 'chart' || v === 'news' || v === 'desk' ? v : null);
 const parse = (raw: unknown): Record<string, unknown> => { try { const j = JSON.parse(String(raw)); return j && typeof j === 'object' ? j : {}; } catch { return {}; } };
@@ -16,7 +16,7 @@ export function readTapeAsk(raw: unknown): TapeAsk | null {
   if (m.do === 'chart') return s || tf ? { do: 'chart', s, tf } : null;
   if (m.do === 'page') return p ? { do: 'page', page: p } : null;
   if (m.do === 'plan') return s ? { do: 'plan', s } : null;
-  if (m.do === 'alerts' || m.do === 'favorites') return { do: m.do };
+  if (m.do === 'alerts' || m.do === 'clearAlerts' || m.do === 'favorites') return { do: m.do };
   if (m.do === 'voice') return { do: 'voice', ...pickOf(m) };
   return m.do === 'flow' || m.do === 'aloud' || m.do === 'busy' ? { do: m.do, on: m.on === true } : null;
 }

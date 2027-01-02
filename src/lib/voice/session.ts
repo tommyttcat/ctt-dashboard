@@ -9,7 +9,6 @@
  * is dropped here and never sent. */
 import { cutIn } from './cutIn';
 import type { VoiceSetup } from './setup';
-import { readSources, type Src } from './study';
 
 export type Phase = 'off' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'ready' | 'open';   // open: hands-free, waiting for a follow-up
 export interface Piece { data: string; level: number }   // 0.1 s of sound
@@ -23,7 +22,7 @@ export interface SessionDeps {
   skill: (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   on: (s: VoiceState) => void;
   eye?: () => string | null;   // a picture of the screen (JPEG), only while the owner shares it (lib/voice/eye)
-  done?: (heard: string, said: string, web: Src[]) => void;   // one question and its answer, finished
+  done?: (heard: string, said: string) => void;   // one question and its answer, finished
 }
 export const WAIT = { tap: 400, tail: 200, idle: 90_000, answer: 25_000, hold: 60_000, quiet: 800, more: 30_000, echo: 500, longest: 30_000, deaf: 3000 };
 const PIECE = 100;
@@ -49,14 +48,14 @@ const wordsFor = (code: number) => (code === 1011 ? 'Google is busy or the free 
 interface ServerMsg {
   setupComplete?: object; goAway?: object; toolCall?: { functionCalls?: { id: string; name: string; args?: Record<string, unknown> }[] }; toolCallCancellation?: { ids?: string[] };
   sessionResumptionUpdate?: { newHandle?: string; resumable?: boolean };
-  serverContent?: { modelTurn?: { parts?: { inlineData?: { data: string } }[] }; inputTranscription?: { text?: string }; outputTranscription?: { text?: string }; interrupted?: boolean; turnComplete?: boolean; groundingMetadata?: unknown };
+  serverContent?: { modelTurn?: { parts?: { inlineData?: { data: string } }[] }; inputTranscription?: { text?: string }; outputTranscription?: { text?: string }; interrupted?: boolean; turnComplete?: boolean };
 }
 
 export class VoiceSession {
   private s: VoiceState = { phase: 'off', heard: '', said: '', error: null };
   private ws: Socket | null = null; private ready = false; private micOn = false; private capturing = false;
   private held = false; private started = false; private ended = false; private sent = false;
-  private typed: string | null = null; private web: Src[] = [];   // the pages Google Search used for this answer
+  private typed: string | null = null;
   private chunks: string[] = []; private turnOpen = false; private drop = false; private leaving = false;
   private pass: Pass | null = null; private handle: string | null = null; private cancelled = new Set<string>();
   private hands = false; private mode: 'talk' | 'wait' | null = null; private quiet = 0; private long = 0; private loud = 0; private ring: string[] = []; private talking = speechGate(); private cut = cutIn(); private lastFeed = 0;
@@ -145,8 +144,7 @@ export class VoiceSession {
     else if (c === 'back') this.d.speaker.duck(false);
     else if (c === 'cut') {
       const before = this.ring;
-      if (this.s.said) this.d.done?.(this.s.heard, this.s.said, this.web);
-      this.web = [];
+      if (this.s.said) this.d.done?.(this.s.heard, this.s.said);
       if (this.turnOpen) { this.turnOpen = false; this.drop = true; }
       this.stopTimer('answer'); this.d.speaker.stop(); this.d.speaker.duck(false); this.turn(before);
     }
@@ -223,8 +221,7 @@ export class VoiceSession {
         for (const p of c.modelTurn?.parts ?? []) if (p.inlineData?.data) { this.d.speaker.play(p.inlineData.data); if (this.s.phase !== 'speaking') this.set({ phase: 'speaking' }); }
         if (c.outputTranscription?.text) this.set({ said: this.s.said + c.outputTranscription.text });
       }
-      if (c.groundingMetadata) this.web = [...this.web, ...readSources(c.groundingMetadata).filter(s => !this.web.some(w => w.url === s.url))].slice(0, 8);
-      if (c.turnComplete) { if (this.turnOpen && !this.held) this.d.done?.(this.s.heard, this.s.said, this.web); this.web = []; this.stopTimer('answer'); this.turnOpen = false; this.drop = false; if (!this.held && !this.started && !this.d.speaker.busy()) this.rest(); }
+      if (c.turnComplete) { if (this.turnOpen && !this.held) this.d.done?.(this.s.heard, this.s.said); this.stopTimer('answer'); this.turnOpen = false; this.drop = false; if (!this.held && !this.started && !this.d.speaker.busy()) this.rest(); }
     }
     if (m.goAway) { this.leaving = true; if (!this.turnOpen && !this.started) this.hangUp(); }
   }

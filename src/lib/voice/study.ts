@@ -1,5 +1,5 @@
 /* lib/voice/study.ts — research (owner, 2 Jan 2027: "google plus claude"). Two ways:
- *  quick: Google Search inside the voice session (lib/voice/setup, free tier). Google sends the pages it used with the answer; readSources takes them out.
+ *  quick: the web_search skill, through api/admin/websearch (Google Search on the free tier). Google sends the pages it used with the answer; readSources takes them out.
  *  deep: the Mac app runs the owner's own Claude Code, signed in by the owner with their own plan, allowed to search and read web pages and nothing else. It takes
  *  minutes, so it runs on its own and Baxtor speaks when it is done. No API key, nothing through our server. Never offered to subscribers. */
 export interface Src { title: string; url: string }
@@ -12,6 +12,12 @@ const srcs = (l: { title?: unknown; url?: unknown }[], max = 8): Src[] => {
 };
 /** The pages behind a Google-searched answer. */
 export const readSources = (meta: unknown): Src[] => { const c = (meta as { groundingChunks?: unknown } | null)?.groundingChunks; return srcs((Array.isArray(c) ? c : []).map(x => ({ title: x?.web?.title, url: x?.web?.uri }))); };
+/** Google's answer and its pages. null: it answered without searching, or not at all. */
+export function readSearch(j: unknown): { text: string; web: Src[] } | null {
+  const c = (j as { candidates?: { content?: { parts?: { text?: unknown }[] }; groundingMetadata?: unknown }[] } | null)?.candidates?.[0], web = readSources(c?.groundingMetadata);
+  const text = clean((Array.isArray(c?.content?.parts) ? c.content.parts : []).map(p => (typeof p?.text === 'string' ? p.text : '')).join(' '), 3000);
+  return text && web.length ? { text, web } : null;
+}
 /** What Claude handed back, checked. null: not usable. */
 export function readStudy(question: string, v: unknown, at = Date.now()): Study | null {
   const o = (v ?? {}) as Record<string, unknown>, points = (Array.isArray(o.points) ? o.points : []).map(p => clean(p, 400)).filter(Boolean).slice(0, 14), spoken = clean(o.spoken, 700);

@@ -31,6 +31,7 @@
  * NOTICE: TradingView Lightweight Charts™ Copyright (c) 2025 TradingView, Inc. https://www.tradingview.com/
  */
 
+import { clearListings } from '@/lib/chart/newListings';
 import { peelQty } from '@/lib/broker/peel';
 import { subscribeData } from '@/lib/cardsBus';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -1946,7 +1947,7 @@ export default function CttChart() {
         </span>
         <SquawkControls onNote={setFlash} />
         <VoiceDock symbol={activePane.sym} timeframe={activePane.tf} page={dash || 'chart'} flow={flow} hits={allHits} fixture={fixture} light={theme === 'light'}
-          onChart={(s, t) => { setDash(false); if (s) go(s); if (t) setTimeframe(t); }} onPage={p => setDash(p === 'chart' ? false : p)} onPlan={planSym} onFlow={on => { setDash(false); setFlow(on); }} onAlerts={readAlerts} onFavorites={readFavs} />
+          onChart={(s, t) => { setDash(false); if (s) go(s); if (t) setTimeframe(t); }} onPage={p => setDash(p === 'chart' ? false : p)} onPlan={planSym} onFlow={on => { setDash(false); setFlow(on); }} onAlerts={readAlerts} onFavorites={readFavs} onClearAlerts={() => { allHits.forEach(h => dismissHit(h.id)); clearListings(); }} />
         <span className="flex items-center gap-0.5 ml-auto">
           <FootBtn on={flow} onClick={() => setFlow(f => !f)} label="Flow: hides your other indicators and shows the trend line, supply and demand zones, shifts and breaks. Your stops and alerts don’t change">Flow</FootBtn>
           {intraday(tf) && <FootBtn on={ext} onClick={() => setExt(e => !e)} label="Pre- and post-market bars">Ext hours</FootBtn>}
