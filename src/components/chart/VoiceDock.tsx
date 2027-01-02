@@ -19,7 +19,7 @@ import { openEye, type Eye } from '@/lib/voice/eye';
 import { hush, sayAloud } from '@/lib/voice/reader';
 import { INBOX, inboxOn, onInbox, setInbox, watchInbox, type Mail } from '@/lib/voice/inbox';
 import { dueOn, onDue, readRows, setDue, watchDue } from '@/lib/voice/due';
-import type { Found, MusicKind } from '@/lib/voice/music';
+import type { DjAsk, DjSaid, Found, MusicKind } from '@/lib/voice/music';
 import { studies, type Src } from '@/lib/voice/study';
 import { WebLinks } from './BaxtorPanels';
 import { sawBuild } from '@/lib/voice/fresh';
@@ -69,6 +69,13 @@ async function askMusic(q: string, kind: MusicKind): Promise<Found[]> {
   if (!r.ok || !Array.isArray(j?.found)) throw new Error(MUSIC_ERR[j?.error] ?? 'Spotify could not be searched right now');
   return j.found;
 }
+async function askSpeaker(a: DjAsk | 'speakers'): Promise<DjSaid> {
+  try {
+    const r = await fetch('/api/admin/spotify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(a === 'speakers' ? { do: a } : { do: a.move, on: a.on, uri: a.uri, level: a.level }), signal: AbortSignal.timeout(20_000) }), j = (await r.json().catch(() => null)) as DjSaid | null;
+    return r.ok && j ? j : { error: j?.error ?? 'down', names: j?.names };
+  } catch { return { error: 'down' }; }
+}
+const SPOTIFY_SAYS: Record<string, string> = { ok: 'Spotify is connected. Ask “Baxtor, what speakers can you play on?”', again: 'That sign-in ran out. Open Settings and click Connect again.', declined: 'Spotify sign-in was cancelled.', scopes: 'Spotify did not give permission to control playback. Click Connect again.', failed: 'Spotify sign-in did not finish. Try Connect again.' };
 type Alerts = { alerts: { id: string; s: string; price: number; dir: string }[] };
 const askJson = async (url: string, method = 'GET', body?: object): Promise<Record<string, unknown>> => {
   const r = await fetch(url, { method, cache: 'no-store', ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(20_000) }), j = await r.json().catch(() => null);
@@ -122,6 +129,19 @@ function GoogleRow() {
   );
 }
 
+/** Connect or disconnect Spotify, for playing on a named speaker. */
+function SpotifyRow() {
+  const [s, setS] = useState<{ configured?: boolean; connected?: boolean } | null>(null), to = '/api/admin/spotify/login';
+  useEffect(() => { let on = true; askJson('/api/admin/spotify', 'POST', { do: 'status' }).then(j => { if (on) setS(j); }, () => undefined); return () => { on = false; }; }, []);
+  if (!s) return null;
+  return (
+    <div data-voice-spotify className="mt-2 flex items-center gap-3"><span className="min-w-0 flex-1">Speakers and groups <span className="text-[var(--muted)]">{s.connected ? 'connected' : s.configured ? 'not connected' : 'not set up yet'}</span></span>
+      {s.connected ? <button type="button" onClick={() => void askJson('/api/admin/spotify', 'POST', { do: 'disconnect' }).then(() => setS({ configured: true }), () => undefined)} className="text-[var(--muted)] hover:text-[var(--text)]">Disconnect</button>
+        : s.configured && <a href={to} onClick={e => { const n = nativePort(); if (n) { e.preventDefault(); n.postMessage({ do: 'open', url: to }); } }} title="Opens Spotify’s own sign-in page. Baxtor can see your speakers and play, pause, skip and set the volume. Nothing else in your account" className="text-[var(--accent)]">Connect</a>}
+    </div>
+  );
+}
+
 /** What Baxtor keeps, in plain sight and removable. */
 function MemoryList({ onVoice }: { onVoice: () => void }) {
   const m = useSyncExternalStore(browserMemory.subscribe, browserMemory.get, browserMemory.get), x = 'ml-2 h-6 w-6 shrink-0 text-[16px] leading-none text-[var(--faint)] hover:text-[var(--text)]', h = 'mt-2 text-[12px] text-[var(--muted)]';
@@ -129,6 +149,7 @@ function MemoryList({ onVoice }: { onVoice: () => void }) {
     <>
       <Part title="Voice"><VoiceRow onPick={onVoice} /></Part>
       <Part title="Google"><GoogleRow /></Part>
+      <Part title="Spotify"><SpotifyRow /></Part>
       <Part title="Routines and memory">
       <h4 className={h}>Routines, by name</h4>
       {browserMemory.all().map(r => <div key={r.name} className="flex items-start" title={r.steps}><span className="min-w-0 flex-1 truncate"><b className="font-semibold">{r.name}</b> <span className="text-[var(--muted)]">{r.steps}</span></span>{r.own && <button type="button" onClick={() => browserMemory.dropRoutine(r.name)} aria-label={`Delete ${r.name}`} className={x}>×</button>}</div>)}
@@ -187,8 +208,8 @@ export default function VoiceDock(props: VoiceDockProps) {
   useEffect(() => subscribeData<Record<string, unknown>>('market', m => { now.current.dots = { ...now.current.dots, market: m ?? {} }; }), []);
   useEffect(() => { if (fixture) { now.current.events = FIXTURE; return; } return subscribeData<KeyEvents>('keyEvents', e => { now.current.events = e; }); }, [fixture]);
 
-  /* Back from Google's sign-in page. */
-  useEffect(() => { const u = new URL(location.href), g = u.searchParams.get('google'); if (!g) return; u.searchParams.delete('google'); history.replaceState(history.state, '', u); if (GOOGLE_SAYS[g]) { setNote(GOOGLE_SAYS[g]); setOpen(true); } }, []);   // eslint-disable-line react-hooks/set-state-in-effect -- read once from the address
+  /* Back from Google's or Spotify's sign-in page. */
+  useEffect(() => { const u = new URL(location.href), g = u.searchParams.get('google'), m = u.searchParams.get('spotify'), t = g ? GOOGLE_SAYS[g] : m ? SPOTIFY_SAYS[m] : null; if (!g && !m) return; u.searchParams.delete('google'); u.searchParams.delete('spotify'); history.replaceState(history.state, '', u); if (t) { setNote(t); setOpen(true); } }, []);   // eslint-disable-line react-hooks/set-state-in-effect -- read once from the address
 
   /* While "Baxtor" is on, its open microphone serves the Space key too: one mic, opened once. */
   const autoPad = useRef(false);   // the computer's mic gave pure silence (a MacBook with its lid shut) and the owner chose none: use the iPad without being asked
@@ -210,7 +231,7 @@ export default function VoiceDock(props: VoiceDockProps) {
         desk: () => now.current.desk, events: () => now.current.events, lists: () => now.current.lists, tiles: () => now.current.tiles,
         chart: () => ({ symbol: p().symbol, timeframe: p().timeframe, page: p().page, flow: p().flow }),
         word: wordOf, plan: s => fetchPlan(s, p().fixture),
-        showChart: (s, tf) => p().onChart(s, tf), openPage: x => p().onPage(x), openPlan: s => p().onPlan(s), setFlow: on => p().onFlow(on), memory: browserMemory, board: () => boardRef.current, setBoard: draw, google: askGoogle, announce: appRef.current ? setInbox : undefined, mac: appRef.current ? a => appRef.current!.mac(a) : undefined, headlines: getHeadlines, sources: w => { found.current = [...found.current, ...w.filter(s => !found.current.some(x => x.url === s.url))].slice(0, 8); }, music: askMusic, clearAlerts: () => { const n = appRef.current; if (!n && p().onClearAlerts) p().onClearAlerts!(); else if (n?.linked()) n.whisper({ do: 'clearAlerts' }); else throw new Error('TapeDeck is not open on the Mac right now'); }, get study() { return study.current ?? undefined; }, turn: () => session.current?.turns ?? 0, heard: () => session.current?.heard ?? '', tasks: browserTasks, pictures: findPics, ready: now.current.props.ready,
+        showChart: (s, tf) => p().onChart(s, tf), openPage: x => p().onPage(x), openPlan: s => p().onPlan(s), setFlow: on => p().onFlow(on), memory: browserMemory, board: () => boardRef.current, setBoard: draw, google: askGoogle, announce: appRef.current ? setInbox : undefined, mac: appRef.current ? a => appRef.current!.mac(a) : undefined, headlines: getHeadlines, sources: w => { found.current = [...found.current, ...w.filter(s => !found.current.some(x => x.url === s.url))].slice(0, 8); }, music: askMusic, speaker: askSpeaker, clearAlerts: () => { const n = appRef.current; if (!n && p().onClearAlerts) p().onClearAlerts!(); else if (n?.linked()) n.whisper({ do: 'clearAlerts' }); else throw new Error('TapeDeck is not open on the Mac right now'); }, get study() { return study.current ?? undefined; }, turn: () => session.current?.turns ?? 0, heard: () => session.current?.heard ?? '', tasks: browserTasks, pictures: findPics, ready: now.current.props.ready,
         alerts: async a => { const j = await askAlerts(a); if (a.what !== 'list') { if (appRef.current) appRef.current.whisper({ do: 'alerts' }); else p().onAlerts?.(); } return j; },
         favorites: async a => { const f = await askFavorites(a); if (a.what !== 'list') { if (appRef.current) appRef.current.whisper({ do: 'favorites' }); else p().onFavorites?.(); } return f; }, dots: () => now.current.dots,
         speakUp: on => { const n = appRef.current; if (!n && p().stage) throw new Error('Speaking up first works from TapeDeck on the Mac, not from this web app'); if (!n) aloudRef.current(on); else if (n.linked()) n.whisper({ do: 'aloud', on }); else throw new Error('TapeDeck is not open on the Mac, so nothing is being said aloud'); }, told: () => told.current, calls: CALLS, squawk: squawkLines.all,
