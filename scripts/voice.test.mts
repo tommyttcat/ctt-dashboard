@@ -481,22 +481,26 @@ const many = (r: ReturnType<typeof rig>, p: { data: string; level: number }, n: 
 {
   const r = rig();
   many(r, LOUD, 50); await wait(20); eq('sound before the name goes nowhere', r.sent.length + r.passes, 0);
-  r.v.converse(['b1', 'b2']); many(r, LOUD, 5); await wait(40); many(r, SOFT, 4); ok('a short pause does not cut in', r.last().phase === 'listening');
-  many(r, SOFT, 1); await wait(20); eq('half a second of quiet ends the turn', r.last().phase, 'thinking');
+  r.v.converse(['b1', 'b2']); many(r, LOUD, 5); await wait(40); many(r, SOFT, 11); ok('a short pause does not cut in', r.last().phase === 'listening');
+  many(r, SOFT, 1); await wait(20); eq('1.2 seconds of quiet end the turn', r.last().phase, 'thinking');
   ok('the words said with the name are kept', JSON.stringify(r.sent).indexOf('b1') > 0); eq('one turn', r.kinds().split(',').filter(k => k === 'activityEnd').length, 1);
   const n = r.sent.length; many(r, SOFT, 30); r.say({ serverContent: audio }); await wait(10); many(r, LOUD, 2); many(r, SOFT, 30); eq('a quiet room or a knock sends nothing while it thinks', r.sent.length, n);
   r.say({ serverContent: { turnComplete: true } }); await wait(10); eq('then it waits for more', r.last().phase, 'open');
   many(r, SOFT, 40); eq('silence is not sent', r.sent.length, n);
   many(r, LOUD, 1); many(r, SOFT, 1); eq('a click is not speech', r.sent.length, n);
-  many(r, LOUD, 4); ok('a follow-up needs no name', r.sent.length > n && r.last().phase === 'listening'); many(r, SOFT, 10); r.say({ serverContent: audio }); r.say({ serverContent: { turnComplete: true } }); await wait(20);
-  eq('open again', r.last().phase, 'open'); const m = r.sent.length; many(r, SOFT, 290); eq('still open after 29', r.last().phase, 'open'); many(r, SOFT, 10); eq('thirty quiet seconds close it', r.last().phase, 'ready');
+  many(r, LOUD, 4); ok('a follow-up needs no name', r.sent.length > n && r.last().phase === 'listening'); many(r, SOFT, 14); r.say({ serverContent: audio }); r.say({ serverContent: { turnComplete: true } }); await wait(20);
+  eq('open again', r.last().phase, 'open'); const m = r.sent.length; many(r, SOFT, 290); eq('still open after 29', r.last().phase, 'open'); many(r, SOFT, 14); eq('thirty quiet seconds close it', r.last().phase, 'ready');
   many(r, LOUD, 50); eq('and nothing more is sent', r.sent.length, m);
   await wait(130); eq('then the line closes', r.last().phase, 'off'); r.v.end();
 }
+/* "I can't get through giving commands and keep getting cut off" (owner, 2 Jan 2027) */
+{ const r = rig(), HUSHED = { data: 'h', level: 0.01 }; r.v.converse(['name']); many(r, SOFT, 17); await wait(40); eq('a pause after the name does not end it', r.last().phase, 'listening');
+  many(r, LOUD, 5); many(r, SOFT, 11); eq('nor a pause in the middle', r.last().phase, 'listening'); many(r, LOUD, 5); many(r, HUSHED, 15); eq('nor words said softly', r.last().phase, 'listening'); many(r, SOFT, 13); await wait(10); eq('1.2 seconds of quiet does', r.last().phase, 'thinking'); r.v.end(); }
+{ const r = rig(); r.v.converse(['name']); many(r, SOFT, 21); await wait(40); eq('only the name: answers after 2 seconds', r.last().phase, 'thinking'); r.v.end(); }
 { const r = rig(); r.v.converse([]); many(r, LOUD, 3); await wait(40); r.v.press(); r.talk('k'); const n = r.sent.length; many(r, LOUD, 20); eq('Space takes over from hands-free', r.sent.length, n); r.v.end(); }
 { const r = rig(); r.v.converse([]); many(r, LOUD, 400); await wait(40); eq('a radio that never stops is cut at 30 seconds', r.last().phase, 'thinking'); ok('and no more is sent', r.kinds().split(',').filter(k => k === 'audio').length <= 300); r.v.end(); }
 { WAIT.deaf = 30; const r = rig(); r.v.converse([]); await wait(60); ok('a held-back mic says so', /Click anywhere/.test(r.last().error ?? '')); }
-{ const r = rig(); r.v.converse(['a']); many(r, SOFT, 10); await wait(40); (r.socks[0].onclose as never as (e: object) => void)({ code: 1011 }); const n = r.sent.length; many(r, LOUD, 20); eq('a failure ends hands-free', r.sent.length, n); eq('off', r.last().phase, 'off'); }
+{ const r = rig(); r.v.converse(['a']); many(r, SOFT, 21); await wait(40); (r.socks[0].onclose as never as (e: object) => void)({ code: 1011 }); const n = r.sent.length; many(r, LOUD, 20); eq('a failure ends hands-free', r.sent.length, n); eq('off', r.last().phase, 'off'); }
 { const g = speechGate(); for (let i = 0; i < 100; i++) g(0.01); ok('a humming room is not speech', !g(0.011)); ok('talking over it is', g(0.08)); }
 
 { const r = rig(); ok('a button question', r.v.ask('Run my closing recap routine.')); ok('one at a time', !r.v.ask('again')); await wait(40); eq('typed, not spoken', r.kinds(), 'setup,clientContent'); eq('thinking', r.last().phase, 'thinking');
@@ -504,8 +508,8 @@ const many = (r: ReturnType<typeof rig>, p: { data: string; level: number }, n: 
 { const r = rig({ noKey: true }); r.v.ask('x'); await wait(30); ok('a button question says what is wrong', /GEMINI/.test(r.last().error ?? '')); }
 { const r = rig(); r.v.ask('x'); r.v.press(); r.talk('k'); await wait(60); eq('Space beats a button question', r.kinds().includes('clientContent'), false); r.v.end(); }
 { WAIT.echo = 500; const r = rig(); r.v.ask('x'); await wait(30); r.say({ serverContent: { turnComplete: true } }); await wait(10); const n = r.sent.length; many(r, LOUD, 5); eq('the tail of its own answer is not a question', r.sent.length, n); many(r, LOUD, 3); ok('speech after it is', r.sent.length > n); r.v.end(); WAIT.echo = 0; }
-{ const r = rig(); r.v.converse([]); many(r, LOUD, 3); await wait(30); many(r, SOFT, 10); eq('not sharing: no picture', r.kinds().includes('video'), false); r.v.end();
-  picture = 'JPG'; const q = rig(); q.v.converse([]); many(q, LOUD, 3); await wait(30); many(q, SOFT, 10); eq('sharing: one picture, with the question', q.kinds().split(',').slice(-2).join(), 'video,activityEnd'); eq('just one', q.kinds().split(',').filter(k => k === 'video').length, 1); q.v.end(); picture = null; }
+{ const r = rig(); r.v.converse([]); many(r, LOUD, 3); await wait(30); many(r, SOFT, 14); eq('not sharing: no picture', r.kinds().includes('video'), false); r.v.end();
+  picture = 'JPG'; const q = rig(); q.v.converse([]); many(q, LOUD, 3); await wait(30); many(q, SOFT, 14); eq('sharing: one picture, with the question', q.kinds().split(',').slice(-2).join(), 'video,activityEnd'); eq('just one', q.kinds().split(',').filter(k => k === 'video').length, 1); q.v.end(); picture = null; }
 
 // ---- the name ----
 for (const t of ['Baxtor', 'hey Baxter how is the market', "Baxter's", 'okay backster']) ok(`hears "${t}"`, saidName(t));
@@ -624,13 +628,13 @@ eq('the quiet messages', ['{"do":"alerts","x":1}', '{"do":"aloud","on":true}', '
 }
 // ---- cutting in ----
 {
-  const r = rig(), ends = () => r.kinds().split(',').filter(k => k === 'activityEnd').length; r.v.converse(['a']); many(r, LOUD, 3); await wait(40); many(r, SOFT, 8); await wait(10); eq('thinking', r.last().phase, 'thinking');
+  const r = rig(), ends = () => r.kinds().split(',').filter(k => k === 'activityEnd').length; r.v.converse(['a']); many(r, LOUD, 3); await wait(40); many(r, SOFT, 14); await wait(10); eq('thinking', r.last().phase, 'thinking');
   many(r, LOUD, 3); await wait(10); eq('more said while it thinks is heard', r.last().phase, 'listening'); r.say({ serverContent: audio }); await wait(10); eq('the old answer is dropped', r.played.length, 0);
-  r.say({ serverContent: { interrupted: true } }); r.say({ serverContent: { turnComplete: true } }); await wait(10); eq('still listening', r.last().phase, 'listening'); many(r, SOFT, 8); await wait(10); eq('a second question', ends(), 2);
+  r.say({ serverContent: { interrupted: true } }); r.say({ serverContent: { turnComplete: true } }); await wait(10); eq('still listening', r.last().phase, 'listening'); many(r, SOFT, 14); await wait(10); eq('a second question', ends(), 2);
   r.say({ serverContent: { ...audio, outputTranscription: { text: 'Well' } } }); await wait(10); r.playing(0.2); const n = r.sent.length, E = { data: 'E', level: 0.04 }; many(r, E, 60); eq('its own voice sends nothing', r.sent.length, n); eq('and it does not waver', r.ducks.filter(Boolean).length, 0);
   const stops = r.stops; many(r, { data: 'ME', level: 0.3 }, 3); await wait(10); ok('a voice over it stops it', r.stops > stops); eq('and is heard', r.last().phase, 'listening'); ok('from its first word', JSON.stringify(r.sent.slice(n)).split('"ME"').length === 4); r.v.end();
 }
-{ const r = rig(); r.v.converse(['a']); many(r, LOUD, 3); await wait(40); many(r, SOFT, 8); r.say({ serverContent: audio }); r.say({ serverContent: { turnComplete: true } }); r.playing(0.2); await wait(10); many(r, { data: 'E', level: 0.04 }, 20); many(r, { data: 'ME', level: 0.3 }, 3); await wait(5); r.playing(0); many(r, SOFT, 8); await wait(5); r.say({ serverContent: audio }); await wait(10); eq('cut in on the last words: the next answer still plays', r.played.length, 2); r.v.end(); }
+{ const r = rig(); r.v.converse(['a']); many(r, LOUD, 3); await wait(40); many(r, SOFT, 14); r.say({ serverContent: audio }); r.say({ serverContent: { turnComplete: true } }); r.playing(0.2); await wait(10); many(r, { data: 'E', level: 0.04 }, 20); many(r, { data: 'ME', level: 0.3 }, 3); await wait(5); r.playing(0); many(r, SOFT, 14); await wait(5); r.say({ serverContent: audio }); await wait(10); eq('cut in on the last words: the next answer still plays', r.played.length, 2); r.v.end(); }
 { const r = rig(); r.v.press(); many(r, SOFT, 2); r.talk('a'); await wait(60); many(r, SOFT, 1); r.v.release(); await wait(25); many(r, SOFT, 1); r.say({ serverContent: audio }); r.say({ serverContent: { turnComplete: true } }); await wait(20); eq('after Space, an open mic carries on without it', r.last().phase, 'open'); r.v.end(); }
 { /* close in loudness: his voice drops, and what is left decides */
   const c = cutIn(), run = (f: (i: number) => [number, number], n: number) => { const out: string[] = []; for (let i = 0; i < n; i++) { const x = c.push(...f(i), 0.012); if (x) out.push(x); } return out.join(); };

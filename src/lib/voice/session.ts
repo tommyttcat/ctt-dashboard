@@ -4,7 +4,7 @@
  * The microphone is heard only while the button is held (plus 0.2 s, so the last word isn't cut). 90 quiet seconds close the line and the mic;
  * the next press picks the conversation up again.
  *
- * Hands-free (after "Baxtor", lib/voice/wake): `converse` starts a turn, `feed` brings the sound, a second of quiet ends the turn, and after each
+ * Hands-free (after "Baxtor", lib/voice/wake): `converse` starts a turn, `feed` brings the sound, a pause (WAIT.quiet) ends the turn, and after each
  * answer there are 30 seconds to say more without the name. The owner can also cut in while it thinks or talks (lib/voice/cutIn). Anything else `feed` brings
  * is dropped here and never sent. */
 import { cutIn } from './cutIn';
@@ -24,14 +24,15 @@ export interface SessionDeps {
   eye?: () => string | null;   // a picture of the screen (JPEG), only while the owner shares it (lib/voice/eye)
   done?: (heard: string, said: string) => void;   // one question and its answer, finished
 }
-export const WAIT = { tap: 400, tail: 200, idle: 110_000, answer: 25_000, hold: 60_000, quiet: 500, more: 30_000, echo: 500, longest: 30_000, deaf: 3000 };
-// quiet: 0.5 s, was 0.8 (owner, 2 Jan 2027: "more responsive"; the model itself starts in about 0.5 s). Talking on after a pause cuts in and carries on. idle: just under Google's own 120 s.
+export const WAIT = { tap: 400, tail: 200, idle: 110_000, answer: 25_000, hold: 60_000, quiet: 1200, first: 2000, more: 30_000, echo: 500, longest: 30_000, deaf: 3000 };
+// quiet: how long a pause ends the turn. 0.5 s was too short to get a command out (owner, 2 Jan 2027: "keep getting cut off"), so 1.2. first: the pause allowed after "Baxtor", before the command.
+// idle: just under Google's own 120 s.
 const PIECE = 100;
-/** Speech against the room: louder than three times the room's own level, which it learns as it goes. */
+/** Speech against the room: louder than three times the room's own level, which it learns as it goes. `on`: already talking, so a softer word still counts. */
 export function speechGate() {
   let room = 0.004;
-  const over = () => Math.max(0.012, room * 3);
-  return Object.assign((level: number) => { const talk = level > over(); room += (level - room) * (talk ? 0.005 : 0.1); return talk; }, { over });
+  const over = () => Math.max(0.012, room * 3), soft = () => Math.max(0.008, room * 1.8);
+  return Object.assign((level: number, on = false) => { const talk = level > (on ? soft() : over()); room += (level - room) * (talk ? 0.005 : 0.1); return talk; }, { over });
 }
 const URL_ = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=';
 export const WORDS: Record<string, string> = {
@@ -59,7 +60,7 @@ export class VoiceSession {
   private typed: string | null = null;
   private chunks: string[] = []; private turnOpen = false; private drop = false; private leaving = false;
   private pass: Pass | null = null; private handle: string | null = null; private cancelled = new Set<string>();
-  private hands = false; private mode: 'talk' | 'wait' | null = null; private quiet = 0; private long = 0; private loud = 0; private ring: string[] = []; private talking = speechGate(); private cut = cutIn(); private lastFeed = 0;
+  private hands = false; private mode: 'talk' | 'wait' | null = null; private quiet = 0; private spoke = false; private long = 0; private loud = 0; private ring: string[] = []; private talking = speechGate(); private cut = cutIn(); private lastFeed = 0;
   private timers: Record<string, ReturnType<typeof setTimeout> | undefined> = {};
 
   constructor(private d: SessionDeps) { d.speaker.onIdle(() => { if (this.s.phase === 'speaking' && !this.turnOpen) this.rest(); }); }
@@ -92,7 +93,7 @@ export class VoiceSession {
   /** "Baxtor" was heard; `before` is the last moment of sound, so a question said in the same breath is not lost. */
   converse(before: string[]) {
     if (this.held || this.started || this.turnOpen) return;
-    this.hands = true; this.d.speaker.stop(); this.turn(before);
+    this.hands = true; this.d.speaker.stop(); this.turn(before, false);
     this.after('deaf', WAIT.deaf, () => this.fail(WORDS.deaf));
   }
   /** A question by button (the iPad's routines), answered aloud like a spoken one. false while something else is going on. */
@@ -109,11 +110,11 @@ export class VoiceSession {
   /** How many times the user has spoken or asked, and what was last heard: deleting needs a yes said after the question. */
   turns = 0;
   get heard() { return this.s.heard; }
-  private turn(before: string[]) {
+  private turn(before: string[], spoke = true) {
     this.turns++;
     this.stopTimer('idle');
     this.started = true; this.ended = this.sent = this.capturing = false; this.chunks = [...before]; this.ring = [];
-    this.mode = 'talk'; this.quiet = this.long = this.loud = 0;
+    this.mode = 'talk'; this.quiet = this.long = this.loud = 0; this.spoke = spoke;
     this.set({ phase: this.ready ? 'listening' : 'connecting', heard: '', said: '', error: null });
     if (!this.ws) void this.connect(true);
     this.flush();
@@ -122,13 +123,14 @@ export class VoiceSession {
   feed(p: Piece) {
     this.lastFeed = Date.now();
     if (this.hands && !this.mode && !this.held && !this.started && !this.typed && (this.turnOpen || this.d.speaker.busy())) { this.over(p); return; }
-    const talk = this.talking(p.level);
+    const talk = this.talking(p.level, this.mode === 'talk' && this.spoke);
     if (!this.hands || !this.mode) return;
     this.stopTimer('deaf');
     this.quiet = talk ? 0 : this.quiet + PIECE; this.long += PIECE;
     if (this.mode === 'talk') {
+      if (talk) this.spoke = true;
       this.chunks.push(p.data); this.flush();
-      if (this.quiet >= WAIT.quiet || this.long >= WAIT.longest) { this.mode = null; this.finish(); }
+      if (this.quiet >= (this.spoke ? WAIT.quiet : WAIT.first) || this.long >= WAIT.longest) { this.mode = null; this.finish(); }
       return;
     }
     if (this.long <= WAIT.echo) return;   // the end of the answer, still in the room or on its way from the iPad
