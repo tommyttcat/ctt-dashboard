@@ -49,7 +49,7 @@ function verdict(r: EconEvent): { color: string; why: string } | null {
   const better = LOWER_BETTER.test(r.event) ? r.actual < to : r.actual > to;
   return { color: better ? 'var(--up)' : 'var(--down)', why: `${better ? 'Better' : 'Worse'} than ${than}` };
 }
-const COLS = 'grid grid-cols-[58px_minmax(0,1fr)_52px_52px_52px] items-baseline gap-x-2 px-2.5';
+const COLS = 'grid grid-cols-[53px_minmax(0,1fr)_40px_47px_40px] items-baseline gap-x-1.5 px-2.5';
 
 export default function EconBody({ fixture }: { fixture: boolean }) {
   const [live, setLive] = useState<Ev[] | null>(null);

@@ -1,6 +1,6 @@
 'use client';
 
-/* components/chart/LargeOrdersPane.tsx — the Large orders tab in the chart's top row (owner, 2 Dec 2026: "put it in here"):
+/* components/chart/LargeOrdersPane.tsx — the Large orders tab in the chart's left column (components/chart/TopTabs) (owner, 2 Dec 2026: "put it in here"):
  * the Institutional Buys card's two sides (lib/largeOrders), smaller. Asked every 2 minutes while the tab is open, from the
  * CDN copy. % change: the watchlists' live quotes, else its own (3 Dec 2026, when these names left the left column): one
  * /api/live-quotes call every 30 s while the tab is open, at most 20 stocks, no KV. */
@@ -14,7 +14,7 @@ const size = (v: number) => { const a = Math.abs(v); return a >= 1e9 ? `$${(a / 
 const signed = (v: number) => `${v >= 0 ? '+' : '−'}${size(v)}`;
 const clock = (t: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).format(t);
 const dayName = (k: string) => new Date(`${k}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-const COLS = 'grid grid-cols-[minmax(40px,1fr)_24px_52px_36px_44px] items-baseline gap-x-2 px-2.5';
+const COLS = 'grid grid-cols-[minmax(40px,1fr)_27px_52px_36px_44px] items-baseline gap-x-2 px-2.5';
 
 function sampleRow(t: string, dir: 'buy' | 'sell', bought: number, sold: number, days: number): LoRow {
   return { t, dir, bought, sold, net: bought - sold, share: bought / (bought + sold), tier: dir === 'buy' ? 'green' : 'red', days, med: 0, small: 0, hist: [], at: 0 };

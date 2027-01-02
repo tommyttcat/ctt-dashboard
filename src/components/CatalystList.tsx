@@ -61,13 +61,16 @@ const SIZES = {
 /* The two outer columns of a row, shared with Social Sentiment (components/SocialTalk; owner, 2 Jan 2027: "format like this"). */
 export function NameCol({ ticker, name, sector, size = 'md' }: { ticker: string; name?: string | null; sector?: string | null; size?: keyof typeof SIZES }) {
   const z = SIZES[size], plat = React.useContext(PlanPickCtx) != null;   // TapeDeck: room for PLAT beside the ticker
+  // TapeDeck: every ticker box the same width, so PLAT lines up down the list (owner, 2 Jan 2027).
   return (
     <div className={`${plat ? 'w-[118px] md:w-[130px]' : z.col} shrink-0 min-w-0`}>
       <div className="flex items-center gap-1.5">
         <WatchlistBtn symbol={ticker} />
-        <TickerChartHover symbol={ticker}>
-          <span className={`inline-block ${z.chip} font-bold tracking-wider rounded border leading-none text-slate-200 bg-slate-500/10 border-white/10`}>{ticker}</span>
-        </TickerChartHover>
+        <span className={plat ? 'flex [&>span]:flex' : 'contents'}>
+          <TickerChartHover symbol={ticker}>
+            <span className={`${plat ? 'inline-flex h-[20px] min-w-[62px] items-center justify-center' : 'inline-block'} ${z.chip} font-bold tracking-wider rounded border leading-none text-slate-200 bg-slate-500/10 border-white/10`}>{ticker}</span>
+          </TickerChartHover>
+        </span>
         <PlatBtn symbol={ticker} />
       </div>
       {/* Sector, not the company name (owner, 22 Dec 2026); the name is its hover. */}

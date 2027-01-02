@@ -1,6 +1,6 @@
 /* lib/chart/newListings.ts — tickers that just joined a left-column summary card on the CTT chart (owner, 2 Dec 2026).
  * Compares the lists the dashboard cards already publish (lib/cardsBus), so it costs no requests. Watched by CttChart
- * itself, so it keeps working with the left column closed. Shown in the New listings tab. Today's log is kept in
+ * itself, so it keeps working with the left column closed. Shown in the left column's Alerts list (AlertToasts) and the phone's Sum tab. Today's log is kept in
  * this browser.
  *
  * A card's first list only sets the starting point. After that a ticker that wasn't on the card, or left it 15+
@@ -28,6 +28,8 @@ export function subscribeListings(f: () => void): () => void { subs.add(f); retu
 const save = (log: Listing[]) => { try { localStorage.setItem(KEY, JSON.stringify({ d: etDate(Date.now()), log })); } catch { /* storage off */ } };
 const dismissListing = (id: string) => set({ fresh: state.fresh.filter(x => x !== id) });
 export const clearListings = () => { save([]); set({ log: [], fresh: [] }); };
+/** Takes one entry off today's log. */
+export const dropListing = (id: string) => { const log = state.log.filter(x => x.id !== id); save(log); set({ log, fresh: state.fresh.filter(x => x !== id) }); };
 export const publishListingQuotes = (quotes: Record<string, ListingQuote>) => set({ quotes });
 /** What is new in `lists` against `seen` (card → ticker → when it left, null = on the card now), updating `seen`. */
 export function diffListings(lists: Pick<CardList, 'label' | 'tickers'>[], seen: Map<string, Map<string, number | null>>, emptySince: Map<string, number>, now: number): Listing[] {

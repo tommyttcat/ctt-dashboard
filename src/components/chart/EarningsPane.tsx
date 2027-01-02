@@ -1,6 +1,6 @@
 'use client';
 
-/* components/chart/EarningsPane.tsx — the Earnings tab in the chart's top row (owner, 2 Dec 2026): big companies
+/* components/chart/EarningsPane.tsx — the Earnings tab in the chart's left column (components/chart/TopTabs) (owner, 2 Dec 2026): big companies
  * ($20B+) reporting today and tomorrow, largest first, with EPS and revenue against the forecast. Same feed as the
  * dashboard (lib/cardsBus 'keyEvents'), which can be 4 hours old, so today's waiting names are checked every 2 minutes
  * (api/admin/chart/earnings?out=). Once reported: green = beat, red = missed, amber = in line. */
@@ -13,7 +13,7 @@ import { FIXTURE, earningsResult, type KeyEvents } from './TodayEvents';
 
 type Row = EarningsEvent & { revenueActual?: number | null; mktCap?: number | null };
 type Result = 'beat' | 'miss' | 'inline' | null;
-const COLS = 'grid grid-cols-[46px_minmax(0,1fr)_46px_50px_54px_54px] items-baseline gap-x-2 px-2.5';
+const COLS = 'grid grid-cols-[40px_minmax(0,1fr)_32px_47px_47px_47px] items-baseline gap-x-1 px-2.5';
 const eps = (v?: number | null) => (v == null ? '–' : v.toFixed(2));
 const rev = (v?: number | null) => (v == null ? '–' : Math.abs(v) >= 1e9 ? `$${(v / 1e9).toFixed(v >= 1e11 ? 0 : v >= 1e10 ? 1 : 2)}B` : `$${(v / 1e6).toFixed(0)}M`);
 const tone = (r: Result) => (r === 'beat' ? 'var(--up)' : r === 'miss' ? 'var(--down)' : r === 'inline' ? 'var(--warn)' : 'var(--faint)');

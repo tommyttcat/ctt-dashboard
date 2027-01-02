@@ -3,12 +3,15 @@
  * Used by the desktop chart (CttChart) and the phone app (PhoneApp). A pop-up stays until it is closed, like TradingView's.
  * AlertList: the same alerts as a list in the desktop's left column, under BDRD (owner, 29 Dec 2026: "move alerts here"). */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { AlertStore, PriceAlert } from '@/lib/chart/drawings';
 import { hitsFor, offChart } from '@/lib/chart/alertWatch';
 import { tapTicks, tickSession } from '@/lib/chart/liveTicks';
 import { playAlert } from '@/lib/chart/fillSound';
 import { poll } from '@/lib/poll';
+import { clearListings, dropListing, getListings, getServerListings, subscribeListings } from '@/lib/chart/newListings';
+import { ListingText } from './NewListings';
+import { cardColor } from './Watchlists';
 
 export interface AlertHit { id: string; s: string; price: number; dir: PriceAlert['dir']; at: number; when: number; note?: string; from?: string }   // note: a Trading Desk event (useDeskAlerts), in place of the price line
 
@@ -113,23 +116,31 @@ export function AlertToasts({ hits, dismiss, onPick, phone = false, className = 
   );
 }
 
-/** The left column's list, newest first. A click charts the ticker and keeps the line; × or Clear removes it. */
+/** The left column's list, newest first: price and Trading Desk alerts, and names that joined a card (owner, 2 Jan 2027: "combine
+ *  alerts"; lib/chart/newListings). A click charts the ticker and keeps the line; × or Clear removes it. */
 export function AlertList({ hits, dismiss, onPick }: { hits: AlertHit[]; dismiss: (id: string) => void; onPick: (s: string) => void }) {
+  const { log } = useSyncExternalStore(subscribeListings, getListings, getServerListings);
   const top = useRef<HTMLElement>(null), newest = hits[0]?.id;
-  // A new alert below the column's fold scrolls into sight; one already in sight moves nothing.
+  // A new alert below the column's fold scrolls into sight; one already in sight moves nothing. Names joining a card never scroll.
   useEffect(() => { if (newest) top.current?.scrollIntoView({ block: 'nearest' }); }, [newest]);
+  const rows = [...hits.map(h => ({ when: h.when, h, a: null })), ...log.map(a => ({ when: a.at, h: null, a }))].sort((x, y) => y.when - x.when);
   return (
     <section data-alert-list className="px-4 py-2.5 border-b border-[var(--line)]">
       <div className="flex items-baseline">
         <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">Alerts</h3>
-        {hits.length > 0 && <button onClick={() => hits.forEach(h => dismiss(h.id))} className="ml-auto text-[10px] text-[var(--muted)] hover:text-[var(--text)]">Clear</button>}
+        {rows.length > 0 && <button onClick={() => { hits.forEach(h => dismiss(h.id)); clearListings(); }} className="ml-auto text-[10px] text-[var(--muted)] hover:text-[var(--text)]">Clear</button>}
       </div>
-      {!hits.length && <p className="mt-1 text-[12px] text-[var(--muted)]">None yet.</p>}
-      <div role="log" aria-live="assertive">
-        {hits.map((h, i) => (
-          <article key={h.id} ref={i === 0 ? top : undefined} className="mt-2 flex items-start gap-2 pl-2.5" style={edge(h)}>
+      {!rows.length && <p className="mt-1 text-[12px] text-[var(--muted)]">None yet.</p>}
+      <div role="log" aria-live="polite">
+        {rows.map(({ h, a }) => h ? (
+          <article key={h.id} ref={h.id === newest ? top : undefined} className="mt-2 flex items-start gap-2 pl-2.5" style={edge(h)}>
             <button onClick={() => onPick(h.s)} title={`Chart ${h.s}`} className="min-w-0 flex-1 text-left"><HitText h={h} at="At" /></button>
             <button onClick={() => dismiss(h.id)} aria-label={`Remove the ${h.s} alert`} className="h-6 w-6 shrink-0 text-[16px] leading-none text-[var(--faint)] hover:text-[var(--text)]">×</button>
+          </article>
+        ) : (
+          <article key={a.id} data-listing className="mt-2 flex items-start gap-2 pl-2.5" style={{ borderLeft: `3px solid ${cardColor(a.label)}` }}>
+            <ListingText a={a} onPick={onPick} />
+            <button onClick={() => dropListing(a.id)} aria-label={`Remove ${a.label}`} className="h-6 w-6 shrink-0 text-[16px] leading-none text-[var(--faint)] hover:text-[var(--text)]">×</button>
           </article>
         ))}
       </div>

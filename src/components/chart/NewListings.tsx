@@ -1,10 +1,10 @@
 'use client';
 
-/* components/chart/NewListings.tsx — tickers that just joined a summary card (lib/chart/newListings): the New listings
- * tab beside ATHI / ATLO (components/chart/TopTabs). The on-screen pop-ups went once there was a list (owner, 2 Dec 2026). */
+/* components/chart/NewListings.tsx — tickers that just joined a summary card (lib/chart/newListings): the phone's Sum
+ * tab. On the desktop they are in the left column's Alerts (AlertToasts, ListingText below). The on-screen pop-ups went once there was a list (owner, 2 Dec 2026). */
 
 import React, { useSyncExternalStore } from 'react';
-import { getListings, getServerListings, subscribeListings } from '@/lib/chart/newListings';
+import { getListings, getServerListings, subscribeListings, type Listing } from '@/lib/chart/newListings';
 import { cardColor } from './Watchlists';
 
 const useListings = () => useSyncExternalStore(subscribeListings, getListings, getServerListings);
@@ -40,6 +40,28 @@ export function ListingsBody({ onPick }: { onPick: (t: string) => void }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** One entry of the log inside the desktop's Alerts list: the card, then the names that joined it. */
+export function ListingText({ a, onPick }: { a: Listing; onPick: (t: string) => void }) {
+  const { quotes } = useListings();
+  return (
+    <div className="min-w-0 flex-1 text-[12px] leading-[1.5] tabular-nums">
+      <div className="flex items-baseline gap-2 text-[var(--muted)]">
+        <span className="min-w-0 truncate">New on {a.label}</span><span className="ml-auto shrink-0">{TIME.format(new Date(a.at))} ET</span>
+      </div>
+      <div className="flex flex-wrap gap-x-3">
+        {a.tickers.map(t => {
+          const q = quotes[t];
+          return (
+            <button key={t} onClick={() => onPick(t)} title={`Chart ${t}`} className="whitespace-nowrap hover:underline">
+              <span className="font-semibold text-[var(--text)]">{t}</span>{q && <span className="ml-1" style={{ color: q.pct >= 0 ? 'var(--up)' : 'var(--down)' }}>{q.pct >= 0 ? '+' : ''}{q.pct.toFixed(1)}%</span>}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

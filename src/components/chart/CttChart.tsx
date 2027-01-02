@@ -1671,17 +1671,11 @@ export default function CttChart() {
                 {barBetween && i === topN(grid) && barRow}
                 <div className="min-w-0 min-h-0 flex flex-col" style={folded && i < topN(grid) ? { ...cellStyle(grid, i), visibility: 'hidden', overflow: 'hidden' } : cellStyle(grid, i)}>
                   {isBreadthSym(p.sym) ? (
-                  /* ATHI alone on top doesn't need the whole width: a window with three tabs sits on its left (owner, 2 Dec 2026). */
-                  <div className="flex-1 min-h-0 flex gap-1">
-                    {topN(grid) === 1 && i === 0 && <TopTabs current={sym} onPick={go} fixture={fixture} />}
-                    <div className="flex-1 min-w-0 flex flex-col">
-                      <BreadthPane
-                        ref={h => { if (h) handles.current.set(p.id, h); else handles.current.delete(p.id); }}
-                        id={p.id} sym={p.sym} tf={p.tf} active={p.id === activePane.id} multi={multi}
-                        onActivate={onActivate} pal={pal} fixture={fixture}
-                      />
-                    </div>
-                  </div>
+                  <BreadthPane
+                    ref={h => { if (h) handles.current.set(p.id, h); else handles.current.delete(p.id); }}
+                    id={p.id} sym={p.sym} tf={p.tf} active={p.id === activePane.id} multi={multi}
+                    onActivate={onActivate} pal={pal} fixture={fixture}
+                  />
                   ) : (
                   <ChartPane
                     ref={h => { if (h) handles.current.set(p.id, h); else handles.current.delete(p.id); }}
@@ -1711,7 +1705,7 @@ export default function CttChart() {
           <DockAside side="left" pinned={dockPin.right} onPin={() => setDockPin(p => ({ ...p, right: !p.right }))} widthCls="md:w-[340px]"
             className="md:order-1 border-t md:border-t-0 md:border-r border-[var(--line)]"
             footer={<div ref={setTicketHost} style={tradeH != null ? { height: tradeH } : tradeMin ? { minHeight: tradeMin } : undefined} className="flex shrink-0 flex-col bg-[var(--panel)] text-[12px] leading-[1.55] empty:hidden md:max-h-[85%]" />}>
-            {/* In the ATHI-on-top layouts these are tabs in the top row instead (owner, 2 Dec 2026). */}
+            {/* Not in the ATHI-on-top layouts (owner, 2 Dec 2026): the Econ and Earnings tabs below have it. */}
             {topN(grid) !== 1 && <TodayEvents current={rSym} onPick={go} fixture={fixture} />}
             <Section title={<><span className={`text-[15px] tracking-normal ${theme === 'light' ? 'text-[var(--text)]' : 'text-white'}`}>{rSym}</span> today</>} clear>
               <div className="grid grid-cols-[repeat(5,minmax(min-content,1fr))] gap-1.5 mb-3">   {/* five across since FLOAT (10 Dec 2026): each at least its content */}   {/* RS / Stage are short. ADR took RMVE's place (owner, 4 Dec 2026: RMVE is shown further down) */}
@@ -1907,6 +1901,9 @@ export default function CttChart() {
                 </FoldSection>
               );
             })()}
+
+            {/* The top row's tabs, folded (owner, 2 Jan 2027: the window beside ATHI was distracting); Sum Alerts is in Alerts. */}
+            <TopTabs current={rSym} onPick={go} fixture={fixture} />
 
             <AlertList hits={allHits} dismiss={dismissHit} onPick={go} />
 
