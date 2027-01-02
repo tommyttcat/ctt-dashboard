@@ -9,6 +9,7 @@ import { alertWords, dueSoon } from '../src/lib/voice/aloud.ts';
 import { inTime, pcmToFloat, pickMic, realMics, toB64 } from '../src/lib/voice/audio.ts';
 import { getPack, packState, saidName, wakeListener, type RecClass } from '../src/lib/voice/wake.ts';
 import { MAX_PANELS, axis, lineOf, put, type Board } from '../src/lib/voice/board.ts';
+import { agenda, dayStart, mailRow, mailText } from '../src/lib/google/read.ts';
 import { lookEvery, readAsk } from '../src/components/chart/padMic.ts';
 import { done, eq, near, ok } from './testkit.mts';
 
@@ -41,7 +42,8 @@ const SECT = { at: 1, pre: false, ...secret, sectors: [{ sector: 'Energy', avg: 
 let drawn: Board | null = null;
 const at = (d: number, h: number, m = 0) => Date.UTC(2027, 0, d, h + 5, m);   // New York time in January
 const BARS = [[at(4, 15, 55), 0, 0, 0, 90, 1], [at(5, 8), 0, 0, 0, 95, 1], [at(5, 9, 30), 0, 0, 0, 100, 1], [at(5, 12), 0, 0, 0, 104, 1], [at(5, 15, 55), 0, 0, 0, 110, 1], [at(5, 17), 0, 0, 0, 50, 1]];
-const deps: VoiceDeps = { board: () => drawn, setBoard: b => { drawn = b; }, memory, lists: () => LISTS, tiles: () => JSON.stringify({ tiles: [{ label: 'TONE', value: 'BULLISH', sub: null }, { label: 'BIG MOVERS', value: '', sub: '3.39x', split: [545, 107] }], adv: 3000, dec: 1500, nh: 200, nl: 20, ...secret }),
+const googled: object[] = [];
+const deps: VoiceDeps = { google: async a => { googled.push(a); return { ok: 1 }; }, board: () => drawn, setBoard: b => { drawn = b; }, memory, lists: () => LISTS, tiles: () => JSON.stringify({ tiles: [{ label: 'TONE', value: 'BULLISH', sub: null }, { label: 'BIG MOVERS', value: '', sub: '3.39x', split: [545, 107] }], adv: 3000, dec: 1500, nh: 200, nl: 20, ...secret }),
   get: async p => { asked.push(p);
     if (p.includes('/bars')) return { bars: p.includes('NOPE') ? [] : BARS, ...secret };
     if (p.includes('sectors')) return structuredClone(SECT);
@@ -118,6 +120,20 @@ eq('nothing else moved the screen', did.length, 4);
   await runSkill('clear_board', {}, deps); eq('cleared', drawn, null);
   const a = axis([{ t: 'A', pts: [[1, 10], [3, 11]], chg: 10 }, { t: 'B', pts: [[1, 100], [2, 90], [3, 100]], chg: 0 }]); eq('one time axis', a.times.join(), '1,2,3'); eq('a gap stays a gap', a.at[0].vals[1], null); near('compared from the start', a.at[1].vals[1]!, -10); eq('one stock is in dollars', axis([{ t: 'A', pts: [[1, 10], [3, 11]], chg: 10 }]).pct, false);
   eq('colours free up', put(put(null, { kind: 'line', title: '', at: 0, lines: [{ t: 'A', pts: [], chg: 0 }] }, false), { kind: 'line', title: '', at: 0, lines: [{ t: 'B', pts: [], chg: 0 }] }, false).slots.B, 0);
+}
+// ---- email and calendar ----
+{
+  const b = (s: string) => Buffer.from(s).toString('base64url'), H = [{ name: 'From', value: '"Pat Lee" <pat@example.com>' }, { name: 'Subject', value: 'Lunch?' }], t0 = String(Date.parse('2027-01-04T17:00:00Z'));
+  googled.length = 0; await runSkill('search_email', {}, deps); await runSkill('read_email', { id: 'abc' }, deps); await runSkill('my_calendar', { days: '99' }, deps);
+  eq('unread mail when nothing is named, and a sane number of days', JSON.stringify(googled), '[{"what":"mail","q":"in:inbox is:unread newer_than:1d"},{"what":"message","id":"abc"},{"what":"calendar","days":14}]');
+  ok('not connected says so', /connect/i.test(String((await runSkill('search_email', {}, { ...deps, google: async () => { throw new Error('Gmail is not connected'); } })).error)));
+  const row = mailRow({ id: 'x', snippet: 'Tom &amp; I', labelIds: ['UNREAD'], internalDate: t0, payload: { headers: H } }); eq('who and what', `${row.from}|${row.subject}|${row.start}|${row.unread}|${row.when}`, 'Pat Lee|Lunch?|Tom & I|true|Mon, Jan 4, 10:00 AM');
+  eq('plain text first', mailText({ id: 'x', payload: { headers: H, parts: [{ mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/plain', body: { data: b('Hi  there\r\n\r\nsee https://x.co/a?b=1') } }, { mimeType: 'text/html', body: { data: b('<p>no</p>') } }] }] } }).text, 'Hi there\nsee [link]');
+  eq('web mail is cleaned', mailText({ id: 'x', payload: { mimeType: 'text/html', body: { data: b('<style>p{}</style><p>Hello&nbsp;Pat</p><div>Bye</div>') } } }).text, 'Hello Pat\nBye'); ok('long mail is cut', mailText({ id: 'x', payload: { mimeType: 'text/plain', body: { data: b('a'.repeat(9000)) } } }).cutShort);
+  eq('an attachment is not read', mailText({ id: 'x', snippet: 's', payload: { parts: [{ mimeType: 'text/plain', filename: 'a.txt', body: { data: b('secret') } }] } }).text, 's');
+  eq('the day', agenda({ timeZone: 'America/Denver', items: [{ summary: 'Dentist', start: { dateTime: '2027-01-04T17:00:00Z' }, end: { dateTime: '2027-01-04T18:00:00Z' } }, { start: { date: '2027-01-05' } }, { status: 'cancelled' }] }).map(e => `${e.what} ${e.when} ${e.until}`).join('|'), 'Dentist Mon, Jan 4, 10:00 AM 11:00 AM|Busy 2027-01-05 all day null');
+  eq('today starts at midnight here', new Date(dayStart(Date.parse('2027-01-05T03:30:10Z'), 'America/Denver')).toISOString(), '2027-01-04T07:00:00.000Z');
+  const own = readFileSync(new URL('../src/lib/google/owner.ts', import.meta.url), 'utf8'); ok('read only', (own.match(/googleapis\.com\/auth\/[\w.]+/g) ?? []).every(s => s.endsWith('.readonly'))); ok('the sign-in is kept encrypted', own.includes('box: seal(t.refresh)'));
 }
 // ---- the iPad's taps ----
 for (const bad of ['', '{', 'null', '{"do":"order"}', '{"do":"routine"}', '{"do":"routine","name":" "}', '{"do":"page","page":"admin"}']) eq(`refused: ${bad}`, readAsk(bad), null);

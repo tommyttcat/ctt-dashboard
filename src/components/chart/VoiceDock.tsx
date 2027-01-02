@@ -41,11 +41,31 @@ async function getPass(): Promise<Pass> {
 
 const NEVER = () => () => undefined;
 
+const GOOGLE_SAYS: Record<string, string> = { ok: 'Gmail and Calendar are connected. Ask “Baxtor, any new email?”', again: 'That sign-in ran out. Open Memory and click Connect again.', declined: 'Google sign-in was cancelled.', scopes: 'Google did not give access to both. Connect again and tick both boxes on Google’s page.', failed: 'Google sign-in did not finish. Try Connect again.' };
+const GOOGLE_ERR: Record<string, string> = { 'no-client': 'Gmail is not set up yet', 'not-connected': 'Gmail and Calendar are not connected. Open Memory at the bottom of TapeDeck and click Connect', reconnect: 'Google needs the user to connect again, from Memory at the bottom of TapeDeck' };
+async function askGoogle(body: object): Promise<Record<string, unknown>> {
+  const r = await fetch('/api/admin/google', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) }), j = await r.json().catch(() => null);
+  if (!r.ok || !j) throw new Error(GOOGLE_ERR[j?.error] ?? 'Google could not be read right now');
+  return j;
+}
+/** Connect or disconnect the owner's Gmail and Calendar. */
+function GoogleRow() {
+  const [s, setS] = useState<{ configured?: boolean; email?: string | null } | null>(null);
+  useEffect(() => { let on = true; askGoogle({ what: 'status' }).then(j => { if (on) setS(j); }, () => undefined); return () => { on = false; }; }, []);
+  if (!s) return null;
+  return (
+    <div data-voice-google className="mt-2 flex items-center gap-3"><span className="min-w-0 flex-1 truncate">Gmail and Calendar <span className="text-[var(--muted)]">{s.email ? `connected, read only: ${s.email}` : s.configured ? 'not connected' : 'not set up yet'}</span></span>
+      {s.email ? <button type="button" onClick={() => void askGoogle({ what: 'disconnect' }).then(() => setS({ configured: true, email: null }), () => undefined)} className="text-[var(--muted)] hover:text-[var(--text)]">Disconnect</button> : s.configured && <a href="/api/admin/google/login" title="Opens Google’s own sign-in page. Baxtor can read, never send or delete. What it reads goes to Google’s free AI tier" className="text-[var(--accent)]">Connect</a>}
+    </div>
+  );
+}
+
 /** What Baxtor keeps, in plain sight and removable. */
 function MemoryList() {
   const m = useSyncExternalStore(browserMemory.subscribe, browserMemory.get, browserMemory.get), x = 'ml-2 h-6 w-6 shrink-0 text-[16px] leading-none text-[var(--faint)] hover:text-[var(--text)]', h = 'mt-2 text-[12px] text-[var(--muted)]';
   return (
     <div data-voice-memory className="mt-2 max-h-[260px] overflow-y-auto border-t border-[var(--line)] pt-1">
+      <GoogleRow />
       <h4 className={h}>Routines, by name</h4>
       {browserMemory.all().map(r => <div key={r.name} className="flex items-start" title={r.steps}><span className="min-w-0 flex-1 truncate"><b className="font-semibold">{r.name}</b> <span className="text-[var(--muted)]">{r.steps}</span></span>{r.own && <button type="button" onClick={() => browserMemory.dropRoutine(r.name)} aria-label={`Delete ${r.name}`} className={x}>×</button>}</div>)}
       <h4 className={h}>Remembered</h4>
@@ -73,6 +93,9 @@ export default function VoiceDock(props: VoiceDockProps) {
   useEffect(() => subscribeData<string>('scoreTiles', t => { now.current.tiles = t; }), []);
   useEffect(() => { if (fixture) { now.current.events = FIXTURE; return; } return subscribeData<KeyEvents>('keyEvents', e => { now.current.events = e; }); }, [fixture]);
 
+  /* Back from Google's sign-in page. */
+  useEffect(() => { const u = new URL(location.href), g = u.searchParams.get('google'); if (!g) return; u.searchParams.delete('google'); history.replaceState(history.state, '', u); if (GOOGLE_SAYS[g]) { setNote(GOOGLE_SAYS[g]); setOpen(true); } }, []);   // eslint-disable-line react-hooks/set-state-in-effect -- read once from the address
+
   /* While "Baxtor" is on, its open microphone serves the Space key too: one mic, opened once. */
   const autoPad = useRef(false);   // the computer's mic gave pure silence (a MacBook with its lid shut) and the owner chose none: use the iPad without being asked
   const talkRef = useRef<(() => VoiceSession) | null>(null);
@@ -93,7 +116,7 @@ export default function VoiceDock(props: VoiceDockProps) {
         desk: () => now.current.desk, events: () => now.current.events, lists: () => now.current.lists, tiles: () => now.current.tiles,
         chart: () => ({ symbol: p().symbol, timeframe: p().timeframe, page: p().page, flow: p().flow }),
         word: wordOf, plan: s => fetchPlan(s, p().fixture),
-        showChart: (s, tf) => p().onChart(s, tf), openPage: x => p().onPage(x), openPlan: s => p().onPlan(s), setFlow: on => p().onFlow(on), memory: browserMemory, board: () => boardRef.current, setBoard: draw,
+        showChart: (s, tf) => p().onChart(s, tf), openPage: x => p().onPage(x), openPlan: s => p().onPlan(s), setFlow: on => p().onFlow(on), memory: browserMemory, board: () => boardRef.current, setBoard: draw, google: askGoogle,
       };
       const solo = browserMic();
       const mic: Mic = { rate: () => earMic.current?.rate ?? solo.rate(), stop: () => { tap.current = null; solo.stop(); }, start: async on => { if (earMic.current) tap.current = on; else await solo.start(on); } };

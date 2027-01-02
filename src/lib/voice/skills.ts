@@ -2,7 +2,8 @@
  * its code, so a new one is added here and nowhere else.
  *
  * PRIVACY: what a skill returns goes to Google's free tier, which may keep it and have people read it. So a skill returns market data only, picked
- * field by field, and every read goes through `allowed` below. No positions, orders, account size or trade log, and no skill can place an order.
+ * field by field, and every read goes through `allowed` below. The one exception is the owner's own email and calendar, read only and only once they sign in to
+ * Google (owner, 2 Jan 2027, told the above: "I dont care. I have nothing to hide"). No positions, orders, account size or trade log, and no skill can place an order.
  * scripts/voice.test.mts holds both rules. */
 import type { DeskLive } from '../deskLive';
 import type { DeskIdea } from '../desk';
@@ -32,6 +33,7 @@ export interface VoiceDeps {
   openPlan: (s: string) => void;
   setFlow: (on: boolean) => void;
   memory: VoiceMemory;
+  google: (ask: { what: 'mail'; q: string } | { what: 'message'; id: string } | { what: 'calendar'; days: number }) => Promise<unknown>;   // the owner's Gmail and Calendar, read only
   board: () => Board | null;        // what Baxtor has drawn
   setBoard: (b: Board | null) => void;
   lists: () => CardList[];          // the lists on the right, as they are on screen
@@ -244,6 +246,9 @@ export const SKILLS: Skill[] = [
     } },
   { name: 'clear_board', about: 'Clear the board.', acts: true, run: (_, d) => { d.setBoard(null); return { done: true }; } },
   { name: 'set_flow', about: 'Turn Flow mode on the chart on or off.', acts: true, params: { on: { type: 'BOOLEAN', description: 'true for on' } }, need: ['on'], run: (a, d) => { d.setFlow(a.on === true); return { done: true, flow: a.on === true }; } },
+  { name: 'search_email', about: 'The user\'s own Gmail: who wrote, the subject and how it starts, newest first, up to 8. Leave the query out for unread mail of the last day. Read only.', params: { query: { type: 'STRING', description: 'Gmail search, like from:amazon newer_than:7d, or subject:invoice, or is:unread' } }, run: (a, d) => d.google({ what: 'mail', q: say(a.query, 200) ?? 'in:inbox is:unread newer_than:1d' }) },
+  { name: 'read_email', about: 'The text of one email found with search_email, to sum up or answer a question about it.', params: { id: { type: 'STRING', description: 'The id from search_email' } }, need: ['id'], run: (a, d) => d.google({ what: 'message', id: String(a.id ?? '') }) },
+  { name: 'my_calendar', about: 'The user\'s own Google Calendar: appointments and meetings from today on. Not the market calendar.', params: { days: { type: 'STRING', description: 'How many days, 1 (today only) to 14' } }, run: (a, d) => d.google({ what: 'calendar', days: Math.max(1, Math.min(14, Math.round(Number(a.days)) || 1)) }) },
   { name: 'recall', about: 'What the user asked you to remember, and your recent talks with them. Use it when they mention an earlier talk or their own preferences, or ask what you remember.', run: (_, d) => {
     const m = d.memory.get();
     return { notes: m.notes.map(n => n.text), recentTalk: m.talk.slice(-12).map(t => ({ when: et(t.at), user: t.you, you: t.said })) };
@@ -259,14 +264,14 @@ export const SKILLS: Skill[] = [
   } },
   { name: 'save_routine', about: 'Make or change a routine when the user asks. Say it back before saving if anything was unclear.', params: {
     name: { type: 'STRING', description: 'Short name, like lunch check' }, steps: { type: 'STRING', description: 'What to say and in what order, in plain words, naming any stocks' },
-    lookups: { type: 'STRING', description: 'Data it needs, separated by commas, from: index_prices, market_overview, market_health, sectors, desk_ideas, top_catalysts, calendar, large_orders, social_sentiment, topd_list' } }, need: ['name', 'steps'], run: (a, d) => {
+    lookups: { type: 'STRING', description: 'Data it needs, separated by commas, from: index_prices, market_overview, market_health, sectors, desk_ideas, top_catalysts, calendar, large_orders, social_sentiment, topd_list, search_email (unread mail of the last day), my_calendar (today\'s appointments)' } }, need: ['name', 'steps'], run: (a, d) => {
       const r = d.memory.saveRoutine(String(a.name ?? ''), String(a.lookups ?? '').split(/[\s,]+/).filter(l => ROUTINE_LOOKUPS.includes(l)), String(a.steps ?? ''));
       return { saved: r.name, steps: r.steps };
     } },
   { name: 'delete_routine', about: 'Delete a routine the user made, when they ask.', params: { name: { type: 'STRING', description: 'The routine\'s name' } }, need: ['name'], run: (a, d) => (d.memory.dropRoutine(String(a.name ?? '')) ? { deleted: true } : { problem: 'No routine of yours has that name. The built-in ones stay' }) },
 ];
 /** Look-ups a routine may bundle: reading only. */
-export const ROUTINE_LOOKUPS = ['index_prices', 'market_overview', 'market_health', 'sectors', 'desk_ideas', 'top_catalysts', 'calendar', 'large_orders', 'social_sentiment', 'topd_list'];
+export const ROUTINE_LOOKUPS = ['index_prices', 'market_overview', 'market_health', 'sectors', 'desk_ideas', 'top_catalysts', 'calendar', 'large_orders', 'social_sentiment', 'topd_list', 'search_email', 'my_calendar'];
 
 /** The skills in Google's format, for the session setup. */
 export const declarations = () => SKILLS.map(s => ({ name: s.name, description: s.about, ...(s.params ? { parameters: { type: 'OBJECT', properties: s.params, ...(s.need ? { required: s.need } : {}) } } : {}) }));
