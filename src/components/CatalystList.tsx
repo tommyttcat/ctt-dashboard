@@ -169,7 +169,10 @@ export function TopCatalysts({ wrap = b => b }: { wrap?: (body: React.ReactNode)
   );
 }
 
-export default function CatalystList({ reloadKey }: { reloadKey: number }) {
+const FIRST = 5;   // rows before "Show all" (owner, 2 Jan 2027)
+/** `onTop` is told the links of the rows always on screen, so the feed under the card does not repeat them. */
+export default function CatalystList({ reloadKey, onTop }: { reloadKey: number; onTop?: (urls: string[]) => void }) {
+  const [all, setAll] = React.useState(false);
   const [data, setData] = React.useState<CatalystsPayload | null>(null);
   const [state, setState] = React.useState<'loading' | 'ready' | 'empty'>('loading');
   const [filter, setFilter] = React.useState<Filter>('all');
@@ -180,11 +183,11 @@ export default function CatalystList({ reloadKey }: { reloadKey: number }) {
       .then(r => (r.ok ? r.json() : null))
       .then(j => {
         if (!on) return;
-        if (j && Array.isArray(j.ranked)) { setData(j); setState('ready'); } else setState('empty');
+        if (j && Array.isArray(j.ranked)) { setData(j); setState('ready'); onTop?.((j as CatalystsPayload).ranked.slice(0, FIRST).map(r => r.url).filter((u): u is string => !!u)); } else setState('empty');
       })
       .catch(() => on && setState('empty'));
     return () => { on = false; };
-  }, [reloadKey]);
+  }, [reloadKey, onTop]);
 
   const liveSyms = React.useMemo(
     () => (data ? [...new Set([...data.ranked, ...data.passed].map(r => r.ticker))].sort().slice(0, 100).join(',') : ''),
@@ -206,6 +209,7 @@ export default function CatalystList({ reloadKey }: { reloadKey: number }) {
 
   const ranked = data.ranked.filter(keep);
   const passed = data.passed.filter(keep);
+  const more = ranked.length + passed.length, shownRows = all ? ranked : ranked.slice(0, FIRST);
   const old = etDay(data.runAt) !== etDay(new Date().toISOString());
   const info = 'A scheduled Claude routine reads today’s gappers and earnings reporters with their SEC 8-K filings and news, then writes one line on what happened and grades it. Re-read every 30 minutes from 7:30 to 12:30 ET, then at 2:00 and 3:30 PM, on weekdays. Moves are ranked against each stock’s usual daily range, counting the move from the open as well as from yesterday’s close. % change, volume and RVOL are live (real-time, refreshed every 30 seconds); RVOL is volume so far against what is usual by this time of day; market cap is as of the run. Grades are a read of the news, not a buy signal and not a tested edge.';
 
@@ -226,23 +230,25 @@ export default function CatalystList({ reloadKey }: { reloadKey: number }) {
         </div>
       )}
 
-      <div className="flex items-center gap-1.5 flex-wrap">
+      {all && <div className="flex items-center gap-1.5 flex-wrap">
         {([['all', 'All'], ['earnings', 'Earnings'], ['gappers', 'Gappers'], ['new', 'New in last run']] as [Filter, string][]).map(([k, l]) => (
           <button key={k} onClick={() => setFilter(k)} className={`${PILL} transition-colors ${filter === k ? PILL_ON : PILL_OFF}`}>{l}</button>
         ))}
-      </div>
+      </div>}
 
-      <div className={`${LABEL} text-slate-500`}>Ranked · {ranked.length}</div>
+      {all && <div className={`${LABEL} text-slate-500`}>Ranked · {ranked.length}</div>}
       {ranked.length
-        ? <div className="bg-[#111827] border border-[#1e293b] rounded-2xl overflow-hidden">{ranked.map((r, i) => <Row key={r.ticker} r={r} i={i + 1} runAt={data.runAt} lq={lqOf(r.ticker)} />)}</div>
+        ? <div className="bg-[#111827] border border-[#1e293b] rounded-2xl overflow-hidden">{shownRows.map((r, i) => <Row key={r.ticker} r={r} i={i + 1} runAt={data.runAt} lq={lqOf(r.ticker)} />)}</div>
         : <p className="text-[12px] text-slate-500">None under this filter.</p>}
 
-      {passed.length > 0 && (
+      {all && passed.length > 0 && (
         <>
           <div className={`${LABEL} text-slate-500`}>Passed the screen, lower grade · {passed.length}</div>
           <div className="bg-[#111827] border border-[#1e293b] rounded-2xl overflow-hidden">{passed.map((r, i) => <Row key={r.ticker} r={r} i={ranked.length + i + 1} runAt={data.runAt} lq={lqOf(r.ticker)} />)}</div>
         </>
       )}
+      {more > shownRows.length && !all && <button onClick={() => setAll(true)} className={`${PILL} ${PILL_OFF} transition-colors`}>Show all {more}</button>}
+      {all && <button onClick={() => { setAll(false); setFilter('all'); }} className={`${PILL} ${PILL_OFF} transition-colors`}>Show fewer</button>}
     </section>
   );
 }

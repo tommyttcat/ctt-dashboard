@@ -11,11 +11,9 @@
  * is, and, on the rows that earn two stars, that the article states a REASON
  * for the move rather than restating the move.
  *
- * TWO SECTIONS, DELIBERATELY DISJOINT. Measured on the live payloads: the scan
- * catalysts and the Benzinga WIIM wire share ZERO urls. The scanners attach
- * name-specific "why is X moving" copy; the wire carries broad-market pieces
- * (Boeing, Costco, Oracle) that no scan row references. Folding them into one
- * list would suggest one feed with duplicates in it. They are two feeds.
+ * ONE FEED (owner, 2 Jan 2027: "one feed, no repeats, short catalysts, compact analyst rows"). Scan headlines, Yahoo
+ * Finance, the market wire and crypto are merged by lib/newsFeed: newest first, each story once, filtered by My names /
+ * Market / Crypto. Catalysts show their top five, and analyst moves are one-line rows under the feed.
  *
  * COST. /api/news/pool is one kv.mget behind a 60s edge cache and /api/news is
  * already cached at 120s — both flat in users, neither polled. The page fetches
@@ -42,13 +40,16 @@ import HelpModal from './HelpModal';
 import InfoDot from './InfoDot';
 import CatalystList from './CatalystList';
 import type { StreetItem } from '@/lib/news/street';
-import type { YahooItem } from '@/lib/news/yahoo';
+import { YAHOO_NAMES, type YahooItem } from '@/lib/news/yahoo';
+import { allView, buildFeed, sameNews, streetOrder, type FeedItem, type FeedScope, type FeedStory } from '@/lib/newsFeed';
+import { TOPD } from '@/lib/topd';
+import { turnFavs } from '@/lib/chart/turnWatch';
 import type { CryptoItem } from '@/lib/news/crypto';
 import { type EdgeTier } from '@/lib/scans/edge';
-import { catalystTooltip, headlineOf, decodeEntities, type CatalystRow } from '@/lib/catalyst';
+import { headlineOf, decodeEntities, type CatalystRow } from '@/lib/catalyst';
 import { rvolColor } from '@/lib/indicators/columnColors';
 import { isLawsuitNoise, isEvergreenNoise, isForeignHeadline, FRESH_MIN,
-  TAG_META, tagOf, tagCounts, minutesSince, ageLabelMinutes, relTime, fmtMove,
+  TAG_META, tagOf, minutesSince, ageLabelMinutes, relTime, fmtMove,
   type NewsTag,
 } from '@/lib/newsView';
 
@@ -95,25 +96,6 @@ type WireItem = {
   summary?: string;
 };
 
-const SCAN_LABEL: Record<string, string> = {
-  sip: 'SIP', daily: 'DAY', ep9m: 'EP9', swing: 'SWING', vcp: 'VCP',
-  coil: '10/21', dvol: '$VOL', hrs: 'HRS', mb: '100',
-};
-
-/* Same palette the scan-source pills use on the dashboard, so a source means
-   the same colour wherever it is named. */
-const SCAN_CLS: Record<string, string> = {
-  sip: 'text-sky-400 bg-sky-500/10 border-sky-500/20',
-  daily: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
-  ep9m: 'text-fuchsia-400 bg-fuchsia-500/10 border-fuchsia-500/20',
-  swing: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20',
-  vcp: 'text-teal-400 bg-teal-500/10 border-teal-500/20',
-  coil: 'text-violet-400 bg-violet-500/10 border-violet-500/20',
-  dvol: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
-  hrs: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20',
-  mb: 'text-fuchsia-400 bg-fuchsia-500/10 border-fuchsia-500/20',
-};
-
 /* The row tint the first version used, as words. Each scan's own measured
    tier, decided in the route where the fields that decide it still exist —
    a property of the name, not of the story. */
@@ -130,6 +112,8 @@ const moveCls = (v: number | null | undefined) =>
    in-card tags share it so a colour means one thing on the page. */
 const PILL = 'inline-flex items-center gap-1 rounded-full border px-2.5 py-[3px] text-[11px] font-bold tracking-[0.06em] uppercase leading-[1.3] whitespace-nowrap';
 const PILL_OFF = 'text-slate-500 bg-transparent border-[#1e293b] hover:text-slate-300';
+const PILL_ON = 'text-slate-200 bg-[#1e293b] border-[#1e293b]';
+const FEED_FIRST = 12, STREET_FIRST = 10;   // shown before "Show all"
 const LABEL = 'text-[11px] font-bold tracking-[0.14em] uppercase';
 
 /* Solid ticker chip, coloured by CNF grade — green A, amber B, slate for the
@@ -227,7 +211,7 @@ function NewsCard({ tag, tagHint, headline, summary, url, move, flags, tickers, 
   flags?: React.ReactNode;
   tickers: Ticker[];
   showName?: boolean;
-  meta: string;
+  meta: React.ReactNode;
   /** Older than STALE_MIN: the age reads amber so a day-old story next to today's move is visible. */
   stale?: boolean;
   stats?: Partial<StatRow> | null;
@@ -270,19 +254,6 @@ function NewsCard({ tag, tagHint, headline, summary, url, move, flags, tickers, 
   );
 }
 
-function Stars({ n }: { n: number }) {
-  if (n <= 0) return null;
-  return (
-    <InfoDot text={n >= 2
-      ? '★★ — the tag is a real category (earnings, M&A, analyst, FDA…) AND the article states a reason for the move rather than restating it.'
-      : '★ — there is an article, but it is generic: it restates the move rather than explaining it.'}>
-      <span className={`text-[10px] font-bold leading-none ${n >= 2 ? 'text-amber-400' : 'text-amber-400/50'}`}>{n >= 2 ? '★★' : '★'}</span>
-    </InfoDot>
-  );
-}
-
-const TIER_RANK: Record<string, number> = { green: 0, yellow: 1, red: 2 };
-
 const poolTag = (it: PoolItem): NewsTag => tagOf(it.catalyst);
 const wireTag = (a: WireItem): NewsTag => tagOf(a.aiTag);
 
@@ -290,57 +261,49 @@ const wireTag = (a: WireItem): NewsTag => tagOf(a.aiTag);
    opinion piece beside today's move looked like the reason for it (27 Oct 2026). */
 const STALE_MIN = 12 * 60;
 
-function PoolCard({ it, hideStars }: { it: PoolItem; hideStars?: boolean }) {
-  const headline = headlineOf(it);
-  if (!headline) return null;
-  const mins = ageLabelMinutes(it.newsAge);
-  const age = mins != null ? relTime(mins) : (it.newsAge ?? '');
-  const delayed = /\(Delayed\)\s*$/i.test(it.catalyst || '');
+/* One story from any source. The name that leads is the first one on a scan; its move and volume are what the card shows. */
+function FeedCard({ it, stats }: { it: FeedStory; stats: Record<string, StatRow> }) {
+  const i = it.tickers.findIndex(t => !!stats[t]);
+  const order = i > 0 ? [it.tickers[i], ...it.tickers.filter((_, k) => k !== i)] : it.tickers;
+  const lead = i >= 0 ? stats[order[0]] : undefined;
   return (
     <NewsCard
-      tag={poolTag(it)}
-      tagHint={catalystTooltip(it, { headline }) || undefined}
-      headline={headline}
-      url={it.catalystUrl ?? null}
-      move={it.changePct ?? null}
+      tag={it.tag}
+      headline={it.headline}
+      summary={it.summary || null}
+      url={it.url}
+      move={lead?.changePct ?? null}
       showName
-      flags={
-        <>
-          {!hideStars && <Stars n={it.stars} />}
-          {it.newsSentiment === 'negative' && (
-            <span className={`${PILL} text-rose-400 bg-rose-500/10 border-rose-500/20`}>Negative</span>
-          )}
-        </>
-      }
-      tickers={[{ t: it.ticker, cnf: it.cnf, name: it.name, move: it.changePct, tier: it.tier ?? null }]}
-      meta={[it.newsPublisher, age, delayed ? 'delayed' : null].filter(Boolean).join(' · ')}
-      stale={delayed || (mins != null && mins > STALE_MIN)}
-      stats={it}
-      tier={it.tier ?? null}
+      tickers={order.map(t => ({ t, cnf: stats[t]?.cnf ?? null, name: stats[t]?.name ?? null, move: stats[t]?.changePct ?? null, tier: stats[t]?.tier ?? null }))}
+      meta={<>
+        {[it.publisher, relTime(it.mins)].filter(Boolean).join(' · ')}
+        {it.also.length > 0 && <> · also {it.also.slice(0, 3).map((a, k) => (
+          <React.Fragment key={a.url}>{k > 0 && ', '}<a href={a.url} target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-cyan-300">{a.publisher}</a></React.Fragment>
+        ))}</>}
+      </>}
+      stale={(it.mins ?? 0) > STALE_MIN}
+      stats={lead}
+      tier={lead?.tier ?? null}
     />
   );
 }
 
-function WireCard({ it, stats, now }: { it: WireItem; stats: Record<string, StatRow>; now: number }) {
-  /* An article can be tagged with several tickers; the one that leads is the
-     first that is on a board, and its stats are what the card shows. */
-  const uniq = [...new Set((it.tickers?.length ? it.tickers : [it.ticker]).map(t => String(t).toUpperCase()))];
-  const leadIdx = uniq.findIndex(t => !!stats[t]);
-  const ordered = leadIdx > 0 ? [uniq[leadIdx], ...uniq.filter((_, i) => i !== leadIdx)] : uniq;
-  const lead = leadIdx >= 0 ? stats[uniq[leadIdx]] : undefined;
+/* One analyst move or press release on one line; the line opens the article. */
+function StreetRow({ it, s, now }: { it: StreetItem; s?: StatRow; now: number }) {
+  const compact = React.useContext(CompactCtx);
+  const text = it.kind === 'grade' || it.kind === 'target' ? it.detail || decodeEntities(it.title) : decodeEntities(it.title);
+  const strong = it.tag === 'upgrade' || it.tag === 'downgrade';
+  const line = <span className={`block truncate ${strong ? 'text-slate-100 font-semibold' : 'text-slate-300'}`}>{text}</span>;
   return (
-    <NewsCard
-      tag={wireTag(it)}
-      headline={decodeEntities(it.cleanHeadline || it.title)}
-      summary={it.summary ? decodeEntities(it.summary) : null}
-      url={it.url}
-      move={lead?.changePct ?? null}
-      tickers={ordered.map(t => ({ t, cnf: stats[t]?.cnf ?? null, name: stats[t]?.name ?? null, move: stats[t]?.changePct ?? null, tier: stats[t]?.tier ?? null }))}
-      meta={[it.publisher, relTime(minutesSince(it.publishedUtc, now))].filter(Boolean).join(' · ')}
-      stale={(minutesSince(it.publishedUtc, now) ?? 0) > STALE_MIN}
-      stats={lead}
-      tier={lead?.tier ?? null}
-    />
+    <div className={`flex items-center gap-2 ${compact ? 'px-2.5 py-2' : 'px-3.5 py-2'} text-[12px] border-t border-[#1e293b] first:border-t-0`}>
+      <span className="w-[58px] shrink-0"><TickerChartHover symbol={it.ticker}><span className={chipCls(s?.cnf, s?.tier)}>{it.ticker}</span></TickerChartHover></span>
+      {strong && <span className="shrink-0"><TagPill tag={it.tag} small /></span>}
+      <span className="flex-1 min-w-0" title={decodeEntities(it.title)}>
+        {it.url ? <a href={it.url} target="_blank" rel="noopener noreferrer" className="block hover:text-cyan-300" style={{ textDecoration: 'none' }}>{line}</a> : line}
+      </span>
+      {s?.changePct != null && <span className={`shrink-0 font-bold tabular-nums ${moveCls(s.changePct)}`}>{fmtMove(s.changePct)}</span>}
+      <span className="shrink-0 text-[11px] text-slate-500 tabular-nums">{relTime(minutesSince(it.publishedUtc, now))}</span>
+    </div>
   );
 }
 
@@ -377,16 +340,19 @@ const Note = ({ children }: { children: React.ReactNode }) => (
   <p className="text-[12px] text-slate-500 bg-[#111827] border border-[#1e293b] rounded-2xl px-4 py-3.5">{children}</p>
 );
 
+const ShowAll = ({ open, n, onClick }: { open: boolean; n: number; onClick: () => void }) => (
+  <button onClick={onClick} className={`${PILL} ${PILL_OFF} transition-colors`}>{open ? 'Show fewer' : `Show all ${n}`}</button>
+);
+
 export default function NewsPage({ embedded = false, compact = false }: { embedded?: boolean; compact?: boolean } = {}) {
   const [pool, setPool] = React.useState<PoolItem[]>([]);
   const [stats, setStats] = React.useState<Record<string, StatRow>>({});
-  const [poolCount, setPoolCount] = React.useState(0);
   const [wire, setWire] = React.useState<WireItem[]>([]);
   const [status, setStatus] = React.useState<'loading' | 'ready' | 'error'>('loading');
-  const [scanKey, setScanKey] = React.useState<string | null>(null);
-  // Actionable by default: only stories that state a real reason (★★).
-  const [causalOnly, setCausalOnly] = React.useState(true);
-  const [wireScope, setWireScope] = React.useState<'pool' | 'all'>('pool');
+  const [scope, setScope] = React.useState<'all' | FeedScope>('all');
+  const [feedAll, setFeedAll] = React.useState(false);
+  const [streetAll, setStreetAll] = React.useState(false);
+  const [onTop, setOnTop] = React.useState<string[]>([]);   // links the Catalysts card is showing, so the feed does not repeat them
   /* Analyst moves + press releases (FMP, /api/news/street — owner, 1 Dec 2026). */
   const [street, setStreet] = React.useState<StreetItem[]>([]);
   /* Crypto headlines (owner, 3 Dec 2026) — TapeDeck's News tab only. Null until they answer. */
@@ -394,8 +360,8 @@ export default function NewsPage({ embedded = false, compact = false }: { embedd
   /* Yahoo Finance (owner, 2 Jan 2027), TapeDeck's News tab only. Null until it answers, 'failed' when it does not. */
   const [yahoo, setYahoo] = React.useState<YahooItem[] | 'failed' | null>(null);
   const [yahooAt, setYahooAt] = React.useState(0);
+  const [cryptoAt, setCryptoAt] = React.useState(0);
   const [streetScope, setStreetScope] = React.useState<'pool' | 'all'>('pool');
-  const [tagKey, setTagKey] = React.useState<NewsTag | null>(null);
   const [helpOpen, setHelpOpen] = React.useState(false);
   /* Ages are measured against the moment the data arrived, so every card on
      the page agrees and the render stays pure. Refresh moves it. */
@@ -404,7 +370,7 @@ export default function NewsPage({ embedded = false, compact = false }: { embedd
   const load = React.useCallback(async () => {
     setStatus('loading');
     // On its own, so a slow crypto feed never holds up the rest.
-    if (embedded) fetch('/api/news/crypto').then(r => r.json()).then(j => setCrypto(Array.isArray(j?.items) ? j.items : [])).catch(() => setCrypto(c => c ?? []));
+    if (embedded) fetch('/api/news/crypto').then(r => r.json()).then(j => { setCryptoAt(Date.now()); setCrypto(Array.isArray(j?.items) ? j.items : []); }).catch(() => setCrypto(c => c ?? []));
     if (embedded) fetch('/api/news/yahoo').then(r => (r.ok ? r.json() : null)).catch(() => null).then(j => { setYahooAt(Date.now()); setYahoo(y => (Array.isArray(j?.items) ? j.items : Array.isArray(y) ? y : 'failed')); });
     try {
       const [p, w, st] = await Promise.all([
@@ -415,7 +381,6 @@ export default function NewsPage({ embedded = false, compact = false }: { embedd
       const items: PoolItem[] = p?.items ?? [];
       setPool(items);
       setStats(p?.stats ?? {});
-      setPoolCount(p?.poolCount ?? 0);
       setWire(w?.results ?? []);
       setStreet(Array.isArray(st?.items) ? st.items : []);
       setLoadedAt(Date.now());
@@ -443,44 +408,23 @@ export default function NewsPage({ embedded = false, compact = false }: { embedd
     return m == null || m < FRESH_MIN;
   }), [wire]);
 
-  /* Actionable order: the strongest setups first (green, yellow, red, none),
-     then the bigger move. */
-  const shown = React.useMemo(() => poolWithNews.filter(it =>
-    (!scanKey || it.scan === scanKey) && (!causalOnly || it.stars >= 2) && (!tagKey || poolTag(it) === tagKey))
-    .sort((a, b) => ((TIER_RANK[a.tier ?? ''] ?? 3) - (TIER_RANK[b.tier ?? ''] ?? 3))
-      || (Math.abs(b.changePct ?? 0) - Math.abs(a.changePct ?? 0))),
-  [poolWithNews, scanKey, causalOnly, tagKey]);
+  /* One list from every source. A scan headline counts only when it gives a reason for the move (two stars), as before. */
+  const feed = React.useMemo(() => {
+    const items: FeedItem[] = [
+      ...poolWithNews.filter(i => i.stars >= 2).map((i): FeedItem => ({ id: `b-${i.ticker}-${i.scan}`, from: 'board', tag: poolTag(i), headline: headlineOf(i) ?? '', summary: '', url: i.catalystUrl ?? null, tickers: [i.ticker], mins: ageLabelMinutes(i.newsAge), publisher: i.newsPublisher ?? '' })),
+      ...cleanWire.map((a): FeedItem => ({ id: `w-${a.id}`, from: 'wire', tag: wireTag(a), headline: decodeEntities(a.cleanHeadline || a.title), summary: a.summary ? decodeEntities(a.summary) : '', url: a.url, tickers: [...new Set((a.tickers?.length ? a.tickers : [a.ticker]).map(t => String(t).toUpperCase()))], mins: minutesSince(a.publishedUtc, loadedAt), publisher: a.publisher ?? '' })),
+      ...(Array.isArray(yahoo) ? yahoo : []).map((y): FeedItem => ({ id: `y-${y.id}`, from: 'yahoo', tag: 'general', headline: y.title, summary: y.summary, url: y.url, tickers: y.tickers, mins: minutesSince(y.publishedUtc, yahooAt), publisher: 'Yahoo Finance' })),
+      ...(crypto ?? []).map((c): FeedItem => ({ id: `c-${c.id}`, from: 'crypto', tag: 'general', headline: decodeEntities(c.title), summary: decodeEntities(c.summary), url: c.url, tickers: c.coins.map(x => `${x}USD`), mins: minutesSince(c.publishedUtc, cryptoAt), publisher: c.publisher })),
+    ];
+    const mine = new Set([...Object.keys(stats), ...TOPD.map(x => x.t), ...turnFavs()]);
+    return buildFeed(items, t => mine.has(t), { skip: onTop, ownNames: t => YAHOO_NAMES[t] ?? null });
+  }, [poolWithNews, cleanWire, yahoo, crypto, stats, loadedAt, yahooAt, cryptoAt, onTop]);
+  const inAll = allView(feed), shown = scope === 'all' ? inAll : feed.filter(x => x.scope === scope);
 
-  const onBoard = React.useCallback((a: WireItem) =>
-    (a.tickers?.length ? a.tickers : [a.ticker]).some(t => !!stats[String(t).toUpperCase()]), [stats]);
-
-  const ownedWire = React.useMemo(() => cleanWire.filter(onBoard), [cleanWire, onBoard]);
-  const wireShown = React.useMemo(() =>
-    (wireScope === 'pool' ? ownedWire : cleanWire).filter(a => !tagKey || wireTag(a) === tagKey),
-  [wireScope, ownedWire, cleanWire, tagKey]);
-
-  /* ---- The hero: both feeds as loaded. Filters do not move it — it is the
-     summary of what came back, not of what is currently shown. */
-  const counts = React.useMemo(
-    () => tagCounts([...poolWithNews.map(poolTag), ...cleanWire.map(wireTag)]),
-    [poolWithNews, cleanWire]);
-  const total = poolWithNews.length + cleanWire.length;
-
-  /* Only sources that actually have news get a pill — a pill with nothing
-     behind it is noise, the same rule the dashboard's filters follow. */
-  const scanPills = Object.keys(SCAN_LABEL)
-    .map(k => ({ k, n: poolWithNews.filter(i => i.scan === k).length }))
-    .filter(x => x.n > 0);
-
-  const causalCount = poolWithNews.filter(i => i.stars >= 2).length;
-
-  /* With nothing selected every pill shows its colour; once one is picked the
-     rest dim — the dashboard's rule. */
-  const filterPill = (active: boolean, anyActive: boolean, onCls: string) =>
-    `${PILL} transition-colors ${active || !anyActive ? onCls : PILL_OFF}`;
-
-  // 'General' is not a type anyone filters by.
-  const tagPillOrder = counts.filter(c => c.tag !== 'general');
+  /* Analyst moves and press releases: upgrades and downgrades first. A release the feed already carries is left out. */
+  const streetRows = React.useMemo(() => streetOrder(street.filter(it => !isLawsuitNoise(it.title) && !isForeignHeadline(it.title)
+    && !(it.kind !== 'grade' && it.kind !== 'target' && feed.some(f => f.parts.some(y => sameNews(y, { id: it.id, from: 'wire', tag: it.tag, headline: it.title, summary: '', url: it.url, tickers: [it.ticker], mins: minutesSince(it.publishedUtc, loadedAt), publisher: it.publisher }, t => YAHOO_NAMES[t] ?? null))))), loadedAt),
+  [street, feed, loadedAt]);
 
   /* The feed itself — the CTT chart's Dash tab shows it under the scorecard (owner, 1 Dec 2026). */
   const body = (
@@ -489,7 +433,7 @@ export default function NewsPage({ embedded = false, compact = false }: { embedd
                 <div>
                   <h1 className={`${compact ? 'text-[17px]' : 'text-[22px]'} font-bold text-slate-100 tracking-[-0.01em]`}>Today&apos;s news</h1>
                   {!compact && <p className="text-[12px] text-slate-500 mt-1">
-                    Headlines on the names in your scans, plus the wider market wire · open a headline to read the article
+                    Your names, the market and crypto in one list, each story once · open a headline to read the article
                   </p>}
                 </div>
 
@@ -502,177 +446,51 @@ export default function NewsPage({ embedded = false, compact = false }: { embedd
                 )}
 
                 {/* ---- Catalysts: written by the cloud routine (25 Nov 2026) ---- */}
-                <CatalystList reloadKey={loadedAt} />
+                <CatalystList reloadKey={loadedAt} onTop={setOnTop} />
 
-                {/* ---- Type filter — applies to both sections ---- */}
-                {status !== 'loading' && tagPillOrder.length > 0 && (
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className={`${LABEL} text-slate-500 mr-1`}>Type</span>
-                    <button
-                      onClick={() => setTagKey(null)}
-                      className={`${PILL} transition-colors ${tagKey == null ? 'text-slate-200 bg-[#1e293b] border-[#1e293b]' : PILL_OFF}`}
-                    >
-                      All {total}
-                    </button>
-                    {tagPillOrder.map(({ tag, n }) => (
-                      <button
-                        key={tag}
-                        onClick={() => setTagKey(tagKey === tag ? null : tag)}
-                        className={filterPill(tagKey === tag, tagKey != null, TAG_META[tag].cls)}
-                      >
-                        {TAG_META[tag].label} {n}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
+                {/* ---- One feed: every source, newest first, each story once ---- */}
                 <Section
-                  title="On your names"
-                  count={status === 'loading' ? '' : `${shown.length} of ${poolWithNews.length} · ${poolCount} names scanned`}
-                  info={"Every headline the scanners attached to a name currently on one of your boards — the same article the chip in a scan table links to, collected in one place instead of one cell at a time.\n\nOrdered by CNF, like the rest of the site. The odds pill is each scan's OWN measured tier from its backtest — green, yellow, red — not one rule applied to all of them; hover it for what it means on that scan. ★★ breaks the tie — it means the tag is a real category (earnings, M&A, analyst, FDA…) AND the article states a REASON for the move rather than restating it — and the age breaks that. ★ means there is an article but it is generic. An unscored name sorts last rather than as a zero.\n\nThis is not a market feed: a name with no news simply is not here, and a name leaves when it leaves the scans."}
+                  title="News"
+                  count={status === 'loading' ? '' : `${shown.length}`}
+                  info={`Headlines from your scans${embedded ? ', Yahoo Finance, the market wire and crypto sites' : ' and the market wire'}, newest first. When several sources carry a story it shows once, with the others linked as "also".\n\nMy names: on a scan today, in your Favorites, or on TopD. A scan headline shows only when it gives a reason for the move.${embedded ? ' All carries only the three newest crypto stories; the Crypto button has the rest.' : ''}`}
                   controls={
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      {causalCount > 0 && (
-                        <InfoDot text="Show only the headlines that explain the move (★★).">
-                          <button
-                            onClick={() => setCausalOnly(v => !v)}
-                            className={`${PILL} transition-colors ${causalOnly ? 'text-amber-400 bg-amber-500/10 border-amber-500/20' : PILL_OFF}`}
-                          >
-                            ★★ {causalCount}
-                          </button>
-                        </InfoDot>
-                      )}
-                      {scanPills.map(({ k, n }) => (
-                        <button
-                          key={k}
-                          onClick={() => setScanKey(scanKey === k ? null : k)}
-                          className={filterPill(scanKey === k, scanKey != null, SCAN_CLS[k])}
-                        >
-                          {SCAN_LABEL[k]} {n}
+                      {([['all', 'All'], ['mine', 'My names'], ['market', 'Market'], ...(embedded ? [['crypto', 'Crypto']] : [])] as ['all' | FeedScope, string][]).map(([k, l]) => (
+                        <button key={k} onClick={() => { setScope(k); setFeedAll(false); }} className={`${PILL} transition-colors ${scope === k ? PILL_ON : PILL_OFF}`}>
+                          {l} {k === 'all' ? inAll.length : feed.filter(x => x.scope === k).length}
                         </button>
                       ))}
                     </div>
                   }
                 >
-                  {status === 'loading' ? (
-                    <Note>Loading…</Note>
-                  ) : shown.length === 0 ? (
-                    <Note>
-                      {poolWithNews.length === 0
-                        ? 'No scanned name is carrying a headline right now. This fills in as the scans run.'
-                        : 'No headline matches the active filter.'}
-                    </Note>
-                  ) : (
-                    <Grid>{shown.map(it => <PoolCard key={`${it.ticker}-${it.scan}`} it={it} hideStars={causalOnly} />)}</Grid>
-                  )}
-                </Section>
-
-                {embedded && (
-                  <Section
-                    title="Yahoo Finance"
-                    count={Array.isArray(yahoo) ? `${yahoo.length}` : ''}
-                    info={"Yahoo Finance stories from the last two days on the market and the TopD names, newest first. Opinion pieces and stock lists are left out, and no name gets more than three. The Type buttons above don't apply here."}
-                    controls={null}
-                  >
-                    {yahoo == null ? <Note>Loading…</Note>
-                      : yahoo === 'failed' ? <Note>Yahoo did not answer. Try Refresh in a minute.</Note>
-                      : yahoo.length === 0 ? <Note>Nothing worth showing from Yahoo in the last two days.</Note>
-                      : <Grid>{yahoo.map(it => (
-                          <NewsCard key={it.id} tag="general" headline={it.title} summary={it.summary || null} url={it.url}
-                            move={it.tickers.length === 1 ? stats[it.tickers[0]]?.changePct ?? null : null}
-                            tickers={it.tickers.map(t => ({ t }))}
-                            meta={['Yahoo Finance', relTime(minutesSince(it.publishedUtc, yahooAt))].filter(Boolean).join(' · ')}
-                            stale={(minutesSince(it.publishedUtc, yahooAt) ?? 0) > STALE_MIN} />
-                        ))}</Grid>}
-                  </Section>
-                )}
-
-                {embedded && (
-                  <Section
-                    title="Crypto"
-                    count={crypto == null ? '' : `${crypto.length}`}
-                    info={"Bitcoin, Ethereum, Solana and XRP headlines from the FMP crypto feed, newest first. One copy of each story, at most two per site, no price predictions. The Type buttons above don't apply here."}
-                    controls={null}
-                  >
-                    {crypto == null ? <Note>Loading…</Note>
-                      : crypto.length === 0 ? <Note>No crypto headlines came back. Try Refresh in a minute.</Note>
-                      : <Grid>{crypto.map(it => (
-                          <NewsCard key={it.id} tag="general" headline={decodeEntities(it.title)} summary={decodeEntities(it.summary) || null} url={it.url}
-                            tickers={it.coins.map(c => ({ t: `${c}USD` }))}
-                            meta={[it.publisher, relTime(minutesSince(it.publishedUtc, loadedAt || Date.now()))].filter(Boolean).join(' · ')}
-                            stale={(minutesSince(it.publishedUtc, loadedAt || Date.now()) ?? 0) > STALE_MIN} />
-                        ))}</Grid>}
-                  </Section>
-                )}
-
-                <Section
-                  title="Market wire"
-                  count={status === 'loading' ? '' : `${wireShown.length} of ${wire.length}`}
-                  info={"Benzinga's WIIM desk — the general feed, ten hours of coverage, with the lawsuit and deadline spam filtered out.\n\nON BOARD shows only the articles touching a name on one of your scans; ALL shows the rest of the wire too, which is where the index and mega-cap context lives.\n\nMeasured on the live feeds: this and the section above share no articles at all. The scanners attach name-specific copy; the wire carries the broader pieces no scan row references."}
-                  controls={
-                    <div className="flex items-center gap-1.5">
-                      {(['pool', 'all'] as const).map(k => (
-                        <button
-                          key={k}
-                          onClick={() => setWireScope(k)}
-                          className={`${PILL} transition-colors ${
-                            wireScope === k ? 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20' : PILL_OFF
-                          }`}
-                        >
-                          {k === 'pool' ? `On board ${ownedWire.length}` : `All ${wire.length}`}
-                        </button>
-                      ))}
-                    </div>
-                  }
-                >
-                  {status === 'loading' ? (
-                    <Note>Loading…</Note>
-                  ) : wireShown.length === 0 ? (
-                    <Note>
-                      {wire.length === 0
-                        ? 'The wire is empty right now.'
-                        : tagKey && (wireScope === 'all' || ownedWire.length > 0)
-                          ? 'Nothing on the wire matches the active filter.'
-                          : 'Nothing on the wire touches a scanned name — switch to ALL for the rest of it.'}
-                    </Note>
-                  ) : (
-                    <Grid>{wireShown.map(a => <WireCard key={a.id} it={a} stats={stats} now={loadedAt} />)}</Grid>
-                  )}
+                  {status === 'loading' && !feed.length ? <Note>Loading…</Note>
+                    : shown.length === 0 ? <Note>Nothing here right now.</Note>
+                    : <Grid>{(feedAll ? shown : shown.slice(0, FEED_FIRST)).map(it => <FeedCard key={it.id} it={it} stats={stats} />)}</Grid>}
+                  {shown.length > FEED_FIRST && <ShowAll open={feedAll} n={shown.length} onClick={() => setFeedAll(v => !v)} />}
+                  {embedded && yahoo === 'failed' && <p className="text-[12px] text-slate-500">Yahoo did not answer, so its stories are missing. Try Refresh in a minute.</p>}
                 </Section>
 
                 {(() => {
-                  /* Analyst moves & press releases (owner, 1 Dec 2026): FMP's upgrades / downgrades, price targets and
-                     company press releases — a source the wire above doesn't carry. ON BOARD = names on a scan. */
-                  const onBoardStreet = street.filter(it => !!stats[it.ticker]);
-                  const shownStreet = (streetScope === 'pool' ? onBoardStreet : street).filter(it => !tagKey || it.tag === tagKey).slice(0, 40);
+                  const mineRows = streetRows.filter(it => !!stats[it.ticker]), rows = streetScope === 'pool' ? mineRows : streetRows;
                   return (
                     <Section
                       title="Analyst moves & press releases"
-                      count={status === 'loading' ? '' : `${shownStreet.length} of ${street.length}`}
-                      info={"Upgrades, downgrades and price-target changes (TheFly, StreetInsider) and companies' own press releases (Business Wire, PR Newswire, GlobeNewswire), from FMP — the newest first, lawsuit-firm spam filtered out.\n\nON BOARD shows the names on one of your scans; ALL shows every name."}
+                      count={status === 'loading' ? '' : `${rows.length}`}
+                      info={"Rating changes, price targets and companies' own press releases. Upgrades and downgrades come first, then the newest.\n\nOn a scan shows only names on one of your scans; All shows every name."}
                       controls={
                         <div className="flex items-center gap-1.5">
                           {(['pool', 'all'] as const).map(k => (
-                            <button key={k} onClick={() => setStreetScope(k)}
-                              className={`${PILL} transition-colors ${streetScope === k ? 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20' : PILL_OFF}`}>
-                              {k === 'pool' ? `On board ${onBoardStreet.length}` : `All ${street.length}`}
+                            <button key={k} onClick={() => { setStreetScope(k); setStreetAll(false); }} className={`${PILL} transition-colors ${streetScope === k ? PILL_ON : PILL_OFF}`}>
+                              {k === 'pool' ? `On a scan ${mineRows.length}` : `All ${streetRows.length}`}
                             </button>
                           ))}
                         </div>
                       }
                     >
                       {status === 'loading' ? <Note>Loading…</Note>
-                        : shownStreet.length === 0 ? <Note>{street.length === 0 ? 'Nothing from the analyst / press-release feeds right now.' : 'Nothing here touches a scanned name — switch to ALL for the rest.'}</Note>
-                        : <Grid>{shownStreet.map(it => {
-                            const s = stats[it.ticker];
-                            return (
-                              <NewsCard key={it.id} tag={it.tag} headline={decodeEntities(it.title)} summary={it.detail} url={it.url}
-                                move={s?.changePct ?? null}
-                                tickers={[{ t: it.ticker, cnf: s?.cnf ?? null, name: s?.name ?? null, move: s?.changePct ?? null, tier: s?.tier ?? null }]}
-                                meta={[it.publisher, relTime(minutesSince(it.publishedUtc, loadedAt))].filter(Boolean).join(' · ')}
-                                stale={(minutesSince(it.publishedUtc, loadedAt) ?? 0) > STALE_MIN} stats={s} tier={s?.tier ?? null} />
-                            );
-                          })}</Grid>}
+                        : rows.length === 0 ? <Note>{street.length === 0 ? 'Nothing from the analyst feeds right now.' : 'Nothing on a scanned name. Switch to All for the rest.'}</Note>
+                        : <div className="bg-[#111827] border border-[#1e293b] rounded-2xl overflow-hidden">{(streetAll ? rows : rows.slice(0, STREET_FIRST)).map(it => <StreetRow key={it.id} it={it} s={stats[it.ticker]} now={loadedAt} />)}</div>}
+                      {rows.length > STREET_FIRST && <ShowAll open={streetAll} n={rows.length} onClick={() => setStreetAll(v => !v)} />}
                     </Section>
                   );
                 })()}
