@@ -70,8 +70,9 @@ export function drawStudy(
     const data = times.flatMap((t, i) => {
       const v = vals[i];
       if (v == null || !Number.isFinite(v)) return [];
-      const c = cols?.[i];
-      return [c ? { time: t as UTCTimestamp, value: v, color: barColor(c) } : { time: t as UTCTimestamp, value: v }];
+      // A segment takes the colour of the point it leaves from, so a clear last point hides the bridge over a hole.
+      const c = plot.gaps && i + 1 < times.length && vals[i + 1] == null ? 'rgba(0,0,0,0)' : cols?.[i] && barColor(cols[i]!);
+      return [c ? { time: t as UTCTimestamp, value: v, color: c } : { time: t as UTCTimestamp, value: v }];
     });
     if (plot.kind === 'histogram') {
       const h = chart.addSeries(HistogramSeries, { color: restyle(plot.color, lk), priceLineVisible: false, lastValueVisible: false, ...(fmtPrice ? { priceFormat: fmtPrice } : {}) }, p);

@@ -658,7 +658,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     return { clouds, or, orb, range, rmv, rme, ext: extPct, regime };
   }, [view, bars, daily, exact, toggles.clouds, toggles.or, toggles.orb, toggles.range, isDaily, sym, tf]);
 
-  const studyOut = useMemo(() => studies.map(st => ({ st, out: st.id === 'vp' ? null : computeInst(st, view) })), [studies, view]);
+  const studyOut = useMemo(() => studies.map(st => {
+    if (st.id === 'vp') return { st, out: null };
+    if (st.id !== 'vwap' || ext || isDaily) return { st, out: computeInst(st, view) };
+    // Ext hours off: the pre-market VWAP still counts the hidden pre-market bars (owner, 2 Jan 2027).
+    const all = computeInst(st, bars), at = new Map(bars.map((b, i) => [b.t, i]));
+    return { st, out: all && { ...all, series: Object.fromEntries(Object.entries(all.series).map(([k, s]) => [k, view.map(b => s[at.get(b.t) ?? -1] ?? null)])) } };
+  }), [studies, view, bars, ext, isDaily]);
 
   // CTT VPCI V12.3 (lib/chart/vpci): an overlay — coil bar colours and the two tables
   // (RVOL VOL $VOL CNF TRD VM MST RHY · CHG% VTR MF). V12.3 draws no GO / STP marks; neither do we.

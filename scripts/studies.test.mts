@@ -129,6 +129,30 @@ const vwOff = run('vwap', vb).series;   // off by default (owner, 15 Dec 2026)
 ok('VWAP bands off -> band series null', vwOff.up1.every(v => v == null) && vwOff.vwap[1] != null);
 eq('VWAP zero volume -> null', run('vwap', [bar(at('2026-12-01', '09:30'), 1, 1, 1, 1, 0)]).series.vwap[0], null);
 
+// ---- two VWAPs: the regular one from 9:30, the pre-market one from 4:00 all day (owner, 2 Jan 2027) ----
+const pb: Bar[] = [
+  bar(at('2026-12-01', '04:00'), 10, 10, 10, 10, 100),
+  bar(at('2026-12-01', '09:25'), 20, 20, 20, 20, 100),
+  bar(at('2026-12-01', '09:30'), 30, 30, 30, 30, 200),
+  bar(at('2026-12-01', '09:35'), 40, 40, 40, 40, 400),
+  bar(at('2026-12-02', '04:00'), 50, 50, 50, 50, 10),
+];
+const pv = run('vwap', pb).series;
+eq('regular VWAP is empty before 9:30', pv.vwap[1], null);
+near('regular VWAP starts fresh at 9:30', pv.vwap[2], 30);
+near('regular VWAP leaves out the pre-market', pv.vwap[3], 22000 / 600);
+near('pre-market VWAP builds from 4:00', pv.pm[1], 15);
+near('pre-market VWAP carries through the open', pv.pm[2], 22.5);
+near('pre-market VWAP runs on into the day', pv.pm[3], 25000 / 800);
+near('pre-market VWAP resets next morning', pv.pm[4], 50);
+eq('regular VWAP is empty next pre-market', pv.vwap[4], null);
+ok('pre-market VWAP can be switched off', run('vwap', pb, { pm: false }).series.pm.every(v => v == null));
+const cb = [bar(at('2026-12-01', '01:00'), 10, 10, 10, 10, 100), bar(at('2026-12-01', '05:00'), 20, 20, 20, 20, 100)];   // crypto: round the clock
+near('crypto VWAP still runs from midnight', run('vwap', cb).series.vwap[1], 15);
+ok('crypto has no pre-market VWAP', run('vwap', cb).series.pm.every(v => v == null));
+const db = ['2026-12-01', '2026-12-02'].map(d => bar(at(d, '00:00'), 10, 10, 10, 10, 100));
+ok('daily bars keep VWAP, no pre-market one', run('vwap', db).series.vwap.every(v => v === 10) && run('vwap', db).series.pm.every(v => v == null));
+
 // ---- Supertrend flips on a strong reversal ----
 const rev: Bar[] = [];
 for (let i = 0; i < 40; i++) { const c = 100 + i; rev.push(bar(i * 60000, c - 0.5, c + 0.5, c - 1, c)); }
@@ -198,7 +222,8 @@ const sweep = (s: StudyDef, bars: Bar[], label: string) => {
 for (const s of STUDIES) {
   const out = sweep(s, syn, '300 bars');
   const full = s.id === 'vwap' ? s.compute(syn, { ...defaultInputs(s), bands: true }) : out;   // its bands are off by default
-  if (full) ok(`${s.id}: every plot has values on 300 bars`, s.plots.every(p => full.series[p.key].some(v => v != null)));
+  // (the pre-market VWAP is empty on these round-the-clock bars; it has its own checks above)
+  if (full) ok(`${s.id}: every plot has values on 300 bars`, s.plots.every(p => (s.id === 'vwap' && p.key === 'pm') || full.series[p.key].some(v => v != null)));
   for (const n of [0, 1, 2, 5]) sweep(s, syn.slice(0, n), `${n} bars`);
   // partial inputs fall back to defaults
   try { s.compute(syn, {}); ok(`${s.id}: empty inputs ok`, true); } catch { ok(`${s.id}: empty inputs threw`, false); }

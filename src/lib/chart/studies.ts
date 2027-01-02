@@ -11,7 +11,8 @@
  *
  * Known gaps vs TradingView (not hidden):
  *   - HMA: Pine's length/2 for an odd length is floored here (ta.wma needs an int).
- *   - VWAP: anchored to the New York calendar date only (TV's other anchors are not ported).
+ *   - VWAP: two lines on intraday stock charts (owner, 2 Jan 2027): `vwap` starts at 9:30 ET, `pm` at 4:00 ET and runs all
+ *     day. Crypto and daily bars have no pre-market: `vwap` there resets on the New York calendar date and `pm` is empty.
  *     On daily or higher bars it resets every bar, so it equals hlc3 (TV hides it there).
  *   - Historical Volatility: annualises with an input (default 365, TV's daily/intraday value);
  *     TV switches to 365/7 on weekly+ charts, which this library cannot see.
@@ -28,7 +29,7 @@ import { sma, ema, rma, atr, highest, lowest, trueRange, etClock, type Bar, type
 
 export type Src = 'close' | 'open' | 'high' | 'low' | 'hl2' | 'hlc3' | 'ohlc4';
 export interface InputDef { key: string; label: string; type: 'int' | 'float' | 'source' | 'bool' | 'select'; default: number | string | boolean; min?: number; max?: number; step?: number; options?: string[] }
-export interface PlotDef { key: string; label: string; kind: 'line' | 'histogram' | 'dots'; color: string; width?: 1 | 2 | 3 }
+export interface PlotDef { key: string; label: string; kind: 'line' | 'histogram' | 'dots'; color: string; width?: 1 | 2 | 3; /** Break the line where it has no value, instead of bridging the hole. */ gaps?: boolean }
 export interface StudyDef {
   id: string;
   name: string;
@@ -266,9 +267,10 @@ const RAW: RawDef[] = [
   // -- Trend --
   {
     id: 'vwap', name: 'Volume Weighted Average Price', short: 'VWAP', category: 'Trend', overlay: true,
-    inputs: [iSrc('hlc3'), iBool('bands', 'Show bands', false), iFlt('mult1', 'Band 1 multiplier', 1, 0.5, 0), iFlt('mult2', 'Band 2 multiplier', 2, 0.5, 0)],
+    inputs: [iSrc('hlc3'), iBool('pm', 'Pre-market VWAP (from 4:00 ET, all day)', true), iBool('bands', 'Show bands', false), iFlt('mult1', 'Band 1 multiplier', 1, 0.5, 0), iFlt('mult2', 'Band 2 multiplier', 2, 0.5, 0)],
     plots: [
-      { key: 'vwap', label: 'VWAP', kind: 'line', color: '#ffffff' },   // solid white, no bands by default (owner, 15 Dec 2026: 50% white was too faint to see); drawn dark on the light theme
+      { key: 'vwap', label: 'VWAP', kind: 'line', color: '#ffffff', gaps: true },   // solid white, no bands by default (owner, 15 Dec 2026: 50% white was too faint to see); drawn dark on the light theme
+      { key: 'pm', label: 'Pre-market VWAP', kind: 'line', color: '#ff9f43' },
       { key: 'up1', label: 'Upper 1', kind: 'line', color: C.teal, width: 1 },
       { key: 'lo1', label: 'Lower 1', kind: 'line', color: C.teal, width: 1 },
       { key: 'up2', label: 'Upper 2', kind: 'line', color: C.slate, width: 1 },
@@ -280,11 +282,17 @@ const RAW: RawDef[] = [
       const showBands = bool(p, 'bands', false), m1 = flt(p, 'mult1', 1), m2 = flt(p, 'mult2', 2);
       const n = bars.length;
       const vw = nulls(n), up1 = nulls(n), lo1 = nulls(n), up2 = nulls(n), lo2 = nulls(n);
-      let day = '', sPV = 0, sV = 0, sPV2 = 0;
+      const pm = nulls(n), ck = bars.map(b => etClock(b.t));
+      // Stock intraday bars: several a day, none before 4:00 ET (crypto trades then; daily bars come one a day).
+      const sessions = ck.some((k, i) => i > 0 && k.date === ck[i - 1].date) && !ck.some(k => k.mins < 240), showPm = sessions && bool(p, 'pm', true);
+      let day = '', sPV = 0, sV = 0, sPV2 = 0, aPV = 0, aV = 0;
       for (let i = 0; i < n; i++) {
-        const d = etClock(bars[i].t).date;
-        if (d !== day) { day = d; sPV = 0; sV = 0; sPV2 = 0; }
+        const d = ck[i].date;
+        if (d !== day) { day = d; sPV = 0; sV = 0; sPV2 = 0; aPV = 0; aV = 0; }
         const v = Number.isFinite(bars[i].v) ? bars[i].v : 0;
+        aPV += src[i] * v; aV += v;
+        if (showPm && aV > 0) pm[i] = aPV / aV;
+        if (sessions && ck[i].mins < 570) continue;   // the regular VWAP starts fresh at 9:30
         sPV += src[i] * v; sV += v; sPV2 += src[i] * src[i] * v;
         if (sV <= 0) continue;
         const m = sPV / sV;
@@ -293,7 +301,7 @@ const RAW: RawDef[] = [
         const sd = Math.sqrt(Math.max(0, sPV2 / sV - m * m));
         up1[i] = m + m1 * sd; lo1[i] = m - m1 * sd; up2[i] = m + m2 * sd; lo2[i] = m - m2 * sd;
       }
-      return { series: { vwap: vw, up1, lo1, up2, lo2 } };
+      return { series: { vwap: vw, pm, up1, lo1, up2, lo2 } };
     },
   },
   {
