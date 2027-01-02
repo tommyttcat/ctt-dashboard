@@ -16,23 +16,38 @@ export function pcmToFloat(b64: string): Float32Array<ArrayBuffer> {
   return out;
 }
 
-/** A Mac can hand Chrome a nearby iPhone or iPad as its microphone (owner, 2 Jan 2027: "why are we using the phone mic"). When the default is one,
- *  the computer's own mic, else any other; null = the default is fine (the Mac's own, or a headset the owner chose). Names are blank until the mic is allowed. */
-export function pickMic(all: Pick<MediaDeviceInfo, 'kind' | 'deviceId' | 'label'>[]): string | null {
-  const phone = /iphone|ipad/i, mics = all.filter(d => d.kind === 'audioinput' && d.label), def = mics.find(d => d.deviceId === 'default') ?? mics[0];
-  if (!def || !phone.test(def.label)) return null;
-  const rest = mics.filter(d => !phone.test(d.label) && d.deviceId !== 'default');
-  return (rest.find(d => /macbook|imac|built-in|studio display/i.test(d.label)) ?? rest[0])?.deviceId ?? null;
+type Input = Pick<MediaDeviceInfo, 'kind' | 'deviceId' | 'label'>;
+const MIC = 'ctt_voice_mic', PHONE = /iphone|ipad/i, MADE_UP = /\((virtual|aggregate)\)/i, bare = (l: string) => l.replace(/^(default|communications) - /i, '');
+/** The real microphones, each once, for the owner to choose from. */
+export const realMics = (all: Input[]) => all.filter(d => d.kind === 'audioinput' && d.label && !/^(default|communications)$/.test(d.deviceId) && !MADE_UP.test(d.label));
+/** Which microphone to ask for, always by its own id. Left to itself Chrome opened an audio interface with no mic on it while calling the Mac's the default
+ *  (owner's Mac, 2 Jan 2027: "I got nothing"), and can take a nearby iPhone. The owner's choice, else the Mac's default unless that is a phone or a made-up
+ *  device, else the built-in one. null: names are blank until the mic is allowed once. */
+export function pickMic(all: Input[], chosen: string | null = null): string | null {
+  const mics = realMics(all), byName = (n: string) => mics.find(d => d.label === n), def = all.find(d => d.kind === 'audioinput' && d.deviceId === 'default');
+  const own = mics.find(d => /macbook|imac|built-in|studio display/i.test(d.label)), usual = def ? byName(bare(def.label)) : undefined;
+  return ((chosen ? byName(chosen) : undefined) ?? (usual && !PHONE.test(usual.label) ? usual : undefined) ?? own ?? mics.find(d => !PHONE.test(d.label)) ?? mics[0])?.deviceId ?? null;
+}
+export const listMics = async () => realMics(await navigator.mediaDevices.enumerateDevices().catch(() => [])).map(d => d.label);
+export const saveMic = (label: string) => localStorage.setItem(MIC, label);
+/** Chrome can leave a request for the mic hanging with no answer (seen 2 Jan 2027), so it gets 8 seconds. */
+export function inTime<T>(p: Promise<T>, late: (x: T) => void, ms = 8000): Promise<T> {
+  return new Promise((yes, no) => {
+    let over = false;
+    const t = setTimeout(() => { over = true; no(new Error('stuck')); }, ms);
+    p.then(x => { if (over) { late(x); return; } clearTimeout(t); yes(x); }, e => { clearTimeout(t); no(e); });
+  });
 }
 const openMic = async (): Promise<MediaStream> => {
-  const ask = (id: string | null) => navigator.mediaDevices.getUserMedia({ audio: { ...(id ? { deviceId: { ideal: id } } : {}), channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-  const pick = async () => pickMic(await navigator.mediaDevices.enumerateDevices().catch(() => []));
-  const id = await pick(), st = await ask(id);
-  if (id) return st;
-  const late = await pick();   // the first time, names appear only once the mic is allowed
-  if (!late) return st;
-  st.getTracks().forEach(t => t.stop());
-  return ask(late);
+  const off = (s: MediaStream) => s.getTracks().forEach(t => t.stop());
+  const ask = (id: string | null) => inTime(navigator.mediaDevices.getUserMedia({ audio: { ...(id ? { deviceId: { exact: id } } : {}), channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }), off);
+  const pick = async () => pickMic(await navigator.mediaDevices.enumerateDevices().catch(() => []), localStorage.getItem(MIC));
+  const id = await pick();
+  if (id) return ask(id);
+  const st = await ask(null), named = await pick();   // the first time, names appear only once the mic is allowed
+  if (!named || st.getAudioTracks()[0]?.getSettings().deviceId === named) return st;
+  off(st);
+  return ask(named);
 };
 
 /** One open microphone: 0.1 s pieces with their loudness (0 to 1). */

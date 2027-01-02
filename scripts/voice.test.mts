@@ -6,7 +6,7 @@ import { voiceSetup } from '../src/lib/voice/setup.ts';
 import { VoiceSession, WAIT, speechGate, type Socket, type VoiceState } from '../src/lib/voice/session.ts';
 import { BUILT_IN, KEEP, isPrivate, voiceMemory } from '../src/lib/voice/memory.ts';
 import { alertWords, dueSoon } from '../src/lib/voice/aloud.ts';
-import { pcmToFloat, pickMic, toB64 } from '../src/lib/voice/audio.ts';
+import { inTime, pcmToFloat, pickMic, realMics, toB64 } from '../src/lib/voice/audio.ts';
 import { getPack, packState, saidName, wakeListener, type RecClass } from '../src/lib/voice/wake.ts';
 import { done, eq, near, ok } from './testkit.mts';
 
@@ -187,7 +187,7 @@ const many = (r: ReturnType<typeof rig>, p: { data: string; level: number }, n: 
   many(r, SOFT, 40); eq('silence is not sent', r.sent.length, n);
   many(r, LOUD, 1); many(r, SOFT, 1); eq('a click is not speech', r.sent.length, n);
   many(r, LOUD, 4); ok('a follow-up needs no name', r.sent.length > n && r.last().phase === 'listening'); many(r, SOFT, 10); r.say({ serverContent: audio }); r.say({ serverContent: { turnComplete: true } }); await wait(20);
-  eq('open again', r.last().phase, 'open'); const m = r.sent.length; many(r, SOFT, 80); eq('eight quiet seconds close it', r.last().phase, 'ready');
+  eq('open again', r.last().phase, 'open'); const m = r.sent.length; many(r, SOFT, 190); eq('still open after 19', r.last().phase, 'open'); many(r, SOFT, 10); eq('twenty quiet seconds close it', r.last().phase, 'ready');
   many(r, LOUD, 50); eq('and nothing more is sent', r.sent.length, m);
   await wait(130); eq('then the line closes', r.last().phase, 'off'); r.v.end();
 }
@@ -225,13 +225,17 @@ eq('a price alert', alertWords({ s: 'FCX', dir: 'above', price: 50.5 }), 'F C X 
 eq('a Desk alert', alertWords({ s: 'FCX', dir: 'above', price: 1, note: 'Broke out' }), 'F C X. Broke out');
 const ev = { event: 'CPI', impact: 'High', dayKey: 'd', minutes: 510 };
 eq('five minutes before', [504, 505, 509, 510].map(m => dueSoon([ev], 'd', m).length).join(), '0,1,1,0');
-const mic = (deviceId: string, label: string, kind = 'audioinput') => ({ deviceId, label, kind }) as never;
+const mic = (deviceId: string, label: string, kind = 'audioinput') => ({ deviceId, label, kind: kind as MediaDeviceKind });
 const mac = mic('m', 'MacBook Pro Microphone (Built-in)'), ph = mic('p', "Pat's iPhone Microphone"), pods = mic('a', 'AirPods Pro');
 eq('the phone is swapped for the Mac', pickMic([mic('default', "Default - Pat's iPhone Microphone"), ph, pods, mac]), 'm');
 eq('an iPad too', pickMic([mic('default', 'Default - iPad Microphone'), mac]), 'm');
-eq('a headset stays', pickMic([mic('default', 'Default - AirPods Pro'), ph, pods, mac]), null);
-eq('the Mac stays', pickMic([mic('default', 'Default - MacBook Pro Microphone (Built-in)'), ph, mac]), null);
-eq('only a phone: use it', pickMic([mic('default', 'Default - iPhone Microphone'), ph]), null);
+eq('a headset stays', pickMic([mic('default', 'Default - AirPods Pro'), ph, pods, mac]), pods.deviceId);
+const volt = mic('v', 'Volt 276 (2b5a:0023)'), fake = mic('x', 'Pro Tools Audio Bridge 16 (Virtual)'), def = mic('default', `Default - ${mac.label}`);
+eq('the Mac by its own id, though another is listed first', pickMic([volt, mac, fake, def]), 'm'); eq("the owner's choice wins", pickMic([volt, mac, def], volt.label), 'v'); eq('a choice no longer there is skipped', pickMic([mac, def], volt.label), 'm');
+eq('a made-up default is not used', pickMic([volt, mac, fake, mic('default', `Default - ${fake.label}`)]), 'm'); eq('made-up ones are not offered', realMics([volt, mac, fake, def]).length, 2);
+{ let late = 0; eq('a hung mic is given up on', await inTime(new Promise<number>(r => setTimeout(() => r(1), 30)), () => late++, 10).catch(e => e.message), 'stuck'); await wait(40); eq('and closed if it comes late', late, 1); eq('a quick one passes', await inTime(Promise.resolve(7), () => undefined, 50), 7); }
+ok('the name is never favoured (Chrome then repeats it)', !/\.phrases\s*=/.test(readFileSync(new URL('../src/lib/voice/wake.ts', import.meta.url), 'utf8')));
+eq('only a phone: use it', pickMic([mic('default', 'Default - iPhone Microphone'), ph]), ph.deviceId);
 eq('no names yet', pickMic([mic('', '')]), null);
 const back = pcmToFloat(toB64(new Int16Array([0, 16384, -32768]).buffer)); near('sound survives the trip', back[1], 0.5); near('and the low end', back[2], -1);
 done('voice');

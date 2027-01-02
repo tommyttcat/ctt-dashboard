@@ -1,7 +1,7 @@
 /* lib/voice/wake.ts — waits for the word "Baxtor" (owner, 2 Jan 2027: no keys). Chrome's own speech reader, ON THIS COMPUTER ONLY: `processLocally` is always
  * set, and when Chrome has no speech pack here this stays off rather than use its online service. Nothing heard while waiting is kept or sent. */
 
-interface Rec { lang: string; continuous: boolean; interimResults: boolean; processLocally: boolean; phrases?: unknown[]; start: (t?: MediaStreamTrack) => void; abort: () => void;
+interface Rec { lang: string; continuous: boolean; interimResults: boolean; processLocally: boolean; start: (t?: MediaStreamTrack) => void; abort: () => void;
   onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null }
 export interface RecClass { new (): Rec; available?: (o: object) => Promise<string>; install?: (o: object) => Promise<boolean> }
 const PACK = { langs: ['en-US'], processLocally: true };
@@ -33,17 +33,16 @@ export async function getPack(R = recClass(), limit = 240_000, step = 1500): Pro
 /** Listens until `stop`; `pause` while a conversation is on. */
 export function wakeListener(o: { track: MediaStreamTrack; onName: () => void; onHeard?: (t: string) => void; onDead: (why: string) => void; R?: RecClass | null; gap?: number }) {
   const R = o.R ?? recClass();
-  let rec: Rec | null = null, on = false, biased = true, quick = 0, last = '', timer: ReturnType<typeof setTimeout> | undefined;
+  let rec: Rec | null = null, on = false, quick = 0, last = '', timer: ReturnType<typeof setTimeout> | undefined;
   const halt = () => { clearTimeout(timer); const r = rec; rec = null; if (r) { r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch { /* not running */ } } };
   const dead = (why: string) => { on = false; halt(); o.onDead(why); };
   const run = () => {
     if (!on || rec || !R) return;
     const r = rec = new R(), began = Date.now();
     r.lang = 'en-US'; r.continuous = true; r.interimResults = true; r.processLocally = true;
-    const P = (globalThis as unknown as { SpeechRecognitionPhrase?: new (p: string, b: number) => unknown }).SpeechRecognitionPhrase;
-    if (biased && P && 'phrases' in r) try { r.phrases = [new P('Baxter', 8), new P('Baxtor', 8)]; } catch { biased = false; }
+    /* No `phrases`: favouring the name makes Chrome's reader repeat it at any sound (measured 2 Jan 2027: "Baxter Baxter Baxter…"); without, it hears it well. */
     r.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0]?.transcript ?? ''; if (t.trim()) o.onHeard?.(t.trim()); if (saidName(t)) { on = false; halt(); o.onName(); return; } } };
-    r.onerror = e => { last = e.error; if (e.error === 'phrases-not-supported') biased = false; else if (/not-allowed|language-not-supported/.test(e.error)) dead(e.error); };
+    r.onerror = e => { last = e.error; if (/not-allowed|language-not-supported/.test(e.error)) dead(e.error); };
     r.onend = () => { if (rec !== r) return; rec = null; quick = Date.now() - began < 1000 ? quick + 1 : 0; if (quick > 8) { dead(last ? `it keeps stopping: ${last}` : 'it keeps stopping'); return; } timer = setTimeout(run, o.gap ?? 250); };   // Chrome ends a long listen by itself
     try { r.start(o.track); } catch { dead('would not start'); }
   };

@@ -5,7 +5,7 @@
  * the next press picks the conversation up again.
  *
  * Hands-free (after "Baxtor", lib/voice/wake): `converse` starts a turn, `feed` brings the sound, a second of quiet ends the turn, and after each
- * answer there are 8 seconds to say more without the name. Outside a turn, what `feed` brings is dropped here and never sent. */
+ * answer there are 20 seconds to say more without the name. Outside a turn, what `feed` brings is dropped here and never sent. */
 import type { VoiceSetup } from './setup';
 
 export type Phase = 'off' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'ready' | 'open';   // open: hands-free, waiting for a follow-up
@@ -21,7 +21,7 @@ export interface SessionDeps {
   on: (s: VoiceState) => void;
   done?: (heard: string, said: string) => void;   // one question and its answer, finished
 }
-export const WAIT = { tap: 400, tail: 200, idle: 90_000, answer: 25_000, hold: 60_000, quiet: 1000, more: 8000, longest: 30_000, deaf: 3000 };
+export const WAIT = { tap: 400, tail: 200, idle: 90_000, answer: 25_000, hold: 60_000, quiet: 1000, more: 20_000, longest: 30_000, deaf: 3000 };
 const PIECE = 100;
 /** Speech against the room: louder than three times the room's own level, which it learns as it goes. */
 export function speechGate() {
@@ -30,6 +30,7 @@ export function speechGate() {
 }
 const URL_ = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=';
 export const WORDS: Record<string, string> = {
+  stuck: 'Chrome is not handing over the microphone. Quit Chrome completely (Cmd+Q), open it again and retry.',
   'no-key': 'Voice needs your free Google key. Add it in Vercel as GEMINI_API_KEY, then redeploy.',
   refused: 'Google refused the key. Check GEMINI_API_KEY in Vercel.',
   limit: 'Google’s free limit was reached. Wait a minute and try again.',
@@ -131,7 +132,7 @@ export class VoiceSession {
     if (this.micOn) return;
     this.micOn = true;
     try { await this.d.mic.start(b => { if (!this.capturing) return; this.chunks.push(b); this.flush(); }); if (!this.micOn) this.d.mic.stop(); }
-    catch { this.micOn = false; this.fail(WORDS.mic); }
+    catch (e) { this.micOn = false; this.fail((e as Error)?.message === 'stuck' ? WORDS.stuck : WORDS.mic); }
   }
   /** Send what has been said so far, in order, once the line is up. */
   private flush() {
