@@ -65,7 +65,7 @@ export interface VoiceDockProps {
 export default function VoiceDock(props: VoiceDockProps) {
   const { hits, fixture } = props, desk = useDesk().data;
   const [st, setSt] = useState<VoiceState>({ phase: 'off', heard: '', said: '', error: null });
-  const [open, setOpen] = useState(false), [aloud, setAloud] = useState(false), [wake, setWake] = useState<'off' | 'getting' | 'on'>('off'), [note, setNote] = useState(''), [mem, setMem] = useState(false), [check, setCheck] = useState(false), [hears, setHears] = useState(''), [mics, setMics] = useState<{ all: string[]; now: string }>({ all: [], now: '' }), [silent, setSilent] = useState(false), [again, setAgain] = useState(0), [padWait, setPadWait] = useState<false | 'wait' | 'failed'>(false);
+  const [open, setOpen] = useState(false), [aloud, setAloud] = useState(false), [wake, setWake] = useState<'off' | 'getting' | 'on'>('off'), [note, setNote] = useState(''), [mem, setMem] = useState(false), [check, setCheck] = useState(false), [hears, setHears] = useState(''), [mics, setMics] = useState<{ all: string[]; now: string }>({ all: [], now: '' }), [silent, setSilent] = useState(false), [again, setAgain] = useState(0), [padWait, setPadWait] = useState<false | 'wait' | 'auto' | 'failed'>(false);
   const isPad = useSyncExternalStore(NEVER, onIpad, () => false), [padMic, setPadMic] = useState<PadMicState>('off'), padStop = useRef<(() => void) | null>(null);   // check: just turned on, so the box stays and shows what it hears until the name works once
   const now = useRef({ props, desk, events: null as KeyEvents | null, lists: [] as CardList[], tiles: null as string | null }), session = useRef<VoiceSession | null>(null);
   useEffect(() => { now.current.props = props; now.current.desk = desk; });
@@ -75,6 +75,7 @@ export default function VoiceDock(props: VoiceDockProps) {
   useEffect(() => { if (fixture) { now.current.events = FIXTURE; return; } return subscribeData<KeyEvents>('keyEvents', e => { now.current.events = e; }); }, [fixture]);
 
   /* While "Baxtor" is on, its open microphone serves the Space key too: one mic, opened once. */
+  const autoPad = useRef(false);   // the computer's mic gave pure silence (a MacBook with its lid shut) and the owner chose none: use the iPad without being asked
   const earMic = useRef<Awaited<ReturnType<typeof openEar>>>(null), tap = useRef<((b: string) => void) | null>(null), bar = useRef<HTMLSpanElement>(null);
   const talk = useCallback((): VoiceSession => {
     if (!session.current) {
@@ -127,8 +128,8 @@ export default function VoiceDock(props: VoiceDockProps) {
     const ring: string[] = [];
     let hush0 = 0;
     const go = async () => {
-      if (savedMic() === PAD_MIC) {
-        setSilent(false); setPadWait('wait'); setMics({ all: [...await listMics(), PAD_MIC], now: PAD_MIC });
+      if (savedMic() === PAD_MIC || (autoPad.current && !savedMic())) {
+        setSilent(false); setPadWait(savedMic() ? 'wait' : 'auto'); setMics({ all: [...await listMics(), PAD_MIC], now: PAD_MIC });
         pad = await waitForPad(() => alive, () => setAgain(n => n + 1), () => { setPadWait('failed'); setOpen(true); });
         if (!pad || !alive) { pad?.stop(); return; }
         setPadWait(false); setNote('The iPad’s microphone is connected. Say “Baxtor”.');
@@ -138,7 +139,7 @@ export default function VoiceDock(props: VoiceDockProps) {
         tap.current?.(p.data); session.current?.feed(p);
         if (bar.current) bar.current.style.width = `${Math.min(100, Math.round(Math.sqrt(p.level) * 220))}%`;
         hush0 = p.level < 0.0004 ? hush0 + 1 : 0;   // a live mic in a quiet room still gives more than this
-        if (hush0 === 40) setSilent(true); else if (!hush0) setSilent(false);
+        if (hush0 === 40) { if (!pad && !savedMic()) { autoPad.current = true; setOpen(true); setCheck(true); setAgain(n => n + 1); } else setSilent(true); } else if (!hush0) setSilent(false);
       }, () => alive, pad?.stream); }
       catch (e) { if (alive) wakeOff((e as Error)?.message === 'stuck' ? WORDS.stuck : 'The microphone is blocked. Allow it from the icon beside the web address.'); return; }
       if (!mic || !alive) return;
@@ -235,7 +236,7 @@ export default function VoiceDock(props: VoiceDockProps) {
           </div>
           {st.heard && <p className="mt-1 text-[var(--muted)]">{st.heard}</p>}
           {st.said && <p className="mt-1 max-h-[180px] overflow-y-auto text-[var(--text)]">{st.said}</p>}
-          {(note || padWait) && <p className="mt-1 text-[var(--text)]">{padWait === 'failed' ? 'The iPad answered but the two could not connect. Put both on the same Wi-Fi and turn off any VPN. Still trying.' : padWait ? 'Waiting for your iPad. Open TapeDeck on it and tap “Use as Baxtor’s mic” at the bottom.' : note}</p>}
+          {(note || padWait) && <p className="mt-1 text-[var(--text)]">{padWait === 'failed' ? 'The iPad answered but the two could not connect. Put both on the same Wi-Fi and turn off any VPN. Still trying.' : padWait ? `${padWait === 'auto' ? 'No sound from this computer’s microphone (a MacBook’s is off while its lid is shut), so Baxtor will use your iPad. ' : ''}On the iPad, refresh TapeDeck and tap “Use as Baxtor’s mic” at the bottom.` : note}</p>}
           {check && !padWait && <p data-voice-hears className="mt-1 text-[var(--muted)]">{hears ? `I’m hearing: “${hears}”` : 'I haven’t heard anything yet.'}</p>}
           {wake === 'on' && mics.now && (check || mem || silent) && (
             <div data-voice-mic className="mt-2 flex items-center gap-2 text-[12px] text-[var(--muted)]">
