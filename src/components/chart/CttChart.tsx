@@ -44,7 +44,7 @@ import type { StreetItem } from '@/lib/news/street';
 import { TAG_META } from '@/lib/newsView';
 import BreadthPane, { isBreadthSym } from './BreadthPane';
 import SquawkControls from './SquawkControls';
-import TopTabs from './TopTabs';
+import ControlRead from './ControlRead';
 import { sampleListings, watchListings } from '@/lib/chart/newListings';
 import DashPanel from './DashPanel';
 import dynamic from 'next/dynamic';
@@ -1606,7 +1606,7 @@ export default function CttChart() {
         )}
 
         <main className="relative flex-1 min-w-0 min-h-[60vh] md:min-h-0 flex md:order-2">
-          {dash && !barBetween && <DashPanel page={dash} fixture={fixture} planFor={planFor} onPlan={planSym} onPick={t => { setDash(false); go(t); }} />}
+          {dash && !barBetween && <DashPanel page={dash} current={rSym} fixture={fixture} planFor={planFor} onPlan={planSym} onPick={t => { setDash(false); go(t); }} />}
           {(tfType || flash || qtyType != null) && (
             <div className="pointer-events-none absolute left-1/2 top-[28%] -translate-x-1/2 z-40 rounded-xl border border-[var(--line2)] bg-[var(--panel)] px-4 py-2.5 text-[13px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
               {qtyType != null ? <span className="block whitespace-nowrap tabular-nums">{activePane.sym} {activePane.tf} · {qtyFor === 'wb' ? 'Webull' : 'TradeStation'} hotkey shares <b className="text-[var(--accent)]">{qtyType ? Number(qtyType).toLocaleString() : <span className="text-[var(--faint)] font-normal">{Number(getQty(activePane.sym, qtyFor)) || 0}</span>}</b>
@@ -1665,7 +1665,7 @@ export default function CttChart() {
                   <div className="mx-auto mt-[3px] h-px w-full bg-transparent group-hover:bg-[var(--accent)] group-active:bg-[var(--accent)]" />
                 </div>
               )}
-              {dash && barBetween && <div className="absolute inset-0" style={{ gridColumn: '1 / -1', gridRow: '3 / 4' }}><DashPanel page={dash} fixture={fixture} planFor={planFor} onPlan={planSym} onPick={t => { setDash(false); go(t); }} /></div>}
+              {dash && barBetween && <div className="absolute inset-0" style={{ gridColumn: '1 / -1', gridRow: '3 / 4' }}><DashPanel page={dash} current={rSym} fixture={fixture} planFor={planFor} onPlan={planSym} onPick={t => { setDash(false); go(t); }} /></div>}
               {shown.map((p, i) => (
                 <React.Fragment key={p.id}>
                 {barBetween && i === topN(grid) && barRow}
@@ -1705,7 +1705,7 @@ export default function CttChart() {
           <DockAside side="left" pinned={dockPin.right} onPin={() => setDockPin(p => ({ ...p, right: !p.right }))} widthCls="md:w-[340px]"
             className="md:order-1 border-t md:border-t-0 md:border-r border-[var(--line)]"
             footer={<div ref={setTicketHost} style={tradeH != null ? { height: tradeH } : tradeMin ? { minHeight: tradeMin } : undefined} className="flex shrink-0 flex-col bg-[var(--panel)] text-[12px] leading-[1.55] empty:hidden md:max-h-[85%]" />}>
-            {/* Not in the ATHI-on-top layouts (owner, 2 Dec 2026): the Econ and Earnings tabs below have it. */}
+            {/* Not in the ATHI-on-top layouts (owner, 2 Dec 2026): the Trading Desk's Market feed has it. */}
             {topN(grid) !== 1 && <TodayEvents current={rSym} onPick={go} fixture={fixture} />}
             <Section title={<><span className={`text-[15px] tracking-normal ${theme === 'light' ? 'text-[var(--text)]' : 'text-white'}`}>{rSym}</span> today</>} clear>
               <div className="grid grid-cols-[repeat(5,minmax(min-content,1fr))] gap-1.5 mb-3">   {/* five across since FLOAT (10 Dec 2026): each at least its content */}   {/* RS / Stage are short. ADR took RMVE's place (owner, 4 Dec 2026: RMVE is shown further down) */}
@@ -1786,8 +1786,11 @@ export default function CttChart() {
                   </div>
                 );
               })()}
-              {/* Directly under the CTT read, always open (owner, 2 Jan 2027). Full column width; flush with the section's end when nothing follows. */}
-              <TopTabs current={rSym} onPick={go} fixture={fixture} last={!!ctx && !ctx.catalyst} />
+              {/* Who is buying or selling, always open (owner, 2 Jan 2027: "I just wanted control"). */}
+              <div data-control className="mb-2.5 rounded-lg bg-[var(--raise)] px-1 pt-2 text-[11px]">
+                <div className="px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--faint)]">Control</div>
+                <ControlRead sym={rSym} fixture={fixture} />
+              </div>
               {ctx?.catalyst && (
                 /* The catalyst itself, not just a ✓ (owner, 1 Dec 2026). */
                 <div className="mb-2.5 rounded-lg bg-[var(--raise)] px-3 py-2.5">

@@ -1,6 +1,6 @@
 'use client';
 
-/* components/chart/EarningsPane.tsx — the Earnings tab in the chart's left column (components/chart/TopTabs) (owner, 2 Dec 2026): big companies
+/* components/chart/EarningsPane.tsx — the Earnings tab in the Trading Desk's Market feed (components/chart/MarketFeed) (owner, 2 Dec 2026): big companies
  * ($20B+) reporting today and tomorrow, largest first, with EPS and revenue against the forecast. Same feed as the
  * dashboard (lib/cardsBus 'keyEvents'), which can be 4 hours old, so today's waiting names are checked every 2 minutes
  * (api/admin/chart/earnings?out=). Once reported: green = beat, red = missed, amber = in line. */

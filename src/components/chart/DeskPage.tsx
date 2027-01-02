@@ -9,6 +9,7 @@ import { loadDesk, useDesk, useDeskFeed, type DeskData as Data } from '@/lib/cha
 import PlanTrade, { type PlanSeed } from './PlanTrade';
 import PlatRecord from './PlatRecord';
 import TopD from './TopD';
+import MarketFeed from './MarketFeed';
 import SoxBox from './SoxBox';
 import { setDeskAlerts, useDeskAlertsOn } from './useDeskAlerts';
 import { KIND_NAME, verdictOf, type Recap } from '@/lib/deskLog';
@@ -172,7 +173,8 @@ function Catalyst({ c, onPick }: { c: NonNullable<Data['catalyst']>; onPick: (s:
 const clock12 = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 
 /** `planFor`: PLAT on a chart opened this page on its ticker. */
-export default function DeskPage({ onPick, fixture = false, planFor = null }: { onPick: (s: string) => void; fixture?: boolean; planFor?: PlanSeed | null }) {
+/** `current`: the charted ticker; given on the desktop, where the Market feed shows too. */
+export default function DeskPage({ current, onPick, fixture = false, planFor = null }: { current?: string; onPick: (s: string) => void; fixture?: boolean; planFor?: PlanSeed | null }) {
   const feed = useDesk(), [demo] = useState<Data | null>(() => (fixture ? sampleLive() : null)), alertsOn = useDeskAlertsOn();
   const d = fixture ? demo : feed.data, failed = !fixture && feed.failed;
   const [seed, setSeed] = useState<PlanSeed | null>(planFor), [asked, setAsked] = useState(planFor);
@@ -199,6 +201,7 @@ export default function DeskPage({ onPick, fixture = false, planFor = null }: { 
       </section>
       {d.catalyst && <Catalyst c={d.catalyst} onPick={onPick} />}
       </>}
+      {current != null && <MarketFeed current={current} onPick={onPick} fixture={fixture} />}
       <SoxBox fixture={fixture} onPick={onPick} />
       <PlanTrade seed={seed} fixture={fixture} onPick={onPick} />
       <TopD fixture={fixture} onPick={onPick} />

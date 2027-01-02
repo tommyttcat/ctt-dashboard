@@ -1,6 +1,6 @@
 'use client';
 
-/* components/chart/LargeOrdersPane.tsx — the Large orders tab in the chart's left column (components/chart/TopTabs) (owner, 2 Dec 2026: "put it in here"):
+/* components/chart/LargeOrdersPane.tsx — the Large orders tab in the Trading Desk's Market feed (components/chart/MarketFeed) (owner, 2 Dec 2026: "put it in here"):
  * the Institutional Buys card's two sides (lib/largeOrders), smaller. Asked every 2 minutes while the tab is open, from the
  * CDN copy. % change: the watchlists' live quotes, else its own (3 Dec 2026, when these names left the left column): one
  * /api/live-quotes call every 30 s while the tab is open, at most 20 stocks, no KV. */
