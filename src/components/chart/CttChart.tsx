@@ -394,6 +394,7 @@ export default function CttChart() {
   const [scaleMode, setScaleMode] = useState<ScaleMode>('normal');
   const [autoScale, setAutoScale] = useState(true);
   const [ext, setExt] = useState(true);
+  const [flow, setFlow] = useState(false);   // Flow mode on every chart (lib/chart/flow; owner, 2 Jan 2027)
   const [compares, setCompares] = useState<string[]>([]);
   const [menu, setMenu] = useState<'type' | 'compare' | 'layout' | 'alerts' | 'help' | null>(null);
   const [compareInput, setCompareInput] = useState('');
@@ -709,6 +710,7 @@ export default function CttChart() {
     const ct = localStorage.getItem('ctt_chart_type') as ChartType | null;
     if (ct && CHART_TYPES.some(x => x[0] === ct)) setChartType(ct);
     setExt(localStorage.getItem('ctt_chart_ext') !== '0');
+    setFlow(localStorage.getItem('ctt_chart_flow') === '1');
     try { const st = JSON.parse(localStorage.getItem('ctt_chart_studies') || '[]'); if (Array.isArray(st)) setStudies(st.filter((x: StudyInst) => studyById(x?.id))); } catch { /* none */ }
     setReady(true);
   }, []);
@@ -725,6 +727,7 @@ export default function CttChart() {
   useEffect(() => { if (ready) localStorage.setItem('ctt_chart_studies', JSON.stringify(studies)); }, [studies, ready]);
   useEffect(() => { if (ready) localStorage.setItem('ctt_chart_panel', panelOpen ? '1' : '0'); }, [panelOpen, ready]);
   useEffect(() => { if (ready) localStorage.setItem('ctt_chart_watchlist', watchOpen ? '1' : '0'); }, [watchOpen, ready]);
+  useEffect(() => { if (ready) localStorage.setItem('ctt_chart_flow', flow ? '1' : '0'); }, [flow, ready]);
   useEffect(() => { if (ready) { localStorage.setItem('ctt_chart_type', chartType); localStorage.setItem('ctt_chart_ext', ext ? '1' : '0'); } }, [chartType, ext, ready]);
 
   // Narrow screens: only the active pane (the phone pass comes later).
@@ -1687,7 +1690,7 @@ export default function CttChart() {
                     toggles={p.toggles ?? toggles} studies={p.studies ?? studies} look={p.look ?? NO_LOOK}
                     setStudies={v => setPaneStudies(p.id, v)} onEditStudy={uid => setEditing({ pane: p.id, uid })} onOpenIndicators={onOpenIndicators}
                     onEditClouds={() => setEditLayer('clouds')} onRemoveClouds={() => setOwn(p.id, () => ({ toggles: { ...(p.toggles ?? toggles), clouds: false } }))}
-                    chartType={chartType} scaleMode={scaleMode} autoScale={autoScale} ext={ext}
+                    chartType={chartType} scaleMode={scaleMode} autoScale={autoScale} ext={ext} flow={flow}
                     magnet={magnet} drawHidden={drawHidden} tool={p.id === activePane.id ? tool : 'none'} setTool={setTool}
                     pal={pal} light={theme === 'light'} fixture={fixture}
                     alerts={alerts} addAlert={addAlert} moveAlert={moveAlert} delAlert={delAlert} placeStop={placeStop} onPlan={planSym} moveOrder={fixture ? undefined : moveOrder} tradeAction={fixture ? undefined : tradeAction} brief={brief}
@@ -1943,6 +1946,7 @@ export default function CttChart() {
         </span>
         <SquawkControls onNote={setFlash} />
         <span className="flex items-center gap-0.5 ml-auto">
+          <FootBtn on={flow} onClick={() => setFlow(f => !f)} label="Flow: hides your other indicators and shows the trend line, supply and demand zones, shifts and breaks. Your stops and alerts don’t change">Flow</FootBtn>
           {intraday(tf) && <FootBtn on={ext} onClick={() => setExt(e => !e)} label="Pre- and post-market bars">Ext hours</FootBtn>}
           <FootBtn on={autoScale} onClick={() => setAutoScale(a => !a)} label="Fit the price scale to the bars in view">Auto</FootBtn>
           <FootBtn on={scaleMode === 'log'} onClick={() => setScaleMode(m => (m === 'log' ? 'normal' : 'log'))} label="Logarithmic price scale">Log</FootBtn>

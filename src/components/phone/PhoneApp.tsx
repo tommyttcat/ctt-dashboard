@@ -107,6 +107,8 @@ export default function PhoneApp() {
   const [sym, setSymRaw] = useState('SPY');
   const [tf, setTfRaw] = useState<Tf>('5m');
   const [drawOn, setDrawOn] = useState(false);
+  const [flow, setFlow] = useState(false);   // Flow mode (lib/chart/flow; owner, 2 Jan 2027), kept on this phone
+  useEffect(() => { setFlow(read('ctt_chart_flow', '0') === '1'); }, []);
   const [drawTool, setDrawTool] = useState<Tool>('none');
   const [qty, setQtyRaw] = useState('');   // the chart's fast Buy / Sell shares (below)
   const [wbQty, setWbQtyRaw] = useState('');   // TS+WB: Webull's shares (TradeStation's are `qty`)
@@ -564,6 +566,8 @@ export default function PhoneApp() {
               </div>
               <div className="flex shrink-0 gap-1 px-2 pb-1.5">
                 {TFS.map(t => <button key={t} onClick={() => setTf(t)} aria-pressed={tf === t} className={`h-8 flex-1 rounded-lg text-[13px] font-medium ${tf === t ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--muted)]'}`}>{t}</button>)}
+                <button onClick={() => { setFlow(!flow); save('ctt_chart_flow', flow ? '0' : '1'); }} aria-pressed={flow} aria-label="Flow mode: trend, zones and breaks only"
+                  className={`h-8 w-11 shrink-0 rounded-lg text-[12px] font-medium ${flow ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--muted)]'}`}>Flow</button>
                 <button onClick={() => { setDrawOn(!drawOn); setDrawTool('none'); }} aria-pressed={drawOn} aria-label={drawOn ? 'Close the drawing tools' : 'Drawing tools'}
                   className={`h-8 w-9 shrink-0 rounded-lg text-[15px] ${drawOn ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--raise)] text-[var(--muted)]'}`}>✎</button>
               </div>
@@ -585,7 +589,7 @@ export default function PhoneApp() {
                 onActivate={noop} onTfChange={(_, t) => setTf(t)} onInfo={setInfo}
                 toggles={setup.toggles} studies={setup.studies} look={setup.look} setStudies={setPhoneStudies} onEditStudy={setEditingStudy} onOpenIndicators={noop}
                 onResetStudies={mine[sym.toUpperCase()] ? resetPhoneStudies : undefined}
-                chartType="candles" scaleMode="normal" autoScale ext magnet={false} drawHidden={false} tool={drawTool} setTool={setDrawTool} drawEdit={drawOn}
+                chartType="candles" scaleMode="normal" autoScale ext flow={flow} magnet={false} drawHidden={false} tool={drawTool} setTool={setDrawTool} drawEdit={drawOn}
                 pal={pal} light={theme === 'light'} fixture={fixture} alerts={alerts} addAlert={addAlertFor} delAlert={delAlert} brief={null}
                 compares={NONE} setCompares={noop} bus={bus} syncCross={false} moveOrder={moveOrder} onPlan={planSym} />
             </div>

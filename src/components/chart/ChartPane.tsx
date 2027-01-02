@@ -52,6 +52,7 @@ import { fixtureDaily, fixtureIntraday, FIXTURE_CONTEXT, fixtureBrief } from '@/
 import { RESAMPLED, resampleIntraday, bucketStart, clockText, secondsLeft } from '@/lib/chart/resample';
 import { isChop, vwapChop, VWAP_CHOP_AT, HOLD_BARS } from '@/lib/chart/vwapChop';
 import { noteChop } from '@/lib/chart/chopFeed';
+import { flow as flowRead, nearZones } from '@/lib/chart/flow';
 import { getMarketDay, inRth, rthClose } from '@/lib/marketCalendar';
 import { subscribeTick, type Tick } from '@/lib/chart/liveTicks';
 import { joinLive, noteLive, type LiveTail } from '@/lib/chart/liveTail';
@@ -88,6 +89,8 @@ export const tfOf = (t: unknown): Tf | null => (TFS.includes(t as Tf) ? (t as Tf
 export const fixtureBars = (s: string, t: Tf): Bar[] =>
   t === 'D' || t === 'W' ? fixtureDaily(s) : RESAMPLED[t] ? resampleIntraday(fixtureIntraday(s, parseInt(RESAMPLED[t].base, 10)), RESAMPLED[t].n) : fixtureIntraday(s, TF_MIN[t]);
 /** An rgba colour with its alpha scaled (lines lighter than their names; owner, 1 Dec 2026). */
+/** A #rrggbb colour at opacity `a` (fade only takes rgba). */
+const tint = (hex: string, a: number) => `${hex}${Math.round(a * 255).toString(16).padStart(2, '0')}`;
 const fade = (c: string, k: number) => c.replace(/rgba\(([^)]+),\s*([\d.]+)\)/, (_, rgb, al) => `rgba(${rgb},${Math.round(Number(al) * k * 100) / 100})`);
 /** Every level line is drawn in the ATR line's small dash (owner, 1 Dec 2026). */
 const SMALL_DASH = [2, 3];
@@ -348,6 +351,7 @@ export interface PaneProps {
   /** The EMA Clouds row's settings and its × (not on the phone). */
   onEditClouds?: () => void; onRemoveClouds?: () => void;
   chartType: ChartType; scaleMode: ScaleMode; autoScale: boolean; ext: boolean;
+  /** Flow mode (lib/chart/flow): only trend, zones and breaks are drawn; everything else keeps running unseen. */ flow?: boolean;
   magnet: boolean; drawHidden: boolean; tool: Tool; setTool: (t: Tool) => void;
   /** Phone draw mode (owner, 19 Dec 2026): a tap on a drawing picks it (to delete or move) instead of sliding the chart. */
   drawEdit?: boolean;
@@ -375,7 +379,7 @@ export interface PaneProps {
 const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, ref) {
   const {
     id, sym, tf, active, multi, onActivate, onTfChange, onInfo, report, toggles, studies, setStudies, onEditStudy, onOpenIndicators, onResetStudies, onEditClouds, onRemoveClouds, look = NO_LOOK,
-    chartType, scaleMode, autoScale, ext, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, moveAlert, delAlert, placeStop, moveOrder, tradeAction, brief, onPlan,
+    chartType, scaleMode, autoScale, ext, flow = false, magnet, drawHidden, tool, setTool, pal, light, fixture, alerts, addAlert, moveAlert, delAlert, placeStop, moveOrder, tradeAction, brief, onPlan,
     compares: comparesAll, setCompares, bus, syncCross, phone = false, drawEdit = false,
   } = props;
   /* Compare lines only on the active chart: every pane fetching every compared ticker would be
@@ -665,6 +669,10 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const all = computeInst(st, bars), at = new Map(bars.map((b, i) => [b.t, i]));
     return { st, out: all && { ...all, series: Object.fromEntries(Object.entries(all.series).map(([k, s]) => [k, view.map(b => s[at.get(b.t) ?? -1] ?? null)])) } };
   }), [studies, view, bars, ext, isDaily]);
+
+  /* Flow mode (owner, 2 Jan 2027). Drawing only: BDRD, VPCI and the studies still compute, so smart stops and reversal alerts don't change. */
+  const flowOut = useMemo(() => (flow && view.length ? flowRead(view) : null), [flow, view]);
+  const flowPaint = useRef<((o: number, c: number) => { color: string; borderColor: string; wickColor: string }) | null>(null);   // the live candle's colour
 
   // CTT VPCI V12.3 (lib/chart/vpci): an overlay — coil bar colours and the two tables
   // (RVOL VOL $VOL CNF TRD VM MST RHY · CHG% VTR MF). V12.3 draws no GO / STP marks; neither do we.
@@ -1102,14 +1110,19 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
        So `shown` can run past `view` and everything in `calc`: read those with ?. (3 Dec 2026: this crashed the iPad) */
     const shown = joinLive(reloaded, liveTailRef.current, `${sym}|${tf}`, Date.now());
     barsRef.current = shown;
+    /* Flow: every candle takes the trend's colour, the ones against it dimmer. */
+    const flowNow = flowOut?.dir[flowOut.dir.length - 1] ?? 0;
+    const flowColor = (d: number, o: number, x: number) => { const k = !d ? c.candleDown : d > 0 ? c.up : c.down, col = d && (x - o) * d < 0 ? tint(k, 0.55) : k; return { color: col, borderColor: col, wickColor: col }; };
+    flowPaint.current = flowOut ? (o, x) => flowColor(flowNow, o, x) : null;
     const src = chartType === 'ha' ? heikinAshi(shown) : shown;
     if (chartType === 'line' || chartType === 'area' || chartType === 'baseline') {
       if (chartType === 'baseline' && shown.length) candle.applyOptions({ baseValue: { type: 'price', price: prevClose ?? shown[0].c } });
       candle.setData(src.map(b => ({ time: b.t as UTCTimestamp, value: b.c })) as never);
     } else {
       // VPCI's coil bars take its colour (the Pine's barcolor); every other bar keeps the chart's.
-      const bc = vpciOut?.barColor;
-      candle.setData(src.map((b, i) => (bc?.[i]
+      const bc = flowOut ? null : vpciOut?.barColor;
+      if (flowOut) candle.setData(src.map((b, i) => ({ time: b.t as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c, ...flowColor(flowOut.dir[i] ?? flowNow, b.o, b.c) })) as never);
+      else candle.setData(src.map((b, i) => (bc?.[i]
         ? { time: b.t as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c, color: bc[i], borderColor: bc[i], wickColor: bc[i] }
         : { time: b.t as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c })) as never);
     }
@@ -1151,7 +1164,40 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     const mbt = new Map<number, string[]>();
     const addMarkTip = (t: number, tip: string) => mbt.set(t, [...(mbt.get(t) ?? []), tip]);
 
-    if (calc) {
+    if (flowOut && shown.length) {
+      const f = flowOut, n = Math.min(view.length, shown.length), lastT = shown[shown.length - 1].t, hue = (up: boolean) => (up ? c.up : c.down);
+      const ls = chart.addSeries(LineSeries, { lineWidth: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false });
+      // A segment takes the colour of the point it leaves from: clear at a flip, so the two trends don't join.
+      ls.setData(shown.slice(0, n).flatMap((b, i) => (f.line[i] == null ? [] : [{ time: b.t as UTCTimestamp, value: f.line[i] as number, color: i + 1 < n && f.dir[i + 1] !== f.dir[i] ? 'rgba(0,0,0,0)' : hue(f.dir[i] > 0) }])));
+      extraRef.current.push(ls);
+      cttSeries.current.add(ls);
+      let run: { t: number; a: number; b: number; color: string }[] = [];
+      for (let i = 0; i < n; i++) {
+        if (i && f.dir[i] !== f.dir[i - 1] && run.length) { shapes.push({ kind: 'band', pts: run }); run = []; }
+        if (f.line[i] != null) run.push({ t: shown[i].t, a: f.line[i] as number, b: shown[i].c, color: tint(hue(f.dir[i] > 0), 0.08) });
+      }
+      if (run.length) shapes.push({ kind: 'band', pts: run });
+      for (const z of nearZones(f, shown[shown.length - 1].c)) {
+        shapes.push({ kind: 'rect', t1: shown[z.origin].t, t2: lastT, p1: z.lo, p2: z.hi, color: tint(hue(z.demand), 0.16) });
+        axisLabels.push({ price: (z.lo + z.hi) / 2, color: hue(z.demand), title: z.demand ? 'Demand' : 'Supply' });
+      }
+      f.shifts.forEach((x, i) => {
+        marks.push({ time: shown[x.i].t as UTCTimestamp, position: x.up ? 'belowBar' : 'aboveBar', shape: x.up ? 'arrowUp' : 'arrowDown', color: hue(x.up), text: i === f.shifts.length - 1 ? (x.up ? 'Shift up' : 'Shift down') : '', size: 0.8 });
+        addMarkTip(shown[x.i].t, `Shift ${x.up ? 'up' : 'down'}: closed through the trend line. Tested 2022-26: about a coin flip on its own.`);
+      });
+      f.breaks.forEach((x, i) => {
+        topShapes.push({ kind: 'seg', t1: shown[x.from].t, p1: x.p, t2: shown[x.at].t, p2: x.p, color: tint(hue(x.up), 0.7), width: 1, dash: SMALL_DASH });
+        marks.push({ time: shown[x.at].t as UTCTimestamp, position: x.up ? 'aboveBar' : 'belowBar', shape: 'circle', color: hue(x.up), text: i === f.breaks.length - 1 ? 'Break' : '', size: 0.4 });
+        addMarkTip(shown[x.at].t, `Break: first close past the last swing ${x.up ? 'high' : 'low'} (${x.p.toFixed(2)}) since the shift.`);
+      });
+      const paneKey = `${chart.panes().length}|${toggles.vol}|flow`, saved = readPaneSizes()[paneKey];
+      paneKeyRef.current = paneKey;
+      const fit = Array.isArray(saved) && saved.length === chart.panes().length && saved.every(x => typeof x === 'number' && x > 0);
+      chart.panes().forEach((p, i) => p.setStretchFactor(fit ? saved[i] * 100 : i === 0 ? 12 : 1));
+      if (phone) { fixSubPanes(); requestAnimationFrame(fixSubPanes); }
+      measurePane0();
+    }
+    if (calc && !flowOut) {
       // EMA Clouds: invisible lines keep the clouds inside the auto-scale (as Pine's plots do).
       for (const [ci, cl] of calc.clouds.entries()) {
         const up = lk(`c${ci}u`, `${cl.spec.bull}1a`), dn = lk(`c${ci}d`, `${cl.spec.bear}1a`);   // 90% transparent (owner, 3 Dec 2026)
@@ -1323,7 +1369,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     }
 
     // BDRD: dots as markers, levels as lines (active ones with an axis label), the weekly green line.
-    if (bdrdOut && shown.length) {
+    if (bdrdOut && !flowOut && shown.length) {
       const lastT = shown[shown.length - 1].t, firstT = shown[0].t;
       const BD = lk('bd', '#2b5bf9'), RD = lk('rd', '#ef4444');
       for (const d of bdrdOut.baseDots) {
@@ -1394,7 +1440,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     }
 
     // GEX: one colour for all three, so they never read as an order level or a BD / RD. A wall price went through today: green up, red down (owner, 23 Dec 2026).
-    if (gexKey && shown.length) {
+    if (gexKey && !flowOut && shown.length) {
       const firstT = shown[0].t, lastT = shown[shown.length - 1].t, col = light ? 'rgba(14,116,144,0.75)' : 'rgba(34,211,238,0.7)';
       const at = new Map<string, string[]>();
       const [cw, pw, , dn, up] = gexKey.split('|');
@@ -1421,7 +1467,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       }
     }
 
-    if (toggles.brief) {
+    if (toggles.brief && !flowOut) {
       for (const l of bLevels) {
         const bc = lk('brf', light ? 'rgba(109,92,232,0.7)' : 'rgba(180,167,255,0.7)');
         linesRef.current.push(candle.createPriceLine({ price: l.price, color: bc, lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: false, title: '' }));
@@ -1450,7 +1496,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       axisLabelVisible: true, title: x.title, axisLabelColor: light ? '#475569' : '#64748b', axisLabelTextColor: '#ffffff',
     }));
     /* Expected-move edges (SPY / QQQ, with OR & Period Levels on): the first profit target in SMB's VIX ÷ 16 method. */
-    if (emKey) {
+    if (emKey && !flowOut) {
       const [up, dn] = emKey.split('|').map(Number);
       for (const [p, title] of [[up, 'EM+'], [dn, 'EM−']] as const) linesRef.current.push(candle.createPriceLine({
         // Dashed, softened (owner, 11 Dec 2026 white; 14 Dec: "the EM+ or − can be lightened"): a quieter grey tag and fainter line.
@@ -1528,7 +1574,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       chart.timeScale().setVisibleLogicalRange({ from, to: n + pad });
       fitFromRef.current = from; touchedRef.current = false;
     }
-  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, bdrdOut, vpciOut, look, daily, emKey, gexKey, closeOut, deskPlan]);
+  }, [view, calc, isDaily, toggles, bLevels, alerts, sym, pal, light, tf, studyOut, chartGen, chartType, compares, compareBars, prevClose, rangeTick, barsKey, flowOut, bdrdOut, vpciOut, look, daily, emKey, gexKey, closeOut, deskPlan]);
 
   /* Crypto ticks in real time (owner, 1 Dec 2026: "it should be real time"): Coinbase's public
      WebSocket ticker, straight from the browser (no key, no server, no KV). Each trade updates the
@@ -1554,7 +1600,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       liveTailRef.current = noteLive(liveTailRef.current, `${sym}|${tf}`, { t: b.t, o: b.o, h: b.h, l: b.l, c: b.c }, Date.now());
       try {
         if (chartType === 'line' || chartType === 'area' || chartType === 'baseline') candle.update({ time: time as UTCTimestamp, value: b.c } as never);
-        else candle.update({ time: time as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c } as never);
+        else candle.update({ time: time as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c, ...flowPaint.current?.(b.o, b.c) } as never);
       } catch { /* series rebuilt meanwhile — the next refresh catches up */ }
     };
     const open = () => {
@@ -1619,7 +1665,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
       liveBarRef.current = { s: sym, tf, at: Date.now(), b: { t: b.t, o: b.o, h: b.h, l: b.l, c: b.c } };
       try {
         if (chartType === 'line' || chartType === 'area' || chartType === 'baseline') candle.update({ time: time as UTCTimestamp, value: b.c } as never);
-        else candle.update({ time: time as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c } as never);
+        else candle.update({ time: time as UTCTimestamp, open: b.o, high: b.h, low: b.l, close: b.c, ...flowPaint.current?.(b.o, b.c) } as never);
       } catch { /* series rebuilt meanwhile — the next reload catches up */ }
       show(tk.p);
     };
@@ -1682,7 +1728,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     if (!vpRef.current) { vpRef.current = new ShapesPrimitive('bottom'); candle.attachPrimitive(vpRef.current); }
     const prim = vpRef.current;
     const inst = studies.find(x => x.id === 'vp' && !x.hidden);
-    if (!inst || !view.length) { prim.set([]); return; }
+    if (!inst || flow || !view.length) { prim.set([]); return; }
     let timer: ReturnType<typeof setTimeout> | null = null;
     const redraw = () => {
       const r = chart.timeScale().getVisibleLogicalRange();
@@ -1711,7 +1757,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     redraw();
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
     return () => { chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange); if (timer) clearTimeout(timer); };
-  }, [studies, view, pal, chartGen, isDaily, light]);
+  }, [studies, view, pal, chartGen, isDaily, light, flow]);
 
   /* The trade chips + their lines, on their own layer so the levels' redraw never wipes them (primitives 'trade').
      `items` are kept so a drag can move a chip with its line. */
@@ -2366,7 +2412,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
     return n && v > 0 ? v : null;
   }, [view, daily, isDaily]);
   const bdrdBase = useMemo(() => (bdrdOut?.levels ?? []).filter(l => l.active && l.scope === 'base').map(l => ({ price: l.price, broken: l.broken })), [bdrdOut]);
-  const bookOn = toggles.book !== false && intraday(tf) && !CRYPTO.test(sym);   // also keeps the share-count column on the left
+  const bookOn = !flow && toggles.book !== false && intraday(tf) && !CRYPTO.test(sym);   // also keeps the share-count column on the left
   /* Smart stop (owner, 2 Dec 2026): active pane only. Its opening range counts once the 15 minutes are over. */
   const smartPx = lastC == null ? null : lastC >= 1 ? Math.round(lastC * 100) / 100 : lastC;
   const smart = useMemo(() => {
@@ -2399,7 +2445,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
   const hbChg = hb ? (hb.c / hb.o - 1) * 100 : null;
   const up = chg == null || chg >= 0;
 
-  const vpciStrip = !phone && !!vpciOut && shownCells.length > 0;
+  const vpciStrip = !phone && !flow && !!vpciOut && shownCells.length > 0;
   return (
     <div onPointerDownCapture={() => { if (!active) onActivate(id); }}
       className={`relative flex-1 min-w-0 min-h-0 flex flex-col ${multi ? `border ${active ? 'border-[var(--accent)]' : 'border-[var(--line)]'}` : ''}`}>
@@ -2415,13 +2461,13 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
         {/* Support / resistance from the waiting orders, live (owner, 22 Dec 2026). On every minute chart, selected or not; one feed per ticker (lib/chart/bookFeed). */}
         {bookOn && <BookLines series={candleRef} sym={sym} light={light} bg={pal.chart.bg} tag={quietLabel} active={active} sample={fixture ? last?.c ?? null : null} height={pane0H ?? 0} />}
         {/* The 3/10's flip prices (owner, 22 Dec 2026: "yes add the flip price"). Its default source is the close; any other can't be solved this way. */}
-        {paneW != null && paneW > 0 && chartType !== 'ha' && studies.filter(x => x.id === 'ctt-310' && !x.hidden && (x.inputs.src ?? 'close') === 'close').map(x => (
+        {!flow && paneW != null && paneW > 0 && chartType !== 'ha' && studies.filter(x => x.id === 'ctt-310' && !x.hidden && (x.inputs.src ?? 'close') === 'close').map(x => (
           <Flip310Tag key={x.uid} chart={chartRef} bars={barsRef} series={studyBySeries} uid={x.uid} short={Number(x.inputs.fast ?? 3)} long={Number(x.inputs.slow ?? 10)} width={paneW} phone={!!phone} />
         ))}
         {/* VWAP chop, lower right of the price pane (owner, 21 Dec 2026: "move it to lower right"; Day P&L / buys removed the same day).
             Shown only IN chop: 4+ crosses today; gone once a 3m close is 1.5 candles away from VWAP or 10 in a row stay on one
             side (owner, 22 Dec 2026: "this should go away once we are out of VWAP chop"; 24 Dec: "its away from it"). */}
-        {intraday(tf) && !CRYPTO.test(sym) && paneW != null && paneW > 0 && pane0H != null && pane0H > 40 && (() => {
+        {!flow && intraday(tf) && !CRYPTO.test(sym) && paneW != null && paneW > 0 && pane0H != null && pane0H > 40 && (() => {
           const n = vwapX != null && isChop(vwapX) ? vwapX.crosses : 0, hue = 'var(--warn)';
           // As soft as the order tags (owner: "make these lighter").
           const look = { color: `color-mix(in srgb, ${hue} 65%, var(--bg))`, background: `color-mix(in srgb, ${hue} 5%, var(--bg))`, border: `1px solid color-mix(in srgb, ${hue} 18%, var(--bg))` };
@@ -2462,14 +2508,14 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
             </div>
           )}
           {/* The indicator rows fold away under one toggle (owner, 1 Dec 2026), closed on every load. */}
-          {(toggles.clouds || studyOut.length > 0) && (
+          {!flow && (toggles.clouds || studyOut.length > 0) && (
             <button onClick={() => setLegendOpen(o => !o)}
               className="pointer-events-auto flex items-center gap-1 h-[18px] text-[var(--faint)] hover:text-[var(--muted)]">
               <span className={`inline-block transition-transform ${legendOpen ? 'rotate-90' : ''}`}>›</span>
               <span>{(toggles.clouds ? 1 : 0) + studyOut.length} indicator{(toggles.clouds ? 1 : 0) + studyOut.length === 1 ? '' : 's'}</span>
             </button>
           )}
-          {legendOpen && toggles.clouds && (
+          {!flow && legendOpen && toggles.clouds && (
             <div title={onEditClouds ? 'Double-click for settings' : undefined} onDoubleClick={onEditClouds}
               className="group pointer-events-auto flex items-center gap-2 h-[20px] w-fit pr-1 rounded hover:bg-[var(--panel)]/80">
               <span className="text-[var(--muted)]">EMA Clouds 8/9 · 5/12 · 34/50</span>
@@ -2481,7 +2527,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
               )}
             </div>
           )}
-          {legendOpen && studyOut.map(({ st, out }) => {
+          {!flow && legendOpen && studyOut.map(({ st, out }) => {
             const idx = hover.bar ? view.findIndex(b => toChartTime(b.t, isDaily) === hover.bar!.t) : view.length - 1;
             return (
               <div key={st.uid} title="Double-click for settings" onDoubleClick={() => onEditStudy(st.uid)}
@@ -2607,7 +2653,7 @@ const ChartPane = forwardRef<PaneHandle, PaneProps>(function ChartPane(props, re
             </div>
           );
         })()}
-        {calc?.range && pane0H != null && pane0H > 130 && (
+        {!flow && calc?.range && pane0H != null && pane0H > 130 && (
           <div className="absolute left-2 z-10 max-w-[calc(100%-90px)] truncate rounded-md border border-[var(--line2)] bg-[var(--panel)] px-2.5 py-1 text-[12px] tabular-nums text-[var(--text)]" style={{ top: pane0H - (deskPlan ? 106 : 62) - (phone ? 18 : 0) }}
             title="How far today is likely to travel from low to high, set at 10:00 ET. It does not say which way.">
             Day range: likely {calc.range.likely.toFixed(1)}% · so far {calc.range.used.toFixed(1)}%{phone || (paneW ?? 0) < 460 ? '' : ` · usually ${calc.range.from.toFixed(1)}–${calc.range.to.toFixed(1)}%`}
