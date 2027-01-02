@@ -136,14 +136,22 @@ function Volume({ v, onPick }: { v: NonNullable<Data['volume']>; onPick: (s: str
   );
 }
 
-/** How the Desk's own picks did (lib/deskLog): the last scored day, then every pick so far. */
+/** How the Desk's own picks did (lib/deskLog): one line at the foot of the Desk (owner, 2 Jan 2027); a tap opens the last scored day
+ *  and every pick so far. */
 function Score({ r }: { r: Recap | null }) {
+  const [open, setOpen] = useState(false);
+  const sum = r?.totals.map(t => `${KIND_NAME[t.k]} ${t.n ? `${t.up} of ${t.n} up` : t.open ? `${t.open} running` : 'none yet'}`).join(' · ');
   const day = r && new Date(`${r.on}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
   return (
-    <section className="mt-6" data-desk-score>
-      <h3 className="text-[15px] font-semibold text-[var(--text)]">How the Desk is doing</h3>
-      <p className="mb-3 text-[12px] text-[var(--muted)]">Every pick is saved at a set time and scored once it finishes: day trades at the close, swings after 10 trading days. Before costs, with no stops.</p>
-      {!r ? <p className="text-[13px] text-[var(--muted)]">No picks scored yet. The first results come after the close on the next trading day.</p> : <div className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4">
+    <section className="mt-6 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4" data-desk-score>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 text-left">
+        <h3 className="text-[15px] font-semibold text-[var(--text)]">Desk picks so far</h3>
+        <span className="order-last w-full text-[13px] tabular-nums text-[var(--muted)] md:order-none md:w-auto">{sum || 'None scored yet'}</span>
+        <span className="ml-auto text-[13px] text-[var(--accent)]">{open ? 'Hide' : 'Show results'}</span>
+      </button>
+      {open && <>
+      <p className="mb-3 mt-3 text-[12px] text-[var(--muted)]">Every pick is saved at a set time and scored once it finishes: day trades at the close, swings after 10 trading days. Before costs, with no stops.</p>
+      {!r ? <p className="text-[13px] text-[var(--muted)]">No picks scored yet. The first results come after the close on the next trading day.</p> : <div>
         <h4 className="text-[13px] font-semibold text-[var(--text)]">{day}</h4>
         {r.rows.length ? <ul className="mt-1 text-[13px] tabular-nums">{r.rows.map(x => (
           <li key={x.k + x.t} className="flex items-baseline gap-3 border-t border-[var(--line)] py-1.5 first:border-t-0"><b className="w-14 shrink-0 font-semibold text-[var(--text)]">{x.t}</b><span className="min-w-0 flex-1 text-[var(--muted)]">{KIND_NAME[x.k]}</span><span className={tone(x.r)}>{pct(x.r)}</span></li>))}</ul>
@@ -152,6 +160,7 @@ function Score({ r }: { r: Recap | null }) {
         <ul className="mt-1 text-[13px] leading-[1.5] tabular-nums text-[var(--text)]">{r.totals.map(t => (
           <li key={t.k} className="border-t border-[var(--line)] py-1.5 first:border-t-0"><b className="font-semibold">{KIND_NAME[t.k]}</b> {t.n ? <>{t.n} finished, {Math.round((100 * t.up) / t.n)}% up, average <span className={tone(t.avg)}>{t.avg >= 0 ? '+' : ''}{t.avg.toFixed(2)}%</span>.</> : 'none finished yet.'}{t.open > 0 && ` ${t.open} still running.`} <span className="text-[var(--muted)]">{verdictOf(t)}.</span></li>))}</ul>
       </div>}
+      </>}
     </section>
   );
 }
@@ -206,7 +215,6 @@ export default function DeskPage({ current, onPick, fixture = false, planFor = n
       <PlanTrade seed={seed} fixture={fixture} onPick={onPick} />
       <TopD fixture={fixture} onPick={onPick} />
       {d && <>
-      {d.phase === 'shut' && <Score r={d.recap} />}
       {d.preError && <p role="alert" className="mt-6 text-[13px] text-[var(--warn)]">The premarket list could not load. It tries again every 5 minutes.</p>}
       <Group title={d.phase === 'pre' ? 'Premarket movers' : 'Moving today, and why'} note={d.phase === 'pre' ? 'Up 4% or more before the open on news that explains it, with real volume. The regular-hours list takes over at 9:40 ET.' : 'In play today: news that explains the move, at least 2x usual volume, up 3% or more. Buying these at 11:00 lost money on past data, so use it to see what is moving, not as a buy list.'} ideas={d.day} onPick={onPick} onPlan={plan} />
       <Group title="Swing trades" note="Liquid market leaders near their 21-day average, for a few days to a few weeks." ideas={d.swing} onPick={onPick} onPlan={plan} />
@@ -225,7 +233,7 @@ export default function DeskPage({ current, onPick, fixture = false, planFor = n
         </section>
       )}
       {d.volume && d.volume.rows.length > 0 && <Volume v={d.volume} onPick={onPick} />}
-      {d.phase !== 'shut' && <Score r={d.recap} />}
+      <Score r={d.recap} />
       <PlatRecord fixture={fixture} />
       <p className="mt-6 text-[12px] leading-[1.5] text-[var(--muted)]">
         Picked from {d.looked} names on your scans and Liquid Leaders. On past data the movers lost money when bought and held to the close, the swing picks were close to a coin flip, and the premarket rules are untested. Treat it as a researched watchlist.
