@@ -15,7 +15,7 @@ import { loadDesk } from '@/lib/chart/deskFeed';
 import { nativeApp, nativePort, type NativeApp } from '@/lib/voice/native';
 import type { Want } from '@/lib/voice/skills';
 import type { TapeSays } from '@/lib/voice/tapeLink';
-import VoiceDock, { type Stage } from './VoiceDock';
+import VoiceDock, { type PadState, type Stage } from './VoiceDock';
 import BaxtorBoard from './BaxtorBoard';
 
 const CardsHarvester = dynamic(() => import('./Watchlists').then(m => m.CardsHarvester), { ssr: false });
@@ -43,6 +43,13 @@ function useReady() {
 }
 
 const AppCtx = createContext<{ app: NativeApp | null; linked: boolean; denied: boolean }>({ app: null, linked: false, denied: false });
+/* The owner only wants to know whether the iPad is connected (2 Jan 2027); what to do about it is on the hover. */
+const PAD: Record<PadState, [says: string, dot: string, hover: string]> = {
+  on: ['iPad connected', 'var(--up)', ''],
+  waiting: ['iPad not connected', 'var(--faint)', 'On the iPad, open app.confluencetradingtools.com/tapedeck/remote and tap Connect.'],
+  failed: ['iPad can’t connect', 'var(--warn)', 'Put both on the same Wi-Fi and turn off any VPN. Still trying.'],
+  silent: ['No sound from iPad', 'var(--warn)', 'Keep the Baxtor page open on the iPad, or tap Connect there again.'],
+};
 function Window({ s }: { s: Stage }) {
   const { app, linked, denied } = useContext(AppCtx), [text, setText] = useState(''), box = useRef<HTMLInputElement>(null);
   const btn = (on = false) => `h-8 rounded-md px-3 text-[13px] ${on ? 'bg-[var(--accent-soft)] text-[var(--text)]' : 'text-[var(--muted)] hover:bg-[var(--raise)] hover:text-[var(--text)]'}`;
@@ -50,7 +57,7 @@ function Window({ s }: { s: Stage }) {
   return (
     <main style={VARS} className="fixed inset-0 flex flex-col bg-[var(--bg)] font-sans text-[var(--text)] antialiased" data-baxtor={s.st.phase}>
       <header className="flex h-12 shrink-0 items-center gap-1 px-4">
-        <span className="mr-auto flex items-center gap-2 text-[13px] text-[var(--muted)]">{s.board && <span className="mr-1.5 flex items-center gap-1.5 font-semibold text-[var(--text)]"><BaxtorLogo size={24} />Baxtor</span>}<span aria-hidden className="h-2 w-2 rounded-full" style={{ background: linked ? 'var(--up)' : 'var(--faint)' }} />{linked ? 'Linked to TapeDeck' : 'TapeDeck is not open'}</span>
+        <span className="mr-auto flex items-center gap-2 text-[13px] text-[var(--muted)]">{s.board && <span className="mr-1.5 flex items-center gap-1.5 font-semibold text-[var(--text)]"><BaxtorLogo size={24} />Baxtor</span>}<span aria-hidden className="h-2 w-2 rounded-full" style={{ background: linked ? 'var(--up)' : 'var(--faint)' }} />{linked ? 'Linked to TapeDeck' : 'TapeDeck is not open'}{s.pad && <span role="status" className="ml-3 flex items-center gap-2" title={PAD[s.pad][2] || undefined}><span aria-hidden className="h-2 w-2 rounded-full" style={{ background: PAD[s.pad][1] }} />{PAD[s.pad][0]}</span>}</span>
         {s.board && <button type="button" onClick={() => s.draw(null)} className={btn()}>Clear board</button>}
         <button type="button" onClick={s.tasks} className={btn()}>To do</button>
         {app && <button type="button" aria-pressed={s.sees} onClick={s.toggleEye} title="Sends a picture of the screen your mouse is on to Google with each question, so Baxtor can talk about what you are looking at. It can include your positions and account" className={btn(s.sees)}>{s.sees ? 'Sees your screen' : 'Share screen'}</button>}
