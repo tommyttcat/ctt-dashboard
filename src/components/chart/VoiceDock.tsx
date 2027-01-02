@@ -1,6 +1,6 @@
 'use client';
 
-/* components/chart/VoiceDock.tsx — talk to TapeDeck (owner, 2 Jan 2027: "a Jarvis / ultron setup … so I can interact via voice"). Hold the ` key or the
+/* components/chart/VoiceDock.tsx — talk to TapeDeck (owner, 2 Jan 2027: "a Jarvis / ultron setup … so I can interact via voice"). Hold Space or the
  * Talk button, speak, let go; it answers aloud and in a small box. What it can look up and do: lib/voice/skills (market data only; never the account,
  * never an order). Alerts aloud uses the computer's own voice and sends nothing anywhere. Desktop only. */
 
@@ -66,16 +66,19 @@ export default function VoiceDock(props: VoiceDockProps) {
   const release = useCallback(() => session.current?.release(), []);
   useEffect(() => () => { session.current?.end(); session.current = null; hush(); }, []);
 
-  /* Hold ` (left of 1). Read by key position, ahead of the chart's own keys; never while typing in a text box. */
+  /* Hold Space (owner, 2 Jan 2027). Taken ahead of everything else on the page, both down and up: Space would otherwise click the button used last,
+     which can be Buy. Never while typing in a text box. Enter still presses a focused button. */
   useEffect(() => {
+    let mine = false;
     const down = (e: KeyboardEvent) => {
-      if (e.code !== 'Backquote' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (e.code !== 'Space' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       const el = e.target as HTMLElement | null;
       if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) && el.dataset.hotkeys !== 'pass') return;
       e.preventDefault(); e.stopPropagation();
+      mine = true;
       if (!e.repeat) press();
     };
-    const up = (e: KeyboardEvent) => { if (e.code === 'Backquote') release(); };
+    const up = (e: KeyboardEvent) => { if (e.code !== 'Space' || !mine) return; mine = false; e.preventDefault(); e.stopPropagation(); release(); };
     window.addEventListener('keydown', down, true); window.addEventListener('keyup', up, true); window.addEventListener('blur', release); document.addEventListener('visibilitychange', release);
     return () => { window.removeEventListener('keydown', down, true); window.removeEventListener('keyup', up, true); window.removeEventListener('blur', release); document.removeEventListener('visibilitychange', release); };
   }, [press, release]);
@@ -114,7 +117,7 @@ export default function VoiceDock(props: VoiceDockProps) {
     <>
       <span className="hidden md:flex shrink-0 items-center gap-0.5 whitespace-nowrap" data-voice={st.phase}>
         <button type="button" aria-pressed={!quiet} className={`${cls(!quiet)} touch-none select-none`}
-          title="Hold this button or the ` key, speak, then let go. It looks things up in TapeDeck and can change the chart. It never places orders or sees your account. Your voice goes to Google."
+          title="Hold this button or the space bar, speak, then let go. It looks things up in TapeDeck and can change the chart. It never places orders or sees your account. Your voice goes to Google."
           onPointerDown={e => { if (e.button) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); press(); }} onPointerUp={release} onPointerCancel={release} onContextMenu={e => e.preventDefault()}>
           {LABEL[st.phase] || 'Hold to talk'}
         </button>
@@ -124,7 +127,7 @@ export default function VoiceDock(props: VoiceDockProps) {
         <section data-voice-box aria-live="polite" className="fixed bottom-9 left-1/2 z-50 w-[420px] max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-xl border border-[var(--line2)] bg-[var(--panel)] p-3 text-[13px] leading-[1.5] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.6)]">
           <div className="flex items-center gap-2 text-[12px] text-[var(--muted)]">
             <span aria-hidden className={`h-2 w-2 rounded-full ${live ? 'animate-pulse bg-[var(--down)]' : quiet ? 'bg-[var(--faint)]' : 'bg-[var(--accent)]'}`} />
-            <span>{LABEL[st.phase] || 'Hold ` to talk'}</span>
+            <span>{LABEL[st.phase] || 'Hold Space to talk'}</span>
             <button type="button" onClick={() => { session.current?.end(); setOpen(false); }} aria-label="Close the voice assistant" className="ml-auto h-6 w-6 text-[16px] leading-none text-[var(--faint)] hover:text-[var(--text)]">×</button>
           </div>
           {st.heard && <p className="mt-1 text-[var(--muted)]">{st.heard}</p>}

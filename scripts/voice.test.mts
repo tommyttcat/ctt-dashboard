@@ -113,6 +113,7 @@ const audio = { modelTurn: { parts: [{ inlineData: { data: 'AAAA' } }] } };
   r.v.press(); r.talk('b'); await wait(80); r.v.release(); await wait(25);
   eq('a refused pick-up starts a new talk', r.passes, 2); eq('and keeps what was said', r.last().phase, 'thinking'); r.v.end();
 }
+{ const r = rig(); r.v.press(); r.talk('a'); await wait(5); r.v.release(); await wait(40); eq('a stray tap asks Google nothing', r.passes, 0); eq('and turns the mic back off', r.micOff, 1); }
 { const r = rig({ noKey: true }); r.v.press(); r.talk('a'); await wait(40); ok('no key yet: says what to do', /GEMINI_API_KEY/.test(r.last().error ?? '')); eq('and stops', r.last().phase, 'off'); }
 { const r = rig({ micFails: true }); r.v.press(); await wait(40); ok('blocked mic says so', /microphone/i.test(r.last().error ?? '')); eq('nothing sent', r.kinds().includes('audio'), false); }
 { const r = rig({ silent: true }); r.v.press(); r.talk('a'); await wait(30); r.v.release(); await wait(200); ok('a line that never opens gives up', /No answer/.test(r.last().error ?? '')); }

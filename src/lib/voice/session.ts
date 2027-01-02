@@ -16,7 +16,7 @@ export interface SessionDeps {
   skill: (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   on: (s: VoiceState) => void;
 }
-export const WAIT = { tap: 250, tail: 200, idle: 90_000, answer: 25_000, hold: 60_000 };
+export const WAIT = { tap: 400, tail: 200, idle: 90_000, answer: 25_000, hold: 60_000 };
 const URL_ = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=';
 export const WORDS: Record<string, string> = {
   'no-key': 'Voice needs your free Google key. Add it in Vercel as GEMINI_API_KEY, then redeploy.',
@@ -65,7 +65,7 @@ export class VoiceSession {
     if (!this.held) return;
     this.held = false;
     this.stopTimer('tap', 'hold');
-    if (!this.started) { this.capturing = false; this.chunks = []; this.rest(); return; }
+    if (!this.started) { this.capturing = false; this.chunks = []; if (this.ws) this.rest(); else this.hangUp(); return; }   // a stray tap leaves no mic on
     this.after('tail', WAIT.tail, () => this.finish());
   }
   /** Close everything: the page is going away or the user pressed ×. */

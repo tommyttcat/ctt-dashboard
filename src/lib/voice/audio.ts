@@ -26,7 +26,7 @@ export function browserMic(): Mic {
       if (me !== turn) { st.getTracks().forEach(t => t.stop()); return; }
       stream = st; const c = ctx = new AudioContext({ sampleRate: 16000 }); rate = c.sampleRate;
       const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
-      try { await c.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+      try { await c.audioWorklet.addModule(url); } catch (e) { if (me === turn) throw e; } /* let go while it was starting: not a blocked mic */ finally { URL.revokeObjectURL(url); }
       if (me !== turn) return;
       const node = new AudioWorkletNode(c, 'ctt-mic', { numberOfOutputs: 0 });
       node.port.onmessage = e => on(toB64(e.data as ArrayBuffer));
