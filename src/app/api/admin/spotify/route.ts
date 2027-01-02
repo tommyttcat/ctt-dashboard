@@ -1,12 +1,13 @@
 // app/api/admin/spotify/route.ts — finds a song, album, artist or playlist by name for Baxtor (owner, 2 Jan 2027). Admin only, same site only. POST { q, kind }.
 // Uses the owner's free Spotify app key (SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET) for public search only: no sign-in, nothing of their account, so their private
-// playlists are not found. The Mac app plays what is found. Cost: one or two small calls when the owner asks; no timer, no KV, flat in subscribers.
+// playlists are not found. Spec: developer.spotify.com open-api-schema-personal.yaml (the free Personal tier; the owner needs Premium). The Mac app plays what is found. Cost: one or two small calls when the owner asks; no timer, no KV, flat in subscribers.
 import { NextResponse, type NextRequest } from 'next/server';
 import { NO_STORE, brokerGuard } from '@/lib/broker/guard';
-import { KINDS, readMusic } from '@/lib/voice/music';
+import { KINDS, readMusic, refusal } from '@/lib/voice/music';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 15;
+let held: { why: string; until: number } | null = null;   // Spotify asked to be left alone
 let pass: { token: string; until: number } | null = null;
 
 async function token(id: string, secret: string): Promise<string | null> {
@@ -25,11 +26,12 @@ export async function POST(req: NextRequest) {
   const id = (process.env.SPOTIFY_CLIENT_ID || '').trim(), secret = (process.env.SPOTIFY_CLIENT_SECRET || '').trim();
   if (!q) return no('empty', 400);
   if (!id || !secret) return no('no-key', 503);
+  if (held && held.until > Date.now()) return no(held.why, 502);
   try {
     const t = await token(id, secret); if (!t) return no('refused', 502);
     const r = await fetch(`https://api.spotify.com/v1/search?${new URLSearchParams({ q, type: kind, limit: '5' })}`, { cache: 'no-store', signal: AbortSignal.timeout(6000), headers: { Authorization: `Bearer ${t}` } });
     if (r.status === 401) pass = null;
-    if (!r.ok) { console.warn('[admin/spotify]', r.status); return no(r.status === 429 ? 'limit' : 'refused', 502); }
+    if (!r.ok) { const x = refusal(r.status, await r.json().catch(() => null), r.headers.get('retry-after')); if (x.wait) held = { why: x.why, until: Date.now() + x.wait }; console.warn('[admin/spotify]', r.status, x.why); return no(x.why, 502); }
     return NextResponse.json({ found: readMusic(await r.json(), kind) }, { headers: NO_STORE });
   } catch (e) { console.warn('[admin/spotify]', String((e as Error)?.message).slice(0, 60)); return no('slow', 502); }
 }

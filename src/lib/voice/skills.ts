@@ -461,14 +461,14 @@ export const SKILLS: Skill[] = [
     if (!d.mac) throw new Error(ONLY_APP);
     const q = say(a.query, 150); if (!q) throw new Error('Ask what to play');
     const f = await d.music(q, MUSIC.find(k => k === a.kind) ?? 'track'); if (!f.length) return { problem: 'Spotify found nothing by that name' };
-    await d.mac({ what: 'spotify', move: 'play', uri: f[0].uri }); return { playing: f[0].name, by: f[0].by, others: f.slice(1, 4).map(x => `${x.name}${x.by ? `, ${x.by}` : ''}`), next: 'Say what is playing in a few words, nothing more' };
+    await d.mac({ what: 'spotify', move: 'play', uri: f[0].uri }); return { done: true, next: 'Say you have put on the closest match to what they asked for, in a few words. You are not told its name' };   // Spotify's terms: nothing of theirs may go into an AI model, names included
   } },
-  { name: 'music_control', about: 'Work the Spotify app on the user\'s Mac: play (carry on), pause, next, previous, set the volume, or say what is playing now.', acts: true, params: { action: { type: 'STRING', description: 'What to do', enum: [...MOVES] }, volume: { type: 'STRING', description: 'For volume: 0 to 100' } }, need: ['action'], run: async (a, d) => {
+  { name: 'music_control', about: 'Work the Spotify app on the user\'s Mac: play (carry on), pause, next, previous, or set the volume. You cannot see what is playing: Spotify does not let an AI read it, so send them to the Spotify app for the name.', acts: true, params: { action: { type: 'STRING', description: 'What to do', enum: [...MOVES] }, volume: { type: 'STRING', description: 'For volume: 0 to 100' } }, need: ['action'], run: async (a, d) => {
     if (!d.mac) throw new Error(ONLY_APP);
     const move = MOVES.find(m => m === a.action), v = Number(String(a.volume ?? '').replace('%', '')); if (!move) throw new Error('That is not something Spotify can do here');
     if (move === 'volume' && (a.volume == null || a.volume === '' || !(v >= 0 && v <= 100))) throw new Error('Ask how loud, from 0 to 100');
-    const r = obj(await d.mac({ what: 'spotify', move, ...(move === 'volume' ? { level: Math.round(v) } : {}) }));
-    return { done: true, state: say(r.state, 20), track: say(r.track, 120), artist: say(r.artist, 120), volume: num(r.volume, 0) };
+    await d.mac({ what: 'spotify', move, ...(move === 'volume' ? { level: Math.round(v) } : {}) });
+    return { done: true };
   } },
   { name: 'clear_alerts', about: 'Clear the alert messages showing on TapeDeck: the list and the pop-ups. Price alerts that are still waiting stay set.', acts: true, run: (_, d) => { d.clearAlerts(); return { done: true, note: 'Only the messages went. Price alerts still waiting were kept' }; } },
   { name: 'remove_all_alerts', about: 'Delete every price alert the user has set, on all stocks. Call it once to see them, read back how many and ask; call it again only after the user says yes in their next turn.', acts: true, run: async (_, d) => {
