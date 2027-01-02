@@ -16,13 +16,32 @@ export function pcmToFloat(b64: string): Float32Array<ArrayBuffer> {
   return out;
 }
 
+/** A Mac can hand Chrome a nearby iPhone or iPad as its microphone (owner, 2 Jan 2027: "why are we using the phone mic"). When the default is one,
+ *  the computer's own mic, else any other; null = the default is fine (the Mac's own, or a headset the owner chose). Names are blank until the mic is allowed. */
+export function pickMic(all: Pick<MediaDeviceInfo, 'kind' | 'deviceId' | 'label'>[]): string | null {
+  const phone = /iphone|ipad/i, mics = all.filter(d => d.kind === 'audioinput' && d.label), def = mics.find(d => d.deviceId === 'default') ?? mics[0];
+  if (!def || !phone.test(def.label)) return null;
+  const rest = mics.filter(d => !phone.test(d.label) && d.deviceId !== 'default');
+  return (rest.find(d => /macbook|imac|built-in|studio display/i.test(d.label)) ?? rest[0])?.deviceId ?? null;
+}
+const openMic = async (): Promise<MediaStream> => {
+  const ask = (id: string | null) => navigator.mediaDevices.getUserMedia({ audio: { ...(id ? { deviceId: { ideal: id } } : {}), channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const pick = async () => pickMic(await navigator.mediaDevices.enumerateDevices().catch(() => []));
+  const id = await pick(), st = await ask(id);
+  if (id) return st;
+  const late = await pick();   // the first time, names appear only once the mic is allowed
+  if (!late) return st;
+  st.getTracks().forEach(t => t.stop());
+  return ask(late);
+};
+
 export function browserMic(): Mic {
   let ctx: AudioContext | null = null, stream: MediaStream | null = null, rate = 16000, turn = 0;
   const stop = () => { turn++; stream?.getTracks().forEach(t => t.stop()); void ctx?.close().catch(() => undefined); ctx = null; stream = null; };
   return {
     rate: () => rate, stop,
     start: async on => {
-      const me = ++turn, st = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      const me = ++turn, st = await openMic();
       if (me !== turn) { st.getTracks().forEach(t => t.stop()); return; }
       stream = st; const c = ctx = new AudioContext({ sampleRate: 16000 }); rate = c.sampleRate;
       const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));

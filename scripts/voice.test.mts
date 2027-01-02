@@ -5,7 +5,7 @@ import { SKILLS, allowed, declarations, runSkill, type VoiceDeps } from '../src/
 import { voiceSetup } from '../src/lib/voice/setup.ts';
 import { VoiceSession, WAIT, type Socket, type VoiceState } from '../src/lib/voice/session.ts';
 import { alertWords, dueSoon } from '../src/lib/voice/aloud.ts';
-import { pcmToFloat, toB64 } from '../src/lib/voice/audio.ts';
+import { pcmToFloat, pickMic, toB64 } from '../src/lib/voice/audio.ts';
 import { done, eq, near, ok } from './testkit.mts';
 
 // ---- what may be read ----
@@ -125,5 +125,13 @@ eq('a price alert', alertWords({ s: 'FCX', dir: 'above', price: 50.5 }), 'F C X 
 eq('a Desk alert', alertWords({ s: 'FCX', dir: 'above', price: 1, note: 'Broke out' }), 'F C X. Broke out');
 const ev = { event: 'CPI', impact: 'High', dayKey: 'd', minutes: 510 };
 eq('five minutes before', [504, 505, 509, 510].map(m => dueSoon([ev], 'd', m).length).join(), '0,1,1,0');
+const mic = (deviceId: string, label: string, kind = 'audioinput') => ({ deviceId, label, kind }) as never;
+const mac = mic('m', 'MacBook Pro Microphone (Built-in)'), ph = mic('p', "Pat's iPhone Microphone"), pods = mic('a', 'AirPods Pro');
+eq('the phone is swapped for the Mac', pickMic([mic('default', "Default - Pat's iPhone Microphone"), ph, pods, mac]), 'm');
+eq('an iPad too', pickMic([mic('default', 'Default - iPad Microphone'), mac]), 'm');
+eq('a headset stays', pickMic([mic('default', 'Default - AirPods Pro'), ph, pods, mac]), null);
+eq('the Mac stays', pickMic([mic('default', 'Default - MacBook Pro Microphone (Built-in)'), ph, mac]), null);
+eq('only a phone: use it', pickMic([mic('default', 'Default - iPhone Microphone'), ph]), null);
+eq('no names yet', pickMic([mic('', '')]), null);
 const back = pcmToFloat(toB64(new Int16Array([0, 16384, -32768]).buffer)); near('sound survives the trip', back[1], 0.5); near('and the low end', back[2], -1);
 done('voice');
